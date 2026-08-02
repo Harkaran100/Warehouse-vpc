@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+/build/
+
+# Data + artifacts (keep folder skeleton, ignore contents)
+data/models/*
+data/events/*
+data/clips/*
+!data/models/.gitkeep
+!data/events/.gitkeep
+!data/clips/.gitkeep
+data/*.db
+*.pt
+*.onnx
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
+*.swp

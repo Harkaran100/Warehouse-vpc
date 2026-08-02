@@ -1,0 +1,11 @@
+{
+  "weights_path": "data/models/yolo11s.pt",
+  "device": "mps",
+  "confidence_floor": 0.35,
+  "class_filter": [
+    "person",
+    "truck",
+    "car",
+    "bus"
+  ]
+}
