@@ -8,12 +8,14 @@ the Layer 1 environment works end-to-end before any real pipeline is built.
 import os
 import sys
 from collections import Counter
+from pathlib import Path
 
 import torch
 from ultralytics import YOLO
 
-SAMPLE_CLIP = "data/clips/sample.mp4"
-WEIGHTS_PATH = "data/models/yolo11s.pt"
+ROOT = Path(__file__).resolve().parents[1]
+SAMPLE_CLIP = ROOT / "data/clips/sample.mp4"
+WEIGHTS_PATH = ROOT / "data/models/yolo11s.pt"
 WEIGHTS_NAME = "yolo11s.pt"
 MAX_FRAMES = 100
 

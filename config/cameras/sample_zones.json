@@ -1,0 +1,15 @@
+{
+  "camera_id": "sample",
+  "version": 1,
+  "frame_width": 1280,
+  "frame_height": 720,
+  "zones": [
+    {
+      "zone_id": "aisle_1",
+      "name": "Forklift travel aisle",
+      "purpose": "aisle",
+      "occupancy_rule": "BOTTOM_CENTER",
+      "polygon": [[400, 467], [867, 467], [867, 700], [400, 700]]
+    }
+  ]
+}

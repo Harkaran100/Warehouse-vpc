@@ -1,11 +1,13 @@
 """L2-06: read the sample clip through the ingestion layer and report."""
 import sys
 import time
+from pathlib import Path
 
 from warehouse_vpc.common.config import load_ingestion_config
 from warehouse_vpc.ingestion import FileFrameSource
 
-CONFIG = "config/cameras/sample.json"
+ROOT = Path(__file__).resolve().parents[1]
+CONFIG = ROOT / "config/cameras/sample.json"
 
 
 def main() -> int:

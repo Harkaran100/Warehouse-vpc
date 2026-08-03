@@ -2,6 +2,7 @@
 import sys
 import time
 from collections import Counter
+from pathlib import Path
 
 from warehouse_vpc.common.config import (
     load_detector_config,
@@ -10,8 +11,9 @@ from warehouse_vpc.common.config import (
 from warehouse_vpc.inference import YoloDetector
 from warehouse_vpc.ingestion import FileFrameSource
 
-CAMERA_CONFIG = "config/cameras/sample.json"
-DETECTOR_CONFIG = "config/detector.json"
+ROOT = Path(__file__).resolve().parents[1]
+CAMERA_CONFIG = ROOT / "config/cameras/sample.json"
+DETECTOR_CONFIG = ROOT / "config/detector.json"
 
 
 def main() -> int:
