@@ -252,3 +252,11 @@ class ProcedureEvaluator:
     def active_track_count(self) -> int:
         """Number of tracks currently being accumulated (diagnostic use)."""
         return len(self._tracks)
+
+    def active_track_ids(self) -> set[int]:
+        """Set of track IDs currently being accumulated inside the zone.
+
+        Used by EvidenceCapture to detect when a violating track has left
+        the zone (i.e. its ID disappears from this set).
+        """
+        return set(self._tracks.keys())

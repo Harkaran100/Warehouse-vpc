@@ -9,7 +9,7 @@
       "name": "Forklift travel aisle",
       "purpose": "aisle",
       "occupancy_rule": "BOTTOM_CENTER",
-      "polygon": [[400, 467], [867, 467], [867, 700], [400, 700]]
+      "polygon": [[200, 100], [700, 100], [700, 450], [200, 450]]
     }
   ]
 }
