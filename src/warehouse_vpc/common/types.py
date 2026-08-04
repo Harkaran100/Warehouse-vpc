@@ -63,3 +63,24 @@ class Detection:
     box: BoundingBox        # pixel-space location
     frame_index: int        # index of the source Frame
     timestamp_s: float      # true time in the source video
+
+
+@dataclass(frozen=True)
+class TrackedDetection(Detection):
+    """A Detection with a persistent track_id assigned by ByteTrack.
+
+    Inherits Detection so it satisfies any interface expecting a Detection.
+    A TrackedDetection IS-A Detection with one additional field.
+
+    track_id is stable across frames for the lifetime of a single tracker
+    instance.  It is NOT globally unique across runs — ByteTrack resets its
+    counter each time the tracker is restarted.  Callers must not persist
+    track_ids across separate pipeline runs or camera reconnections.
+
+    track_id == -1 means the tracker could not assign a persistent ID for
+    this detection (typically the first frame, or after a hard tracking loss
+    due to prolonged occlusion).  The evaluator skips -1 tracks entirely —
+    this is conservative but correct: no spurious accumulation from untracked
+    boxes.
+    """
+    track_id: int            # ByteTrack persistent ID; -1 if tracking lost

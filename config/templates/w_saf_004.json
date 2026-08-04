@@ -1,0 +1,29 @@
+{
+  "procedure_id": "proc-w-saf-004-sample",
+  "version": 1,
+  "name": "Person in forklift travel aisle",
+  "template_id": "W-SAF-004",
+  "mode": "SHADOW",
+  "entity": {
+    "entity_id": "person_entity",
+    "category": "person",
+    "tracking_requirement": "within-zone"
+  },
+  "zone_ref": {
+    "zone_id": "aisle_1"
+  },
+  "schedule_ref": {
+    "schedule_id": "forklift_hours"
+  },
+  "timing": {
+    "min_duration_s": 3.0,
+    "gap_tolerance_s": 1.0,
+    "cooldown_s": 30.0
+  },
+  "violation": {
+    "violation_id": "person-in-aisle",
+    "outcome": "VIOLATED",
+    "rule_text": "PRESENT(person, aisle_1) during SCHEDULE_ACTIVE(forklift_hours) FOR >= 3s",
+    "severity": "safety"
+  }
+}
