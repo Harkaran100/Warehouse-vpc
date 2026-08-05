@@ -130,5 +130,5 @@ warehouse-vpc/
 | 5 | `LAYER_05_VPD_EXECUTION.md` | Not started |
 | 6 | `LAYER_06_EVIDENCE_CAPTURE.md` | Not started |
 | 7 | [`LAYER_07_SHADOW_REVIEW.md`](LAYER_07_SHADOW_REVIEW.md) | Drafted |
-| 8 | `LAYER_08_REPORTING.md` | Not started |
+| 8 | [`LAYER_08_REPORTING.md`](LAYER_08_REPORTING.md) | Drafted |
 | 9 | `LAYER_09_SITE_AGENT.md` | Not started |
