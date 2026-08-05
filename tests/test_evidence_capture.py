@@ -153,6 +153,8 @@ def _capture(tmpdir: str, min_duration_s: float = 3.0, cooldown_s: float = 30.0,
 # ---------------------------------------------------------------------------
 
 _RECORD_BASE = dict(
+    event_id="w_saf_004_42_10.000",
+    camera_id="sample",
     procedure_id="w_saf_004",
     procedure_version=1,
     template_id="W-SAF-004",

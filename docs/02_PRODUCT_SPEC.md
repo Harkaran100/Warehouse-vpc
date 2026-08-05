@@ -140,9 +140,9 @@ A single user MAY hold multiple roles.
 - **FR-048:** Every new camera-procedure pair MUST begin in `SHADOW`.
 - **FR-049:** Shadow mode MUST create candidate events without sending alerts or triggering external actions.
 - **FR-050:** MUST present candidate positive events for review.
-- **FR-051:** MUST select random normal periods for review so missed events can be estimated.
-- **FR-052:** Review items MUST permit `CORRECT`, `INCORRECT`, `WRONG_BOUNDARY`, `VALID_EXCEPTION`, `NOT_OBSERVABLE`, `MISSED_EVENT`, and `UNCERTAIN` labels.
-- **FR-053:** The reviewer MUST be able to correct start/end time, step, entity, zone, exception, and outcome.
+- **FR-051:** The review queue MUST contain only fired candidate events. Random normal-period sampling is deferred to Milestone 2 (Layer 8 reporting); `MISSED_EVENT` labelling is not supported in v1 shadow mode.
+- **FR-052:** Review items MUST use a two-step label flow. The primary label MUST be `CORRECT` or `INCORRECT`. If `INCORRECT` is selected, the reviewer MUST choose exactly one cause: `WRONG_BOUNDARY`, `VALID_EXCEPTION`, `NOT_OBSERVABLE`, or `MODEL_ERROR`. Cause labels MUST NOT appear in the primary step.
+- **FR-053:** The reviewer MUST be able to add a free-text note when submitting any label. Cause selection (`WRONG_BOUNDARY`, `VALID_EXCEPTION`, `NOT_OBSERVABLE`, `MODEL_ERROR`) takes the place of field-level corrections in v1; per-field correction (start/end time, step, entity, zone) is deferred to Milestone 2.
 - **FR-054:** MUST report reviewed sample size, precision, estimated recall, false actionable alert rate, boundary error, and unresolved count.
 - **FR-055:** MUST prevent `ACTIVE` status until the Procedure Owner approves activation.
 - **FR-056:** MUST recommend `SHADOW`, `REPORTING_ONLY`, or `ACTIVE` based on activation thresholds.

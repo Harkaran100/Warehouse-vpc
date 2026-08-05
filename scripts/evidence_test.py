@@ -14,6 +14,7 @@ Output:
 """
 from __future__ import annotations
 
+import argparse
 import datetime
 import json
 import math
@@ -25,6 +26,7 @@ from warehouse_vpc.common.config import load_detector_config, load_ingestion_con
 from warehouse_vpc.evidence import EvidenceCapture, EvidenceConfig, FrameRingBuffer
 from warehouse_vpc.ingestion import FileFrameSource
 from warehouse_vpc.inference import YoloTracker
+from warehouse_vpc.review.store import ReviewStore
 from warehouse_vpc.vpd import load_procedure_config, load_schedule
 from warehouse_vpc.vpd.evaluator import ProcedureEvaluator
 from warehouse_vpc.zones import load_location_profile
@@ -36,6 +38,7 @@ DETECTOR_CONFIG  = "config/detector.json"
 ZONES_CONFIG     = "config/cameras/sample_zones.json"
 SCHEDULE_CONFIG  = "config/cameras/sample_schedule.json"
 PROCEDURE_CONFIG = "config/templates/w_saf_004.json"
+DEFAULT_DB       = "data/warehouse.db"
 
 # ── Wall-clock anchor ────────────────────────────────────────────────────────
 
@@ -52,6 +55,18 @@ EVIDENCE_CONFIG = EvidenceConfig(
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description="Evidence capture test (Layers 1-6 + L7 store)")
+    parser.add_argument("--db", default=DEFAULT_DB,
+                        help=f"Path to SQLite DB (default: {DEFAULT_DB})")
+    parser.add_argument("--no-db", action="store_true",
+                        help="Skip writing events to the DB")
+    args = parser.parse_args()
+
+    store: ReviewStore | None = None
+    if not args.no_db:
+        store = ReviewStore(args.db)
+        print(f"DB: {args.db}")
+
     # ── Load all configs ──────────────────────────────────────────────────────
     cam       = load_ingestion_config(CAMERA_CONFIG)
     det_cfg   = load_detector_config(DETECTOR_CONFIG)
@@ -97,6 +112,7 @@ def main() -> int:
         zone=zone,
         ring_buffer=ring_buffer,
         fps=fps,
+        camera_id=profile.camera_id,
     )
 
     # ── Print pipeline summary ────────────────────────────────────────────────
@@ -141,6 +157,15 @@ def main() -> int:
     if flush_records:
         print(f"flush() closed {len(flush_records)} open event(s) at EOF")
     all_records.extend(flush_records)
+
+    # ── Persist records to ReviewStore ────────────────────────────────────────
+    if store is not None:
+        for r in all_records:
+            store.save_event(r)
+        db_summary = store.summary()
+        print(f"DB: {db_summary['total']} event(s) stored  "
+              f"({db_summary['reviewed']} reviewed so far)")
+        store.close()
 
     # ── Print results ─────────────────────────────────────────────────────────
     print(f"Frames processed  : {total_frames}")

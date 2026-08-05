@@ -86,6 +86,7 @@ class EvidenceCapture:
         zone: Zone,
         ring_buffer: FrameRingBuffer,
         fps: float,
+        camera_id: str = "unknown",
     ) -> None:
         """Initialise EvidenceCapture.
 
@@ -95,12 +96,15 @@ class EvidenceCapture:
             zone:         Zone object whose polygon is drawn on every clip frame.
             ring_buffer:  Pre-created FrameRingBuffer.  Caller controls sizing.
             fps:          Source frame rate written into the MP4 container.
+            camera_id:    Camera identifier from the LocationProfile.  Stored
+                          on every EvidenceRecord for reference-library keying.
         """
         self._config = config
         self._evaluator = evaluator
         self._zone = zone
         self._ring_buffer = ring_buffer
         self._fps = fps
+        self._camera_id = camera_id
         self._open_events: dict[int, _OpenEvent] = {}
 
     # ------------------------------------------------------------------
@@ -269,7 +273,14 @@ class EvidenceCapture:
         # Build EvidenceRecord.
         dwell_s = round(exit_ts - ev.entry_timestamp_s, 6)
         created_at = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        event_id = (
+            f"{ev.candidate_event.procedure_id}"
+            f"_{ev.candidate_event.track_id}"
+            f"_{ev.entry_timestamp_s:.3f}"
+        )
         record = EvidenceRecord(
+            event_id=event_id,
+            camera_id=self._camera_id,
             procedure_id=ev.candidate_event.procedure_id,
             procedure_version=ev.candidate_event.procedure_version,
             template_id=ev.candidate_event.template_id,

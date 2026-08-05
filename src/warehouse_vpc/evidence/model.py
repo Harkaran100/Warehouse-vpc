@@ -35,6 +35,10 @@ class EvidenceRecord:
 
     schema_version allows future migrations without breaking old records.
     """
+    # --- event identity ---
+    event_id: str                  # deterministic: "{procedure_id}_{track_id}_{entry_ts:.3f}"
+    camera_id: str                 # from the LocationProfile — ties this record to a camera
+
     # --- identity (from CandidateEvent) ---
     procedure_id: str
     procedure_version: int
