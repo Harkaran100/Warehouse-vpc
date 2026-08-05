@@ -32,3 +32,8 @@ packages = ["src/warehouse_vpc"]
 
 [tool.hatch.build.targets.editable]
 mode = "strict"
+
+[tool.pytest.ini_options]
+markers = [
+    "integration: requires model weights and sample video clips",
+]
