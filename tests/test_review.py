@@ -21,8 +21,9 @@ Coverage:
 """
 from __future__ import annotations
 
+import dataclasses
 import pathlib
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 
 import pytest
 
@@ -30,12 +31,20 @@ from warehouse_vpc.evidence.model import EvidenceRecord
 from warehouse_vpc.review.model import IncorrectCause, PrimaryLabel, ReviewLabel
 from warehouse_vpc.review.store import ReviewStore
 from warehouse_vpc.vpd.model import EventOutcome, ProcedureMode
+from warehouse_vpc.zones.model import LocationProfile
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
 
-_NOW = datetime.now(timezone.utc)
+_NOW = datetime.now(UTC)
+_PROFILE = LocationProfile(
+    location_profile_id="test-location-profile",
+    camera_id="cam1",
+    version=1,
+    frame_width=1280,
+    frame_height=720,
+)
 
 
 def _label(
@@ -65,6 +74,9 @@ def _record(
         camera_id=camera_id,
         procedure_id="w_saf_004",
         procedure_version=1,
+        location_profile_id="test-location-profile",
+        location_profile_version=1,
+        location_profile_hash=_PROFILE.content_hash,
         template_id="W-SAF-004",
         mode=ProcedureMode.SHADOW,
         outcome=EventOutcome.VIOLATED,
@@ -81,12 +93,14 @@ def _record(
         created_at="2026-08-04T09:00:25+00:00",
         clip_path="data/events/clip.mp4",
         overlay_path="data/events/overlay.jpg",
+        location_profile_snapshot_path="data/events/location_profile.json",
     )
 
 
 @pytest.fixture()
 def store(tmp_path: pathlib.Path) -> ReviewStore:
     s = ReviewStore(tmp_path / "test.db")
+    s.register_location_profile(_PROFILE)
     yield s
     s.close()
 
@@ -170,8 +184,23 @@ def test_store_save_event_appears_in_queue(store: ReviewStore):
 
 def test_store_save_event_idempotent(store: ReviewStore):
     store.save_event(_record())
-    store.save_event(_record())  # same event_id — INSERT OR IGNORE
+    store.save_event(_record())  # exact immutable repeat
     assert store.summary()["total"] == 1
+
+
+def test_store_rejects_event_id_collision(store: ReviewStore):
+    store.save_event(_record())
+    changed = dataclasses.replace(_record(), rule_text="different rule")
+    with pytest.raises(ValueError, match="collision"):
+        store.save_event(changed)
+
+
+def test_store_rejects_profile_version_reuse_with_changed_content(
+    store: ReviewStore,
+):
+    changed = _PROFILE.model_copy(update={"frame_width": 640})
+    with pytest.raises(ValueError, match="version conflict"):
+        store.register_location_profile(changed)
 
 
 def test_store_next_unlabelled_returns_oldest_first(store: ReviewStore):
@@ -298,3 +327,74 @@ def test_store_save_label_orphan_event_raises(store: ReviewStore):
     import sqlite3 as _sqlite3
     with pytest.raises(_sqlite3.IntegrityError):
         store.save_label(_label(event_id="does_not_exist", primary=PrimaryLabel.CORRECT))
+
+
+def test_store_migrates_legacy_events_without_false_backfill(
+    tmp_path: pathlib.Path,
+):
+    import sqlite3 as _sqlite3
+
+    db_path = tmp_path / "legacy.db"
+    con = _sqlite3.connect(db_path)
+    con.executescript(
+        """
+        CREATE TABLE events (
+            event_id TEXT PRIMARY KEY,
+            camera_id TEXT NOT NULL,
+            template_id TEXT NOT NULL,
+            procedure_id TEXT NOT NULL,
+            procedure_version INTEGER NOT NULL,
+            entry_ts REAL NOT NULL,
+            exit_ts REAL NOT NULL,
+            dwell_s REAL NOT NULL,
+            rule_text TEXT NOT NULL,
+            severity TEXT NOT NULL,
+            clip_path TEXT,
+            overlay_path TEXT,
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE review_labels (
+            label_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            event_id TEXT NOT NULL REFERENCES events(event_id),
+            primary_label TEXT NOT NULL,
+            cause TEXT,
+            note TEXT NOT NULL DEFAULT '',
+            reviewer TEXT NOT NULL,
+            reviewed_at TEXT NOT NULL
+        );
+        INSERT INTO events VALUES (
+            'legacy-1', 'cam1', 'W-SAF-004', 'proc', 1,
+            1.0, 2.0, 1.0, 'rule', 'safety', NULL, NULL, 'old'
+        );
+        """
+    )
+    con.commit()
+    con.close()
+
+    migrated = ReviewStore(db_path)
+    try:
+        columns = {
+            row[1] for row in migrated._con.execute("PRAGMA table_info(events)")
+        }
+        assert set(_EXPECTED_TRACE_COLUMNS) <= columns
+        row = migrated._con.execute(
+            """
+            SELECT location_profile_id, location_profile_version,
+                   location_profile_hash
+            FROM events WHERE event_id = 'legacy-1'
+            """
+        ).fetchone()
+        assert row == (None, None, None)
+        assert migrated.next_unlabelled()["location_profile_id"] is None
+    finally:
+        migrated.close()
+
+
+_EXPECTED_TRACE_COLUMNS = {
+    "location_profile_id",
+    "location_profile_version",
+    "location_profile_hash",
+    "profile_snapshot_path",
+    "event_schema_version",
+    "record_json",
+}

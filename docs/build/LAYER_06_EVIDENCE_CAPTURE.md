@@ -77,9 +77,10 @@ This is not a second `CandidateEvent` type in the vpd module — it is handled e
 data/events/
 └── {procedure_id}/
     └── {YYYYMMDD_HHMMSS_mmm}_{track_id}/   ← millisecond precision avoids collision
-        ├── event.json       ← full event record
+        ├── record.json      ← full schema-v2 event record
         ├── clip.mp4         ← pre + violation + post video
-        └── overlay.jpg      ← single frame at violation_timestamp_s with annotations
+        ├── overlay.jpg      ← single frame at violation_timestamp_s with annotations
+        └── location_profile.json ← exact evaluated profile snapshot
 ```
 
 ### 3.4 Overlay rendering and annotated clip
@@ -98,9 +99,12 @@ The clip writer calls `render_frame()` on each frame before passing it to `cv2.V
 
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "procedure_id": "proc-w-saf-004-sample",
   "procedure_version": 1,
+  "location_profile_id": "sample-camera-profile",
+  "location_profile_version": 1,
+  "location_profile_hash": "<sha256>",
   "template_id": "W-SAF-004",
   "mode": "SHADOW",
   "outcome": "VIOLATED",
@@ -116,6 +120,7 @@ The clip writer calls `render_frame()` on each frame before passing it to `cv2.V
   "wall_time_violation": "2026-08-03T09:00:04.400+00:00",
   "clip_path": "data/events/proc-w-saf-004-sample/20260803_090001_1/clip.mp4",
   "overlay_path": "data/events/proc-w-saf-004-sample/20260803_090001_1/overlay.jpg",
+  "location_profile_snapshot_path": "data/events/proc-w-saf-004-sample/20260803_090001_1/location_profile.json",
   "created_at": "2026-08-03T09:00:12.600+00:00"
 }
 ```
@@ -157,9 +162,11 @@ If cooldown causes two VIOLATED events for the same track entry, they share one 
 
 **File:** `src/warehouse_vpc/evidence/model.py`
 
-A frozen dataclass carrying all fields that get written to `event.json`. This is the output type of the evidence layer — equivalent to what `CandidateEvent` is for Layer 5.
+A frozen dataclass carrying all fields written to `record.json`. This is the
+output type of the evidence layer — equivalent to `CandidateEvent` for Layer 5.
 
-Fields: everything in `CandidateEvent` plus `exit_timestamp_s`, `dwell_s`, `wall_time_violation` (ISO string), `clip_path`, `overlay_path`, `created_at`, `schema_version=1`.
+Fields: everything in `CandidateEvent` plus exit/dwell timestamps, wall time,
+evidence paths, `location_profile_snapshot_path`, `created_at`, and `schema_version=2`.
 
 Also define `EvidenceConfig` (Pydantic, extra="forbid"): `pre_roll_s: float = 5.0`, `post_roll_s: float = 3.0`, `output_dir: str = "data/events"`.
 
@@ -346,9 +353,10 @@ At end of clip, flush any open events (clips in progress at EOF are written with
 - [ ] `EvidenceCapture.process_frame()` returns empty list mid-violation
 - [ ] `EvidenceCapture` emits `EvidenceRecord` after track exits zone
 - [ ] `EvidenceRecord.dwell_s` equals `exit_timestamp_s - entry_timestamp_s`
-- [ ] `event.json` exists on disk with all required fields after a run
+- [ ] `record.json` exists on disk with all required fields after a run
 - [ ] `clip.mp4` exists and is non-empty
 - [ ] `overlay.jpg` exists and is non-empty
+- [ ] `location_profile.json` exists and hashes to `location_profile_hash`
 - [ ] All unit tests pass
 - [ ] `evidence_test.py` runs end-to-end on sample clip
 
@@ -356,10 +364,13 @@ At end of clip, flush any open events (clips in progress at EOF are written with
 
 ## 8. Definition of done
 
-Layer 6 is done when: the ring buffer, overlay renderer, clip writer, and `EvidenceCapture` are implemented and tested; running `evidence_test.py` on the sample clip produces at least one `data/events/` directory containing `event.json`, `clip.mp4`, and `overlay.jpg`; the event record includes correct `dwell_s`; and all unit tests pass. GAP-L5-01 is resolved.
+Layer 6 is done when the capture pipeline produces `record.json`, `clip.mp4`,
+`overlay.jpg`, and `location_profile.json`; the record has correct dwell time and
+profile trace; and all tests pass. GAP-L5-01 is resolved.
 
 ---
 
 ## 9. Handoff to Layer 7
 
-Layer 7 (review tool) will read `event.json` files from `data/events/`, display the clip and overlay to a reviewer, and write a review label back alongside the event record. It consumes the file layout defined here — the paths in `EvidenceRecord` are the contract.
+Layer 7 indexes `record.json` metadata in SQLite, displays the clip and overlay,
+and stores a separate human label. The paths in `EvidenceRecord` are the contract.

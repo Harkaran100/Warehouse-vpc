@@ -31,8 +31,7 @@ from warehouse_vpc.evidence.model import EvidenceConfig
 
 CAMERA_CONFIG    = "config/cameras/sample.json"
 DETECTOR_CONFIG  = "config/detector.json"
-ZONES_CONFIG     = "config/cameras/sample_zones.json"
-SCHEDULE_CONFIG  = "config/cameras/sample_schedule.json"
+PROFILE_CONFIG   = "config/cameras/sample_profile.json"
 PROCEDURE_CONFIG = "config/templates/w_saf_004.json"
 DEFAULT_DB       = "data/warehouse.db"
 
@@ -79,14 +78,13 @@ def main() -> int:
     print("=" * 62)
     print(f"  Clips    : {len(clips)}")
     print(f"  DB       : {args.db}")
-    print(f"  Procedure: W-SAF-004 — person in forklift travel aisle")
+    print("  Procedure: W-SAF-004 — person in forklift travel aisle")
     print()
 
     agent = SiteAgent.from_config(
         camera_config=CAMERA_CONFIG,
         detector_config=DETECTOR_CONFIG,
-        zones_config=ZONES_CONFIG,
-        schedule_config=SCHEDULE_CONFIG,
+        profile_config=PROFILE_CONFIG,
         procedure_config=PROCEDURE_CONFIG,
         evidence_config=EVIDENCE_CONFIG,
         db_path=args.db,
@@ -123,8 +121,8 @@ def main() -> int:
     if total_events > 0:
         print()
         print("  Next steps:")
-        print(f"    uv run python scripts/review.py --db {args.db} --reviewer <name>")
-        print(f"    uv run python scripts/report.py  --db {args.db}")
+        print(f"    .venv/bin/python scripts/review.py --db {args.db} --reviewer <name>")
+        print(f"    .venv/bin/python scripts/report.py --db {args.db}")
     print()
 
     return 1 if failed else 0

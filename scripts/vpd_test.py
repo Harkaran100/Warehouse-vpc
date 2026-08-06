@@ -16,14 +16,13 @@ import zoneinfo
 from warehouse_vpc.common.config import load_detector_config, load_ingestion_config
 from warehouse_vpc.ingestion import FileFrameSource
 from warehouse_vpc.inference import YoloTracker
-from warehouse_vpc.vpd import load_procedure_config, load_schedule
+from warehouse_vpc.vpd import load_procedure_config
 from warehouse_vpc.vpd.evaluator import ProcedureEvaluator
 from warehouse_vpc.zones import load_location_profile
 
 CAMERA_CONFIG = "config/cameras/sample.json"
 DETECTOR_CONFIG = "config/detector.json"
-ZONES_CONFIG = "config/cameras/sample_zones.json"
-SCHEDULE_CONFIG = "config/cameras/sample_schedule.json"
+PROFILE_CONFIG = "config/cameras/sample_profile.json"
 PROCEDURE_CONFIG = "config/templates/w_saf_004.json"
 
 # Treat the clip as recorded on a Monday morning in Toronto so the schedule
@@ -37,11 +36,10 @@ CLIP_WALL_START = datetime.datetime(2026, 8, 3, 9, 0, 0, tzinfo=_TORONTO)  # Mon
 def main() -> int:
     cam = load_ingestion_config(CAMERA_CONFIG)
     det_cfg = load_detector_config(DETECTOR_CONFIG)
-    profile = load_location_profile(ZONES_CONFIG)
+    profile = load_location_profile(PROFILE_CONFIG)
     procedure = load_procedure_config(PROCEDURE_CONFIG)
-    schedule = load_schedule(SCHEDULE_CONFIG)
-
     zone = profile.zone(procedure.zone_ref.zone_id)
+    schedule = profile.schedule(procedure.schedule_ref.schedule_id)
 
     tracker = YoloTracker(
         weights_path=det_cfg.weights_path,
@@ -53,13 +51,14 @@ def main() -> int:
 
     evaluator = ProcedureEvaluator(
         procedure,
-        zone,
-        schedule,
+        profile,
         known_labels=tracker.class_names,
     )
 
     print(f"Procedure : {procedure.procedure_id} v{procedure.version} [{procedure.mode.value}]")
     print(f"Template  : {procedure.template_id}")
+    print(f"Profile   : {profile.location_profile_id} v{profile.version} "
+          f"[{profile.content_hash[:12]}]")
     print(f"Rule      : {procedure.violation.rule_text}")
     print(f"Zone      : {zone.zone_id} ({zone.name})")
     print(f"Schedule  : {schedule.schedule_id} ({schedule.timezone})")
@@ -97,6 +96,7 @@ def main() -> int:
                 f"  [{ev.mode.value}] {ev.outcome.value}"
                 f"  track={ev.track_id}"
                 f"  zone={ev.zone_id}"
+                f"  profile={ev.location_profile_id}@v{ev.location_profile_version}"
                 f"  entry={ev.entry_timestamp_s:.2f}s"
                 f"  violation={ev.violation_timestamp_s:.2f}s"
                 f"  duration={duration:.2f}s"

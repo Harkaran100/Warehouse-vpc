@@ -30,7 +30,11 @@ def _ensure_weights() -> None:
 
 
 def main() -> int:
-    device = "mps" if torch.backends.mps.is_available() else "cpu"
+    if not torch.backends.mps.is_available():
+        print("ERROR: MPS is unavailable; Layer 1 GPU verification failed.")
+        return 1
+
+    device = "mps"
     print(f"Torch {torch.__version__} | device: {device}")
 
     _ensure_weights()
@@ -59,8 +63,6 @@ def main() -> int:
     else:
         print("No detections found.")
 
-    if device != "mps":
-        print("WARNING: MPS not available — running on CPU.")
     return 0
 
 

@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import argparse
 import datetime
-import json
 import math
 import sys
 import zoneinfo
@@ -27,7 +26,7 @@ from warehouse_vpc.evidence import EvidenceCapture, EvidenceConfig, FrameRingBuf
 from warehouse_vpc.ingestion import FileFrameSource
 from warehouse_vpc.inference import YoloTracker
 from warehouse_vpc.review.store import ReviewStore
-from warehouse_vpc.vpd import load_procedure_config, load_schedule
+from warehouse_vpc.vpd import load_procedure_config
 from warehouse_vpc.vpd.evaluator import ProcedureEvaluator
 from warehouse_vpc.zones import load_location_profile
 
@@ -35,8 +34,7 @@ from warehouse_vpc.zones import load_location_profile
 
 CAMERA_CONFIG    = "config/cameras/sample.json"
 DETECTOR_CONFIG  = "config/detector.json"
-ZONES_CONFIG     = "config/cameras/sample_zones.json"
-SCHEDULE_CONFIG  = "config/cameras/sample_schedule.json"
+PROFILE_CONFIG   = "config/cameras/sample_profile.json"
 PROCEDURE_CONFIG = "config/templates/w_saf_004.json"
 DEFAULT_DB       = "data/warehouse.db"
 
@@ -70,9 +68,8 @@ def main() -> int:
     # ── Load all configs ──────────────────────────────────────────────────────
     cam       = load_ingestion_config(CAMERA_CONFIG)
     det_cfg   = load_detector_config(DETECTOR_CONFIG)
-    profile   = load_location_profile(ZONES_CONFIG)
+    profile   = load_location_profile(PROFILE_CONFIG)
     procedure = load_procedure_config(PROCEDURE_CONFIG)
-    schedule  = load_schedule(SCHEDULE_CONFIG)
     zone      = profile.zone(procedure.zone_ref.zone_id)
 
     # ── Build tracker ─────────────────────────────────────────────────────────
@@ -87,8 +84,7 @@ def main() -> int:
     # ── Build evaluator ───────────────────────────────────────────────────────
     evaluator = ProcedureEvaluator(
         procedure,
-        zone,
-        schedule,
+        profile,
         known_labels=tracker.class_names,
     )
 
@@ -109,10 +105,8 @@ def main() -> int:
     capture = EvidenceCapture(
         config=EVIDENCE_CONFIG,
         evaluator=evaluator,
-        zone=zone,
         ring_buffer=ring_buffer,
         fps=fps,
-        camera_id=profile.camera_id,
     )
 
     # ── Print pipeline summary ────────────────────────────────────────────────
@@ -160,6 +154,7 @@ def main() -> int:
 
     # ── Persist records to ReviewStore ────────────────────────────────────────
     if store is not None:
+        store.register_location_profile(profile)
         for r in all_records:
             store.save_event(r)
         db_summary = store.summary()
@@ -177,12 +172,12 @@ def main() -> int:
         for r in all_records:
             event_dir = Path(r.clip_path).parent
             record_json = event_dir / "record.json"
-            data = json.loads(record_json.read_text())
-
             print(f"  ── Record (track={r.track_id}) ──────────────────────")
             print(f"    mode     : {r.mode.value}")
             print(f"    outcome  : {r.outcome.value}")
             print(f"    zone     : {r.zone_id}")
+            print(f"    profile  : {r.location_profile_id} "
+                  f"v{r.location_profile_version} [{r.location_profile_hash[:12]}]")
             print(f"    entry    : {r.entry_timestamp_s:.2f}s")
             print(f"    violated : {r.violation_timestamp_s:.2f}s")
             print(f"    exit     : {r.exit_timestamp_s:.2f}s")
@@ -193,6 +188,7 @@ def main() -> int:
             overlay_size = Path(r.overlay_path).stat().st_size // 1024
             print(f"    clip     : {r.clip_path}  ({clip_size} KB)")
             print(f"    overlay  : {r.overlay_path}  ({overlay_size} KB)")
+            print(f"    profile  : {r.location_profile_snapshot_path}")
             print(f"    json     : {record_json}")
             print()
     else:

@@ -28,6 +28,7 @@ class HealthStatus(str, Enum):
     DEGRADED = "DEGRADED"          # frames arriving late / intermittently
     DISCONNECTED = "DISCONNECTED"  # source dropped (live) — distinct from EOF
     ENDED = "ENDED"                # recorded source finished normally
+    FAILED = "FAILED"              # recorded source ended early or could not decode
 
 
 @dataclass(frozen=True)

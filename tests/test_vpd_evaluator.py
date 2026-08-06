@@ -9,8 +9,6 @@ from __future__ import annotations
 import datetime
 
 import pytest
-from pydantic import ValidationError
-
 from warehouse_vpc.common.types import BoundingBox, TrackedDetection
 from warehouse_vpc.vpd.evaluator import ProcedureEvaluator
 from warehouse_vpc.vpd.model import (
@@ -24,7 +22,7 @@ from warehouse_vpc.vpd.model import (
     ZoneRef,
 )
 from warehouse_vpc.vpd.schedule import Schedule, ScheduleDay, TimeWindow, is_schedule_active
-from warehouse_vpc.zones.model import OccupancyRule, Zone
+from warehouse_vpc.zones.model import LocationProfile, OccupancyRule, Zone
 
 
 # ---------------------------------------------------------------------------
@@ -48,6 +46,16 @@ WEEKDAY_SCHEDULE = Schedule(
         weekdays=[0, 1, 2, 3, 4],
         windows=[TimeWindow(start=datetime.time(6, 0), end=datetime.time(22, 0))],
     )],
+)
+
+LOCATION_PROFILE = LocationProfile(
+    location_profile_id="test-location-profile",
+    camera_id="cam-1",
+    version=3,
+    frame_width=100,
+    frame_height=100,
+    zones=[SQUARE_ZONE],
+    schedules=[WEEKDAY_SCHEDULE],
 )
 
 # Monday 10:00 UTC — inside schedule.
@@ -88,8 +96,7 @@ def _config(
 def _evaluator(cfg: ProcedureConfig | None = None) -> ProcedureEvaluator:
     return ProcedureEvaluator(
         _config() if cfg is None else cfg,
-        SQUARE_ZONE,
-        WEEKDAY_SCHEDULE,
+        LOCATION_PROFILE,
     )
 
 
@@ -181,6 +188,9 @@ def test_event_fires_at_min_duration():
     assert e.outcome == EventOutcome.VIOLATED
     assert e.mode == ProcedureMode.SHADOW
     assert e.zone_id == "aisle_1"
+    assert e.location_profile_id == "test-location-profile"
+    assert e.location_profile_version == 3
+    assert e.location_profile_hash == LOCATION_PROFILE.content_hash
     assert e.entry_timestamp_s == 0.0
     assert e.violation_timestamp_s == 3.0
 
@@ -334,16 +344,17 @@ def test_wrong_label_ignored():
 # Evaluator: startup validation (issues 3, 4, 5)
 # ---------------------------------------------------------------------------
 
-def test_zone_id_mismatch_raises():
+def test_missing_zone_reference_raises():
     wrong_zone = Zone(
         zone_id="wrong_zone", name="Wrong", purpose="aisle",
         polygon=[(0, 0), (100, 0), (100, 100), (0, 100)],
     )
+    profile = LOCATION_PROFILE.model_copy(update={"zones": (wrong_zone,)})
     with pytest.raises(ValueError, match="zone"):
-        ProcedureEvaluator(_config(), wrong_zone, WEEKDAY_SCHEDULE)
+        ProcedureEvaluator(_config(), profile)
 
 
-def test_schedule_id_mismatch_raises():
+def test_missing_schedule_reference_raises():
     wrong_schedule = Schedule(
         schedule_id="wrong_schedule",
         timezone="UTC",
@@ -352,8 +363,9 @@ def test_schedule_id_mismatch_raises():
             windows=[TimeWindow(start=datetime.time(6, 0), end=datetime.time(22, 0))],
         )],
     )
+    profile = LOCATION_PROFILE.model_copy(update={"schedules": (wrong_schedule,)})
     with pytest.raises(ValueError, match="schedule"):
-        ProcedureEvaluator(_config(), SQUARE_ZONE, wrong_schedule)
+        ProcedureEvaluator(_config(), profile)
 
 
 def test_invalid_timezone_raises():
@@ -365,14 +377,15 @@ def test_invalid_timezone_raises():
             windows=[TimeWindow(start=datetime.time(6, 0), end=datetime.time(22, 0))],
         )],
     )
+    profile = LOCATION_PROFILE.model_copy(update={"schedules": (bad_schedule,)})
     with pytest.raises(ValueError, match="timezone"):
-        ProcedureEvaluator(_config(), SQUARE_ZONE, bad_schedule)
+        ProcedureEvaluator(_config(), profile)
 
 
 def test_unknown_entity_category_raises():
     with pytest.raises(ValueError, match="category"):
         ProcedureEvaluator(
-            _config(), SQUARE_ZONE, WEEKDAY_SCHEDULE,
+            _config(), LOCATION_PROFILE,
             known_labels=["truck", "car"],
         )
 
@@ -383,12 +396,12 @@ def test_cross_zone_tracking_requirement_raises():
         "entity": cfg.entity.model_copy(update={"tracking_requirement": "cross-zone"})
     })
     with pytest.raises(NotImplementedError, match="cross-zone"):
-        ProcedureEvaluator(cfg, SQUARE_ZONE, WEEKDAY_SCHEDULE)
+        ProcedureEvaluator(cfg, LOCATION_PROFILE)
 
 
 def test_valid_entity_category_passes():
     ev = ProcedureEvaluator(
-        _config(), SQUARE_ZONE, WEEKDAY_SCHEDULE,
+        _config(), LOCATION_PROFILE,
         known_labels=["person", "truck"],
     )
     assert ev.active_track_count() == 0
@@ -481,7 +494,6 @@ def test_naive_utc_datetime_converted_to_local_schedule():
             windows=[TimeWindow(start=datetime.time(6, 0), end=datetime.time(22, 0))],
         )],
     )
-    zone = SQUARE_ZONE
     cfg = ProcedureConfig(
         procedure_id="test-proc",
         version=1,
@@ -498,7 +510,8 @@ def test_naive_utc_datetime_converted_to_local_schedule():
             rule_text="test",
         ),
     )
-    ev = ProcedureEvaluator(cfg, zone, toronto_schedule)
+    profile = LOCATION_PROFILE.model_copy(update={"schedules": (toronto_schedule,)})
+    ev = ProcedureEvaluator(cfg, profile)
     # Tuesday 2026-08-04 01:00 UTC = Monday 2026-08-03 21:00 Toronto.
     # Monday 21:00 is inside 06:00-22:00 → event should fire.
     # Without timezone conversion, 01:00 UTC is outside the window → no event.

@@ -321,8 +321,9 @@ Layer 3 is done when the verification checklist passes and the CLI script runs i
 After `uv sync`, two extra steps are required before `warehouse_vpc` is importable:
 
 ```sh
-printf '/absolute/path/to/warehouse-vpc/src\n' > .venv/lib/python3.12/site-packages/warehouse_vpc_dev.pth
-chflags nohidden .venv/lib/python3.12/site-packages/warehouse_vpc_dev.pth
+chflags nohidden .venv .venv/lib .venv/lib/python3.12 \
+  .venv/lib/python3.12/site-packages \
+  .venv/lib/python3.12/site-packages/_editable_impl_warehouse_vpc.pth
 ```
 
 **Why this is needed.** uv 0.12.1 creates `.venv` with the macOS `UF_HIDDEN` flag set (to hide it from Finder). Python 3.12 explicitly skips `.pth` files that carry the hidden flag, so every file in `.venv/lib/python3.12/site-packages/` — including uv's own editable-install `.pth` — is silently ignored at import time. The two commands above write a fresh `.pth` pointing to `src/` and clear the hidden flag so Python picks it up.

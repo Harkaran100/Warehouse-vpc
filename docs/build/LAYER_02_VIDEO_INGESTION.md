@@ -15,7 +15,8 @@ Turn a raw video source — a recorded file now, an RTSP camera later — into a
 - A `FrameSource` interface that hides the difference between file and RTSP input.
 - A file source that decodes the sample clip frame by frame.
 - Frame-rate normalization to a configured target FPS (so downstream cost is predictable).
-- A health signal (`CONNECTED`, `DEGRADED`, `DISCONNECTED`) with reconnection for live sources.
+- A health signal (`CONNECTED`, `DEGRADED`, `DISCONNECTED`, `ENDED`, `FAILED`) with
+  reconnection for live sources and premature-decode detection for recorded sources.
 - A CLI script that reads the sample clip and prints frame count, timing, and health.
 
 ## 3. Prerequisites
@@ -70,6 +71,7 @@ Turn a raw video source — a recorded file now, an RTSP camera later — into a
       DEGRADED = "DEGRADED"          # frames arriving late / intermittently
       DISCONNECTED = "DISCONNECTED"  # source dropped (live) — distinct from EOF
       ENDED = "ENDED"                # recorded source finished normally
+      FAILED = "FAILED"              # recorded source ended early or could not decode
   ```
 
 **Acceptance:** `uv run python -c "from warehouse_vpc.common.types import Frame, HealthStatus; print('ok')"` prints `ok`.
@@ -398,6 +400,8 @@ Turn a raw video source — a recorded file now, an RTSP camera later — into a
 - [ ] `RtspFrameSource` imports and instantiates without a live camera.
 - [ ] Ingestion config loads and validates from `config/cameras/sample.json`.
 - [ ] Health reports `ENDED` after a file finishes (not `DISCONNECTED`).
+- [ ] A recorded source that decodes substantially fewer frames than its container declares
+      raises a descriptive error and reports `FAILED` rather than `ENDED`.
 
 ## 7. Definition of done
 

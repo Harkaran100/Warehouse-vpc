@@ -42,6 +42,11 @@ No estimated figures are produced in v1. Every number in the report traces direc
 
 **Why a dedicated `Reporter` class and not just a query in the CLI.** The spec requires metrics to be calculated per camera-procedure pair (NFR-006) and to distinguish OBSERVED from CALCULATED (FR-090). A class with typed output makes both requirements testable. The CLI is just a thin formatter on top of it.
 
+**Why reports are configuration-scoped.** `compute_all()` returns one report per
+camera, procedure version, and exact location-profile ID/version/hash. `compute()`
+works only when zero or one scope exists and raises if multiple scopes would be
+combined. Legacy rows form an explicit “profile unavailable” scope.
+
 **What precision means here and what it does not mean.** Precision = `correct_labels / reviewed_labels`. This is measured only on the reviewed subset — intentionally. NFR-007 forbids mixing unreviewed events into this count. An event that hasn't been reviewed is neither correct nor incorrect; treating it as either would inflate or deflate the metric. The report always shows the reviewed count alongside precision so the reader knows how much of the total it covers.
 
 **Why recall is not reported in v1.** Recall requires knowing how many real violations the system *missed*. That needs either random normal-period sampling (deliberately excluded from v1 — see Layer 7 design notes) or a separate ground-truth annotation pass. It is deferred to Milestone 2.
@@ -182,7 +187,7 @@ No estimated figures are produced in v1. Every number in the report traces direc
 
       reporter = Reporter(args.db)
       try:
-          r = reporter.compute()
+          reports = reporter.compute_all()
       finally:
           reporter.close()
 
@@ -289,7 +294,7 @@ A printed `ShadowReport` showing observed event counts and calculated precision 
 ## 8. Definition of done
 
 Layer 8 is complete when:
-1. `Reporter.compute()` returns a correct `ShadowReport` from `warehouse.db`.
+1. `Reporter.compute_all()` returns correct configuration-separated reports.
 2. `scripts/report.py` prints a clean report distinguishing OBSERVED from CALCULATED.
 3. Precision excludes `NOT_OBSERVABLE` events from the denominator.
 4. All unit tests pass.

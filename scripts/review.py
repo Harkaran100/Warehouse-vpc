@@ -12,7 +12,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from warehouse_vpc.review.model import IncorrectCause, PrimaryLabel, ReviewLabel
 from warehouse_vpc.review.store import ReviewStore
@@ -78,6 +78,13 @@ def _run_session(store: ReviewStore, reviewer: str) -> None:
         print(f"  Event ID  : {event['event_id']}")
         print(f"  Camera    : {event['camera_id']}")
         print(f"  Template  : {event['template_id']}")
+        print(f"  Procedure : {event['procedure_id']} v{event['procedure_version']}")
+        if event["location_profile_id"] is None:
+            print("  Profile   : unavailable (legacy event)")
+        else:
+            print(f"  Profile   : {event['location_profile_id']} "
+                  f"v{event['location_profile_version']} "
+                  f"[{event['location_profile_hash'][:12]}]")
         print(f"  Duration  : {dwell:.1f}s  "
               f"(entry {event['entry_ts']:.2f}s → exit {event['exit_ts']:.2f}s)")
         print(f"  Rule      : {event['rule_text']}")
@@ -114,7 +121,7 @@ def _run_session(store: ReviewStore, reviewer: str) -> None:
             cause=cause,
             note=note,
             reviewer=reviewer,
-            reviewed_at=datetime.now(timezone.utc),
+            reviewed_at=datetime.now(UTC),
         )
         store.save_label(label)
         reviewed += 1

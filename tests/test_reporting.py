@@ -18,29 +18,45 @@ Coverage:
 from __future__ import annotations
 
 import pathlib
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
 from warehouse_vpc.evidence.model import EvidenceRecord
-from warehouse_vpc.reporting.reporter import Reporter, ShadowReport
+from warehouse_vpc.reporting.reporter import Reporter
 from warehouse_vpc.review.model import IncorrectCause, PrimaryLabel, ReviewLabel
 from warehouse_vpc.review.store import ReviewStore
 from warehouse_vpc.vpd.model import EventOutcome, ProcedureMode
+from warehouse_vpc.zones.model import LocationProfile
 
-_NOW = datetime.now(timezone.utc)
+_NOW = datetime.now(UTC)
+_PROFILE = LocationProfile(
+    location_profile_id="test-location-profile",
+    camera_id="cam1",
+    version=1,
+    frame_width=1280,
+    frame_height=720,
+)
 
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _record(event_id: str, entry_ts: float = 1.0, exit_ts: float = 5.0) -> EvidenceRecord:
+def _record(
+    event_id: str,
+    entry_ts: float = 1.0,
+    exit_ts: float = 5.0,
+    profile: LocationProfile = _PROFILE,
+) -> EvidenceRecord:
     return EvidenceRecord(
         event_id=event_id,
         camera_id="cam1",
         procedure_id="w_saf_004",
         procedure_version=1,
+        location_profile_id=profile.location_profile_id,
+        location_profile_version=profile.version,
+        location_profile_hash=profile.content_hash,
         template_id="W-SAF-004",
         mode=ProcedureMode.SHADOW,
         outcome=EventOutcome.VIOLATED,
@@ -57,6 +73,7 @@ def _record(event_id: str, entry_ts: float = 1.0, exit_ts: float = 5.0) -> Evide
         created_at="2026-08-04T09:00:25+00:00",
         clip_path="data/events/clip.mp4",
         overlay_path="data/events/overlay.jpg",
+        location_profile_snapshot_path="data/events/location_profile.json",
     )
 
 
@@ -79,6 +96,7 @@ def db(tmp_path: pathlib.Path):
     """Yields (ReviewStore, db_path) and closes the store after the test."""
     db_path = tmp_path / "test.db"
     store = ReviewStore(db_path)
+    store.register_location_profile(_PROFILE)
     yield store, db_path
     store.close()
 
@@ -305,3 +323,25 @@ def test_partial_review_unreviewed_count(db):
     assert report.total_events == 6
     assert report.reviewed == 2
     assert report.unreviewed == 4
+
+
+def test_profile_versions_are_reported_separately(db):
+    store, db_path = db
+    profile_v2 = _PROFILE.model_copy(update={"version": 2, "frame_width": 640})
+    store.register_location_profile(profile_v2)
+    store.save_event(_record("v1-event", profile=_PROFILE))
+    store.save_event(
+        _record("v2-event", entry_ts=10.0, exit_ts=15.0, profile=profile_v2)
+    )
+
+    reporter = _reporter(db_path)
+    try:
+        reports = reporter.compute_all()
+        with pytest.raises(ValueError, match="multiple"):
+            reporter.compute()
+    finally:
+        reporter.close()
+
+    assert len(reports) == 2
+    assert {report.location_profile_version for report in reports} == {1, 2}
+    assert [report.total_events for report in reports] == [1, 1]

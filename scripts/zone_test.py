@@ -15,7 +15,7 @@ from warehouse_vpc.zones import contains, load_location_profile
 ROOT = Path(__file__).resolve().parents[1]
 CAMERA_CONFIG = ROOT / "config/cameras/sample.json"
 DETECTOR_CONFIG = ROOT / "config/detector.json"
-ZONES_CONFIG = ROOT / "config/cameras/sample_zones.json"
+PROFILE_CONFIG = ROOT / "config/cameras/sample_profile.json"
 OUT = ROOT / "data/events/zone_overlay.jpg"
 TARGET_FRAME = 40  # sample a frame likely to contain activity
 
@@ -27,7 +27,7 @@ def main() -> int:
             f"zone_test only supports file sources, got: {cam.source_type}"
         )
     det_cfg = load_detector_config(DETECTOR_CONFIG)
-    profile = load_location_profile(ZONES_CONFIG)
+    profile = load_location_profile(PROFILE_CONFIG)
 
     detector = YoloDetector(
         weights_path=det_cfg.weights_path,

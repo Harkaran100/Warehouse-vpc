@@ -32,8 +32,7 @@ from warehouse_vpc.inference import YoloTracker
 from warehouse_vpc.review.store import ReviewStore
 from warehouse_vpc.vpd.evaluator import ProcedureEvaluator
 from warehouse_vpc.vpd.model import ProcedureConfig
-from warehouse_vpc.vpd.schedule import Schedule
-from warehouse_vpc.zones.model import LocationProfile, Zone
+from warehouse_vpc.zones.model import LocationProfile
 
 
 @dataclass(frozen=True)
@@ -62,13 +61,12 @@ class SiteAgent:
         agent = SiteAgent.from_config(
             camera_config="config/cameras/sample.json",
             detector_config="config/detector.json",
-            zones_config="config/cameras/sample_zones.json",
-            schedule_config="config/cameras/sample_schedule.json",
+            profile_config="config/cameras/sample_profile.json",
             procedure_config="config/templates/w_saf_004.json",
             evidence_config=EvidenceConfig(),
             db_path="data/warehouse.db",
         )
-        result = agent.run("data/clips/sample1.mp4")
+        result = agent.run("data/clips/sample.mp4")
         agent.close()
     """
 
@@ -79,20 +77,17 @@ class SiteAgent:
         det_config: DetectorConfig,
         profile: LocationProfile,
         procedure: ProcedureConfig,
-        schedule: Schedule,
-        zone: Zone,
         evidence_config: EvidenceConfig,
         db_path: str | Path,
         wall_tz: str = "UTC",
     ) -> None:
         self._cam_config = cam_config
         self._procedure = procedure
-        self._schedule = schedule
-        self._zone = zone
         self._evidence_config = evidence_config
-        self._camera_id = profile.camera_id
+        self._profile = profile
         self._wall_tz = zoneinfo.ZoneInfo(wall_tz)
         self._store = ReviewStore(db_path)
+        self._store.register_location_profile(profile)
 
         # Load the model once — expensive; shared across all clips.
         self._tracker = YoloTracker(
@@ -119,35 +114,35 @@ class SiteAgent:
         *,
         camera_config: str | Path,
         detector_config: str | Path,
-        zones_config: str | Path,
-        schedule_config: str | Path,
+        profile_config: str | Path,
         procedure_config: str | Path,
         evidence_config: EvidenceConfig,
         db_path: str | Path,
         wall_tz: str = "UTC",
-    ) -> "SiteAgent":
+    ) -> SiteAgent:
         """Load all configuration from JSON files and return a ready agent."""
         from warehouse_vpc.common.config import (
             load_detector_config,
             load_ingestion_config,
         )
-        from warehouse_vpc.vpd import load_procedure_config, load_schedule
+        from warehouse_vpc.vpd import load_procedure_config
         from warehouse_vpc.zones import load_location_profile
 
         cam = load_ingestion_config(camera_config)
         det = load_detector_config(detector_config)
-        profile = load_location_profile(zones_config)
+        profile = load_location_profile(profile_config)
         procedure = load_procedure_config(procedure_config)
-        schedule = load_schedule(schedule_config)
-        zone = profile.zone(procedure.zone_ref.zone_id)
+
+        # Resolve both references before loading the model so configuration
+        # errors stop startup immediately and cheaply.
+        profile.zone(procedure.zone_ref.zone_id)
+        profile.schedule(procedure.schedule_ref.schedule_id)
 
         return cls(
             cam_config=cam,
             det_config=det,
             profile=profile,
             procedure=procedure,
-            schedule=schedule,
-            zone=zone,
             evidence_config=evidence_config,
             db_path=db_path,
             wall_tz=wall_tz,
@@ -179,7 +174,7 @@ class SiteAgent:
 
         source_path = Path(source_path)
         if wall_start is None:
-            wall_start = datetime.datetime.now(datetime.timezone.utc)
+            wall_start = datetime.datetime.now(datetime.UTC)
 
         fps = self._cam_config.target_fps or 5.0
 
@@ -195,18 +190,15 @@ class SiteAgent:
 
         evaluator = ProcedureEvaluator(
             self._procedure,
-            self._zone,
-            self._schedule,
+            self._profile,
             known_labels=self._tracker.class_names,
         )
 
         capture = EvidenceCapture(
             config=self._evidence_config,
             evaluator=evaluator,
-            zone=self._zone,
             ring_buffer=ring_buffer,
             fps=fps,
-            camera_id=self._camera_id,
         )
         self._active_capture = capture
 

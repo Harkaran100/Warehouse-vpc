@@ -42,6 +42,9 @@ class EvidenceRecord:
     # --- identity (from CandidateEvent) ---
     procedure_id: str
     procedure_version: int
+    location_profile_id: str
+    location_profile_version: int
+    location_profile_hash: str
     template_id: str
     mode: ProcedureMode
     outcome: EventOutcome
@@ -64,9 +67,10 @@ class EvidenceRecord:
     # --- evidence paths (relative to workspace root) ---
     clip_path: str                 # relative path to clip.mp4
     overlay_path: str              # relative path to overlay.jpg
+    location_profile_snapshot_path: str  # exact evaluated profile JSON
 
     # --- schema (default last — dataclass ordering rule) ---
-    schema_version: int = field(default=1)
+    schema_version: int = field(default=2)
 
     def __post_init__(self) -> None:
         expected = self.exit_timestamp_s - self.entry_timestamp_s

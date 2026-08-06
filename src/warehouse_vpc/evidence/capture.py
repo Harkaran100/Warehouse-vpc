@@ -40,7 +40,6 @@ from warehouse_vpc.evidence.model import EvidenceConfig, EvidenceRecord
 from warehouse_vpc.evidence.renderer import render_frame
 from warehouse_vpc.evidence.ring_buffer import FrameRingBuffer
 from warehouse_vpc.vpd.evaluator import ProcedureEvaluator
-from warehouse_vpc.zones.model import Zone
 
 
 @dataclass
@@ -71,7 +70,7 @@ class EvidenceCapture:
     VIOLATED signals the evaluator fires (cooldown re-fires are collapsed).
 
     Usage:
-        capture = EvidenceCapture(config, evaluator, zone, ring_buffer, fps=5.0)
+        capture = EvidenceCapture(config, evaluator, ring_buffer, fps=5.0)
         for frame, detections, wall_time in stream:
             records = capture.process_frame(frame, detections, wall_time)
             for r in records:
@@ -83,28 +82,27 @@ class EvidenceCapture:
         self,
         config: EvidenceConfig,
         evaluator: ProcedureEvaluator,
-        zone: Zone,
         ring_buffer: FrameRingBuffer,
         fps: float,
-        camera_id: str = "unknown",
     ) -> None:
         """Initialise EvidenceCapture.
 
         Args:
             config:       Loaded EvidenceConfig (pre/post roll, output dir).
             evaluator:    Fully-constructed ProcedureEvaluator for this stream.
-            zone:         Zone object whose polygon is drawn on every clip frame.
             ring_buffer:  Pre-created FrameRingBuffer.  Caller controls sizing.
             fps:          Source frame rate written into the MP4 container.
-            camera_id:    Camera identifier from the LocationProfile.  Stored
-                          on every EvidenceRecord for reference-library keying.
+
+        The zone and profile identity are taken from ``evaluator``. This keeps
+        the evidence trace inseparable from the exact configuration evaluated.
         """
         self._config = config
         self._evaluator = evaluator
-        self._zone = zone
+        self._profile = evaluator.location_profile
+        self._zone = evaluator.zone
         self._ring_buffer = ring_buffer
         self._fps = fps
-        self._camera_id = camera_id
+        self._camera_id = self._profile.camera_id
         self._open_events: dict[int, _OpenEvent] = {}
 
     # ------------------------------------------------------------------
@@ -247,7 +245,14 @@ class EvidenceCapture:
 
         clip_path = event_dir / "clip.mp4"
         overlay_path = event_dir / "overlay.jpg"
+        profile_snapshot_path = event_dir / "location_profile.json"
         record_path = event_dir / "record.json"
+
+        # Preserve the exact immutable profile used to evaluate this event.
+        profile_snapshot_path.write_text(
+            self._profile.snapshot_json(),
+            encoding="utf-8",
+        )
 
         # Write annotated MP4 clip.
         write_clip(
@@ -272,9 +277,13 @@ class EvidenceCapture:
 
         # Build EvidenceRecord.
         dwell_s = round(exit_ts - ev.entry_timestamp_s, 6)
-        created_at = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        created_at = datetime.datetime.now(datetime.UTC).isoformat()
         event_id = (
             f"{ev.candidate_event.procedure_id}"
+            f"_pv{ev.candidate_event.procedure_version}"
+            f"_{ev.candidate_event.location_profile_id}"
+            f"_lv{ev.candidate_event.location_profile_version}"
+            f"_{ev.candidate_event.location_profile_hash[:12]}"
             f"_{ev.candidate_event.track_id}"
             f"_{ev.entry_timestamp_s:.3f}"
         )
@@ -283,6 +292,9 @@ class EvidenceCapture:
             camera_id=self._camera_id,
             procedure_id=ev.candidate_event.procedure_id,
             procedure_version=ev.candidate_event.procedure_version,
+            location_profile_id=ev.candidate_event.location_profile_id,
+            location_profile_version=ev.candidate_event.location_profile_version,
+            location_profile_hash=ev.candidate_event.location_profile_hash,
             template_id=ev.candidate_event.template_id,
             mode=ev.candidate_event.mode,
             outcome=ev.candidate_event.outcome,
@@ -299,6 +311,7 @@ class EvidenceCapture:
             created_at=created_at,
             clip_path=str(clip_path),
             overlay_path=str(overlay_path),
+            location_profile_snapshot_path=str(profile_snapshot_path),
         )
 
         # Serialise record to JSON. Convert Enum fields to their string values.

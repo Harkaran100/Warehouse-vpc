@@ -37,7 +37,7 @@ from warehouse_vpc.vpd.model import (
     ZoneRef,
 )
 from warehouse_vpc.vpd.schedule import Schedule, ScheduleDay, TimeWindow
-from warehouse_vpc.zones.model import OccupancyRule, Zone
+from warehouse_vpc.zones.model import LocationProfile, OccupancyRule, Zone
 
 
 # ---------------------------------------------------------------------------
@@ -61,6 +61,15 @@ ALWAYS_SCHEDULE = Schedule(
         weekdays=list(range(7)),
         windows=[TimeWindow(start=datetime.time(0, 0), end=datetime.time(23, 59))],
     )],
+)
+
+TEST_PROFILE = LocationProfile(
+    location_profile_id="test-location-profile",
+    camera_id="test-camera",
+    frame_width=1280,
+    frame_height=720,
+    zones=[TEST_ZONE],
+    schedules=[ALWAYS_SCHEDULE],
 )
 
 FPS = 5.0
@@ -137,11 +146,10 @@ def _capture(tmpdir: str, min_duration_s: float = 3.0, cooldown_s: float = 30.0,
         output_dir=tmpdir,
     )
     ring_buf = FrameRingBuffer(max_frames=200)
-    evaluator = ProcedureEvaluator(config=cfg, zone=TEST_ZONE, schedule=ALWAYS_SCHEDULE)
+    evaluator = ProcedureEvaluator(config=cfg, profile=TEST_PROFILE)
     capture = EvidenceCapture(
         config=ev_config,
         evaluator=evaluator,
-        zone=TEST_ZONE,
         ring_buffer=ring_buf,
         fps=FPS,
     )
@@ -157,6 +165,9 @@ _RECORD_BASE = dict(
     camera_id="sample",
     procedure_id="w_saf_004",
     procedure_version=1,
+    location_profile_id="test-location-profile",
+    location_profile_version=1,
+    location_profile_hash=TEST_PROFILE.content_hash,
     template_id="W-SAF-004",
     mode=ProcedureMode.SHADOW,
     outcome=EventOutcome.VIOLATED,
@@ -173,6 +184,7 @@ _RECORD_BASE = dict(
     created_at="2026-08-04T09:00:25+00:00",
     clip_path="data/events/clip.mp4",
     overlay_path="data/events/overlay.jpg",
+    location_profile_snapshot_path="data/events/location_profile.json",
 )
 
 
@@ -180,7 +192,7 @@ def test_evidence_record_valid():
     r = EvidenceRecord(**_RECORD_BASE)
     assert r.track_id == 42
     assert r.dwell_s == 12.5
-    assert r.schema_version == 1   # default
+    assert r.schema_version == 2   # default
 
 
 def test_evidence_record_dwell_inconsistency_raises():
@@ -280,7 +292,10 @@ def test_normal_violation_produces_record():
         assert r.violation_timestamp_s == pytest.approx(3.0)
         assert r.exit_timestamp_s == pytest.approx(5.0)
         assert abs(r.dwell_s - (r.exit_timestamp_s - r.entry_timestamp_s)) < 0.001
-        assert r.schema_version == 1
+        assert r.schema_version == 2
+        assert r.location_profile_id == TEST_PROFILE.location_profile_id
+        assert r.location_profile_version == TEST_PROFILE.version
+        assert r.location_profile_hash == TEST_PROFILE.content_hash
         assert r.mode == ProcedureMode.SHADOW
         assert r.outcome == EventOutcome.VIOLATED
 
@@ -295,7 +310,11 @@ def test_normal_violation_produces_record():
         assert data["track_id"] == 42
         assert data["mode"] == "SHADOW"
         assert data["outcome"] == "VIOLATED"
-        assert data["schema_version"] == 1
+        assert data["schema_version"] == 2
+        snapshot = Path(r.location_profile_snapshot_path)
+        assert snapshot.exists()
+        restored = LocationProfile.model_validate_json(snapshot.read_text())
+        assert restored.content_hash == r.location_profile_hash
 
 
 def test_flush_closes_open_event():
@@ -400,10 +419,10 @@ def test_empty_ring_buffer_produces_no_record():
         ev_config = EvidenceConfig(pre_roll_s=1.0, post_roll_s=1.0, output_dir=tmpdir)
         # Tiny ring buffer that holds zero frames — simulates buffer empty at finalise
         ring_buf = FrameRingBuffer(max_frames=1)
-        evaluator = ProcedureEvaluator(config=cfg, zone=TEST_ZONE, schedule=ALWAYS_SCHEDULE)
+        evaluator = ProcedureEvaluator(config=cfg, profile=TEST_PROFILE)
         capture = EvidenceCapture(
             config=ev_config, evaluator=evaluator,
-            zone=TEST_ZONE, ring_buffer=ring_buf, fps=FPS,
+            ring_buffer=ring_buf, fps=FPS,
         )
         records = []
         for i in range(35):

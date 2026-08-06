@@ -1,0 +1,31 @@
+{
+  "location_profile_id": "sample-camera-profile",
+  "camera_id": "sample",
+  "version": 1,
+  "frame_width": 1280,
+  "frame_height": 720,
+  "zones": [
+    {
+      "zone_id": "aisle_1",
+      "name": "Forklift travel aisle",
+      "purpose": "aisle",
+      "occupancy_rule": "BOTTOM_CENTER",
+      "polygon": [[200, 100], [700, 100], [700, 450], [200, 450]]
+    }
+  ],
+  "schedules": [
+    {
+      "schedule_id": "forklift_hours",
+      "version": 1,
+      "timezone": "America/Toronto",
+      "days": [
+        {
+          "weekdays": [0, 1, 2, 3, 4],
+          "windows": [
+            {"start": "06:00:00", "end": "22:00:00"}
+          ]
+        }
+      ]
+    }
+  ]
+}

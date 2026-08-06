@@ -34,7 +34,8 @@ This is the last functional layer of v1. When it passes, the v1 definition of do
 ## 3. Prerequisites
 
 - Layers 1–8 complete and verified.
-- `config/cameras/sample.json`, `config/cameras/sample_zones.json`, `config/cameras/sample_schedule.json`, `config/templates/w_saf_004.json`, `config/detector.json` all in place.
+- `config/cameras/sample.json`, `config/cameras/sample_profile.json`,
+  `config/templates/w_saf_004.json`, and `config/detector.json` all in place.
 - At least one `.mp4` clip in `data/clips/` for the end-to-end verification.
 
 ---
@@ -98,11 +99,11 @@ from warehouse_vpc.evidence import EvidenceCapture, EvidenceConfig, FrameRingBuf
 from warehouse_vpc.evidence.model import EvidenceRecord
 from warehouse_vpc.inference import YoloTracker
 from warehouse_vpc.review.store import ReviewStore
-from warehouse_vpc.vpd import load_procedure_config, load_schedule
+from warehouse_vpc.vpd import load_procedure_config
 from warehouse_vpc.vpd.evaluator import ProcedureEvaluator
 from warehouse_vpc.vpd.model import ProcedureConfig
 from warehouse_vpc.zones import load_location_profile
-from warehouse_vpc.zones.model import LocationProfile, Zone
+from warehouse_vpc.zones.model import LocationProfile
 
 
 @dataclass(frozen=True)
@@ -129,13 +130,12 @@ class SiteAgent:
         agent = SiteAgent.from_config(
             camera_config="config/cameras/sample.json",
             detector_config="config/detector.json",
-            zones_config="config/cameras/sample_zones.json",
-            schedule_config="config/cameras/sample_schedule.json",
+            profile_config="config/cameras/sample_profile.json",
             procedure_config="config/templates/w_saf_004.json",
             evidence_config=EvidenceConfig(),
             db_path="data/warehouse.db",
         )
-        result = agent.run("data/clips/sample1.mp4")
+        result = agent.run("data/clips/sample.mp4")
         agent.close()
     """
 
@@ -146,8 +146,6 @@ class SiteAgent:
         det_config: DetectorConfig,
         profile: LocationProfile,
         procedure: ProcedureConfig,
-        schedule: object,
-        zone: Zone,
         evidence_config: EvidenceConfig,
         db_path: str | Path,
         wall_tz: str = "UTC",
@@ -156,11 +154,10 @@ class SiteAgent:
         self._det_config = det_config
         self._profile = profile
         self._procedure = procedure
-        self._schedule = schedule
-        self._zone = zone
         self._evidence_config = evidence_config
         self._wall_tz = zoneinfo.ZoneInfo(wall_tz)
         self._store = ReviewStore(db_path)
+        self._store.register_location_profile(profile)
 
         # Tracker loaded once — model weight load is expensive.
         self._tracker = YoloTracker(
@@ -188,8 +185,7 @@ class SiteAgent:
         *,
         camera_config: str | Path,
         detector_config: str | Path,
-        zones_config: str | Path,
-        schedule_config: str | Path,
+        profile_config: str | Path,
         procedure_config: str | Path,
         evidence_config: EvidenceConfig,
         db_path: str | Path,
@@ -199,18 +195,16 @@ class SiteAgent:
 
         cam = load_ingestion_config(camera_config)
         det = load_detector_config(detector_config)
-        profile = load_location_profile(zones_config)
+        profile = load_location_profile(profile_config)
         procedure = load_procedure_config(procedure_config)
-        schedule = load_schedule(schedule_config)
-        zone = profile.zone(procedure.zone_ref.zone_id)
+        profile.zone(procedure.zone_ref.zone_id)
+        profile.schedule(procedure.schedule_ref.schedule_id)
 
         return cls(
             cam_config=cam,
             det_config=det,
             profile=profile,
             procedure=procedure,
-            schedule=schedule,
-            zone=zone,
             evidence_config=evidence_config,
             db_path=db_path,
             wall_tz=wall_tz,
@@ -257,17 +251,14 @@ class SiteAgent:
         ring_buffer = FrameRingBuffer(max_frames=math.ceil(buffer_seconds * fps))
         evaluator = ProcedureEvaluator(
             self._procedure,
-            self._zone,
-            self._schedule,
+            self._profile,
             known_labels=self._tracker.class_names,
         )
         capture = EvidenceCapture(
             config=self._evidence_config,
             evaluator=evaluator,
-            zone=self._zone,
             ring_buffer=ring_buffer,
             fps=fps,
-            camera_id=self._profile.camera_id,
         )
         self._active_capture = capture
 
@@ -367,13 +358,13 @@ events to warehouse.db.
 
 Usage:
     # Process a single clip
-    uv run python scripts/agent.py --clips data/clips/sample1.mp4
+    .venv/bin/python scripts/agent.py --clips data/clips/sample.mp4
 
     # Process all clips in a directory
-    uv run python scripts/agent.py --clips data/clips/
+    .venv/bin/python scripts/agent.py --clips data/clips/
 
     # Specify a different DB path
-    uv run python scripts/agent.py --clips data/clips/ --db data/warehouse.db
+    .venv/bin/python scripts/agent.py --clips data/clips/ --db data/warehouse.db
 """
 from __future__ import annotations
 
@@ -388,8 +379,7 @@ from warehouse_vpc.evidence.model import EvidenceConfig
 
 CAMERA_CONFIG    = "config/cameras/sample.json"
 DETECTOR_CONFIG  = "config/detector.json"
-ZONES_CONFIG     = "config/cameras/sample_zones.json"
-SCHEDULE_CONFIG  = "config/cameras/sample_schedule.json"
+PROFILE_CONFIG   = "config/cameras/sample_profile.json"
 PROCEDURE_CONFIG = "config/templates/w_saf_004.json"
 DEFAULT_DB       = "data/warehouse.db"
 
@@ -440,8 +430,7 @@ def main() -> int:
     agent = SiteAgent.from_config(
         camera_config=CAMERA_CONFIG,
         detector_config=DETECTOR_CONFIG,
-        zones_config=ZONES_CONFIG,
-        schedule_config=SCHEDULE_CONFIG,
+        profile_config=PROFILE_CONFIG,
         procedure_config=PROCEDURE_CONFIG,
         evidence_config=EVIDENCE_CONFIG,
         db_path=args.db,
@@ -472,8 +461,8 @@ def main() -> int:
     print(f"  Total frames    : {total_frames}")
     print(f"  Events captured : {total_events}")
     if total_events > 0:
-        print(f"  → Run: uv run python scripts/review.py --db {args.db} --reviewer <name>")
-        print(f"  → Run: uv run python scripts/report.py  --db {args.db}")
+        print(f"  → Run: .venv/bin/python scripts/review.py --db {args.db} --reviewer <name>")
+        print(f"  → Run: .venv/bin/python scripts/report.py --db {args.db}")
     print()
 
     return 1 if failed else 0
@@ -483,7 +472,7 @@ if __name__ == "__main__":
     sys.exit(main())
 ```
 
-**Acceptance:** `uv run python scripts/agent.py --clips data/clips/sample1.mp4 --db data/warehouse.db` processes the clip, prints the per-clip row, and exits 0.
+**Acceptance:** `.venv/bin/python scripts/agent.py --clips data/clips/sample.mp4 --db data/warehouse.db` processes the clip, prints the per-clip row, and exits 0.
 
 ---
 
@@ -498,8 +487,9 @@ if __name__ == "__main__":
   - `SiteAgent.run()` on a valid clip returns a `ClipResult` with succeeded=True and events_captured >= 0
   - `SiteAgent.run()` on a non-existent path returns a `ClipResult` with succeeded=False and a non-empty error
   - Events from a successful run appear in the DB (save_event called)
-  - Re-running the same clip is idempotent (INSERT OR IGNORE — event count doesn't change)
-- Tests that need a real clip use `data/clips/sample1.mp4` and are marked `@pytest.mark.integration` so they can be skipped in CI environments without the model weights.
+  - Exact duplicate events are idempotent and event-ID conflicts are rejected
+  - Stored events carry the registered profile ID/version/hash and schema version 2
+- Tests that need a real clip use `data/clips/sample.mp4` and are marked `@pytest.mark.integration`.
 - Pure unit tests (ClipResult model, error path) require no external files.
 
 **Acceptance:** `uv run pytest tests/test_agent.py -v` exits 0 with all tests passing.
@@ -511,20 +501,20 @@ if __name__ == "__main__":
 **Goal:** Confirm the full v1 pipeline runs unattended over multiple clips and the entire chain — agent → review → report — produces correct output.
 
 **Actions:**
-1. Place at least one `.mp4` clip in `data/clips/` (already done — `sample1.mp4`).
+1. Place at least one `.mp4` clip in `data/clips/` (already done — `sample.mp4`).
 2. Run the agent over the clips directory:
    ```bash
-   uv run python scripts/agent.py --clips data/clips/ --db data/warehouse.db
+   .venv/bin/python scripts/agent.py --clips data/clips/ --db data/warehouse.db
    ```
    Expected: per-clip rows printed, aggregate summary shown, exit 0.
 3. Review the events:
    ```bash
-   uv run python scripts/review.py --db data/warehouse.db --reviewer dev
+   .venv/bin/python scripts/review.py --db data/warehouse.db --reviewer dev
    ```
    Label at least one event.
 4. Run the report:
    ```bash
-   uv run python scripts/report.py --db data/warehouse.db
+   .venv/bin/python scripts/report.py --db data/warehouse.db
    ```
    Expected: non-zero event count, non-None precision, no ESTIMATED section.
 5. Confirm the three-command workflow completes without errors.
@@ -544,8 +534,8 @@ A `SiteAgent` that processes a directory of clips unattended, saves all events t
 - [ ] `uv run python -c "from warehouse_vpc.agent.agent import SiteAgent, ClipResult; print('ok')"` — passes
 - [ ] `uv run pytest tests/test_agent.py -v` — all tests pass, exit 0
 - [ ] `uv run pytest tests/ -v` — full suite green (no regressions)
-- [ ] `uv run python scripts/agent.py --clips data/clips/sample1.mp4` — processes clip, exits 0
-- [ ] `uv run python scripts/agent.py --clips data/clips/` — processes all clips in directory
+- [ ] `.venv/bin/python scripts/agent.py --clips data/clips/sample.mp4` — processes clip, exits 0
+- [ ] `.venv/bin/python scripts/agent.py --clips data/clips/` — processes all clips in directory
 - [ ] A non-existent clip path produces `FAILED — ...` row, not an unhandled exception
 - [ ] Ctrl+C mid-clip: flush is called, no unhandled traceback
 - [ ] Re-running the agent on the same clips does not duplicate events in the DB

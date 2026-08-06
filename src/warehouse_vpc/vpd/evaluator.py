@@ -21,9 +21,9 @@ from dataclasses import dataclass
 
 from warehouse_vpc.common.types import TrackedDetection
 from warehouse_vpc.vpd.model import CandidateEvent, ProcedureConfig
-from warehouse_vpc.vpd.schedule import Schedule, is_schedule_active
+from warehouse_vpc.vpd.schedule import is_schedule_active
 from warehouse_vpc.zones.geometry import contains
-from warehouse_vpc.zones.model import Zone
+from warehouse_vpc.zones.model import LocationProfile, Schedule, Zone
 
 
 @dataclass
@@ -53,40 +53,42 @@ class ProcedureEvaluator:
     def __init__(
         self,
         config: ProcedureConfig,
-        zone: Zone,
-        schedule: Schedule,
+        profile: LocationProfile,
         known_labels: list[str] | None = None,
     ) -> None:
         """Initialise and validate cross-references between config, zone, schedule.
 
         Args:
             config:       Loaded ProcedureConfig (L5-01).
-            zone:         Resolved Zone from the LocationProfile (Layer 4).
-                          Must match config.zone_ref.zone_id.
-            schedule:     Resolved Schedule from the location profile (L5-02).
-                          Must match config.schedule_ref.schedule_id.
+            profile:      Complete immutable LocationProfile. The evaluator
+                          resolves both zone and schedule from this object so
+                          the event trace cannot diverge from evaluated input.
             known_labels: Optional list of class names the tracker can produce
                           (tracker.class_names).  When provided, validates that
                           config.entity.category is a known label so a typo
                           fails loudly at startup rather than silently at runtime.
 
         Raises:
-            ValueError: if zone_id, schedule_id, or entity category mismatches.
+            ValueError: if a referenced zone/schedule is missing, the timezone
+                        is invalid, or the entity category mismatches.
         """
-        # Issue 5 — cross-validate zone_id reference at startup.
-        if zone.zone_id != config.zone_ref.zone_id:
+        try:
+            zone = profile.zone(config.zone_ref.zone_id)
+        except KeyError as exc:
             raise ValueError(
-                f"VPD references zone '{config.zone_ref.zone_id}' but provided "
-                f"Zone has zone_id '{zone.zone_id}'. Check your config."
-            )
+                f"VPD references zone '{config.zone_ref.zone_id}' but location "
+                f"profile '{profile.location_profile_id}' v{profile.version} "
+                "does not contain it."
+            ) from exc
 
-        # Issue 5 — cross-validate schedule_id reference at startup.
-        if schedule.schedule_id != config.schedule_ref.schedule_id:
+        try:
+            schedule = profile.schedule(config.schedule_ref.schedule_id)
+        except KeyError as exc:
             raise ValueError(
                 f"VPD references schedule '{config.schedule_ref.schedule_id}' but "
-                f"provided Schedule has schedule_id '{schedule.schedule_id}'. "
-                "Check your config."
-            )
+                f"location profile '{profile.location_profile_id}' "
+                f"v{profile.version} does not contain it."
+            ) from exc
 
         # Issue A — enforce tracking_requirement so unsupported modes fail loudly.
         tr = config.entity.tracking_requirement
@@ -102,13 +104,12 @@ class ProcedureEvaluator:
         # semantics, which is conservative (won't fire on untracked dets).
 
         # Issue 4 — validate entity category against known tracker labels.
-        if known_labels is not None:
-            if config.entity.category not in known_labels:
-                raise ValueError(
-                    f"VPD entity category '{config.entity.category}' is not in the "
-                    f"tracker's known labels: {known_labels}. Check for a typo in "
-                    "the procedure config."
-                )
+        if known_labels is not None and config.entity.category not in known_labels:
+            raise ValueError(
+                f"VPD entity category '{config.entity.category}' is not in the "
+                f"tracker's known labels: {known_labels}. Check for a typo in "
+                "the procedure config."
+            )
 
         # Issue 3 — resolve timezone once at startup for efficient per-frame use.
         try:
@@ -120,6 +121,7 @@ class ProcedureEvaluator:
             )
 
         self._cfg = config
+        self._profile = profile
         self._zone = zone
         self._schedule = schedule
         self._tracks: dict[int, _TrackState] = {}
@@ -154,7 +156,7 @@ class ProcedureEvaluator:
         # Issue 3 — convert wall_time to facility local time for schedule check.
         if wall_time.tzinfo is None:
             # Treat naive datetime as UTC, then convert to local.
-            local_time = wall_time.replace(tzinfo=datetime.timezone.utc).astimezone(self._tz)
+            local_time = wall_time.replace(tzinfo=datetime.UTC).astimezone(self._tz)
         else:
             local_time = wall_time.astimezone(self._tz)
 
@@ -221,6 +223,9 @@ class ProcedureEvaluator:
                 events.append(CandidateEvent(
                     procedure_id=self._cfg.procedure_id,
                     procedure_version=self._cfg.version,
+                    location_profile_id=self._profile.location_profile_id,
+                    location_profile_version=self._profile.version,
+                    location_profile_hash=self._profile.content_hash,
                     template_id=self._cfg.template_id,
                     mode=self._cfg.mode,
                     outcome=self._cfg.violation.outcome,
@@ -236,6 +241,21 @@ class ProcedureEvaluator:
                 state.last_event_s = frame_timestamp_s
 
         return events
+
+    @property
+    def location_profile(self) -> LocationProfile:
+        """The immutable profile whose inputs this evaluator resolves."""
+        return self._profile
+
+    @property
+    def zone(self) -> Zone:
+        """Resolved zone used by this evaluator."""
+        return self._zone
+
+    @property
+    def schedule(self) -> Schedule:
+        """Resolved schedule used by this evaluator."""
+        return self._schedule
 
     def reset(self) -> None:
         """Clear all active track accumulators.

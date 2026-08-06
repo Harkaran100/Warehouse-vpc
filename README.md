@@ -39,12 +39,15 @@ docs/             # product and build documentation (see below)
 
 ```sh
 uv sync
-printf '/path/to/warehouse-vpc/src\n' > .venv/lib/python3.12/site-packages/warehouse_vpc_dev.pth
-chflags nohidden .venv/lib/python3.12/site-packages/warehouse_vpc_dev.pth
+chflags nohidden .venv .venv/lib .venv/lib/python3.12 \
+  .venv/lib/python3.12/site-packages \
+  .venv/lib/python3.12/site-packages/_editable_impl_warehouse_vpc.pth
 source .venv/bin/activate
 ```
 
-Replace `/path/to/warehouse-vpc` with the absolute path to this repo. The `chflags` step is required on macOS: uv marks `.venv` as a hidden directory, and Python 3.12 silently skips `.pth` files with the macOS hidden flag set. You must redo these two steps any time `.venv` is deleted and recreated.
+The `chflags` step is required on macOS because Python 3.12 skips an editable
+install whose `.pth` path carries the hidden flag. Repeat it after `uv sync` if
+imports unexpectedly fail, and after recreating `.venv`.
 
 Verify the environment is working:
 

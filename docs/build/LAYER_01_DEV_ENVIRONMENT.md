@@ -141,8 +141,9 @@ Stand up a reproducible local development environment and the repository skeleto
   ```sh
   uv venv --python 3.12
   uv sync
-  printf '/absolute/path/to/warehouse-vpc/src\n' > .venv/lib/python3.12/site-packages/warehouse_vpc_dev.pth
-  chflags nohidden .venv/lib/python3.12/site-packages/warehouse_vpc_dev.pth
+  chflags nohidden .venv .venv/lib .venv/lib/python3.12 \
+    .venv/lib/python3.12/site-packages \
+    .venv/lib/python3.12/site-packages/_editable_impl_warehouse_vpc.pth
   source .venv/bin/activate
   ```
   Replace `/absolute/path/to/warehouse-vpc` with the real path (`pwd` will print it).
@@ -167,7 +168,10 @@ Stand up a reproducible local development environment and the repository skeleto
   from ultralytics import YOLO
 
   def main() -> int:
-      device = "mps" if torch.backends.mps.is_available() else "cpu"
+      if not torch.backends.mps.is_available():
+          print("ERROR: MPS is unavailable; Layer 1 GPU verification failed.")
+          return 1
+      device = "mps"
       print(f"Torch {torch.__version__} | device: {device}")
 
       # Downloads yolo11s.pt on first run; store weights under data/models.
@@ -188,8 +192,6 @@ Stand up a reproducible local development environment and the repository skeleto
               break
 
       print(f"Processed {frames} frames | person detections: {people}")
-      if device != "mps":
-          print("WARNING: MPS not available — running on CPU.")
       return 0
 
   if __name__ == "__main__":
@@ -197,7 +199,7 @@ Stand up a reproducible local development environment and the repository skeleto
   ```
 - Run it:
   ```sh
-  uv run python scripts/smoke_test.py
+  .venv/bin/python scripts/smoke_test.py
   ```
 - Move the downloaded `yolo11s.pt` into `data/models/` (kept out of git by `.gitignore`).
 

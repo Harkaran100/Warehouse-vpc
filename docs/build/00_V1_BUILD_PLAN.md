@@ -74,7 +74,9 @@ The v1 prototype is complete when:
 1. A recorded clip runs through the full pipeline unattended.
 2. YOLO11s detections are produced on Apple Silicon via the MPS backend.
 3. A person entering the configured aisle zone during the active schedule produces a **shadow** candidate event.
-4. The event includes the triggering clip, a zone+box overlay frame, the rule text, and start/end timestamps.
+4. The event includes the triggering clip, a zone+box overlay frame, the rule text,
+   start/end timestamps, and the exact immutable location-profile ID, version,
+   hash, and JSON snapshot used to evaluate it.
 5. A reviewer can label the event and the label is stored.
 6. A summary reports event count and precision over the reviewed set.
 7. No code path can emit a live alert.
@@ -97,7 +99,7 @@ warehouse-vpc/
 │       ├── reporting/          # Layer 8 — event log + metrics
 │       └── agent/              # Layer 9 — site agent skeleton
 ├── config/
-│   ├── cameras/                # per-camera zone + schedule JSON
+│   ├── cameras/                # versioned per-camera location-profile JSON
 │   └── templates/              # VPD template definitions
 ├── data/                       # gitignored (see .gitignore)
 │   ├── clips/                  # input test video

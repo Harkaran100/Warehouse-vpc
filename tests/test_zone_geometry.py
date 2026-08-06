@@ -101,6 +101,7 @@ def test_min_overlap_below_zero_raises():
 
 def test_location_profile_zone_lookup():
     profile = LocationProfile(
+        location_profile_id="cam-profile",
         camera_id="cam", frame_width=1280, frame_height=720,
         zones=[Zone(zone_id="aisle_1", name="Aisle", purpose="aisle",
                     polygon=SQUARE)],
@@ -111,19 +112,63 @@ def test_location_profile_zone_lookup():
 
 def test_location_profile_zone_missing_raises():
     profile = LocationProfile(
+        location_profile_id="cam-profile",
         camera_id="cam", frame_width=1280, frame_height=720, zones=[],
     )
     with pytest.raises(KeyError):
         profile.zone("nonexistent")
 
 
-# ── issue 22: round-trip load of sample_zones.json ───────────────────────────
+# ── issue 22: round-trip load of sample_profile.json ─────────────────────────
 
-def test_load_sample_zones_round_trip():
-    profile = load_location_profile(ROOT / "config/cameras/sample_zones.json")
+def test_load_sample_profile_round_trip():
+    profile = load_location_profile(ROOT / "config/cameras/sample_profile.json")
+    assert profile.location_profile_id == "sample-camera-profile"
     assert profile.camera_id == "sample"
     assert profile.frame_width == 1280
     assert profile.frame_height == 720
     assert len(profile.zones) >= 1
     assert profile.zones[0].zone_id == "aisle_1"
+    assert profile.schedule("forklift_hours").timezone == "America/Toronto"
 
+
+def test_location_profile_hash_round_trip():
+    profile = load_location_profile(ROOT / "config/cameras/sample_profile.json")
+    restored = LocationProfile.model_validate_json(profile.snapshot_json())
+    assert restored.content_hash == profile.content_hash
+    assert len(profile.content_hash) == 64
+
+
+def test_location_profile_hash_changes_with_geometry():
+    profile = load_location_profile(ROOT / "config/cameras/sample_profile.json")
+    changed_zone = profile.zones[0].model_copy(
+        update={"polygon": ((201.0, 100.0), *profile.zones[0].polygon[1:])}
+    )
+    changed = profile.model_copy(update={"zones": (changed_zone,)})
+    assert changed.content_hash != profile.content_hash
+
+
+def test_location_profile_is_deeply_immutable():
+    profile = load_location_profile(ROOT / "config/cameras/sample_profile.json")
+    with pytest.raises(ValidationError):
+        profile.version = 2
+    with pytest.raises(ValidationError):
+        profile.zones[0].name = "Changed"
+    with pytest.raises(TypeError):
+        profile.zones[0].polygon[0] = (0.0, 0.0)
+
+
+def test_location_profile_rejects_unknown_fields():
+    profile = load_location_profile(ROOT / "config/cameras/sample_profile.json")
+    data = profile.model_dump(mode="json")
+    data["versoin"] = 2
+    with pytest.raises(ValidationError, match="versoin"):
+        LocationProfile.model_validate(data)
+
+
+def test_location_profile_rejects_duplicate_schedule_ids():
+    profile = load_location_profile(ROOT / "config/cameras/sample_profile.json")
+    data = profile.model_dump(mode="json")
+    data["schedules"].append(data["schedules"][0])
+    with pytest.raises(ValidationError, match="Duplicate schedule_id"):
+        LocationProfile.model_validate(data)

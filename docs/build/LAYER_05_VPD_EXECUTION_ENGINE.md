@@ -43,7 +43,8 @@ The customer-facing workflow that compiles a template selection or natural-langu
 - A hardcoded W-SAF-004 VPD config file at `config/templates/w_saf_004.json`.
 - A `TrackedDetection` type extending `Detection` with a YOLO-assigned persistent track ID.
 - A `YoloTracker` replacing `YoloDetector` for this and all subsequent layers — same `Detector` interface, `.track()` instead of `.predict()`, emitting `TrackedDetection` objects.
-- A `CandidateEvent` type: the output of the engine — procedure ID, version, outcome, track ID, zone ID, timestamps, triggering rule text, mode.
+- A `CandidateEvent` type carrying procedure and location-profile ID/version/hash,
+  outcome, track ID, zone ID, timestamps, triggering rule text, and mode.
 - A `ProcedureEvaluator`: the stateful engine that receives one frame's tracked detections + zone memberships + current time, maintains per-track accumulators, and emits `CandidateEvent` objects when the violation condition is satisfied.
 - Unit tests for the evaluator using synthetic detection sequences — no video required.
 - A CLI script (`scripts/vpd_test.py`) running the full pipeline: ingestion → tracking → zone membership → evaluator → printed candidate events.
@@ -52,7 +53,7 @@ The customer-facing workflow that compiles a template selection or natural-langu
 
 - Layer 3 complete (`Detection`, `BoundingBox`, `Detector` interface, `YoloDetector`).
 - Layer 4 complete (`Zone`, `LocationProfile`, `contains()`, `load_location_profile()`).
-- `config/cameras/sample_zones.json` fitted to the clip with a valid aisle polygon.
+- `config/cameras/sample_profile.json` fitted to the clip with a valid aisle polygon and schedule.
 - `ultralytics` installed (done in Layer 1) — `.track()` is built-in, no extra dependencies.
 
 ## 5. Design notes (read before building)
@@ -341,7 +342,7 @@ YOLO is a probabilistic model. On a 5 fps stream, a single missed detection mean
     }
   }
   ```
-- Create `config/cameras/sample_schedule.json`:
+- Store this schedule inside `config/cameras/sample_profile.json` under `schedules`:
   ```json
   {
     "schedule_id": "forklift_hours",
@@ -397,7 +398,8 @@ YOLO is a probabilistic model. On a 5 fps stream, a single missed detection mean
 uv run python -c "
 from warehouse_vpc.vpd import load_procedure_config, load_schedule
 p = load_procedure_config('config/templates/w_saf_004.json')
-s = load_schedule('config/cameras/sample_schedule.json')
+profile = load_location_profile('config/cameras/sample_profile.json')
+s = profile.schedule('forklift_hours')
 print(p.procedure_id, p.template_id, s.schedule_id)
 "
 ```
@@ -522,7 +524,9 @@ prints `proc-w-saf-004-sample W-SAF-004 forklift_hours`.
 
 ### L5-05 — Define CandidateEvent and implement the ProcedureEvaluator
 
-**Goal:** Build the stateful engine. Given per-frame `TrackedDetection` objects, zone membership results, current timestamp, loaded `ProcedureConfig`, and resolved `Schedule`, maintain per-track accumulators and emit `CandidateEvent` objects when the violation condition is satisfied.
+**Goal:** Build the stateful engine from tracked detections, current time,
+`ProcedureConfig`, and one complete immutable `LocationProfile`. The evaluator
+resolves its zone and schedule internally and emits events carrying that profile trace.
 
 **Actions:**
 - Add `CandidateEvent` to `src/warehouse_vpc/vpd/model.py` (append below `ProcedureConfig`):
@@ -539,6 +543,9 @@ prints `proc-w-saf-004-sample W-SAF-004 forklift_hours`.
       """
       procedure_id: str
       procedure_version: int
+      location_profile_id: str
+      location_profile_version: int
+      location_profile_hash: str
       template_id: str
       mode: ProcedureMode
       outcome: EventOutcome
@@ -923,14 +930,14 @@ prints `proc-w-saf-004-sample W-SAF-004 forklift_hours`.
   from warehouse_vpc.common.config import load_detector_config, load_ingestion_config
   from warehouse_vpc.ingestion import FileFrameSource
   from warehouse_vpc.inference import YoloTracker
-  from warehouse_vpc.vpd import load_procedure_config, load_schedule
+from warehouse_vpc.vpd import load_procedure_config
+from warehouse_vpc.zones import load_location_profile
   from warehouse_vpc.vpd.evaluator import ProcedureEvaluator
   from warehouse_vpc.zones import contains, load_location_profile
 
   CAMERA_CONFIG = "config/cameras/sample.json"
   DETECTOR_CONFIG = "config/detector.json"
-  ZONES_CONFIG = "config/cameras/sample_zones.json"
-  SCHEDULE_CONFIG = "config/cameras/sample_schedule.json"
+  PROFILE_CONFIG = "config/cameras/sample_profile.json"
   PROCEDURE_CONFIG = "config/templates/w_saf_004.json"
 
   # Treat the clip as recorded on a weekday morning so the schedule is active.
@@ -940,10 +947,8 @@ prints `proc-w-saf-004-sample W-SAF-004 forklift_hours`.
   def main() -> int:
       cam = load_ingestion_config(CAMERA_CONFIG)
       det_cfg = load_detector_config(DETECTOR_CONFIG)
-      profile = load_location_profile(ZONES_CONFIG)
+      profile = load_location_profile(PROFILE_CONFIG)
       procedure = load_procedure_config(PROCEDURE_CONFIG)
-      schedule = load_schedule(SCHEDULE_CONFIG)
-
       zone = profile.zone(procedure.zone_ref.zone_id)
 
       tracker = YoloTracker(
@@ -954,7 +959,7 @@ prints `proc-w-saf-004-sample W-SAF-004 forklift_hours`.
       )
       tracker.load()
 
-      evaluator = ProcedureEvaluator(procedure, zone, schedule)
+      evaluator = ProcedureEvaluator(procedure, profile)
 
       source = FileFrameSource(cam.location, target_fps=cam.target_fps)
       total_frames = 0
@@ -1014,7 +1019,7 @@ prints `proc-w-saf-004-sample W-SAF-004 forklift_hours`.
 - [ ] `ProcedureConfig`, `ProcedureMode`, `EventOutcome`, `CandidateEvent` import.
 - [ ] `Schedule`, `TimeWindow`, `is_schedule_active` import.
 - [ ] `load_procedure_config('config/templates/w_saf_004.json')` validates and returns `procedure_id = "proc-w-saf-004-sample"`.
-- [ ] `load_schedule('config/cameras/sample_schedule.json')` validates and returns `schedule_id = "forklift_hours"`.
+- [ ] `load_location_profile('config/cameras/sample_profile.json').schedule('forklift_hours')` resolves.
 - [ ] `TrackedDetection` imports from `warehouse_vpc.common.types`.
 - [ ] `YoloTracker` imports from `warehouse_vpc.inference` and implements the `Detector` interface.
 - [ ] `YoloTracker.detect()` returns `TrackedDetection` objects with non-`(-1)` track IDs on most frames.
@@ -1022,7 +1027,7 @@ prints `proc-w-saf-004-sample W-SAF-004 forklift_hours`.
 - [ ] All zone geometry tests still pass (`pytest tests/test_zone_geometry.py -v`).
 - [ ] `vpd_test.py` runs end-to-end without error.
 - [ ] Shadow mode is respected: no operational action is taken, events are labelled `mode=SHADOW`.
-- [ ] Candidate events carry: procedure_id, version, template_id, track_id, zone_id, entry timestamp, violation timestamp, rule text.
+- [ ] Candidate events carry procedure ID/version and location-profile ID/version/hash.
 
 ## 8. Definition of done
 

@@ -27,6 +27,10 @@ Make the system runnable on a customer's machine or a managed host. The minimum 
 - Basic authentication and role-based access (Procedure Owner, reviewer, admin)
 - Live RTSP camera support hardened against reconnection and stream degradation
 - Multi-camera support per site (Layer 9 agent managing concurrent feeds)
+- Explicit accelerator-degradation policy: if the configured GPU backend is unavailable,
+  the site agent MAY fall back to CPU only in a visible `DEGRADED` state. The fallback
+  MUST NOT be silent and MUST be enabled only after measured CPU throughput and event
+  latency satisfy the procedure's monitoring requirements.
 - Minimal operator UI: event review queue, labelling, zone drawing, procedure status
 
 **Gate:** A single external site can run the system and review shadow events without engineering involvement.

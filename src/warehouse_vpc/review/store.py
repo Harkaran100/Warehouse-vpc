@@ -7,25 +7,42 @@ Two tables:
 Keeping them separate enforces FR-079: the original system result is never
 erased or mutated when a human correction is added.
 
-INSERT OR IGNORE on save_event() makes re-running the pipeline on the same
-clip idempotent — the event row is not duplicated.
+Exact duplicate records are idempotent. Reusing an event ID for different
+immutable content is rejected so traceability cannot be silently overwritten.
 """
 from __future__ import annotations
 
+import dataclasses
+import json
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from warehouse_vpc.evidence.model import EvidenceRecord
-from warehouse_vpc.review.model import IncorrectCause, PrimaryLabel, ReviewLabel
+from warehouse_vpc.review.model import ReviewLabel
+from warehouse_vpc.zones.model import LocationProfile
 
 _DDL = """
+CREATE TABLE IF NOT EXISTS location_profiles (
+    location_profile_id TEXT NOT NULL,
+    version             INTEGER NOT NULL,
+    content_hash        TEXT NOT NULL,
+    snapshot_json       TEXT NOT NULL,
+    registered_at       TEXT NOT NULL,
+    PRIMARY KEY (location_profile_id, version)
+);
+
 CREATE TABLE IF NOT EXISTS events (
     event_id          TEXT PRIMARY KEY,
     camera_id         TEXT NOT NULL,
     template_id       TEXT NOT NULL,
     procedure_id      TEXT NOT NULL,
     procedure_version INTEGER NOT NULL,
+    location_profile_id      TEXT NOT NULL,
+    location_profile_version INTEGER NOT NULL,
+    location_profile_hash    TEXT NOT NULL,
+    profile_snapshot_path    TEXT NOT NULL,
+    event_schema_version     INTEGER NOT NULL,
     entry_ts          REAL NOT NULL,
     exit_ts           REAL NOT NULL,
     dwell_s           REAL NOT NULL,
@@ -33,7 +50,8 @@ CREATE TABLE IF NOT EXISTS events (
     severity          TEXT NOT NULL,
     clip_path         TEXT,
     overlay_path      TEXT,
-    created_at        TEXT NOT NULL
+    created_at        TEXT NOT NULL,
+    record_json       TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS review_labels (
@@ -47,6 +65,15 @@ CREATE TABLE IF NOT EXISTS review_labels (
 );
 """
 
+_EVENT_MIGRATION_COLUMNS = {
+    "location_profile_id": "TEXT",
+    "location_profile_version": "INTEGER",
+    "location_profile_hash": "TEXT",
+    "profile_snapshot_path": "TEXT",
+    "event_schema_version": "INTEGER",
+    "record_json": "TEXT",
+}
+
 
 class ReviewStore:
     """Persist EvidenceRecords and ReviewLabels; query the review queue."""
@@ -57,6 +84,65 @@ class ReviewStore:
         self._con = sqlite3.connect(str(self._path))
         self._con.execute("PRAGMA foreign_keys = ON")
         self._con.executescript(_DDL)
+        self._migrate_legacy_events_table()
+        self._con.commit()
+
+    def _migrate_legacy_events_table(self) -> None:
+        """Add traceability columns without inventing values for old events."""
+        columns = {
+            row[1] for row in self._con.execute("PRAGMA table_info(events)")
+        }
+        for name, sql_type in _EVENT_MIGRATION_COLUMNS.items():
+            if name not in columns:
+                self._con.execute(
+                    f"ALTER TABLE events ADD COLUMN {name} {sql_type}"
+                )
+        self._con.execute("PRAGMA user_version = 2")
+
+    # ------------------------------------------------------------------
+    # Location profiles
+    # ------------------------------------------------------------------
+
+    def register_location_profile(self, profile: LocationProfile) -> None:
+        """Register one immutable profile version or validate an existing one.
+
+        Reusing the same profile ID/version with different content is rejected
+        before any new event can be stored under ambiguous semantics.
+        """
+        existing = self._con.execute(
+            """
+            SELECT content_hash
+            FROM location_profiles
+            WHERE location_profile_id = ? AND version = ?
+            """,
+            (profile.location_profile_id, profile.version),
+        ).fetchone()
+        if existing is not None:
+            if existing[0] != profile.content_hash:
+                raise ValueError(
+                    "Location profile version conflict: "
+                    f"'{profile.location_profile_id}' v{profile.version} is "
+                    f"already registered with hash {existing[0]}, but the "
+                    f"loaded content has hash {profile.content_hash}. Increment "
+                    "the profile version before using changed configuration."
+                )
+            return
+
+        self._con.execute(
+            """
+            INSERT INTO location_profiles
+                (location_profile_id, version, content_hash, snapshot_json,
+                 registered_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                profile.location_profile_id,
+                profile.version,
+                profile.content_hash,
+                profile.snapshot_json(),
+                datetime.now(UTC).isoformat(),
+            ),
+        )
         self._con.commit()
 
     # ------------------------------------------------------------------
@@ -64,14 +150,57 @@ class ReviewStore:
     # ------------------------------------------------------------------
 
     def save_event(self, record: EvidenceRecord) -> None:
-        """Persist an EvidenceRecord.  Silently ignored if event_id already exists."""
+        """Persist a traceable event, accepting only exact idempotent repeats."""
+        profile = self._con.execute(
+            """
+            SELECT content_hash FROM location_profiles
+            WHERE location_profile_id = ? AND version = ?
+            """,
+            (record.location_profile_id, record.location_profile_version),
+        ).fetchone()
+        if profile is None:
+            raise ValueError(
+                f"Location profile '{record.location_profile_id}' "
+                f"v{record.location_profile_version} is not registered"
+            )
+        if profile[0] != record.location_profile_hash:
+            raise ValueError(
+                "EvidenceRecord location_profile_hash does not match the "
+                "registered profile version"
+            )
+
+        record_dict = dataclasses.asdict(record)
+        record_dict["mode"] = record.mode.value
+        record_dict["outcome"] = record.outcome.value
+        record_json = json.dumps(
+            record_dict,
+            ensure_ascii=False,
+            separators=(",", ":"),
+            sort_keys=True,
+        )
+
+        existing = self._con.execute(
+            "SELECT record_json FROM events WHERE event_id = ?",
+            (record.event_id,),
+        ).fetchone()
+        if existing is not None:
+            if existing[0] == record_json:
+                return
+            raise ValueError(
+                f"Event ID collision for '{record.event_id}': existing event "
+                "has different immutable content"
+            )
+
         self._con.execute(
             """
-            INSERT OR IGNORE INTO events
+            INSERT INTO events
                 (event_id, camera_id, template_id, procedure_id, procedure_version,
+                 location_profile_id, location_profile_version,
+                 location_profile_hash, profile_snapshot_path,
+                 event_schema_version,
                  entry_ts, exit_ts, dwell_s, rule_text, severity,
-                 clip_path, overlay_path, created_at)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+                 clip_path, overlay_path, created_at, record_json)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             """,
             (
                 record.event_id,
@@ -79,6 +208,11 @@ class ReviewStore:
                 record.template_id,
                 record.procedure_id,
                 record.procedure_version,
+                record.location_profile_id,
+                record.location_profile_version,
+                record.location_profile_hash,
+                record.location_profile_snapshot_path,
+                record.schema_version,
                 record.entry_timestamp_s,
                 record.exit_timestamp_s,
                 record.dwell_s,
@@ -86,7 +220,8 @@ class ReviewStore:
                 record.severity,
                 record.clip_path,
                 record.overlay_path,
-                datetime.now(timezone.utc).isoformat(),
+                record.created_at,
+                record_json,
             ),
         )
         self._con.commit()
@@ -100,6 +235,8 @@ class ReviewStore:
         row = self._con.execute(
             """
             SELECT e.event_id, e.camera_id, e.template_id, e.procedure_id,
+                   e.procedure_version, e.location_profile_id,
+                   e.location_profile_version, e.location_profile_hash,
                    e.entry_ts, e.exit_ts, e.dwell_s,
                    e.rule_text, e.clip_path, e.overlay_path
             FROM   events e
@@ -113,6 +250,8 @@ class ReviewStore:
             return None
         cols = [
             "event_id", "camera_id", "template_id", "procedure_id",
+            "procedure_version", "location_profile_id",
+            "location_profile_version", "location_profile_hash",
             "entry_ts", "exit_ts", "dwell_s",
             "rule_text", "clip_path", "overlay_path",
         ]

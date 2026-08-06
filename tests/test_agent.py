@@ -18,13 +18,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from warehouse_vpc.agent.agent import ClipResult, SiteAgent
-from warehouse_vpc.common.config import DetectorConfig, IngestionConfig
-from warehouse_vpc.evidence import EvidenceConfig, FrameRingBuffer
+from warehouse_vpc.evidence import EvidenceConfig
 from warehouse_vpc.review.store import ReviewStore
-from warehouse_vpc.vpd.evaluator import ProcedureEvaluator
-from warehouse_vpc.vpd.model import ProcedureConfig
-from warehouse_vpc.vpd.schedule import Schedule
-from warehouse_vpc.zones.model import LocationProfile, Zone
 
 
 # ---------------------------------------------------------------------------
@@ -34,15 +29,13 @@ from warehouse_vpc.zones.model import LocationProfile, Zone
 def _make_agent(tmp_path: pathlib.Path) -> SiteAgent:
     """Construct a SiteAgent with a stubbed tracker (no model weights needed)."""
     from warehouse_vpc.common.config import load_detector_config, load_ingestion_config
-    from warehouse_vpc.vpd import load_procedure_config, load_schedule
+    from warehouse_vpc.vpd import load_procedure_config
     from warehouse_vpc.zones import load_location_profile
 
     cam = load_ingestion_config("config/cameras/sample.json")
     det = load_detector_config("config/detector.json")
-    profile = load_location_profile("config/cameras/sample_zones.json")
+    profile = load_location_profile("config/cameras/sample_profile.json")
     procedure = load_procedure_config("config/templates/w_saf_004.json")
-    schedule = load_schedule("config/cameras/sample_schedule.json")
-    zone = profile.zone(procedure.zone_ref.zone_id)
 
     ev_config = EvidenceConfig(
         pre_roll_s=2.0, post_roll_s=1.0,
@@ -60,8 +53,6 @@ def _make_agent(tmp_path: pathlib.Path) -> SiteAgent:
             det_config=det,
             profile=profile,
             procedure=procedure,
-            schedule=schedule,
-            zone=zone,
             evidence_config=ev_config,
             db_path=str(tmp_path / "test.db"),
         )
@@ -121,6 +112,24 @@ def test_agent_run_nonexistent_clip_returns_failed(tmp_path: pathlib.Path):
     assert result.frames_processed == 0
 
 
+def test_agent_registers_exact_location_profile(tmp_path: pathlib.Path):
+    agent = _make_agent(tmp_path)
+    try:
+        row = agent._store._con.execute(
+            """
+            SELECT location_profile_id, version, content_hash
+            FROM location_profiles
+            """
+        ).fetchone()
+        assert row == (
+            agent._profile.location_profile_id,
+            agent._profile.version,
+            agent._profile.content_hash,
+        )
+    finally:
+        agent.close()
+
+
 # ---------------------------------------------------------------------------
 # Integration tests (skipped unless -m integration)
 # ---------------------------------------------------------------------------
@@ -129,8 +138,7 @@ def _make_agent_from_config(tmp_path: pathlib.Path, db_path: pathlib.Path | None
     return SiteAgent.from_config(
         camera_config="config/cameras/sample.json",
         detector_config="config/detector.json",
-        zones_config="config/cameras/sample_zones.json",
-        schedule_config="config/cameras/sample_schedule.json",
+        profile_config="config/cameras/sample_profile.json",
         procedure_config="config/templates/w_saf_004.json",
         evidence_config=EvidenceConfig(
             pre_roll_s=2.0, post_roll_s=1.0,
@@ -142,10 +150,10 @@ def _make_agent_from_config(tmp_path: pathlib.Path, db_path: pathlib.Path | None
 
 @pytest.mark.integration
 def test_agent_run_sample_clip_succeeds(tmp_path: pathlib.Path):
-    """Full pipeline run on sample1.mp4 — requires model weights."""
-    clip = pathlib.Path("data/clips/sample1.mp4")
+    """Full pipeline run on sample.mp4 — requires model weights."""
+    clip = pathlib.Path("data/clips/sample.mp4")
     if not clip.exists():
-        pytest.skip("data/clips/sample1.mp4 not present")
+        pytest.skip("data/clips/sample.mp4 not present")
 
     agent = _make_agent_from_config(tmp_path)
     try:
@@ -160,9 +168,9 @@ def test_agent_run_sample_clip_succeeds(tmp_path: pathlib.Path):
 @pytest.mark.integration
 def test_agent_events_saved_to_db(tmp_path: pathlib.Path):
     """Events from a successful run appear in the DB."""
-    clip = pathlib.Path("data/clips/sample1.mp4")
+    clip = pathlib.Path("data/clips/sample.mp4")
     if not clip.exists():
-        pytest.skip("data/clips/sample1.mp4 not present")
+        pytest.skip("data/clips/sample.mp4 not present")
 
     db_path = tmp_path / "test.db"
     agent = _make_agent_from_config(tmp_path, db_path)
@@ -173,9 +181,24 @@ def test_agent_events_saved_to_db(tmp_path: pathlib.Path):
 
     store = ReviewStore(db_path)
     summary = store.summary()
+    trace = store._con.execute(
+        """
+        SELECT location_profile_id, location_profile_version,
+               location_profile_hash, event_schema_version
+        FROM events
+        LIMIT 1
+        """
+    ).fetchone()
     store.close()
 
     assert summary["total"] == result.events_captured
+    if result.events_captured:
+        assert trace == (
+            "sample-camera-profile",
+            1,
+            agent._profile.content_hash,
+            2,
+        )
 
 
 @pytest.mark.integration
@@ -187,9 +210,9 @@ def test_agent_consecutive_clips_accumulate_in_db(tmp_path: pathlib.Path):
     Store-level INSERT OR IGNORE idempotency is tested at the unit level in
     test_review.py::test_store_save_event_is_idempotent.
     """
-    clip = pathlib.Path("data/clips/sample1.mp4")
+    clip = pathlib.Path("data/clips/sample.mp4")
     if not clip.exists():
-        pytest.skip("data/clips/sample1.mp4 not present")
+        pytest.skip("data/clips/sample.mp4 not present")
 
     db_path = tmp_path / "test.db"
     agent = _make_agent_from_config(tmp_path, db_path)

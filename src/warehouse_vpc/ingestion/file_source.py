@@ -1,6 +1,7 @@
 """Recorded-file frame source using OpenCV."""
 from __future__ import annotations
 
+import math
 from collections.abc import Iterator
 
 import cv2
@@ -13,6 +14,10 @@ from warehouse_vpc.ingestion.source import FrameSource
 # Keeps memory and inference cost predictable regardless of source resolution.
 # Zones and evidence are always in this coordinate space.
 _MAX_DIMENSION = 1280
+
+# Container frame counts can differ slightly from the number OpenCV decodes.
+# A larger shortfall indicates a truncated or corrupt upload, not normal EOF.
+_FRAME_COUNT_TOLERANCE = 2
 
 
 def _cap_resolution(image: np.ndarray) -> np.ndarray:
@@ -37,6 +42,7 @@ class FileFrameSource(FrameSource):
         self._target_fps = target_fps
         self._cap: cv2.VideoCapture | None = None
         self._native_fps: float = 0.0
+        self._expected_frames: int | None = None
         self._status = HealthStatus.DISCONNECTED
 
     def open(self) -> None:
@@ -45,6 +51,12 @@ class FileFrameSource(FrameSource):
             raise RuntimeError(f"Cannot open or decode source: {self._path}")
         self._cap = cap
         self._native_fps = cap.get(cv2.CAP_PROP_FPS) or 0.0
+        frame_count = cap.get(cv2.CAP_PROP_FRAME_COUNT)
+        self._expected_frames = (
+            round(frame_count)
+            if math.isfinite(frame_count) and frame_count > 0
+            else None
+        )
         self._status = HealthStatus.CONNECTED
 
     def frames(self) -> Iterator[Frame]:
@@ -60,6 +72,21 @@ class FileFrameSource(FrameSource):
         while True:
             ok, image = self._cap.read()
             if not ok:
+                if native_index == 0:
+                    self._status = HealthStatus.FAILED
+                    raise RuntimeError(
+                        f"Cannot decode any frames from source: {self._path}"
+                    )
+                if (
+                    self._expected_frames is not None
+                    and native_index + _FRAME_COUNT_TOLERANCE < self._expected_frames
+                ):
+                    self._status = HealthStatus.FAILED
+                    raise RuntimeError(
+                        "Video decode ended prematurely for "
+                        f"{self._path}: decoded {native_index} of "
+                        f"{self._expected_frames} expected frames"
+                    )
                 self._status = HealthStatus.ENDED
                 return
             if native_index % stride == 0:

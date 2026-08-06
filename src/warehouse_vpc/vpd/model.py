@@ -188,6 +188,9 @@ class CandidateEvent:
     """
     procedure_id: str
     procedure_version: int
+    location_profile_id: str
+    location_profile_version: int
+    location_profile_hash: str
     template_id: str
     mode: ProcedureMode
     outcome: EventOutcome

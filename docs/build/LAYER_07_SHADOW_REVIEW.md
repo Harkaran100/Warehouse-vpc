@@ -41,6 +41,12 @@ Shadow mode enforces the spec's safety guarantee: no code path emits a live aler
 
 **Why two tables and not one.** Events and labels have different lifecycles. An event is immutable once written — the system result must never be erased (FR-079). A label is written later, by a human, and could be amended. Keeping them in separate tables enforces that the original system result is always preserved alongside any human correction.
 
+**Profile registry and legacy migration.** SQLite also contains a
+`location_profiles` table keyed by `(location_profile_id, version)`. Re-registering
+that key with a different hash fails. Schema-v1 rows migrate non-destructively:
+new trace columns remain `NULL` because their historical profile cannot be
+reconstructed honestly. New schema-v2 events require complete trace data.
+
 **Why a two-step label flow.** A flat list of seven labels (the original FR-052) puts the cognitive burden on the reviewer to pick the right combination upfront. The two-step design mirrors how a reviewer actually thinks: first "was this right or wrong?", then (only if wrong) "why?". Sub-cause labels (`WRONG_BOUNDARY`, `VALID_EXCEPTION`, `NOT_OBSERVABLE`, `MODEL_ERROR`) only surface after `INCORRECT` is chosen, so a reviewer who clicks `CORRECT` is done in one step.
 
 **Why no random normal-period sampling in v1.** Sampling random clips where nothing happened burdens reviewers with context-free footage they cannot meaningfully judge — there is no trigger, no clip start, no rule text to evaluate against. False-negative estimation from sampled normal periods is a statistical exercise that requires enough reviewed positives to anchor the estimate. It belongs in Layer 8 reporting once the positive label set has critical mass. In v1 the queue contains fired events only.
@@ -162,7 +168,7 @@ Shadow mode enforces the spec's safety guarantee: no code path emits a live aler
       def save_event(self, record: EvidenceRecord) -> None:
           self._con.execute(
               """
-              INSERT OR IGNORE INTO events
+              INSERT INTO events
                   (event_id, camera_id, template_id, procedure_version,
                    entry_ts, exit_ts, rule_text, clip_path, overlay_path, created_at)
               VALUES (?,?,?,?,?,?,?,?,?,?)
@@ -243,7 +249,8 @@ print("ok")
 ```
 prints `ok`.
 
-> `INSERT OR IGNORE` on `save_event` means re-running the pipeline on the same clip is idempotent — the event record is not duplicated.
+> Exact immutable repeats are idempotent. Reusing an event ID with different
+> content raises an error instead of silently discarding one result.
 
 ---
 
@@ -426,7 +433,9 @@ print(rows)
   - `ReviewStore.save_label()` with `CORRECT` removes the event from the unlabelled queue
   - `ReviewStore.save_label()` with `INCORRECT + WRONG_BOUNDARY` stores the cause correctly
   - `ReviewStore.summary()` returns correct counts
-  - Re-saving the same event ID is idempotent (`INSERT OR IGNORE`)
+  - Re-saving the same exact event is idempotent; conflicting content is rejected
+  - Existing schema-v1 databases migrate without false profile backfill
+  - Profile ID/version reuse with a different hash is rejected
 - Use `tmp_path` (pytest fixture) for the SQLite path so tests are fully isolated.
 
 **Acceptance:** `uv run pytest tests/test_review.py -v` exits 0 with all tests passing.
@@ -497,7 +506,8 @@ print(rows)
 
 Layer 7 is complete when:
 1. `ReviewStore` persists `EvidenceRecord` entries and `ReviewLabel` entries to SQLite.
-2. `scripts/review.py` presents one event at a time with its clip path, rule text, and timestamps.
+2. `scripts/review.py` presents one event at a time with its clip, rule,
+   timestamps, procedure version, and location-profile version/hash.
 3. The two-step label flow works: `CORRECT` in one step; `INCORRECT` followed by cause selection and a required note.
 4. All unit tests pass.
 5. The end-to-end verification in L7-06 completes without errors.

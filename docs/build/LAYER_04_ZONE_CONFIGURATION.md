@@ -13,7 +13,8 @@ Turn raw pixel coordinates into named places. Layer 3 tells us "a person is at p
 ## 2. Outcome / artifact
 
 - A `Zone` type: a named polygon with an occupancy rule.
-- A `LocationProfile` type: the versioned set of zones for one camera (the spec's "location profile").
+- A `LocationProfile` type: the immutable versioned zones and schedules for one camera.
+- A stable `location_profile_id` plus a canonical SHA-256 content hash.
 - Zone-membership tests for a `Detection` (center-point and overlap-fraction rules).
 - A JSON zone config format under `config/cameras/`, kept separate from any template.
 - A CLI script that overlays zones + detections on a real frame and reports which detections fall inside each zone.
@@ -31,6 +32,11 @@ Turn raw pixel coordinates into named places. Layer 3 tells us "a person is at p
 - **Why an occupancy rule per zone.** "Is the object in the zone?" has more than one correct answer depending on the case. A person is "in" the aisle if their **feet** (bottom-center of the box) are in it. A pallet blocking a lane might count if **any overlap** exists. The spec's `occupancy_rule` (§8.3) names these; we implement the two v1 needs and leave the rest declared.
 - **Why bottom-center for people.** A person's bounding box includes their whole body; the box center floats around their chest. Whether someone is standing *in* a floor zone is decided by where they **stand**, so the bottom-center (their feet) is the correct test point. Using box center would trigger a zone from an aisle away.
 - **Why versioned profiles.** The spec requires every event to trace to a location-profile version (NFR-020). If someone redraws the aisle, past events must still reference the polygon that was live when they fired. So the profile carries a version, and edits create a new one rather than mutating in place.
+- **Why the profile is immutable and hashed.** Frozen strict models and tuple-backed
+  nested collections prevent runtime mutation. Canonical JSON hashing detects
+  accidental reuse of the same profile ID/version with changed content.
+- **Why schedules are inside the profile.** Operating hours are location-specific
+  evaluation input. One profile hash therefore identifies all current v1 location semantics.
 - **Why shapely.** Point-in-polygon and overlap-area math is subtle (concave shapes, edges, winding). `shapely` is the standard, battle-tested library for it. Hand-rolling this is a classic source of off-by-a-pixel bugs.
 
 ## 5. Steps
@@ -71,11 +77,13 @@ Turn raw pixel coordinates into named places. Layer 3 tells us "a person is at p
 
 
   class LocationProfile(BaseModel):
+      location_profile_id: str
       camera_id: str
       version: int = Field(default=1, ge=1)
       frame_width: int
       frame_height: int
       zones: list[Zone] = []
+      schedules: list[Schedule] = []
 
       def zone(self, zone_id: str) -> Zone:
           for z in self.zones:
@@ -157,9 +165,10 @@ Turn raw pixel coordinates into named places. Layer 3 tells us "a person is at p
       data = json.loads(Path(path).read_text())
       return LocationProfile(**data)
   ```
-- Create an example profile `config/cameras/sample_zones.json` (replace the polygon with real coordinates after L4-05 shows the frame):
+- Create an example profile `config/cameras/sample_profile.json` (replace the polygon with real coordinates after L4-05 shows the frame):
   ```json
   {
+    "location_profile_id": "sample-camera-profile",
     "camera_id": "sample",
     "version": 1,
     "frame_width": 1280,
@@ -194,7 +203,7 @@ Turn raw pixel coordinates into named places. Layer 3 tells us "a person is at p
   ]
   ```
 
-**Acceptance:** `uv run python -c "from warehouse_vpc.zones import load_location_profile; print(load_location_profile('config/cameras/sample_zones.json').camera_id)"` prints `sample`.
+**Acceptance:** `.venv/bin/python -c "from warehouse_vpc.zones import load_location_profile; print(load_location_profile('config/cameras/sample_profile.json').camera_id)"` prints `sample`.
 
 > The starter polygon is a guess. L4-05 renders the actual frame so you can read off real coordinates for the aisle in your clip and correct the file — config, not code.
 
@@ -277,7 +286,7 @@ Turn raw pixel coordinates into named places. Layer 3 tells us "a person is at p
 
   CAMERA_CONFIG = "config/cameras/sample.json"
   DETECTOR_CONFIG = "config/detector.json"
-  ZONES_CONFIG = "config/cameras/sample_zones.json"
+  PROFILE_CONFIG = "config/cameras/sample_profile.json"
   OUT = "data/events/zone_overlay.jpg"
   TARGET_FRAME = 40  # sample a frame likely to contain activity
 
@@ -285,7 +294,7 @@ Turn raw pixel coordinates into named places. Layer 3 tells us "a person is at p
   def main() -> int:
       cam = load_ingestion_config(CAMERA_CONFIG)
       det_cfg = load_detector_config(DETECTOR_CONFIG)
-      profile = load_location_profile(ZONES_CONFIG)
+      profile = load_location_profile(PROFILE_CONFIG)
 
       detector = YoloDetector(
           weights_path=det_cfg.weights_path, device=det_cfg.device,
@@ -343,7 +352,7 @@ Turn raw pixel coordinates into named places. Layer 3 tells us "a person is at p
   uv run python scripts/zone_test.py
   open data/events/zone_overlay.jpg
   ```
-- Read the real aisle coordinates off the image and correct `config/cameras/sample_zones.json`, then re-run so at least one detection registers inside the zone.
+- Read the real aisle coordinates off the image and correct `config/cameras/sample_profile.json`, then re-run so at least one detection registers inside the zone.
 
 **Acceptance:** An overlay image is written showing zone polygons (orange) and detections (red inside a zone, green outside); the printed membership count for the aisle is non-zero after the polygon is fitted to the clip.
 
@@ -353,6 +362,8 @@ Turn raw pixel coordinates into named places. Layer 3 tells us "a person is at p
 - [ ] A zone with < 3 points is rejected at load.
 - [ ] `contains` passes all four geometry unit tests.
 - [ ] A location profile loads from JSON.
+- [ ] Snapshot JSON round-trips to the same SHA-256 content hash.
+- [ ] Profile, zones, schedules, and nested collections cannot be mutated.
 - [ ] The overlay script writes an image with zones and detections drawn.
 - [ ] After fitting the polygon to the clip, at least one detection reports inside the aisle.
 - [ ] People are judged by feet (`BOTTOM_CENTER`), confirmed visually on the overlay.
