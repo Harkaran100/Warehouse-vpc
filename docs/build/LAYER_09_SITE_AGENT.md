@@ -24,7 +24,9 @@ This is the last functional layer of v1. When it passes, the v1 definition of do
 
 - A `SiteAgent` class (`src/warehouse_vpc/agent/agent.py`) that encapsulates all pipeline setup and exposes a clean `run(source_path)` method.
 - A `scripts/agent.py` CLI that accepts `--clips` (directory or single file) and `--db`, processes every matching file, and prints a summary.
-- Graceful shutdown: `SIGINT` (Ctrl+C) and `SIGTERM` call `capture.flush()` before exiting so no in-flight evidence is silently lost.
+- Every finalized event is persisted immediately instead of being held until the clip ends; failure-time and shutdown flushes are also persisted.
+- Graceful shutdown: `SIGINT` (Ctrl+C) and `SIGTERM` flush at the most recently processed frame timestamp before exiting so no in-flight evidence is silently lost.
+- Every post-ingestion frame must exactly match the location profile's declared width and height before inference begins.
 - A `ClipResult` dataclass for per-clip results used in the summary and tests.
 - Unit tests covering the agent logic without running the model.
 - `data/warehouse.db` gitignored (already confirmed).
@@ -56,6 +58,12 @@ The model uses the MPS backend (Apple Silicon GPU). Running two inference passes
 
 **Why the agent stops on config errors but continues on per-clip errors.**
 A missing config file or an invalid zone JSON means the whole run is misconfigured — stopping immediately and reporting the error is the right behaviour. A single corrupt or unreadable clip should not abort the batch. The agent logs the error, marks the clip as `FAILED` in the per-clip summary, and moves on to the next one. This is the NFR-048 requirement: recoverable errors (a bad clip) must not terminate the agent.
+
+**Why finalized events are persisted immediately.**
+Evidence finalization writes the clip, overlay, record, and profile snapshot, but it does not insert the event into SQLite. Holding all returned records until EOF can orphan evidence if a later frame fails and cannot work for a future live stream that has no normal EOF. `SiteAgent` therefore calls `ReviewStore.save_event()` as soon as each record is returned. A failure-time flush is persisted before the failed `ClipResult` is returned, and `events_captured` counts only new rows that were successfully inserted.
+
+**Why frame dimensions are checked on every frame.**
+Zone polygons use the location profile's post-ingestion pixel coordinate space. Evaluating a frame with any other dimensions silently moves the effective zone. The check occurs before inference on every emitted frame so a bad upload—and, later, an RTSP resolution change after reconnect—fails with the expected and actual dimensions instead of producing incorrect events.
 
 **Why `SIGTERM` is handled the same as `SIGINT`.**
 In v1 the agent runs in the foreground. When a process manager (launchd, systemd, Docker) stops the container, it sends `SIGTERM`. Without a handler, Python exits immediately, leaving any in-flight `_OpenEvent` in `EvidenceCapture` without calling `flush()`. The clip and overlay would be partially written and the event record would never reach the DB. The signal handler calls `flush()` and closes the store before exiting.
@@ -168,8 +176,9 @@ class SiteAgent:
         )
         self._tracker.load()
 
-        # Active capture — set during run(), used by signal handler.
+        # Active state — used by the signal handler for a correctly timed flush.
         self._active_capture: EvidenceCapture | None = None
+        self._last_timestamp_s: float | None = None
 
         # Graceful shutdown on SIGINT / SIGTERM.
         signal.signal(signal.SIGINT, self._handle_signal)
@@ -261,49 +270,67 @@ class SiteAgent:
             fps=fps,
         )
         self._active_capture = capture
+        self._last_timestamp_s = None
 
-        records: list[EvidenceRecord] = []
+        persisted_event_ids: set[str] = set()
         total_frames = 0
-        last_ts = 0.0
 
         try:
             source = FileFrameSource(str(source_path), target_fps=fps)
             with source:
                 for frame in source.frames():
+                    self._validate_frame_dimensions(frame.width, frame.height)
                     wall_time = wall_start + datetime.timedelta(seconds=frame.timestamp_s)
                     tracked = self._tracker.detect(frame)
                     new_records = capture.process_frame(frame, tracked, wall_time)
-                    records.extend(new_records)
+                    self._last_timestamp_s = frame.timestamp_s
                     total_frames += 1
-                    last_ts = frame.timestamp_s
+                    self._persist_records(new_records, persisted_event_ids)
 
-            flush = capture.flush(last_ts)
-            records.extend(flush)
+            flushed_records = capture.flush(self._final_timestamp_s())
+            self._persist_records(flushed_records, persisted_event_ids)
 
         except Exception as exc:
-            # Flush whatever was open before giving up on this clip.
+            error = str(exc)
             try:
-                flush = capture.flush(last_ts)
-                records.extend(flush)
-            except Exception:
-                pass
+                flushed_records = capture.flush(self._final_timestamp_s())
+                self._persist_records(flushed_records, persisted_event_ids)
+            except Exception as flush_exc:
+                error = (
+                    f"{error}; additionally failed to flush/persist evidence: "
+                    f"{flush_exc}"
+                )
             return ClipResult(
                 source_path=str(source_path),
                 frames_processed=total_frames,
-                events_captured=len(records),
-                error=str(exc),
+                events_captured=len(persisted_event_ids),
+                error=error,
             )
         finally:
             self._active_capture = None
-
-        for record in records:
-            self._store.save_event(record)
+            self._last_timestamp_s = None
 
         return ClipResult(
             source_path=str(source_path),
             frames_processed=total_frames,
-            events_captured=len(records),
+            events_captured=len(persisted_event_ids),
         )
+
+    def _persist_records(self, records, persisted_event_ids: set[str]) -> None:
+        for record in records:
+            if self._store.save_event(record):
+                persisted_event_ids.add(record.event_id)
+
+    def _final_timestamp_s(self) -> float:
+        return self._last_timestamp_s if self._last_timestamp_s is not None else 0.0
+
+    def _validate_frame_dimensions(self, width: int, height: int) -> None:
+        if width != self._profile.frame_width or height != self._profile.frame_height:
+            raise ValueError(
+                "Post-ingestion frame resolution mismatch: "
+                f"expected {self._profile.frame_width}x{self._profile.frame_height}, "
+                f"got {width}x{height}"
+            )
 
     # ------------------------------------------------------------------
     # Cleanup
@@ -321,9 +348,8 @@ class SiteAgent:
         """Flush any in-flight evidence and close the store before exiting."""
         if self._active_capture is not None:
             try:
-                records = self._active_capture.flush(0.0)
-                for r in records:
-                    self._store.save_event(r)
+                records = self._active_capture.flush(self._final_timestamp_s())
+                self._persist_records(records, set())
             except Exception:
                 pass
         self._store.close()
@@ -487,6 +513,11 @@ if __name__ == "__main__":
   - `SiteAgent.run()` on a valid clip returns a `ClipResult` with succeeded=True and events_captured >= 0
   - `SiteAgent.run()` on a non-existent path returns a `ClipResult` with succeeded=False and a non-empty error
   - Events from a successful run appear in the DB (save_event called)
+  - Finalized events are persisted before the source requests another frame
+  - Records produced by a failure-time flush are persisted before return
+  - `events_captured` counts only successfully inserted rows
+  - Shutdown flushes with the most recently received frame timestamp
+  - A frame whose post-ingestion dimensions differ from the profile fails before inference
   - Exact duplicate events are idempotent and event-ID conflicts are rejected
   - Stored events carry the registered profile ID/version/hash and schema version 2
 - Tests that need a real clip use `data/clips/sample.mp4` and are marked `@pytest.mark.integration`.
@@ -537,7 +568,9 @@ A `SiteAgent` that processes a directory of clips unattended, saves all events t
 - [ ] `.venv/bin/python scripts/agent.py --clips data/clips/sample.mp4` — processes clip, exits 0
 - [ ] `.venv/bin/python scripts/agent.py --clips data/clips/` — processes all clips in directory
 - [ ] A non-existent clip path produces `FAILED — ...` row, not an unhandled exception
-- [ ] Ctrl+C mid-clip: flush is called, no unhandled traceback
+- [ ] Ctrl+C mid-clip: flush uses the last processed frame timestamp and persists returned records
+- [ ] A late decode failure preserves already-finalized and failure-flushed events in the DB
+- [ ] A frame/profile resolution mismatch fails before inference with expected and actual dimensions
 - [ ] Re-running the agent on the same clips does not duplicate events in the DB
 - [ ] `scripts/review.py` and `scripts/report.py` work correctly on the DB produced by the agent
 

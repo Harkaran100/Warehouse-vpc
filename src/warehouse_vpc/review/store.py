@@ -149,8 +149,8 @@ class ReviewStore:
     # Events
     # ------------------------------------------------------------------
 
-    def save_event(self, record: EvidenceRecord) -> None:
-        """Persist a traceable event, accepting only exact idempotent repeats."""
+    def save_event(self, record: EvidenceRecord) -> bool:
+        """Persist an event; return True only when a new row is inserted."""
         profile = self._con.execute(
             """
             SELECT content_hash FROM location_profiles
@@ -185,7 +185,7 @@ class ReviewStore:
         ).fetchone()
         if existing is not None:
             if existing[0] == record_json:
-                return
+                return False
             raise ValueError(
                 f"Event ID collision for '{record.event_id}': existing event "
                 "has different immutable content"
@@ -225,6 +225,7 @@ class ReviewStore:
             ),
         )
         self._con.commit()
+        return True
 
     # ------------------------------------------------------------------
     # Review queue

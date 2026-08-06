@@ -22,6 +22,7 @@ import datetime
 import math
 import signal
 import zoneinfo
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -98,8 +99,10 @@ class SiteAgent:
         )
         self._tracker.load()
 
-        # Set during run(); used by the signal handler to flush in-flight events.
+        # Set during run(); used by the signal handler to flush in-flight events
+        # at the timestamp of the most recently processed frame.
         self._active_capture: EvidenceCapture | None = None
+        self._last_timestamp_s: float | None = None
 
         signal.signal(signal.SIGINT, self._handle_signal)
         signal.signal(signal.SIGTERM, self._handle_signal)
@@ -201,49 +204,82 @@ class SiteAgent:
             fps=fps,
         )
         self._active_capture = capture
+        self._last_timestamp_s = None
 
-        records: list[EvidenceRecord] = []
+        persisted_event_ids: set[str] = set()
         total_frames = 0
-        last_ts = 0.0
 
         try:
             source = FileFrameSource(str(source_path), target_fps=fps)
             with source:
                 for frame in source.frames():
+                    self._validate_frame_dimensions(frame.width, frame.height)
                     wall_time = wall_start + datetime.timedelta(
                         seconds=frame.timestamp_s
                     )
                     tracked = self._tracker.detect(frame)
                     new_records = capture.process_frame(frame, tracked, wall_time)
-                    records.extend(new_records)
+                    self._last_timestamp_s = frame.timestamp_s
                     total_frames += 1
-                    last_ts = frame.timestamp_s
+                    self._persist_records(new_records, persisted_event_ids)
 
-            flush = capture.flush(last_ts)
-            records.extend(flush)
+            flushed_records = capture.flush(self._final_timestamp_s())
+            self._persist_records(flushed_records, persisted_event_ids)
 
         except Exception as exc:
-            # Best-effort flush before reporting failure.
+            error = str(exc)
+            # Preserve all evidence that was successfully observed before the
+            # failure.  A flush writes any open evidence packages; persisting
+            # the returned records makes them visible to review and reporting.
             try:
-                records.extend(capture.flush(last_ts))
-            except Exception:
-                pass
+                flushed_records = capture.flush(self._final_timestamp_s())
+                self._persist_records(flushed_records, persisted_event_ids)
+            except Exception as flush_exc:
+                error = (
+                    f"{error}; additionally failed to flush/persist evidence: "
+                    f"{flush_exc}"
+                )
             return ClipResult(
                 source_path=str(source_path),
                 frames_processed=total_frames,
-                events_captured=len(records),
-                error=str(exc),
+                events_captured=len(persisted_event_ids),
+                error=error,
             )
         finally:
             self._active_capture = None
-
-        for record in records:
-            self._store.save_event(record)
+            self._last_timestamp_s = None
 
         return ClipResult(
             source_path=str(source_path),
             frames_processed=total_frames,
-            events_captured=len(records),
+            events_captured=len(persisted_event_ids),
+        )
+
+    def _persist_records(
+        self,
+        records: Iterable[EvidenceRecord],
+        persisted_event_ids: set[str],
+    ) -> None:
+        """Store records immediately and track only successful inserts."""
+        for record in records:
+            if self._store.save_event(record):
+                persisted_event_ids.add(record.event_id)
+
+    def _final_timestamp_s(self) -> float:
+        """Return the last processed frame timestamp, or zero before frame 0."""
+        return self._last_timestamp_s if self._last_timestamp_s is not None else 0.0
+
+    def _validate_frame_dimensions(self, width: int, height: int) -> None:
+        """Reject frames outside the profile's post-ingestion coordinate space."""
+        if width == self._profile.frame_width and height == self._profile.frame_height:
+            return
+        raise ValueError(
+            "Post-ingestion frame resolution mismatch for camera "
+            f"'{self._profile.camera_id}': location profile "
+            f"'{self._profile.location_profile_id}' v{self._profile.version} "
+            f"expects {self._profile.frame_width}x{self._profile.frame_height}, "
+            f"but the source emitted {width}x{height}. Redraw the profile for "
+            "the emitted resolution or correct the camera/source configuration."
         )
 
     # ------------------------------------------------------------------
@@ -262,9 +298,8 @@ class SiteAgent:
         """Flush any in-flight evidence and close the store before exit."""
         if self._active_capture is not None:
             try:
-                records = self._active_capture.flush(0.0)
-                for r in records:
-                    self._store.save_event(r)
+                records = self._active_capture.flush(self._final_timestamp_s())
+                self._persist_records(records, set())
             except Exception:
                 pass
         self._store.close()

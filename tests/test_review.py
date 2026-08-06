@@ -12,7 +12,7 @@ Coverage:
     - empty store: next_unlabelled() returns None
     - empty store: summary() returns zeros
     - save_event() inserts a row; next_unlabelled() returns it
-    - save_event() is idempotent (INSERT OR IGNORE)
+    - save_event() accepts an exact immutable repeat without inserting it again
     - next_unlabelled() returns the oldest event first
     - save_label(CORRECT) removes event from queue; summary correct
     - save_label(INCORRECT + cause) stores cause correctly; summary correct
@@ -183,8 +183,8 @@ def test_store_save_event_appears_in_queue(store: ReviewStore):
 
 
 def test_store_save_event_idempotent(store: ReviewStore):
-    store.save_event(_record())
-    store.save_event(_record())  # exact immutable repeat
+    assert store.save_event(_record()) is True
+    assert store.save_event(_record()) is False  # exact immutable repeat
     assert store.summary()["total"] == 1
 
 

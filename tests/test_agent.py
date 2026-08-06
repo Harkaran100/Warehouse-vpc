@@ -12,14 +12,18 @@ Integration tests (require model weights + sample clip) are marked
 """
 from __future__ import annotations
 
+import dataclasses
 import pathlib
 from unittest.mock import MagicMock, patch
 
+import numpy as np
 import pytest
 
 from warehouse_vpc.agent.agent import ClipResult, SiteAgent
-from warehouse_vpc.evidence import EvidenceConfig
+from warehouse_vpc.common.types import Frame
+from warehouse_vpc.evidence import EvidenceConfig, EvidenceRecord
 from warehouse_vpc.review.store import ReviewStore
+from warehouse_vpc.vpd.model import EventOutcome, ProcedureMode
 
 
 # ---------------------------------------------------------------------------
@@ -58,6 +62,76 @@ def _make_agent(tmp_path: pathlib.Path) -> SiteAgent:
         )
 
     return agent
+
+
+def _frame(
+    *,
+    timestamp_s: float = 12.5,
+    width: int = 1280,
+    height: int = 720,
+) -> Frame:
+    return Frame(
+        index=0,
+        timestamp_s=timestamp_s,
+        image=np.zeros((height, width, 3), dtype=np.uint8),
+    )
+
+
+def _record_for_agent(
+    agent: SiteAgent,
+    *,
+    event_id: str = "event-1",
+) -> EvidenceRecord:
+    return EvidenceRecord(
+        event_id=event_id,
+        camera_id=agent._profile.camera_id,
+        procedure_id=agent._procedure.procedure_id,
+        procedure_version=agent._procedure.version,
+        location_profile_id=agent._profile.location_profile_id,
+        location_profile_version=agent._profile.version,
+        location_profile_hash=agent._profile.content_hash,
+        template_id=agent._procedure.template_id,
+        mode=ProcedureMode.SHADOW,
+        outcome=EventOutcome.VIOLATED,
+        track_id=7,
+        zone_id=agent._procedure.zone_ref.zone_id,
+        entity_category="person",
+        rule_text=agent._procedure.violation.rule_text,
+        severity=agent._procedure.violation.severity,
+        entry_timestamp_s=5.0,
+        violation_timestamp_s=8.0,
+        exit_timestamp_s=12.5,
+        dwell_s=7.5,
+        wall_time_violation="2026-08-06T12:00:08+00:00",
+        created_at="2026-08-06T12:00:13+00:00",
+        clip_path=f"data/events/{event_id}/clip.mp4",
+        overlay_path=f"data/events/{event_id}/overlay.jpg",
+        location_profile_snapshot_path=(
+            f"data/events/{event_id}/location_profile.json"
+        ),
+    )
+
+
+class _OneFrameSource:
+    """Context-managed source used to control post-frame behavior in tests."""
+
+    frame = _frame()
+    after_frame = None
+
+    def __init__(self, path: str, target_fps: float | None = None) -> None:
+        self.path = path
+        self.target_fps = target_fps
+
+    def __enter__(self) -> _OneFrameSource:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+    def frames(self):
+        yield self.frame
+        if self.after_frame is not None:
+            self.after_frame()
 
 
 # ---------------------------------------------------------------------------
@@ -128,6 +202,153 @@ def test_agent_registers_exact_location_profile(tmp_path: pathlib.Path):
         )
     finally:
         agent.close()
+
+
+def test_agent_persists_finalized_event_before_reading_next_frame(
+    tmp_path: pathlib.Path,
+):
+    """A later source failure must not orphan an already-finalized event."""
+    agent = _make_agent(tmp_path)
+    record = _record_for_agent(agent)
+    capture = MagicMock()
+    capture.process_frame.return_value = [record]
+    capture.flush.return_value = []
+    observed: dict[str, int] = {}
+
+    class Source(_OneFrameSource):
+        @staticmethod
+        def after_frame() -> None:
+            observed["db_events_before_next_frame"] = agent._store.summary()["total"]
+            raise RuntimeError("decoder failed after first frame")
+
+    try:
+        with (
+            patch("warehouse_vpc.agent.agent.EvidenceCapture", return_value=capture),
+            patch("warehouse_vpc.ingestion.FileFrameSource", Source),
+        ):
+            result = agent.run("upload.mp4")
+
+        assert result.succeeded is False
+        assert result.events_captured == 1
+        assert observed["db_events_before_next_frame"] == 1
+        assert agent._store.summary()["total"] == 1
+    finally:
+        agent.close()
+
+
+def test_agent_persists_records_flushed_after_source_failure(
+    tmp_path: pathlib.Path,
+):
+    agent = _make_agent(tmp_path)
+    record = _record_for_agent(agent)
+    capture = MagicMock()
+    capture.process_frame.return_value = []
+    capture.flush.return_value = [record]
+
+    class Source(_OneFrameSource):
+        @staticmethod
+        def after_frame() -> None:
+            raise RuntimeError("premature decode")
+
+    try:
+        with (
+            patch("warehouse_vpc.agent.agent.EvidenceCapture", return_value=capture),
+            patch("warehouse_vpc.ingestion.FileFrameSource", Source),
+        ):
+            result = agent.run("truncated.mp4")
+
+        assert result.succeeded is False
+        assert "premature decode" in result.error
+        assert result.events_captured == 1
+        assert agent._store.summary()["total"] == 1
+        capture.flush.assert_called_once_with(12.5)
+    finally:
+        agent.close()
+
+
+def test_agent_counts_only_records_successfully_inserted(
+    tmp_path: pathlib.Path,
+):
+    agent = _make_agent(tmp_path)
+    first = _record_for_agent(agent, event_id="persisted")
+    second = dataclasses.replace(first, event_id="db-failure")
+    capture = MagicMock()
+    capture.process_frame.return_value = [first, second]
+    capture.flush.return_value = []
+    save_event = agent._store.save_event
+
+    def fail_second(record: EvidenceRecord) -> bool:
+        if record.event_id == "db-failure":
+            raise RuntimeError("database unavailable")
+        return save_event(record)
+
+    agent._store.save_event = fail_second
+    try:
+        with (
+            patch("warehouse_vpc.agent.agent.EvidenceCapture", return_value=capture),
+            patch("warehouse_vpc.ingestion.FileFrameSource", _OneFrameSource),
+        ):
+            result = agent.run("upload.mp4")
+
+        assert result.succeeded is False
+        assert "database unavailable" in result.error
+        assert result.frames_processed == 1
+        assert result.events_captured == 1
+        assert agent._store.summary()["total"] == 1
+    finally:
+        agent.close()
+
+
+def test_agent_rejects_frame_dimensions_outside_location_profile(
+    tmp_path: pathlib.Path,
+):
+    agent = _make_agent(tmp_path)
+    capture = MagicMock()
+    capture.flush.return_value = []
+
+    class WrongResolutionSource(_OneFrameSource):
+        frame = _frame(width=768, height=432)
+
+    try:
+        with (
+            patch("warehouse_vpc.agent.agent.EvidenceCapture", return_value=capture),
+            patch("warehouse_vpc.ingestion.FileFrameSource", WrongResolutionSource),
+        ):
+            result = agent.run("wrong-resolution.mp4")
+
+        assert result.succeeded is False
+        assert "expects 1280x720" in result.error
+        assert "emitted 768x432" in result.error
+        assert result.frames_processed == 0
+        assert result.events_captured == 0
+        agent._tracker.detect.assert_not_called()
+        capture.flush.assert_called_once_with(0.0)
+    finally:
+        agent.close()
+
+
+def test_signal_flush_uses_last_frame_timestamp_and_persists(
+    tmp_path: pathlib.Path,
+):
+    db_path = tmp_path / "test.db"
+    agent = _make_agent(tmp_path)
+    record = _record_for_agent(agent)
+    capture = MagicMock()
+    capture.flush.return_value = [record]
+    agent._active_capture = capture
+    agent._last_timestamp_s = 44.25
+
+    with pytest.raises(SystemExit) as exc_info:
+        agent._handle_signal(2, None)
+
+    assert exc_info.value.code == 0
+    capture.flush.assert_called_once_with(44.25)
+
+    store = ReviewStore(db_path)
+    try:
+        assert store.summary()["total"] == 1
+    finally:
+        store.close()
 
 
 # ---------------------------------------------------------------------------
