@@ -1,10 +1,10 @@
 # Warehouse Visual Procedure Compiler: Founding Documents
 
-**Baseline date:** 2026-07-30
-**Document version:** 0.2
-**Status:** Founding baseline (consolidated to two documents)
+**Baseline date:** 2026-08-06
+**Document version:** 0.3
+**Status:** Founding baseline + approved roadmap + Phase 0/1 detailed plans
 
-This directory records the company and product definition that exists before detailed architecture and implementation. It is written for founders, product contributors, engineers, and coding agents.
+This directory records the company and product definition, canonical VPD semantics, approved high-level architecture, and phased product roadmap. Detailed implementation architecture is created one phase at a time.
 
 ## Document map
 
@@ -14,6 +14,8 @@ This directory records the company and product definition that exists before det
 | `02_PRODUCT_SPEC.md` | What must the first product do, and how is a warehouse instruction represented, validated, and operated? |
 | `ROADMAP.md` | What milestones follow v1, and in what order? |
 | `build/00_V1_BUILD_PLAN.md` | How is the v1 prototype being built, layer by layer? |
+| `build/PHASE_00_V1_CLOSEOUT.md` | How will the recorded-video v1 be audited, corrected, verified, and closed? |
+| `build/PHASE_01_PLATFORM_FOUNDATION.md` | How will the edge/cloud production foundation be built and verified before live RTSP work? |
 
 ## Authority order
 
@@ -21,21 +23,22 @@ If two documents conflict, use this order:
 
 1. Product boundaries in `01_PRODUCT_FOUNDATION.md`
 2. Requirements and procedure semantics in `02_PRODUCT_SPEC.md`
+3. Approved architecture and phase sequence in `ROADMAP.md`
+4. The applicable approved detailed phase plan under `build/`
 
 A hypothesis is not a verified fact. Product and engineering work must not convert a hypothesis into a permanent product constraint without documented justification.
 
-## Documents intentionally deferred
+## Implementation documents created at their decision point
 
-The following documents do not exist yet because the founding team has not gathered enough evidence to make them useful:
+The following artifacts are intentionally created inside their owning phase rather than decided speculatively in the founding documents:
 
-- Detailed system architecture
-- Cloud and model vendor selection
-- Database and event schema implementation
-- API specification
-- User-interface wireframes
-- Custom hardware specification
+- Phase 1 architecture decision records, including cloud and framework selection
+- Database migrations and wire-contract schemas
+- API specification and Phase 1 administration UI flows
+- Standard off-the-shelf pilot-server specification
+- Detailed Phase 2 live-RTSP vertical-slice plan
 - Full security and compliance program
 - Investor presentation
 - Five-year financial forecast
 
-They should be created only when a specific decision or implementation milestone requires them.
+They should be created only when the relevant work package or implementation milestone requires them.

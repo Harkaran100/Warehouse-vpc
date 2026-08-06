@@ -1,14 +1,14 @@
 # Product & Procedure Specification
 
 **Product:** Warehouse Visual Procedure Compiler
-**Version:** 0.2
-**Date:** 2026-07-30
+**Version:** 0.3
+**Date:** 2026-08-06
 **Status:** Founding requirements + semantic baseline (consolidated)
-**Initial release:** Warehouse Launch Release
+**Initial release:** Warehouse Pilot Release
 
 ## 1. Purpose
 
-This document defines (a) the functional and non-functional requirements for the first warehouse product and (b) the canonical Visual Procedure Definition (VPD) semantics that both presets and custom requests compile into. It defines required behaviour and measurable outcomes without selecting a system architecture, programming language, database, model provider, or deployment topology.
+This document defines (a) the functional and non-functional requirements for the warehouse product and (b) the canonical Visual Procedure Definition (VPD) semantics that both presets and future custom requests compile into. It defines required behaviour and measurable outcomes. The approved edge-execution/cloud-control boundary is recorded in `ROADMAP.md`; provider and implementation choices remain phase-level decisions.
 
 ## 2. Requirement language
 
@@ -21,40 +21,28 @@ Every implementation plan must cite the requirement identifiers it satisfies.
 
 ## 3. Release objective
 
-The Warehouse Launch Release must allow a qualified customer to define, validate, and monitor a fixed-camera warehouse procedure and receive evidence-backed events and operational reports. It is successful only when: a preset and a custom request compile into the same VPD; the customer can configure that VPD for a location; shadow mode can measure reliability using event reviews and sampled normal periods; a validated procedure can activate without changing its semantics; events include the triggered rule and evidence; reports separate observed facts, calculated metrics, and customer-configured estimates; and a validated template can be deployed at a second facility without template-specific code.
+The first warehouse pilot release must allow a qualified customer to configure, validate, and monitor an approved preset procedure from fixed cameras and receive evidence-backed events, SMS notifications after activation, and operational reports. It is successful only when the customer can configure the procedure for a location; shadow mode can measure reliability using event reviews and sampled normal periods; a validated procedure can activate without changing its semantics; events include the triggered rule and evidence; reports separate observed facts, calculated metrics, and customer-configured estimates; and the same template can be deployed at another camera without template-specific execution code. Custom-request compilation is a later phase and must target the same canonical VPD when introduced.
 
 ## 4. Launch scope
 
-### 4.1 Launch templates (first production scope — exactly fourteen)
+### 4.1 Initial pilot templates
 
-Templates are grouped into three categories: safety-observable monitoring, compliance and procedure verification, and efficiency and throughput.
+The first pilot catalogue intentionally contains a small set whose required entities are available from the base detector and whose execution semantics establish reusable VPD primitives. Detector performance still requires qualification on each pilot camera.
 
 | ID | Template | Category | Minimum monitored result |
 |---|---|---|---|
-| W-SAF-001 | Person without hard hat in PPE zone | Safety | Presence of a person entity without a detected hard-hat attribute in a configured PPE-required zone above the minimum duration threshold |
-| W-SAF-002 | Person without hi-vis vest in vehicle area | Safety | Presence of a person entity without a detected hi-vis vest attribute in a configured vehicle-active zone above the minimum duration threshold |
-| W-SAF-003 | Forklift near-miss | Safety | RELATION(forklift, NEAR, person) within configured proximity threshold while forklift is MOVING, above minimum co-presence duration |
-| W-SAF-004 | Person in forklift travel aisle | Safety | PRESENT(person, forklift_aisle_zone) during SCHEDULE_ACTIVE(forklift_hours) above the configured minimum duration |
-| W-SAF-005 | Person in path of reversing forklift | Safety | DIRECTION(forklift, reversing_toward, person_or_approach_zone) while forklift is MOVING, above minimum detection duration |
-| W-SAF-006 | Person motionless on floor | Safety | STATIONARY(person, zone) FOR at_least the configured minimum duration |
-| W-SAF-007 | Fire or smoke visible in monitored zone | Safety | Presence of smoke or flame visual signatures detected by a fire/smoke classification model above confidence threshold and minimum duration |
-| W-SAF-008 | Emergency equipment obstructed | Safety | Continuous occupancy of a configured emergency-equipment zone by a non-equipment entity above the configured coverage condition and duration threshold |
-| W-PRO-001 | Inbound receiving procedure | Compliance | Completion, missed step, late step, out-of-order step, uncertain result |
-| W-DOC-003 | Dock door open duration | Compliance | Continuous open-state duration and threshold violation |
-| W-FLO-002 | Zone blockage | Compliance | Continuous occupancy of a configured zone by a prohibited/obstructing entity |
-| W-DOC-001 | Vehicle dock turnaround | Efficiency | Arrival, unloading start, unloading end, dock available, and stage durations |
-| W-DOC-002 | Unloading start delay | Efficiency | Time between configured arrival state and unloading-start state |
-| W-FLO-001 | Pallet staging dwell | Efficiency | Time a configured pallet/goods unit remains within the staging zone |
+| W-SAF-004 | Person in configured restricted zone | Safety | `PRESENT(person, zone)` during an optional confirmed schedule above the configured minimum duration; the v1 forklift-aisle rule is one configuration |
+| W-DOC-004 | Excessive dock vehicle dwell | Efficiency | Continuous presence of a supported truck/car entity in a configured dock zone beyond the configured target duration |
+| W-DOC-005 | Vehicle queue threshold | Efficiency | `COUNT(vehicle, queue_zone)` at or above the configured threshold for the configured duration |
+| W-SAF-009 | Personnel congestion threshold | Safety-observable | `COUNT(person, zone)` above the configured threshold for the configured duration |
 
-Implementation MAY begin with any single template, but the launch release is incomplete until all fourteen satisfy their acceptance tests (Section 9).
+W-SAF-004 is the stable v1 identifier. The identifiers assigned to the three post-v1 templates are provisional until their detailed Phase 3 build plan fixes their schemas and migration requirements.
 
-### 4.2 Roadmap templates (not build commitments)
+The pilot may begin with W-SAF-004. Before a template is enabled for a customer it must satisfy its acceptance criteria in Section 9 and complete per-camera shadow validation.
 
-The catalogue names the following additional templates for packaging intent only. They MUST NOT be implemented unless a recorded decision promotes them with acceptance criteria.
+### 4.2 Catalogue expansion (not an arbitrary count)
 
-Safety: W-SAF-R-001 emergency exit / fire lane obstruction; W-SAF-R-002 person in active vehicle zone (general); W-SAF-R-003 restricted zone entry; W-SAF-R-004 person not using designated pedestrian walkway; W-SAF-R-005 person climbing on racking; W-SAF-R-006 overcrowding at dock during vehicle movement; W-SAF-R-007 person entering dock pit or fall-hazard zone.
-
-Compliance and efficiency: W-DOC-004 dock available but unused; W-DOC-005 vehicle queue threshold; W-DOC-006 loading completion delay; W-FLO-003 wrong-zone placement; W-FLO-004 one-way movement violation; W-FLO-005 cross-dock transfer duration; W-INV-001 visible inventory below threshold; W-INV-002 empty location not replenished; W-PRO-002 visible damage inspection; W-PRO-003 shift handoff; W-PRO-004 outbound loading; W-PRO-005 cycle-count procedure; W-PRO-006 end-of-shift dock closing; W-EQP-001 equipment visibly inactive.
+Additional warehouse templates are promoted only through a recorded product decision that identifies customer value, observability, required model outputs, existing or new VPD primitives, configuration questions, evidence, metrics, and acceptance tests. A missing shared capability is implemented and validated before the template is treated as configuration-only. PPE, forklift, pallet, and other warehouse-specific model work is allowed when the relevant template and training/evaluation data are approved.
 
 ### 4.3 Supported video scope
 
@@ -78,6 +66,7 @@ A single user MAY hold multiple roles.
 - **FR-001:** MUST allow an Org Administrator to create an organization and at least one facility.
 - **FR-002:** MUST allow a Site Administrator to register a fixed camera or recorded-video source.
 - **FR-003:** MUST test whether an authorized source is reachable and decodable.
+- **FR-003a:** RTSP credentials MUST be entered through the authenticated cloud UI, encrypted in transit and at rest, delivered only to the paired site agent, masked after entry, restricted to authorized administrators, audited when created or changed, and excluded from logs, errors, analytics, and support exports.
 - **FR-004:** MUST record camera identity, facility, time zone, frame dimensions, schedule, and status.
 - **FR-005:** MUST allow named polygonal or rectangular zones on a camera view.
 - **FR-006:** MUST allow identifying a local entity by selection, naming, or confirmed examples.
@@ -85,7 +74,7 @@ A single user MAY hold multiple roles.
 - **FR-008:** MUST keep camera-specific configuration separate from the reusable template.
 
 ### 6.2 Preset procedure creation
-- **FR-009:** MUST display the fourteen launch templates grouped by category (safety, compliance, efficiency) with a plain-language statement of what each monitors.
+- **FR-009:** MUST display the currently approved template catalogue grouped by category with a plain-language statement of what each template monitors.
 - **FR-010:** Each template MUST declare required entities, zones, timings, exceptions, evidence, and report fields.
 - **FR-011:** MUST ask the template's required configuration questions before generating a VPD.
 - **FR-012:** MUST permit replacing a default threshold with an explicit customer value.
@@ -140,15 +129,15 @@ A single user MAY hold multiple roles.
 - **FR-048:** Every new camera-procedure pair MUST begin in `SHADOW`.
 - **FR-049:** Shadow mode MUST create candidate events without sending alerts or triggering external actions.
 - **FR-050:** MUST present candidate positive events for review.
-- **FR-051:** The review queue MUST contain only fired candidate events. Random normal-period sampling is deferred to Milestone 2 (Layer 8 reporting); `MISSED_EVENT` labelling is not supported in v1 shadow mode.
+- **FR-051:** The v1 review queue contains only fired candidate events. Random normal-period sampling and `MISSED_EVENT` labelling are introduced for the pilot validation workflow in Roadmap Phase 3.
 - **FR-052:** Review items MUST use a two-step label flow. The primary label MUST be `CORRECT` or `INCORRECT`. If `INCORRECT` is selected, the reviewer MUST choose exactly one cause: `WRONG_BOUNDARY`, `VALID_EXCEPTION`, `NOT_OBSERVABLE`, or `MODEL_ERROR`. Cause labels MUST NOT appear in the primary step.
-- **FR-053:** The reviewer MUST be able to add a free-text note when submitting any label. Cause selection (`WRONG_BOUNDARY`, `VALID_EXCEPTION`, `NOT_OBSERVABLE`, `MODEL_ERROR`) takes the place of field-level corrections in v1; per-field correction (start/end time, step, entity, zone) is deferred to Milestone 2.
+- **FR-053:** The reviewer MUST be able to add a free-text note when submitting any label. Cause selection (`WRONG_BOUNDARY`, `VALID_EXCEPTION`, `NOT_OBSERVABLE`, `MODEL_ERROR`) takes the place of field-level corrections in v1; per-field correction (start/end time, step, entity, zone) is introduced in the pilot workflow.
 - **FR-054:** MUST report reviewed sample size, precision, estimated recall, false actionable alert rate, boundary error, and unresolved count.
 - **FR-055:** MUST prevent `ACTIVE` status until the Procedure Owner approves activation.
 - **FR-056:** MUST recommend `SHADOW`, `REPORTING_ONLY`, or `ACTIVE` based on activation thresholds.
 - **FR-057:** MUST NOT lower an activation threshold without recording a new version and receiving approval.
-- **FR-058a:** Efficiency templates (W-DOC-001, W-DOC-002, W-FLO-001) MAY enter `REPORTING_ONLY` mode immediately upon Procedure Owner confirmation, providing dashboard metrics before shadow validation completes. Real-time alerts for efficiency templates MUST still require shadow completion and activation approval.
-- **FR-058b:** Safety templates (W-SAF-001, W-SAF-002, W-SAF-003, W-SAF-004, W-SAF-005, W-SAF-006, W-SAF-007, W-SAF-008) and compliance templates (W-PRO-001, W-DOC-003, W-FLO-002) MUST complete shadow mode and receive Procedure Owner activation approval before any live alerts are sent.
+- **FR-058a:** An efficiency template MAY enter `REPORTING_ONLY` mode upon Procedure Owner confirmation when its reporting semantics are complete. Real-time alerts still require shadow completion and activation approval.
+- **FR-058b:** Safety-observable and compliance templates MUST complete shadow mode and receive Procedure Owner activation approval before any live alerts are sent.
 
 ### 6.8 Location adaptation and correction hierarchy
 - **FR-059:** MUST maintain a location profile (zones, camera config, local references, schedules, thresholds, exceptions, reference examples, adaptation version).
@@ -184,10 +173,13 @@ A single user MAY hold multiple roles.
 - **FR-081:** MUST support an `UNCERTAIN_REVIEW` queue separate from actionable violations.
 
 ### 6.11 Actions and integrations
-- **FR-082:** A Procedure Owner MUST be able to configure no action, dashboard-only event, email, webhook, or supported messaging notification.
+- **FR-082:** A Procedure Owner MUST be able to configure no action, a dashboard-only event, or SMS for an approved `ACTIVE` procedure. Other channels are later catalogue decisions.
 - **FR-083:** Shadow mode MUST suppress all operational actions except validation-review requests.
 - **FR-084:** `REPORTING_ONLY` procedures MUST suppress real-time operational alerts.
 - **FR-085:** MUST record action attempt, destination category, time, status, and related event.
+- **FR-085a:** Missing camera or agent heartbeats MUST be displayed in the health UI and MUST NOT produce SMS notifications in the pilot.
+- **FR-085b:** When an event SMS is delivered more than 180 seconds after the edge-recorded occurrence time, the message MUST be labelled `DELAYED EVENT` and display the occurrence and delivery times.
+- **FR-085c:** A camera coverage gap MUST NOT generate an inferred event. Events observed after recovery begin at the first observable frame; only an event actually observed at the edge and delivered late may use the delayed-event policy.
 - **FR-086:** MUST allow disabling actions without deleting the procedure.
 - **FR-087:** MUST NOT initiate automatic discipline or safety-critical machine control.
 
@@ -220,7 +212,7 @@ A single user MAY hold multiple roles.
 
 **7.1 Reliability and evaluation.** NFR-001: an `ACTIVE` pair MUST show ≥95% precision on the evaluation set. NFR-002: ≥90% estimated recall using labelled events and random normal-period audits. NFR-003: no more than one false actionable alert in seven consecutive operating days during activation. NFR-004: required boundary timestamps MUST have mean absolute error ≤30s for activation. NFR-005: 100% of actionable events MUST include version, triggered rule, timestamps, and required available evidence. NFR-006: metrics MUST be calculated separately per camera-procedure pair. NFR-007: MUST NOT combine unreviewed events with reviewed ground truth when reporting precision/recall.
 
-**7.2 Latency.** NFR-008: a real-time event SHOULD be created within 60s of its condition becoming final. NFR-009: a facility/90-day report query SHOULD return within 10s at launch scale. NFR-010: a correction SHOULD be acknowledged within 2s excluding media transfer.
+**7.2 Latency.** NFR-008: a real-time event SHOULD be created within 60s of its condition becoming final. NFR-008a: notification latency MUST be measured from the edge-recorded occurrence time; delivery after 180 seconds MUST be disclosed as delayed. NFR-009: a facility/90-day report query SHOULD return within 10s at launch scale. NFR-010: a correction SHOULD be acknowledged within 2s excluding media transfer.
 
 **7.3 Availability and recovery.** NFR-011: SHOULD achieve 99.5% monthly availability excluding authorized outages/maintenance. NFR-012: camera disconnection MUST be visible within 5 minutes. NFR-013: MUST resume monitoring after interruption without changing the definition. NFR-014: MUST mark coverage gaps so reports don't treat unobserved time as normal.
 
@@ -228,15 +220,15 @@ A single user MAY hold multiple roles.
 
 **7.5 Explainability and audit.** NFR-019: a reviewer MUST determine why an event exists without reading model logs or source code. NFR-020: every output MUST be traceable to a procedure version and location-profile version. NFR-021: a definition/threshold change MUST NOT alter previously stored event semantics. NFR-022: human corrections and system results MUST remain distinguishable.
 
-**7.6 Security and data handling (minimum controls before production use).** NFR-023: all access MUST require authentication. NFR-024: authorization MUST enforce organization and facility boundaries. NFR-025: video and metadata MUST be encrypted in transit and at rest. NFR-026: administrative and evidence access MUST be audit logged. NFR-027: default configuration MUST retain event clips rather than continuous raw video. NFR-028: default event-clip retention MUST be 30 days unless configured otherwise. NFR-029: default event-metadata retention MUST be 12 months unless configured otherwise. NFR-030: MUST NOT perform facial recognition in the launch release. NFR-031: MUST support deletion per retention policy.
+**7.6 Security and data handling (minimum controls before pilot use).** NFR-023: all access MUST require authentication. NFR-024: authorization MUST enforce organization and facility boundaries. NFR-025: video, metadata, and credentials MUST be encrypted in transit and at rest. NFR-026: administrative, credential-change, and evidence access MUST be audit logged. NFR-027: only triggered clips and explicitly requested setup snapshots may be uploaded; continuous raw video MUST NOT be uploaded. NFR-028: default event-clip retention MUST be 30 days unless configured otherwise. NFR-029: default event-metadata retention MUST be 12 months unless configured otherwise. NFR-030: MUST NOT perform facial recognition in the launch release. NFR-031: MUST support deletion per retention policy. NFR-031a: RTSP secrets MUST never appear in logs, errors, analytics, or support exports and MUST be deliverable only to the paired site agent.
 
 **7.7 Compatibility and maintainability.** NFR-032: preset and custom procedures MUST use the same canonical format and execution semantics. NFR-033: a template-specific code fork MUST NOT be required to deploy the same template at a second facility. NFR-034: definitions MUST be versioned independently from model, infrastructure, and UI releases. NFR-035: replacing a model component MUST NOT require rewriting confirmed definitions. NFR-036: a new template MUST declare which existing primitives it uses and MUST NOT introduce a hidden primitive.
 
 **7.8 Cost.** NFR-037: processing, verification, and evidence-storage cost MUST be observable per active camera. NFR-038: at maturity, direct processing and evidence-storage cost SHOULD remain below 20% of deployment recurring revenue. NFR-039: SHOULD avoid running the highest-cost verification continuously when a lower-cost stage can safely reduce the evaluated video.
 
-**7.9 Deployment architecture.** NFR-040: the system MUST support a per-site server deployment model in which all camera stream reading, object detection, and VPD procedure execution run locally on the site server over LAN. Raw camera streams MUST NOT be transmitted over WAN. NFR-041: only triggered event clips (15–30 seconds), event metadata, and reviewed labels MUST be transmitted to the central cloud. Continuous raw video MUST NOT be uploaded. NFR-042: the site server MUST continue running inference and producing local alerts during internet outages; event clips and metadata MUST queue locally and upload when connectivity is restored. NFR-043: the cloud layer MUST host the web application, dashboard, reporting, reference library, and model training pipeline.
+**7.9 Deployment architecture.** NFR-040: all camera stream reading, object detection, tracking, VPD execution, and initial evidence capture MUST run on the standardized site server over the warehouse LAN. Raw camera streams MUST NOT be transmitted over WAN. NFR-041: triggered event clips, event metadata, and reviewed labels MUST synchronize to the cloud when connectivity permits; health data and explicitly requested setup snapshots MAY also be transmitted. No continuous footage may be uploaded. NFR-042: the site server MUST continue inference and queue events/evidence in a durable local outbox during cloud-connectivity outages; queued records MUST synchronize idempotently after recovery. Cloud SMS is delayed until synchronization and must follow NFR-008a. NFR-043: the cloud hosts authentication, configuration, the web application, event review, reporting, notification delivery, the reference library, central PostgreSQL, and model/configuration distribution. The edge retains a durable embedded operational store.
 
-**7.10 On-premises footage mode.** NFR-044: the system MUST support an on-premises footage mode in which event clips are stored only on the site server and never uploaded to cloud storage. NFR-045: in on-premises mode, the web application MUST stream clips on demand directly from the site server to the reviewer's browser via an authenticated, encrypted connection. The product experience MUST be identical to the cloud-storage mode from the customer's perspective. NFR-046: on-premises mode MUST be supported via an outbound tunnel from the site server (requiring no inbound firewall rule changes) so that no WAN-inbound access is required. NFR-047: in on-premises mode, only event metadata (no video) is transmitted to cloud; all reporting and alerting functions MUST remain available.
+**7.10 Deferred on-premises-only evidence mode.** An on-premises-only evidence mode is not required for the first pilot. If promoted by a later customer requirement, event clips remain on the site server, metadata may synchronize to the cloud, and browser playback must use an authenticated outbound-only path without transmitting continuous footage. Promotion requires a separate security, networking, availability, and support decision.
 
 **7.11 OTA model updates.** NFR-048: every site server MUST run a persistent agent process separate from the inference engine that polls a central model registry for updates. NFR-049: the agent MUST download new model weights in the background while the current model continues processing; it MUST hot-swap to the new model without stopping monitoring. NFR-050: the agent MUST validate a checksum of downloaded weights before applying them. NFR-051: the previous model version MUST be cached on the site server to enable instant rollback without re-downloading. NFR-052: rollouts MUST support staged deployment: canary (one or two sites), early access (a defined subset), and general fleet. NFR-053: per-site model adapters MUST be stored separately in the model registry and delivered only to the sites they apply to. NFR-054: the central dashboard MUST show the current model version and update status for every site server in the fleet.
 
@@ -298,7 +290,7 @@ Key sections:
 
 ### 8.4 State operators (launch subset)
 
-A state is an objective proposition over a declared subject. Operators used by the fourteen launch templates:
+A state is an objective proposition over a declared subject. The initial catalogue uses `PRESENT`, `ENTERED`, `COUNT`, `SCHEDULE_ACTIVE`, comparisons, and duration constructs. The wider canonical operator vocabulary is:
 
 ```text
 PRESENT(entity, zone)    ABSENT(entity, zone)     ENTERED(entity, zone)
@@ -331,7 +323,7 @@ Comparisons: `EQUAL`, `NOT_EQUAL`, `GREATER_THAN`, `GREATER_THAN_OR_EQUAL`, `LES
 
 ### 8.7 Actions and confidence
 
-- **Launch actions:** `NONE`, `DASHBOARD_EVENT`, `EMAIL`, `WEBHOOK`, `SUPPORTED_MESSAGE`, `REVIEW_REQUEST`. Actions declare eligible lifecycle modes, minimum confidence, delay/debounce, deduplication period, destination category, retry policy, and escalation prohibition where applicable. `SHADOW` permits only `REVIEW_REQUEST`; `REPORTING_ONLY` suppresses real-time notifications.
+- **Initial actions:** `NONE`, `DASHBOARD_EVENT`, `SMS`, `REVIEW_REQUEST`. Actions declare eligible lifecycle modes, minimum confidence, delay/debounce, deduplication period, destination category, retry policy, and escalation prohibition where applicable. `SHADOW` permits only `REVIEW_REQUEST`; `REPORTING_ONLY` suppresses real-time notifications. Email, webhook, and additional messaging channels require later promotion.
 - **Confidence policy:** minimum confidence for a confirmed observation; range routed to review; range that produces abstention; handling of conflicting camera evidence; minimum visible duration; evaluation thresholds for `REPORTING_ONLY` and `ACTIVE`. Confidence is not accuracy; a confidence score must not replace measured precision and recall.
 
 ### 8.8 Lifecycle
@@ -373,46 +365,20 @@ The system must preserve the original request and every material transformation.
 - **Observability test — a conclusion is observable only when:** the subject can appear in an authorized view; the visible condition has a defined positive/negative state; the required duration or transition can be measured; valid evidence can be retained/presented; camera limitations can produce an explicit uncertain result. *Example (observable): "Measure how long a truck occupies Dock 4," after Dock 4 and the vehicle category are configured.*
 - **Objectivity test — a request is objective only when** two trained reviewers can apply the written rule to the same evidence and usually reach the same result. *Objective: "Flag when no unloading movement is visible within five minutes after a vehicle reaches Dock 4." Subjective (rejected): "Flag workers who are unloading too slowly."*
 
-## 9. Launch-template acceptance criteria
+## 9. Initial-template acceptance criteria
 
-### Safety-observable templates
+**W-SAF-004 Person in configured restricted zone** — use a configured zone, optional confirmed schedule, and explicit minimum duration; detect `PRESENT(person, zone)` while the schedule is active; create an evidence-backed event for human review; never infer authorization or identity. The v1 forklift travel aisle is one location-specific configuration of this template.
 
-**W-SAF-001 Person without hard hat in PPE zone** — use a configured PPE-required zone and a person-detection + PPE-attribute model; detect a person entity in the zone where the hard-hat attribute is absent (`ATTRIBUTE_ABSENT(person, hard_hat)`); apply the minimum detection duration to suppress single-frame noise; produce an alert for human review; attach evidence including a frame with the person and zone overlay. Requires a PPE detection model component in addition to the base object detector. The rule evaluates visible PPE state — it does not identify individuals.
+**W-DOC-004 Excessive dock vehicle dwell** — use a configured dock zone and supported truck/car category; establish an observable entry, continuous presence, and exit or explicitly return `NOT_OBSERVABLE`; calculate dwell and excess dwell against the configured target; attach evidence supporting the boundaries.
 
-**W-SAF-002 Person without hi-vis vest in vehicle area** — use a configured vehicle-active zone and a person-detection + PPE-attribute model; detect a person entity in the zone where the hi-vis vest attribute is absent (`ATTRIBUTE_ABSENT(person, hi_vis_vest)`); apply the minimum detection duration; produce an event for human review; attach evidence. Requires a PPE detection model component. The rule evaluates zone presence and visible PPE state — it does not identify individuals.
+**W-DOC-005 Vehicle queue threshold** — use a configured yard, gate, or approach zone and supported truck/car categories; evaluate `COUNT(vehicle, zone) >= threshold` continuously for the configured duration; reset according to the confirmed rule; attach evidence showing the counted entities and zone.
 
-**W-SAF-003 Forklift near-miss** — use a configured monitored zone; detect simultaneous presence of a moving forklift entity and a person entity where `RELATION(forklift, NEAR, person)` is satisfied within the configured proximity threshold; apply the minimum co-presence duration to suppress transient detections; produce an event for immediate human review; attach evidence. Requires the NEAR spatial-relation operator (§8.4) with a configured distance threshold, and a vehicle-class detection model. The proximity threshold MUST be defined in the location profile before activation.
-
-**W-SAF-004 Person in forklift travel aisle** — use a configured forklift-aisle zone and a confirmed forklift-hours schedule; detect `PRESENT(person, forklift_aisle_zone)` during `SCHEDULE_ACTIVE(forklift_hours)`; apply the minimum duration threshold; produce an alert for human review; attach evidence. The rule evaluates zone presence during a schedule — it does not identify individuals.
-
-**W-SAF-005 Person in path of reversing forklift** — use a configured monitored zone; detect a moving forklift entity satisfying `DIRECTION(forklift, reversing_toward, approach_zone)` where the approach zone contains a person entity; apply the minimum detection duration; produce an event for immediate human review; attach evidence. Requires the DIRECTION operator (§8.4) and a vehicle-class detection model. The approach zone and heading window MUST be defined in the location profile before activation.
-
-**W-SAF-006 Person motionless on floor** — use a configured monitored zone; detect a person entity satisfying `STATIONARY(person, zone) FOR at_least` the configured minimum duration; produce an event for human review clearly presented as requiring visual verification before any action is taken; attach evidence. The minimum duration threshold MUST be set to reduce false alerts from normal floor-level work activity. The rule evaluates stationary position duration — it does not assess medical status, wellness, or individual identity. The alert is not an automated emergency dispatch and MUST NOT be connected to safety-critical control systems.
-
-**W-SAF-007 Fire or smoke visible in monitored zone** — use a configured monitored zone; detect the presence of smoke or flame visual signatures using a dedicated fire/smoke classification model component above the configured confidence threshold and minimum detection duration; produce an alert for immediate human review; attach evidence. Requires a dedicated fire/smoke detection model component separate from the base object detector. This alert is a visual detection event requiring human verification — it is not a certified fire-detection system and MUST NOT replace or substitute for compliant fixed fire-detection equipment.
-
-**W-SAF-008 Emergency equipment obstructed** — use a configured emergency-equipment zone (covering a fire extinguisher, AED, first-aid station, emergency shower, or similar); detect continuous occupancy by a non-equipment entity above the configured coverage condition; apply the duration threshold; produce an alert for human review; attach evidence to every event.
-
-### Compliance templates
-
-**W-DOC-003 Dock door open duration** — monitor one configured door; distinguish open/closed/uncertain; measure continuous open duration; reset or preserve the timer per the confirmed rule; produce a violation only after the threshold is satisfied.
-
-**W-FLO-002 Zone blockage** — use a configured zone and obstructing-entity category; measure continuous obstruction above the configured coverage condition; apply the duration threshold; exclude declared valid uses of the zone.
-
-**W-PRO-001 Inbound receiving procedure** — represent at least four confirmed steps; enforce required order where configured; enforce step deadlines where configured; allow parallel steps where configured; identify completed/missing/late/out-of-order/uncertain/exception-cancelled outcomes; attach evidence to each confirmed or uncertain step; preserve a complete state-transition history.
-
-### Efficiency templates
-
-**W-DOC-001 Vehicle dock turnaround** — identify the configured arrival state, unloading start, unloading end, and dock availability; calculate each stage duration; represent an unobservable boundary as uncertain; attach evidence to every boundary; meet activation targets before active alerts.
-
-**W-DOC-002 Unloading start delay** — use the configured arrival state as timer start and the confirmed visible unloading-start state as timer end; apply the configured delay threshold; exclude declared exceptions; report observed and excess duration.
-
-**W-FLO-001 Pallet staging dwell** — identify a configured pallet/goods-unit category; detect entry into the staging zone; track continued presence or explicitly report loss of observability; detect exit; calculate dwell and excess dwell.
+**W-SAF-009 Personnel congestion threshold** — use a configured controlled zone; evaluate `COUNT(person, zone) > limit` continuously for the configured duration; create an evidence-backed event for human review; never identify individuals or convert the result into an employee-performance conclusion.
 
 ## 10. Explicitly deferred requirements
 
-Not launch commitments and MUST NOT be inferred as such: mobile application; proprietary edge appliance; proprietary camera; facial recognition; individual worker tracking across the facility; full multi-camera identity continuity; automatic procedure learning without user confirmation; unlimited custom procedures; certified safety detection; machine-control integration; third-party template marketplace; cross-industry templates; automated customer billing; five-nines availability; complete security certification program.
+Not pilot commitments and MUST NOT be inferred as such: mobile application; proprietary edge appliance; proprietary camera; on-premises-only evidence mode; facial recognition; individual worker tracking across the facility; full multi-camera identity continuity; automatic procedure learning without user confirmation; unlimited custom procedures; certified safety detection; machine-control integration; third-party template marketplace; cross-industry templates; automated customer billing; five-nines availability; complete security certification program.
 
 ## 11. Release gate
 
-The Warehouse Launch Release may be declared ready for a pilot only when: all mandatory requirements needed by the pilot's selected launch template are implemented; the selected camera-procedure pair completes shadow evaluation; evaluation includes positive candidates and sampled normal periods; evidence and audit records are complete; the procedure owner confirms the definition and activation mode; known gaps are stated in the pilot scope; no excluded use is enabled; and for safety-observable templates, the alert is clearly presented as requiring human review and not as a certified safety output.
+The Warehouse Pilot Release may be declared ready only when: all mandatory requirements needed by the pilot's selected launch template are implemented; the selected camera-procedure pair completes shadow evaluation; evaluation includes positive candidates and sampled normal periods; evidence and audit records are complete; the procedure owner confirms the definition and activation mode; known gaps are stated in the pilot scope; no excluded use is enabled; and for safety-observable templates, the alert is clearly presented as requiring human review and not as a certified safety output.

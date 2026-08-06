@@ -1,8 +1,8 @@
 # Product Foundation
 
 **Working product category:** Warehouse Visual Procedure Compiler
-**Version:** 0.2
-**Date:** 2026-07-30
+**Version:** 0.3
+**Date:** 2026-08-06
 **Status:** Founding baseline
 **Initial industry:** Warehousing
 
@@ -60,7 +60,7 @@ This path is a planned next stage; the initial product focuses on the preset/tem
 
 ## 7. Procedure template strategy
 
-The product maintains a catalogue of warehouse procedure templates across three categories: safety-observable monitoring, compliance and procedure verification, and efficiency and throughput. Fourteen templates are designated for the initial launch; additional roadmap templates are catalogued in `02_PRODUCT_SPEC.md`. The catalogue reduces setup time, constrains requests to testable conditions, standardizes clarification questions, reuses evidence/reporting structures, and accumulates correction data — without fragmenting the platform. Roadmap status does not authorize implementation.
+The product maintains a catalogue of warehouse procedure templates across safety-observable monitoring, compliance and procedure verification, and efficiency and throughput. The first pilot catalogue contains four approved templates: person in a configured restricted zone, excessive dock vehicle dwell, vehicle queue threshold, and personnel congestion threshold. The catalogue expands by promoting customer-validated procedures whose required model outputs, VPD primitives, configuration, evidence, metrics, and acceptance tests are explicit. It is not held to an arbitrary template count. A template is packaging and validated procedure knowledge, not a separate execution-code path.
 
 ## 8. Shadow mode, activation, and location adaptation
 
@@ -139,7 +139,7 @@ Each assumption remains unverified until evidence is recorded.
 |---|---|---|
 | A-001 | Warehouse buyers will pay to measure and improve repetitive physical workflows using existing cameras. | Multiple paid validations and production conversions. |
 | A-002 | Existing fixed-camera coverage is sufficient for at least one high-value workflow per facility. | Camera assessment at five qualified facilities. |
-| A-003 | The fourteen launch templates can share one procedure representation and lifecycle. | All fourteen represented without template-specific execution code. |
+| A-003 | Distinct warehouse templates can share one procedure representation and lifecycle. | The initial four templates and each promoted template compile without template-specific execution code. |
 | A-004 | Site personnel will review enough shadow-mode events to validate a procedure. | ≥80% of requested validation items reviewed within two business days across three early deployments. |
 | A-005 | Evidence-backed reports will cause or validate an operational change. | Documented operational action from at least two early customers. |
 | A-006 | Configuration and lightweight adaptation can reach activation thresholds without full per-site fine-tune. | Activation threshold reached at three facilities using the adaptation hierarchy. |

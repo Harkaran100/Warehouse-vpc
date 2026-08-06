@@ -4,7 +4,7 @@ A computer vision system that monitors warehouse operations through existing fix
 
 > v1 runs on Apple Silicon (MPS backend). See [`docs/build/LAYER_01_DEV_ENVIRONMENT.md`](docs/build/LAYER_01_DEV_ENVIRONMENT.md) for setup.
 
-**Status:** v1 prototype in progress — Layers 1–4 drafted, building toward a single end-to-end template (W-SAF-004).
+**Status:** The nine-layer recorded-video v1 is implemented and awaiting the Phase 0 audit and closeout gate before production-platform work begins.
 
 ---
 
@@ -59,7 +59,7 @@ python scripts/smoke_test.py
 
 ## Running the pipeline
 
-The pipeline is not yet wired end-to-end. Each layer can be exercised individually with the venv activated:
+Each layer can be exercised individually, and Layer 9 runs the recorded-video pipeline end to end:
 
 ```sh
 # Video ingestion (Layer 2)
@@ -67,6 +67,9 @@ python scripts/ingest_test.py
 
 # Inference engine (Layer 3)
 python scripts/inference_test.py
+
+# Full recorded-video pipeline (Layers 2–9)
+python scripts/agent.py --clips data/clips/sample.mp4 --db data/warehouse.db
 ```
 
 ---
@@ -82,3 +85,5 @@ All product and engineering documentation lives in [`docs/`](docs/):
 | [`docs/build/00_V1_BUILD_PLAN.md`](docs/build/00_V1_BUILD_PLAN.md) | v1 master build plan — layer index, scope, definition of done |
 | [`docs/build/LAYER_NN_*.md`](docs/build/) | Per-layer detail: steps, acceptance criteria, verification checklist |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | Post-v1 milestone sequence through to production |
+| [`docs/build/PHASE_00_V1_CLOSEOUT.md`](docs/build/PHASE_00_V1_CLOSEOUT.md) | Detailed v1 audit and closeout plan |
+| [`docs/build/PHASE_01_PLATFORM_FOUNDATION.md`](docs/build/PHASE_01_PLATFORM_FOUNDATION.md) | Detailed edge/cloud platform foundation plan |

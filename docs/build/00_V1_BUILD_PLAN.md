@@ -4,13 +4,13 @@
 **Version:** 0.1
 **Date:** 2026-07-31
 **Status:** Engineering execution plan (v1 prototype)
-**Governs:** `documents/build/LAYER_*.md`
+**Governs:** `docs/build/LAYER_*.md`
 
 ## 1. Purpose
 
 This document is the master execution plan for the v1 prototype. It defines what must be built, in what order, and what "done" means — without re-deciding product scope, which is fixed by [`01_PRODUCT_FOUNDATION.md`](../01_PRODUCT_FOUNDATION.md) and [`02_PRODUCT_SPEC.md`](../02_PRODUCT_SPEC.md).
 
-Each build layer has its own detail document under `documents/build/`. This plan is the index and the contract between layers; a layer document may not introduce scope this plan does not authorize.
+Each build layer has its own detail document under `docs/build/`. This plan is the index and the contract between layers; a layer document may not introduce scope this plan does not authorize.
 
 ## 2. v1 objective (one sentence)
 
@@ -21,7 +21,7 @@ Prove one launch template end-to-end on a single camera — from video in, throu
 ### 3.1 In scope
 
 - A single camera or recorded clip as input.
-- Base **YOLO11s** only — no fine-tuning, no PPE model, no fire/smoke model.
+- Base **YOLO11s** only — no fine-tuning or additional specialized models.
 - One proven template: **W-SAF-004** (person in forklift travel aisle during scheduled hours).
 - Shadow mode only — no live alerts, no external actions.
 - Local execution only — file system and SQLite for storage.
@@ -85,7 +85,7 @@ The v1 prototype is complete when:
 
 ```text
 warehouse-vpc/
-├── documents/                  # product + build documentation
+├── docs/                       # product + build documentation
 │   └── build/                  # this plan + per-layer detail docs
 ├── src/
 │   └── warehouse_vpc/          # main Python package
@@ -116,7 +116,7 @@ warehouse-vpc/
 
 ## 10. How the layer documents work
 
-- Each layer has a file `documents/build/LAYER_NN_NAME.md`.
+- Each layer has a file `docs/build/LAYER_NN_NAME.md`.
 - Every layer doc contains: purpose, prerequisites, numbered steps (each with goal, actions, acceptance), the artifact it produces, a verification checklist, and a definition of done.
 - Steps carry stable IDs (`L1-01`, `L1-02`, …) so commits, branches, and reviews can cite them.
 - A layer is not "done" until its verification checklist passes and it hands a working artifact to the next layer.

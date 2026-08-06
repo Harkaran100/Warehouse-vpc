@@ -1,115 +1,361 @@
 # Product Roadmap
 
 **Product:** Warehouse Visual Procedure Compiler
-**Date:** 2026-08-01
-**Status:** Working draft
+**Date:** 2026-08-06
+**Status:** Approved high-level sequence; each phase requires its own build plan
 
-This document captures the high-level milestone sequence beyond the v1 prototype. It does not define architecture, vendor choices, or implementation plans — those are decided per milestone. Items here are not authorized for implementation until a milestone build plan exists.
+This roadmap defines the intended order, outcome, dependencies, and exit gate
+for the warehouse product beyond the v1 prototype. It is deliberately not a
+task-level implementation plan. The active phase and its immediately following
+phase may be decomposed into detailed architecture, work packages, acceptance
+tests, and rollout steps so dependencies are explicit without over-planning
+distant work.
 
-For v1 scope and definition of done, see [`build/00_V1_BUILD_PLAN.md`](build/00_V1_BUILD_PLAN.md).
-
----
-
-## Milestone 1 — v1 Prototype (current)
-
-Prove one template end-to-end on a single local camera. Shadow mode only. No UI, no cloud, no auth.
-
-**Exit criteria:** See `build/00_V1_BUILD_PLAN.md §8`.
+For the v1 prototype definition of done, see
+[`build/00_V1_BUILD_PLAN.md`](build/00_V1_BUILD_PLAN.md).
 
 ---
 
-## Milestone 2 — Deployable Single-Site Product
+## 1. Planning model
 
-Make the system runnable on a customer's machine or a managed host. The minimum a real operator can use.
+Planning uses three horizons:
 
-- Containerization (Docker) and a defined deployment procedure
-- SQLite → PostgreSQL migration
-- Basic authentication and role-based access (Procedure Owner, reviewer, admin)
-- Live RTSP camera support hardened against reconnection and stream degradation
-- Multi-camera support per site (Layer 9 agent managing concurrent feeds)
-- Explicit accelerator-degradation policy: if the configured GPU backend is unavailable,
-  the site agent MAY fall back to CPU only in a visible `DEGRADED` state. The fallback
-  MUST NOT be silent and MUST be enabled only after measured CPU throughput and event
-  latency satisfy the procedure's monitoring requirements.
-- Minimal operator UI: event review queue, labelling, zone drawing, procedure status
+1. **All phases:** outcome, dependency, product gate, and major risk.
+2. **Next phase:** user journeys, architecture decisions, scope, non-scope,
+   work packages, acceptance criteria, security, operations, and migration.
+3. **Next vertical slice:** exact implementation tasks and tests.
 
-**Gate:** A single external site can run the system and review shadow events without engineering involvement.
+Later phases may change when pilot evidence invalidates an assumption. A
+roadmap item does not authorize implementation until its phase build plan is
+approved.
 
 ---
 
-## Milestone 3 — Template Expansion (14 Launch Templates)
+## 2. Approved product architecture
 
-Expand from the one v1 template to the full launch set defined in `02_PRODUCT_SPEC.md`.
+The product uses an **edge-execution, cloud-control** architecture.
 
-- 13 remaining launch templates across safety, compliance, and efficiency categories
-- Shadow mode graduation workflow with precision/recall gate and Procedure Owner approval
-- Per-template evidence requirements and reporting metrics
-- Confidence threshold calibration tooling
+### 2.1 Site data plane
 
-**Gate:** All 14 launch templates pass shadow validation on at least one real site.
+A standardized, off-the-shelf server deployed inside the warehouse network:
+
+- reads authorized RTSP camera streams over the local network;
+- performs decoding, inference, tracking, VPD execution, and evidence capture;
+- stores a durable local event/outbox record and triggered evidence;
+- records camera outages and unobservable coverage gaps;
+- continues monitoring when the cloud connection is unavailable;
+- synchronizes queued events after connectivity returns.
+
+Continuous raw camera streams MUST NOT leave the warehouse network.
+
+### 2.2 Cloud control plane
+
+The cloud hosts:
+
+- organization, facility, user, and role management;
+- camera registration and encrypted RTSP credential management;
+- location-profile, zone, template, and VPD authoring/versioning;
+- procedure lifecycle and activation approval;
+- event review, labels, reporting, and SMS delivery;
+- site-agent and camera health history;
+- central PostgreSQL metadata and event storage;
+- object storage for triggered clips, overlays, and immutable snapshots.
+
+RTSP credentials are entered through the cloud UI. They MUST be encrypted in
+transit and at rest, delivered only to the paired site agent, masked after
+entry, restricted to authorized administrators, audited when created or
+changed, and excluded from logs, errors, analytics, and support exports.
+
+### 2.3 Edge/cloud boundary
+
+The site server retains a durable embedded store for offline operation and an
+idempotent upload outbox. PostgreSQL is the cloud system of record; it does not
+replace the edge store. Triggered event clips are uploaded when connectivity
+permits; explicitly requested setup snapshots may also be uploaded. No
+continuous footage is uploaded.
+
+The cloud publishes immutable, versioned configuration bundles. The edge must
+validate and acknowledge the exact bundle before the cloud displays it as
+active. Every event identifies the camera, stream session, VPD version,
+location-profile version/hash, and model/pipeline version that produced it.
+
+### 2.4 Health and delayed notifications
+
+Camera and agent health are shown in the UI; missing heartbeats do not send SMS
+notifications.
+
+An SMS is sent only for an event produced by an `ACTIVE` procedure. If the SMS
+is delivered more than three minutes after the occurrence time recorded by the
+edge, it MUST be labelled `DELAYED EVENT` and show both occurrence and delivery
+times. This applies when the edge observed the event but cloud synchronization
+or notification delivery was delayed.
+
+A camera outage is different: the system cannot infer what occurred while no
+frames were observable. It records a coverage gap, resets affected temporal
+and tracking state, and resumes from the first observable frame after recovery.
+
+### 2.5 Future-industry constraint
+
+The product and roadmap remain warehouse-specific. Core concepts—camera,
+location profile, zone, entity, VPD operator, procedure, evidence, event,
+review, notification, and metric—must not depend on one warehouse template.
+Warehouse vocabulary, models, onboarding guidance, and template packages sit
+above those reusable contracts so another industry could be added later
+without forking the execution platform. Cross-industry features are not part
+of this roadmap.
 
 ---
 
-## Milestone 4 — Reporting & Operational Intelligence
+## 3. Initial preset catalogue
 
-Expose Layer 3 product capabilities: aggregated metrics, trend analysis, shift/dock/facility comparison.
+The first pilot catalogue contains four templates selected because they reuse
+base detector outputs and a small set of VPD primitives:
 
-- Event log dashboard with filtering by template, shift, zone, date range
-- Process duration metrics and bottleneck identification
-- Estimated financial impact with customer-supplied cost inputs (clearly labelled as estimates)
-- Export (CSV / PDF) for operations review
+1. **Person in a configured restricted zone** — optional schedule and minimum
+   presence duration; the v1 forklift-aisle setup is one configuration.
+2. **Excessive dock vehicle dwell** — truck/car presence in a dock zone beyond
+   a configured target duration.
+3. **Vehicle queue threshold** — truck/car count in a configured approach or
+   yard zone at or above a configured count for a configured duration.
+4. **Personnel congestion threshold** — person count in a configured zone
+   above a configured limit for a configured duration.
 
-**Gate:** A site manager can produce a weekly operations report without engineering involvement.
-
----
-
-## Milestone 5 — Model Improvement Pipeline
-
-Enable the reference library (seeded in v1 Layer 7) to feed model improvement.
-
-- Lightweight per-location adapters trained from labelled examples
-- Shared model update process with opted-in customer data and data-rights requirements
-- PPE detection model integration
-- Fire / smoke model integration
-
-**Gate:** A location adapter demonstrably reduces false positives on at least one real site.
+The catalogue is not held to an arbitrary template count. A new template is
+easy only when its entities, model outputs, VPD operators, configuration,
+evidence, and reporting semantics already exist. Otherwise the missing shared
+capability is built and validated first. Every promoted template requires
+acceptance criteria and shadow validation at a real camera.
 
 ---
 
-## Milestone 6 — Custom Request Path (Prompt-to-Rule)
+## 4. Phase sequence
 
-The second product entry path: natural-language procedure description compiles into a VPD.
+```text
+Phase 0  v1 baseline and closeout
+   ↓
+Phase 1  production platform foundation
+   ↓
+Phase 2  one-camera live vertical slice
+   ↓
+Phase 3  pilot-ready single-site product
+   ↓
+Phase 4  VPD, template, and model capability expansion
+   ↓
+Phase 5  operational intelligence
+   ↓
+Phase 6  guided custom-request compiler
+   ↓
+Phase 7  multi-site commercial hardening
+```
 
-- Guided compilation: observability check, entity/zone/timing/sequence clarification
-- Rejects or clarifies requests that cannot be expressed as objective visual conditions
-- Compiles into the same VPD as the preset path
-- Procedure Owner confirmation before monitoring begins
-
-**Gate:** A user can define a novel procedure without selecting a preset template, and the compiled VPD passes shadow validation.
-
----
-
-## Milestone 7 — Security, Compliance & Multi-Tenancy
-
-Required before any regulated or multi-customer deployment.
-
-- Encryption at rest and in transit
-- Audit logging
-- Data retention and deletion policies
-- Multi-tenant isolation
-- Full security review against OWASP and applicable compliance frameworks
-
-**Gate:** External security review passes with no critical findings.
+Reliability, security, data handling, observability, and cost measurement are
+continuous requirements, not a final cleanup phase.
 
 ---
 
-## Deferred (no milestone assigned)
+## Phase 0 — v1 Baseline and Closeout
 
-Items that are out of scope until a specific decision milestone requires them:
+**Detailed plan:**
+[`build/PHASE_00_V1_CLOSEOUT.md`](build/PHASE_00_V1_CLOSEOUT.md)
 
-- Cloud provider and region selection
-- API specification for third-party integrations
-- Custom hardware (proprietary cameras)
-- Facial recognition (prohibited — see `01_PRODUCT_FOUNDATION.md §non-negotiable rules`)
-- Five-year financial forecast
-- Mobile client
+**Outcome:** Preserve a trustworthy recorded-video baseline before changing
+deployment topology.
+
+- Complete the remaining layer audits and record known limitations.
+- Resolve only defects that threaten data integrity or the next architecture.
+- Preserve deterministic sample-video and real-model regression tests.
+- Define stable source, processing-run, stream-session, and event identity;
+  include upload rerun idempotency in the next-phase design.
+- Tag a reproducible v1 baseline and document migration assumptions.
+
+**Gate:** The v1 definition of done passes, Layers 1–9 have an explicit audit
+status, and every deferred issue has an owner phase.
+
+---
+
+## Phase 1 — Production Platform Foundation
+
+**Detailed plan:**
+[`build/PHASE_01_PLATFORM_FOUNDATION.md`](build/PHASE_01_PLATFORM_FOUNDATION.md)
+
+**Outcome:** Establish the edge/cloud contracts and minimum product foundation
+without yet claiming a live customer deployment.
+
+- Define the organization → facility → site agent → camera → procedure domain.
+- Separate the edge runtime, cloud API/control plane, and web application.
+- Introduce cloud PostgreSQL and object storage while retaining a local edge
+  store and durable upload outbox.
+- Define idempotent configuration, event, evidence, health, and acknowledgement
+  synchronization contracts.
+- Add authentication, initial role-based authorization, audit foundations,
+  retention controls, encryption, and secrets management.
+- Implement cloud-entered RTSP credentials with paired-agent-only delivery.
+- Define the standardized pilot server, installation, pairing, upgrades,
+  rollback, backup, and diagnostics approach.
+- Measure accelerator throughput and define a visible, measured degraded-CPU
+  policy; never fall back silently.
+
+**Gate:** A paired edge agent and cloud account can exchange authenticated,
+versioned configuration and health data through an outbound-only connection,
+without transmitting continuous video.
+
+---
+
+## Phase 2 — One-Camera Live Vertical Slice
+
+**Outcome:** Run one real RTSP camera through setup, shadow monitoring, evidence
+upload, review, and reporting from the web UI.
+
+- Harden RTSP ingestion for bounded latency, reconnection, stale frames,
+  resolution changes, credential redaction, and explicit health states.
+- Record coverage gaps; never count unobserved time as normal or infer an event
+  inside a camera outage.
+- Reset tracking and affected temporal state after an observation gap.
+- Continuously persist events locally and synchronize them idempotently.
+- Provide UI flows to register/test a camera, view an approved setup snapshot,
+  draw and validate zones, configure the restricted-zone template, preview the
+  exact rule, publish immutable versions, and start shadow mode.
+- Upload only triggered clips, overlays, snapshots, and event metadata.
+- Provide the web review queue, evidence playback, labels, and a minimal scoped
+  report.
+
+**Gate:** One external-style camera can run continuously in shadow mode and be
+configured and reviewed through the UI without editing JSON or invoking a
+developer script.
+
+---
+
+## Phase 3 — Pilot-Ready Single-Site Product
+
+**Outcome:** A warehouse can operate the product on the standardized site
+server with up to six cameras and the approved initial catalogue.
+
+- Support up to six concurrent fixed cameras with measured capacity and
+  per-camera isolation.
+- Add the remaining initial templates through shared `PRESENT`, `ENTERED`,
+  `COUNT`, schedule, and duration semantics.
+- Complete the procedure lifecycle: draft, configuration, confirmation,
+  shadow, reporting-only where permitted, active, paused, revalidation, and
+  archived.
+- Add sampled normal-period review and per-camera/procedure validation metrics.
+- Require Procedure Owner approval before activation.
+- Send SMS only for active procedures; record attempts and delivery state.
+- Mark event SMS as delayed when delivery occurs more than three minutes after
+  the edge-recorded occurrence time. Do not send heartbeat SMS.
+- Add health and coverage-gap UI, retention/deletion, evidence access audit,
+  backup/restore, update/rollback, and operational diagnostics.
+- Provide installation, camera qualification, onboarding, support, and incident
+  procedures for the pilot.
+
+**Gate:** One external warehouse can configure up to six cameras, validate at
+least one camera-procedure pair in shadow mode, approve it, receive correctly
+timed or clearly delayed SMS events, review evidence, and operate without
+routine engineering intervention.
+
+---
+
+## Phase 4 — VPD, Template, and Model Capability Expansion
+
+**Outcome:** Expand warehouse coverage through reusable capabilities rather
+than template-specific code.
+
+- Maintain a capability matrix mapping templates to entities, model outputs,
+  VPD operators, configuration questions, evidence, metrics, and tests.
+- Add temporal and spatial primitives in validated increments: occupancy,
+  entry/exit, stationary/moving, proximity, direction, and multi-step state
+  transitions.
+- Promote additional templates only when customer value and observability are
+  established.
+- Build warehouse-specific detector/fine-tuning capabilities for PPE,
+  forklifts, pallets, and other validated needs, with dataset rights,
+  evaluation, versioning, rollback, and per-site qualification.
+- Use reviewed examples first for configuration and threshold calibration;
+  train adapters or shared models only when simpler corrections are exhausted.
+- Keep template definitions independent of model and deployment releases.
+
+**Gate:** Each promoted template compiles into the canonical VPD without an
+execution-code fork and passes its shadow-validation criteria on at least one
+qualified real site.
+
+---
+
+## Phase 5 — Operational Intelligence
+
+**Outcome:** Managers can use the accumulated observations to make and verify
+warehouse operating decisions.
+
+- Add event-log filtering by facility, camera, procedure, zone, shift, and date.
+- Add duration distributions, congestion/queue trends, dock comparisons,
+  uncertainty and coverage reporting, and compatible-period comparisons.
+- Preserve strict separation between observed facts, deterministic
+  calculations, and estimates based on customer-supplied assumptions.
+- Add scheduled warehouse reports and CSV/PDF export.
+- Identify definition, profile, model, and coverage changes that affect trend
+  comparability.
+
+**Gate:** A site manager can create a weekly operational report without
+engineering assistance and trace every metric to its source events and
+configuration versions.
+
+---
+
+## Phase 6 — Guided Custom-Request Compiler
+
+**Outcome:** A warehouse user can describe a supported visual procedure in
+natural language and produce the same confirmed VPD used by presets.
+
+- Perform observability and objectivity checks before compilation.
+- Ask targeted questions for missing entities, zones, timing, sequence,
+  exceptions, evidence, and actions.
+- Reject or reframe unsupported intent, identity, productivity, causation, and
+  safety-critical control requests.
+- Compile only through a supported primitive and model-capability allowlist.
+- Preserve the original request, clarifications, warnings, and transformations.
+- Show a deterministic plain-language preview and require Procedure Owner
+  confirmation before shadow mode.
+- Test accepted, clarification-required, rejected, adversarial, and
+  semantically equivalent requests.
+
+**Gate:** A user can configure a novel but supported warehouse rule without
+selecting a preset, and the resulting VPD passes the same validation and shadow
+workflow as a preset.
+
+---
+
+## Phase 7 — Multi-Site Commercial Hardening
+
+**Outcome:** Operate a secure, supportable warehouse product across multiple
+facilities and customers.
+
+- Harden tenant and facility isolation and complete the external security
+  review.
+- Add centralized fleet health, staged agent/model/config releases, rollback,
+  and compatibility enforcement.
+- Support multiple facilities per organization and increased measured camera
+  capacity without cross-camera identity tracking.
+- Add disaster recovery, service objectives, cost allocation, data export,
+  retention enforcement, consent, and customer offboarding.
+- Add customer-selected warehouse-system integrations only after pilot demand
+  identifies the first required systems.
+- Validate repeatable onboarding, support burden, unit economics, and expansion
+  from one facility to another.
+
+**Gate:** A production customer can expand a validated warehouse procedure to a
+second facility through the standard product and operations process, with no
+template-specific execution fork and no critical security finding.
+
+---
+
+## 5. Explicitly deferred
+
+- Cross-industry product packages
+- Mobile application
+- Proprietary cameras or proprietary edge hardware
+- On-premises-only evidence mode unless promoted by a customer requirement
+- Facial recognition or cross-facility person identity
+- Employee productivity scoring or automatic discipline
+- Safety-critical machine control
+- Unlimited arbitrary visual requests
+- Third-party template marketplace
+- Cloud-provider commitment before the relevant phase build plan
+- Automated billing and speculative third-party integrations

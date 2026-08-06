@@ -6,8 +6,10 @@ Before proposing architecture, writing code, creating tickets, or changing produ
 
 1. `01_PRODUCT_FOUNDATION.md`
 2. `02_PRODUCT_SPEC.md`
+3. `ROADMAP.md`
+4. The applicable approved phase plan under `build/`
 
-These documents are the founding baseline for the product. If implementation and these documents conflict, stop and identify the conflict before changing either one.
+These documents are the product baseline. If implementation and these documents conflict, stop and identify the conflict before changing either one.
 
 ## Product in one sentence
 
@@ -18,6 +20,7 @@ The product is a warehouse Visual Procedure Compiler that converts a warehouse o
 - The initial industry is warehousing.
 - The platform foundation must remain reusable across warehouse workflows.
 - The initial build focuses on preset procedure templates; prompt-to-rule compilation is a planned next stage.
+- The approved pilot catalogue currently contains four templates; expansion is capability-led rather than tied to an arbitrary count.
 - The product has three layers:
   1. Event monitoring
   2. Procedure verification
@@ -54,8 +57,7 @@ Do not replace these words with vague phrases such as "ideally," "as needed," "s
 ## Instructions for future work
 
 - Cite requirement identifiers such as `FR-014` or `NFR-006` in implementation plans and pull requests.
-- Do not select a cloud provider, model vendor, database, queue, deployment topology, or training strategy unless the task explicitly requires that decision.
+- Follow the approved edge-execution/cloud-control boundary in `ROADMAP.md`. Do not select a cloud provider, model vendor, queue, embedded edge database, framework, or training strategy until the relevant phase plan requires that decision.
 - Do not silently resolve an open business or product question. Present the alternatives and request a decision.
 - Do not claim that a model can detect an event until the event is represented using the procedure primitives in `02_PRODUCT_SPEC.md`.
-- Keep the launch release focused on the fourteen launch templates listed in `02_PRODUCT_SPEC.md`.
-
+- Keep implementation focused on the currently approved template catalogue in `02_PRODUCT_SPEC.md`; roadmap templates require explicit promotion and acceptance criteria.
