@@ -132,5 +132,5 @@ warehouse-vpc/
 | 5 | [`LAYER_05_VPD_EXECUTION_ENGINE.md`](LAYER_05_VPD_EXECUTION_ENGINE.md) | Implemented; Phase 0 verified |
 | 6 | [`LAYER_06_EVIDENCE_CAPTURE.md`](LAYER_06_EVIDENCE_CAPTURE.md) | Implemented; Phase 0 verified |
 | 7 | [`LAYER_07_SHADOW_REVIEW.md`](LAYER_07_SHADOW_REVIEW.md) | Implemented; Phase 0 verified |
-| 8 | [`LAYER_08_REPORTING.md`](LAYER_08_REPORTING.md) | Implemented; Phase 0 audit pending |
-| 9 | [`LAYER_09_SITE_AGENT.md`](LAYER_09_SITE_AGENT.md) | Implemented; Phase 0 audit pending |
+| 8 | [`LAYER_08_REPORTING.md`](LAYER_08_REPORTING.md) | Implemented; Phase 0 verified |
+| 9 | [`LAYER_09_SITE_AGENT.md`](LAYER_09_SITE_AGENT.md) | Implemented; Phase 0 verified |

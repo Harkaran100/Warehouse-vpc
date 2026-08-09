@@ -3,7 +3,7 @@
 **Parent roadmap:** [`../ROADMAP.md`](../ROADMAP.md)
 **Version:** 0.1
 **Date:** 2026-08-06
-**Status:** Detailed execution plan — blocked until Phase 0 gate approval
+**Status:** Detailed execution plan — ready to begin
 **Entry gate:** [`PHASE_00_V1_CLOSEOUT.md`](PHASE_00_V1_CLOSEOUT.md)
 **Governs:** Edge/cloud platform contracts and minimum administration foundation
 

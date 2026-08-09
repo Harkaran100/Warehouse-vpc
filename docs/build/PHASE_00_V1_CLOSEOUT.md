@@ -3,8 +3,11 @@
 **Parent roadmap:** [`../ROADMAP.md`](../ROADMAP.md)
 **Version:** 0.1
 **Date:** 2026-08-06
-**Status:** Detailed execution plan — ready for review
+**Status:** Complete — formally approved 2026-08-09
 **Governs:** Final audit, correction, verification, and closeout of the recorded-video v1
+
+**Closeout report:**
+[`../audits/V1_CLOSEOUT_REPORT.md`](../audits/V1_CLOSEOUT_REPORT.md)
 
 ## 1. Purpose
 
@@ -34,13 +37,13 @@ is ready for a warehouse pilot.
   profile is a processing error, not a condition to scale silently.
 - Decode failure before the expected end of a recorded file is a processing
   failure. It must not be reported as normal EOF.
-- Each finalized evidence record is persisted immediately. Successfully flushed
-  records are persisted before a failed run returns, and event counts include
-  only successfully inserted rows.
-- Reprocessing the exact same upload must eventually be idempotent from the
-  customer's perspective. Phase 0 defines the required identity semantics;
-  Phase 1 implements the durable identity and synchronization contract unless
-  this audit finds a v1 data-integrity blocker that requires an earlier fix.
+- Each violation activation is persisted immediately as an `OPEN` lifecycle
+  snapshot. Evidence and event state advance under the same event ID. Successful
+  EOF/failure/shutdown snapshots are persisted before a run returns, and event
+  counts include only successfully inserted event identities.
+- Retrying delivery of the same stable event/evidence operation must be
+  idempotent. Independent reprocessing remains a distinct result unless a
+  future historical-replay product defines semantic comparison explicitly.
 
 ## 3. Scope
 
@@ -53,7 +56,7 @@ is ready for a warehouse pilot.
 - Exercise success, empty-result, malformed-input, partial-failure, and shutdown
   paths in proportion to their data-integrity risk.
 - Correct defects that meet the Phase 0 fix policy in Section 5.
-- Define stable identity and idempotency invariants for Phase 1.
+- Define stable identity and delivery-retry idempotency invariants for Phase 1.
 - Record the v1 environment, fixtures, known limitations, and migration inputs.
 - Produce a closeout report and, after explicit approval, a reproducible v1 tag.
 
@@ -75,7 +78,7 @@ Phase 0 produces:
 1. A layer audit record covering Layers 1–9.
 2. A defect register with severity, evidence, disposition, and owning phase.
 3. Passing automated and manual verification evidence.
-4. An identity and rerun-idempotency design note usable by Phase 1.
+4. An identity and delivery-retry idempotency design note usable by Phase 1.
 5. A v1 known-limitations and migration section in the closeout report.
 6. A reproducible baseline identified by commit SHA, dependency lockfile,
    fixture hashes, platform information, and commands.
@@ -123,6 +126,10 @@ not prove a requirement when the test does not exercise the stated behaviour.
 
 ### P0-01 — Freeze and inventory the candidate baseline
 
+**Status (2026-08-09):** Complete. Environment, dependency, model, fixture,
+configuration, base-commit, and working-tree inputs are recorded in the
+closeout report. Writable verification used isolated temporary roots.
+
 **Goal:** Establish exactly what is being audited without overwriting user data.
 
 **Actions:**
@@ -145,6 +152,9 @@ environment inputs and fixtures from the inventory.
 
 ### P0-02 — Reverify Layers 1–4
 
+**Status (2026-08-09):** Complete. Required unit checks and Layers 1–4 public
+scripts pass; MPS paths were executed outside the managed sandbox.
+
 **Goal:** Confirm earlier audit fixes remain correct after integration changes.
 
 **Required checks:**
@@ -161,6 +171,10 @@ marked resolved, still deferred, or reopened with evidence.
 
 ### P0-03 — Audit Layer 5: VPD execution
 
+**Status (2026-08-09):** Complete. The final MPS script reproduced one
+deterministic candidate at the documented entry/violation timestamps, and the
+full unit suite remains green.
+
 **Goal:** Prove the temporal rule engine is deterministic and implements the v1
 rule without hidden template-specific logic.
 
@@ -168,8 +182,10 @@ rule without hidden template-specific logic.
 
 - VPD and schedule configuration reject missing, malformed, and incompatible
   references before processing begins.
-- Schedule evaluation handles boundaries, overnight windows, weekdays, and the
-  configured time zone as documented.
+- Schedule evaluation handles boundaries, actual-local-calendar weekdays,
+  explicitly configured after-midnight coverage, and the configured time zone.
+- Schedule admission is entry-gated: an occurrence may begin only while active,
+  but an admitted occurrence may finish afterward using normal gap handling.
 - Presence duration uses frame timestamps rather than frame count or wall-clock
   processing time.
 - Multiple tracks accumulate independently.
@@ -186,16 +202,27 @@ rule without hidden template-specific logic.
 schedule on/off transitions, no-detection input, and repeated equivalent input.
 The Layer 5 script produces the expected candidate event on the approved clip.
 
+**Verified 2026-08-06:** immutable/strict VPD validation, within-zone-only v1
+tracking, entry-gated schedule transitions, actual-day schedule semantics, and
+effective detector-class compatibility are covered by unit tests. The full
+non-integration suite passed (192 tests), all three real-model integration tests
+passed on MPS, and the Layers 1–5 scripts passed on MPS.
+
 ### P0-04 — Audit Layer 6: evidence capture
+
+**Status:** Complete — verified 2026-08-07
 
 **Goal:** Prove every returned event is backed by valid, traceable evidence and
 partial failures cannot masquerade as success.
 
 **Required checks:**
 
-- Ring-buffer capacity and ordering preserve the configured pre-roll.
-- Post-roll completes at the correct timestamp and EOF/shutdown flushes an open
-  event using the last processed timestamp.
+- Ring-buffer capacity and ordering preserve the configured pre-roll and bounded
+  post-activation interval without depending on an assumed maximum dwell.
+- One clip ends at the earlier of resolution plus two seconds or activation plus
+  ten seconds; a later metadata resolution does not create another clip.
+- EOF, source failure, and shutdown retain available frames, distinguish
+  `TRUNCATED` from `COMPLETE`, and never convert source loss into a false exit.
 - Simultaneous or overlapping events do not corrupt one another's files.
 - Clip and overlay dimensions, FPS, codecs, and file extensions agree.
 - Evidence filenames cannot collide or escape the configured output directory.
@@ -210,7 +237,49 @@ partial failures cannot masquerade as success.
 completion, EOF flush, multiple events, empty input, and injected write failure.
 The Layer 6 script produces an openable clip and overlay matching its record.
 
+**Lifecycle/EOF fix verified 2026-08-07:** schema-v4 records separate event,
+evidence, and dwell state. Synthetic tests cover `OPEN -> RESOLVED`,
+`OBSERVATION_LOST`, a ten-second activation cap, EOF after resolution but before
+post-roll completion, source failure, shutdown, and exactly one clip per event.
+Layer 7 stores forward lifecycle transitions under one event ID and hides
+`CAPTURING` records from the review queue.
+
+**Atomic-package recovery verified 2026-08-07:** activation artifacts are
+durably staged and published by atomic directory rename; clips and record
+transitions use same-directory temporary files and a recovery journal; exact
+SQLite acknowledgements clear durable pending markers; and processing-run
+leases prevent an active worker from being recovered by another worker.
+Fault-injection tests cover incomplete initial packages, active concurrent runs,
+stale open/capturing state, a crash after clip publication but before record
+publication, and stale acknowledgement ordering. Interrupted evidence without a
+valid clip becomes auditable `FAILED / PROCESS_RECOVERY` state and is not placed
+in the manager review queue.
+
+**Rapid re-entry separation verified 2026-08-07:** tracker IDs now identify only
+currently observable occurrences; resolved events with unfinished post-roll are
+retained independently by event ID. A reused tracker ID can activate a second
+occurrence before the first clip finishes, producing distinct event/occurrence
+IDs. Highlighting in overlapping clips is bounded to each occurrence's own
+observed interval.
+
+**Encoded-video validation verified 2026-08-07:** bounded input frames must have
+consistent BGR `uint8` shape and increasing index/time. A temporary MP4 is
+published only after successful reopen, expected dimensions/FPS, and a complete
+decode matching the submitted frame count. Simulated frame loss and validation
+failure leave no final clip and cannot advance evidence to a reviewable state.
+This closes the approved Layer 6 Phase 0 findings.
+
+**Final verification evidence:** all 37 Layer 6 synthetic tests passed, the full
+non-integration suite passed with 214 tests, and all three real-model integration
+tests passed on MPS. The isolated real Layer 6 script processed 91 source frames
+and produced one traceable event. Its published clip independently verified as
+82 decodable frames at 1280×720 and 5 FPS; SQLite reported `integrity_check=ok`,
+one current event, two lifecycle transitions, and no pending publication or
+database-acknowledgement journal.
+
 ### P0-05 — Audit Layer 7: review persistence
+
+**Status:** Complete — verified 2026-08-07
 
 **Goal:** Prove event and human-review records remain durable, attributable, and
 distinguishable.
@@ -233,7 +302,42 @@ distinguishable.
 event created by Layer 6 can be reviewed through the CLI and queried afterward
 without altering its original system fields.
 
+**Approved fixes verified 2026-08-07:** event snapshots and transition history
+are transactionally atomic and roll back together under an injected transition
+failure; an exact retry then succeeds. Event camera IDs must match their
+registered location-profile camera. Labels are strictly typed, attributable,
+UTC-timestamped, require actionable notes for incorrect results, and are
+rejected until evidence is `COMPLETE` or `TRUNCATED`. Queue order now uses
+global creation time with source-relative time and event ID as deterministic
+tie-breakers, backed by indexes suitable for a long-lived stream database. The
+review CLI no longer calculates a conflicting precision metric and directs that
+calculation to Layer 8. All 36 Layer 7 tests, 222 non-integration tests, and all
+three real-model integration tests passed; an isolated real Layer 6 event was
+also reviewed successfully through the CLI.
+
+**Final closeout fixes verified 2026-08-07:** schema v5 carries and registers an
+immutable procedure hash/snapshot from Layer 5 through the Layer 6 evidence
+package and Layer 7/8 scope. One-label-per-event uniqueness prevents duplicate
+UI/retry/concurrent submissions from corrupting metrics. Terminal evidence
+artifact fields cannot be replaced while later event-resolution metadata can
+still advance. Missing or empty evidence is clearly blocked at review time and
+automatically becomes reviewable after restoration; an injected checker keeps
+the contract compatible with future cloud-only triggered clips. Migrations now
+advance atomically to a monotonic version, reject newer databases without
+touching them, and roll back all schema changes when duplicate legacy labels
+require operator resolution.
+
+**Final verification evidence:** all 45 Layer 7 tests and the full
+non-integration suite (232 tests) passed. All three real-model integration tests
+passed on MPS. A copied schema-v4 database migrated to v5 and its real event was
+reviewed successfully. A missing-clip CLI run blocked the event with a clear
+restore-and-retry message. A fresh isolated Layer 6 script processed 91 frames,
+wrote one schema-v5 event with matching profile/procedure snapshots, and the
+Layer 7 CLI and Layer 8 report both consumed it successfully.
+
 ### P0-06 — Audit Layer 8: reporting
+
+**Status:** Complete — verified 2026-08-07
 
 **Goal:** Confirm reports calculate only supported v1 metrics and make their
 denominators explicit.
@@ -255,7 +359,90 @@ denominators explicit.
 reviewed, and mixed-version datasets. The report CLI matches direct database
 counts for the generated test run.
 
+**Findings 1–6 correction:** Layer 8 now counts every fired event and separates
+review-eligible, capturing, failed, complete, and truncated evidence. It
+discloses observation loss rather than allowing interrupted evidence to look
+normal. `NOT_OBSERVABLE` remains an observed label count but is separated from
+judged false positives and the precision denominator. Raw legacy labels and
+partial configuration identities fail descriptively. Reporting requires an
+existing current-schema database and opens it in SQLite read-only/query-only
+mode; creation and migration remain Layer 7 responsibilities. Focused Layer 8
+tests and the full non-integration suite pass.
+
+**Final closeout correction:** Every report run now uses one explicit SQLite
+read snapshot, and every scope receives the same UTC `generated_at` timestamp.
+A concurrent lifecycle update therefore appears in the next report rather than
+splitting one report across database states. One grouped aggregation produces
+all camera/procedure/profile scopes instead of rescanning the event table per
+scope. Rich time-window, frequency, duration-distribution, trend, and export
+analytics are formally deferred to Roadmap Phase 5; Phase 0 retains the minimal
+all-time scoped report needed to validate the recorded-video vertical slice.
+
+**Final verification evidence:** all 25 Layer 8 tests passed, including a WAL
+concurrency test proving mid-report writes are deferred to the next snapshot and
+a trace assertion proving multiple scopes use one aggregation query. The full
+non-integration suite passed with 245 tests, all three real-model integration
+tests passed on MPS, and the report CLI correctly displayed one isolated real
+event with a shared UTC snapshot timestamp plus its truncated-evidence and
+observation-loss warnings. Ruff and diff validation passed.
+
 ### P0-07 — Audit Layer 9: site-agent orchestration
+
+**Status (2026-08-09):** Complete. Findings 1–4 are corrected: every upload
+gets fresh tracker state without reloading model weights; occurrence time is
+required and timezone-aware; shutdown is cooperative and does not swallow
+flush/persistence failure; and recoverable source failures are separated from
+agent-fatal inference/evidence/recovery/persistence failures. For future RTSP,
+tracker and evaluator state persist during one continuous camera stream but
+reset after disconnect/reconnect, camera replacement, resolution/session
+change, or any other stream-session boundary.
+
+**Additional corrections (2026-08-09):** evidence recovery now runs once during
+agent startup without requiring a new upload or creating an observation lease.
+Every recorded asset enters through a typed, camera-bound upload job and is
+rejected before inference if its camera does not match the loaded immutable
+profile. The Phase 0 agent also rejects RTSP source configuration and non-shadow
+procedures explicitly; these features remain disabled until their owning phases
+rather than being partially implemented inside v1.
+
+The agent CLI also converts configuration, model/device, database, and recovery
+startup exceptions into a concise fatal result with exit code 2. Individual bad
+uploads remain recoverable failures, while an unhealthy startup never enters the
+processing loop or exposes a raw traceback as its normal operator interface.
+
+Recorded uploads now also expose their effective post-sampling FPS. Layer 9
+uses that measured cadence for evidence-buffer capacity and encoded playback
+instead of assuming the requested target was achieved exactly. The sampling
+algorithm itself is unchanged, and invalid native-FPS metadata fails visibly
+rather than creating an unusable zero-timestamp timeline. Future RTSP buffering
+remains owned by its timestamp-driven stream phase.
+
+The unused Layer 9 `wall_tz` parameter was removed after a repository-wide
+contract review found no independent current or future purpose for it. Upload
+and stream timestamps identify absolute occurrence instants; facility-local
+schedule evaluation remains exclusively owned by the immutable location
+profile. This prevents a second timezone setting from contradicting recorded
+event provenance or schedule semantics.
+
+**Current verification evidence:** all 30 focused Layer 9 non-integration tests
+pass, the full non-integration suite passes with 266 tests, and all three
+real-model integration tests pass on MPS. The public CLI processed the approved
+sample as 91 frames and one event, rejected a wrong camera binding before
+inference, and preserved partial-success behavior for a directory containing a
+dimension-mismatched upload.
+
+**Final public-path evidence:** verification in an isolated ephemeral workspace
+completed the Layer 9 audit. A
+real `SIGINT` stopped after 81 frames with exit 0 and persisted one
+`OBSERVATION_LOST / SHUTDOWN` event. A real `SIGTERM` stopped after 417 frames
+with exit 0, retained four resolved events, finalized the active fifth event as
+`OBSERVATION_LOST / SHUTDOWN`, and left no partial or pending files. A fast-start
+MP4 truncated from 451 to 248 decodable native frames returned exit 1 after 50
+emitted frames and persisted one `OBSERVATION_LOST / SOURCE_FAILURE` event with
+truncated evidence. The normal agent → interactive review → report path
+processed 91 frames and one event, saved a `CORRECT` label, and reported one
+judged event at 100% precision with the required truncation and observation-loss
+warnings. Layer 9 is verified.
 
 **Goal:** Prove the unattended recorded-video wrapper composes Layers 2–8
 without losing finalized work or hiding failures.
@@ -266,7 +453,7 @@ without losing finalized work or hiding failures.
 - Per-clip evaluator, evidence buffer, and appropriate tracker state reset so
   one upload cannot leak state into the next.
 - Actual frame dimensions are checked before inference on every frame.
-- Each finalized event is persisted immediately.
+- Each activation and later lifecycle advance is persisted immediately.
 - Failure-time flush records are persisted before a failure result returns.
 - `events_captured` counts only successfully inserted event records.
 - The last processed timestamp is retained for EOF, exception, and shutdown
@@ -279,16 +466,22 @@ without losing finalized work or hiding failures.
 - Processing a directory is deterministic in ordering and reports partial
   success accurately.
 
-**Known design item:** Tracker-generated IDs can change between reruns. Current
-v1 event IDs therefore do not establish customer-visible rerun idempotency. This
-is documented for Phase 1 unless the audit finds that reruns are already part of
-the ordinary v1 workflow and can silently duplicate production-like records.
+**Accepted behavior:** Tracker-generated IDs can change between independent
+processing runs, and v1 creates distinct event/occurrence IDs for each result.
+Phase 1 must make retries of the same already-created event/evidence operation
+idempotent; it does not semantically merge independent inference runs.
 
 **Verification:** Agent tests cover success, no event, bad dimensions, ingestion
 failure, inference failure, persistence failure, flush failure, and interruption.
 The agent script produces a database usable by the review and report scripts.
 
 ### P0-08 — Cross-layer failure and invariant audit
+
+**Status (2026-08-09):** Complete. All twelve scenarios and their persisted,
+recoverable, operator-visible, and retry outcomes are recorded in
+[`../audits/V1_CLOSEOUT_REPORT.md`](../audits/V1_CLOSEOUT_REPORT.md). Final
+coverage added a real zero-event upload, same/changed-configuration reprocessing,
+and inference failure after an already-persisted activation.
 
 **Goal:** Exercise failures at boundaries where isolated layer tests can pass but
 the complete pipeline can still lose or misstate data.
@@ -311,10 +504,17 @@ Run or construct tests for:
 For each scenario, record whether the run succeeds or fails, what is persisted,
 what is recoverable, what the operator sees, and whether a retry duplicates data.
 
-### P0-09 — Define identity and rerun semantics
+### P0-09 — Define identity and delivery-retry semantics
 
-**Goal:** Give Phase 1 an explicit identity contract without prematurely
-implementing cloud synchronization in v1.
+**Status (2026-08-09):** Complete. The binding Phase 1 contract is
+[`../architecture/IDENTITY_AND_DELIVERY_RETRY.md`](../architecture/IDENTITY_AND_DELIVERY_RETRY.md).
+It preserves independent processing attempts while making exact delivery
+retries idempotent, defines evidence/outbox identity and digest conflicts, and
+specifies future RTSP session boundaries without implementing cloud sync in
+Phase 0.
+
+**Goal:** Give Phase 1 an explicit identity and exact-retry contract without
+prematurely implementing cloud synchronization in v1.
 
 The design note must distinguish:
 
@@ -323,30 +523,34 @@ The design note must distinguish:
 | `source_asset_id` | Stable identity for an uploaded recording, derived from immutable upload metadata and/or content digest rather than filename alone |
 | `processing_run_id` | Unique execution attempt; a retry remains auditable even when it produces no new customer-visible event |
 | `stream_session_id` | Future identity for one continuous observable RTSP session, ending on disconnect, source replacement, or incompatible resolution change |
-| `event_id` | Durable customer-visible semantic event identity, independent of run-local tracker IDs |
+| `event_id` | Durable customer-visible occurrence identity, independent of run-local tracker IDs |
 | `evidence_id` | Identity and digest for one evidence artifact/version |
 | `outbox_item_id` | Stable synchronization-operation identity used as an idempotency key |
 
+**Identity substrate implemented 2026-08-07:** uploaded sources now receive a
+SHA-256 content identity, every attempt receives a processing-run ID, every
+logical activation receives tracker-independent occurrence/event IDs, and the
+schema reserves a mutually exclusive RTSP stream-session identity. Evidence
+directories use only opaque event IDs and are atomically reserved beneath the
+resolved output root; adversarial procedure IDs cannot influence paths. This
+closes path traversal and local folder collision risk.
+
 Required semantics:
 
-- Reprocessing the same source with the same procedure, profile, model/pipeline,
-  and materially equivalent observed interval must not create a duplicate
-  customer-visible event.
-- Each processing attempt remains separately auditable.
-- Reprocessing under a changed procedure/profile/model is a distinct evaluation
-  and must not overwrite the earlier result.
+- Independent reprocessing creates a distinct auditable result and never
+  overwrites the earlier result.
 - Tracker IDs may be stored as diagnostic provenance but cannot be part of the
-  durable deduplication contract.
+  durable event or delivery-retry identity.
 - An idempotency collision with different content is an integrity error, never
   an update or silent success.
 - Database, API, and object-storage retries converge on one logical record and
   one verified artifact.
 
-The note must compare candidate event-fingerprint approaches and select one in
-the Phase 1 architecture decision process. It must not claim exact timestamp
-equality is stable until measured against real reruns.
-
 ### P0-10 — Correct approved blockers and regressions
+
+**Status (2026-08-09):** Complete. No approved Blocker or High finding remains
+open. The final cross-layer coverage gap required one regression test and no
+production behavior change.
 
 **Goal:** Apply the minimum changes needed to make the baseline trustworthy.
 
@@ -365,6 +569,11 @@ related commits. Documentation-only planning changes remain separate from
 Phase 0 implementation commits.
 
 ### P0-11 — Run the final verification matrix
+
+**Status (2026-08-09):** Complete. Required lint, 266 non-integration tests,
+three real-model MPS integration tests, all layer/public scripts, final SQLite
+integrity, and independent evidence decode passed. Commands and outputs are
+recorded in the closeout report.
 
 **Goal:** Produce repeatable proof for the v1 definition of done.
 
@@ -393,7 +602,11 @@ Minimum layer-script checks, using the approved matching sample configuration:
 .venv/bin/python scripts/zone_test.py
 .venv/bin/python scripts/vpd_test.py
 .venv/bin/python scripts/evidence_test.py --no-db
-.venv/bin/python scripts/agent.py --clips data/clips/sample.mp4 --db <isolated-db-path>
+.venv/bin/python scripts/agent.py \
+  --clips data/clips/sample.mp4 \
+  --camera-id sample \
+  --wall-start 2026-08-03T09:00:00-04:00 \
+  --db <isolated-db-path>
 .venv/bin/python scripts/review.py --db <isolated-db-path> --reviewer closeout
 .venv/bin/python scripts/report.py --db <isolated-db-path>
 ```
@@ -410,6 +623,11 @@ requires a reason and prevents the relevant requirement from being marked
 verified.
 
 ### P0-12 — Closeout report and baseline approval
+
+**Status (2026-08-09):** Complete. The approved technical report at
+[`../audits/V1_CLOSEOUT_REPORT.md`](../audits/V1_CLOSEOUT_REPORT.md) identifies
+audited implementation commit `f6d9e4c`. Founder approval is recorded; no tag
+is authorized.
 
 **Goal:** Make the Phase 0 gate reviewable and durable.
 
@@ -463,9 +681,10 @@ Phase 0 is complete only when all of the following are true:
 - A sample recording completes the full unattended pipeline.
 - Its event evidence is openable, traceable, reviewable, and reportable.
 - Invalid dimensions and corrupt/truncated sources fail descriptively.
-- Failure and shutdown paths preserve every successfully finalized event.
+- Failure and shutdown paths preserve every activated event and all available
+  evidence without inventing a resolution.
 - No v1 path can send an operational alert.
-- Rerun/idempotency semantics are documented with a Phase 1 owner.
+- Delivery-retry idempotency semantics are documented with a Phase 1 owner.
 - Every remaining limitation has impact, workaround, owner phase, and future
   acceptance condition.
 - The closeout report identifies a reproducible commit and has been approved.
