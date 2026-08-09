@@ -1,3 +1,5 @@
+import json
+import math
 from pathlib import Path
 
 import pytest
@@ -172,3 +174,87 @@ def test_location_profile_rejects_duplicate_schedule_ids():
     data["schedules"].append(data["schedules"][0])
     with pytest.raises(ValidationError, match="Duplicate schedule_id"):
         LocationProfile.model_validate(data)
+
+
+@pytest.mark.parametrize(
+    "point",
+    [(1281, 100), (-1, 100), (100, 721), (100, -1)],
+)
+def test_location_profile_rejects_zone_points_outside_frame(point):
+    with pytest.raises(ValidationError, match=r"outside profile frame 1280x720"):
+        LocationProfile(
+            location_profile_id="bounds-profile",
+            camera_id="camera",
+            frame_width=1280,
+            frame_height=720,
+            zones=[
+                Zone(
+                    zone_id="bad-zone",
+                    name="Bad zone",
+                    purpose="other",
+                    polygon=[(0, 0), (100, 0), point],
+                )
+            ],
+        )
+
+
+def test_location_profile_allows_points_on_declared_frame_boundary():
+    profile = LocationProfile(
+        location_profile_id="boundary-profile",
+        camera_id="camera",
+        frame_width=1280,
+        frame_height=720,
+        zones=[
+            Zone(
+                zone_id="edge-zone",
+                name="Edge zone",
+                purpose="other",
+                polygon=[(0, 0), (1280, 0), (1280, 720), (0, 720)],
+            )
+        ],
+    )
+    assert profile.zones[0].polygon[-1] == (0.0, 720.0)
+
+
+def test_location_profile_loader_rejects_out_of_frame_zone_before_agent_start(
+    tmp_path,
+):
+    path = tmp_path / "invalid_profile.json"
+    path.write_text(
+        json.dumps(
+            {
+                "location_profile_id": "bounds-profile",
+                "camera_id": "camera",
+                "version": 1,
+                "frame_width": 1280,
+                "frame_height": 720,
+                "zones": [
+                    {
+                        "zone_id": "bad-zone",
+                        "name": "Bad zone",
+                        "purpose": "other",
+                        "polygon": [[0, 0], [100, 0], [1281, 100]],
+                    }
+                ],
+                "schedules": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match=r"bad-zone.*outside profile frame 1280x720",
+    ):
+        load_location_profile(path)
+
+
+@pytest.mark.parametrize("coordinate", [math.inf, -math.inf, math.nan])
+def test_zone_rejects_non_finite_coordinates(coordinate):
+    with pytest.raises(ValidationError, match="non-finite"):
+        Zone(
+            zone_id="bad-zone",
+            name="Bad zone",
+            purpose="other",
+            polygon=[(0, 0), (100, 0), (coordinate, 100)],
+        )

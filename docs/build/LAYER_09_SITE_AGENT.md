@@ -1,12 +1,86 @@
 # Layer 9 — Site Agent Skeleton
 
 **Parent plan:** [`00_V1_BUILD_PLAN.md`](00_V1_BUILD_PLAN.md)
-**Version:** 0.1
-**Date:** 2026-08-04
-**Status:** Ready to execute
+**Version:** 0.3
+**Date:** 2026-08-09
+**Status:** Implemented; Phase 0 audit verified
 **Spec refs:** NFR-040 (persistent site-agent process), NFR-048 (agent must continue processing after recoverable errors)
 
 ---
+
+> **Phase 0 lifecycle amendment (2026-08-07):** The agent now persists the
+> `OPEN / CAPTURING` activation and every later transition immediately. Normal
+> uploaded-video EOF, source failure, and signal shutdown pass distinct flush
+> reasons. The ring buffer is sized from pre-roll, qualification, and the bounded
+> ten-second post-activation policy rather than cooldown or expected dwell.
+> Older `post_roll_s` snippets below are superseded by
+> `post_resolution_s=2.0` and `max_post_activation_s=10.0`.
+> For uploads, the agent now hashes immutable file content once before decoding,
+> creates a unique processing-run ID, and passes both into Layer 6. This one-pass
+> upload cost does not apply to a future RTSP stream, which receives a stream
+> session ID instead. Source identity enables later deduplication but does not
+> yet make a rerun customer-idempotent.
+> Once during startup, before accepting any clip, the agent now runs evidence
+> recovery, persists every pending snapshot, and acknowledges each exact SQLite
+> commit. Recovery does not require a new source, create an upload identity, or
+> acquire a synthetic observation lease. Per-run
+> filesystem leases prevent concurrent agents from recovering one another's
+> live packages. A quarantined package or interrupted clip is surfaced in the
+> failed `ClipResult` after all recoverable records have been saved.
+>
+> The Layer 9 audit also made four orchestration contracts explicit:
+>
+> 1. The loaded YOLO model is reused, but ByteTrack state resets before every
+>    independent uploaded clip. For future RTSP input, tracker and evaluator
+>    state persist only while one camera stream is continuous. Both reset after
+>    disconnect/reconnect, camera replacement, resolution/session change, or
+>    another stream-session boundary; continuity is never inferred across the
+>    gap.
+> 2. Every upload requires a trusted, timezone-aware occurrence time for frame
+>    zero. Processing time is not an allowed fallback because it can change
+>    schedule evaluation when the same upload is processed later.
+> 3. CLI signal handlers only request shutdown. The frame loop reaches a safe
+>    boundary, flushes and persists using the last processed timestamp, and
+>    reports a fatal non-zero result if that work fails.
+> 4. Bad individual sources are recoverable clip failures. Inference, evidence,
+>    recovery, tracker-reset, and database failures are agent-fatal and stop the
+>    batch, because continuing would claim healthy processing without a healthy
+>    operational core.
+>
+> Three further Phase 0 corrections keep that recorded-upload boundary honest
+> without implementing later product scope. `RecordedUploadJob` now binds every
+> asset to its asserted camera and occurrence time; the agent rejects a camera
+> that does not match its loaded immutable profile before hashing or inference.
+> The Phase 0 agent rejects RTSP source configuration and any procedure mode
+> other than `SHADOW`. Future RTSP support enters through a separate continuous
+> stream-session contract, not by weakening the upload contract.
+> Startup failures from configuration, model/device loading, database setup, or
+> evidence recovery are caught at the CLI boundary, reported as a concise
+> `FATAL` message, and return exit code 2 without an unhandled traceback.
+>
+> **Current Layer 9 verification:** 30 focused non-integration tests passed;
+> the complete non-integration suite passed with 266 tests; and all three agent
+> integration tests passed on real MPS. The real consecutive-upload test proved
+> that populated ByteTrack frame/tracked/lost/removed state is empty at the next
+> upload boundary without reloading the model. The public CLI processed
+> `sample.mp4` as 91 frames and one event, rejected a mismatched camera before
+> inference with exit 1, and reported a mixed valid/dimension-mismatched
+> directory as partial success with exit 1. Ruff and diff validation passed.
+>
+> Final public-path verification used isolated output under
+> `/private/tmp/warehouse-vpc-l9-closeout.T01iDS`. A real `SIGINT` stopped the
+> agent after 81 frames with exit 0 and persisted one
+> `OBSERVATION_LOST / SHUTDOWN` event plus its truncated clip. A real `SIGTERM`
+> stopped a repeated approved sample after 417 frames with exit 0, preserving
+> four already-resolved events and finalizing the fifth as
+> `OBSERVATION_LOST / SHUTDOWN`; no partial or pending files remained. A
+> fast-start sample truncated from 451 to 248 decodable native frames failed
+> descriptively with exit 1 after 50 emitted frames and preserved one
+> `OBSERVATION_LOST / SOURCE_FAILURE` event and clip. Finally, the normal sample
+> produced 91 frames and one event; interactive review stored one `CORRECT`
+> label, and reporting showed one judged event at 100% precision with explicit
+> truncation and observation-loss warnings.
+
 
 ## 1. Purpose
 
@@ -22,9 +96,12 @@ This is the last functional layer of v1. When it passes, the v1 definition of do
 
 ## 2. Outcome / artifact
 
-- A `SiteAgent` class (`src/warehouse_vpc/agent/agent.py`) that encapsulates all pipeline setup and exposes a clean `run(source_path)` method.
-- A `scripts/agent.py` CLI that accepts `--clips` (directory or single file) and `--db`, processes every matching file, and prints a summary.
-- Every finalized event is persisted immediately instead of being held until the clip ends; failure-time and shutdown flushes are also persisted.
+- A `SiteAgent` class (`src/warehouse_vpc/agent/agent.py`) that encapsulates all
+  pipeline setup and exposes `run_upload(RecordedUploadJob(...))`.
+- A `scripts/agent.py` CLI that accepts `--clips`, `--db`, and explicit source
+  occurrence time, processes every matching file, and prints a summary.
+- Every activation and lifecycle advance is persisted immediately; EOF,
+  failure-time, and shutdown advances are also persisted.
 - Graceful shutdown: `SIGINT` (Ctrl+C) and `SIGTERM` flush at the most recently processed frame timestamp before exiting so no in-flight evidence is silently lost.
 - Every post-ingestion frame must exactly match the location profile's declared width and height before inference begins.
 - A `ClipResult` dataclass for per-clip results used in the summary and tests.
@@ -44,36 +121,125 @@ This is the last functional layer of v1. When it passes, the v1 definition of do
 
 ## 4. Design notes (read before building)
 
-**Why `SiteAgent` loads all configs once, not per clip.**
-The YOLO model takes ~0.5–2 s to load on first use. Loading it once and reusing the tracker across all clips is the difference between 2 s overhead and 20 s overhead for 10 clips. The evaluator and ring buffer are reset between clips (different video sources must not bleed state into each other), but the tracker and all static config objects are shared.
+**Why model weights are reused while tracker state is not.**
+The YOLO model takes ~0.5–2 s to load. `SiteAgent` loads its weights once and
+reuses that model allocation, but calls `YoloTracker.reset()` before every
+independent upload so ByteTrack IDs and motion history cannot leak between
+unrelated recordings. The evaluator, ring buffer, evidence capture, and source
+time state are also new per upload. With future RTSP input, these temporal
+objects instead live for one uninterrupted camera stream and reset together at
+disconnect/reconnect, camera replacement, resolution/session change, or any
+other boundary that invalidates continuity.
 
 **Why the evaluator and ring buffer are reset between clips.**
 Each clip is an independent evidence run. An open event from clip A must not carry over into clip B — that would produce a spurious dwell spanning two unrelated recordings with nonsensical timestamps. `ProcedureEvaluator.reset()` clears all accumulated state; a new `FrameRingBuffer` is constructed per clip.
 
-**Why wall-clock time is anchored to clip start, not real system time.**
-In v1 every clip is a recording, not a live feed. We don't know when the recording actually happened unless the filename or a config value tells us. Using `datetime.now()` would produce wall-clock timestamps tied to when you ran the agent, not when the event occurred. The agent accepts an optional `--wall-start` ISO-8601 argument that defaults to the system time at clip-processing start — clearly labelled as an anchor, not a verified wall-clock. This is consistent with how `evidence_test.py` handled it.
+**Why occurrence time is required rather than defaulted.**
+In v1 every clip is a recording. Schedule admission must use when the recording
+happened, not when inference happened to run. A single-file CLI run therefore
+requires `--camera-id` and `--wall-start` with an ISO-8601 timezone offset.
+Directory runs require `--upload-manifest`; every exact filename maps to an
+object containing `camera_id` and a timezone-aware `wall_start`. Missing, extra,
+naive, malformed, or wrongly bound entries fail before inference. Future RTSP
+frames derive camera/session identity and occurrence time from the continuous
+stream-session contract rather than this upload-only interface.
+
+**Why there is no agent-level timezone.** An upload's timezone-aware occurrence
+timestamp identifies its absolute instant, and the location profile's schedule
+timezone controls local calendar evaluation. A separate `wall_tz` setting would
+duplicate those authorities and could make the same event evaluate differently
+depending on agent configuration. Future RTSP sessions likewise provide
+timestamped instants; facility-local interpretation remains profile-owned.
+
+**Why camera identity is part of the upload job.** Dimensions cannot prove which
+camera produced a recording. A same-resolution clip from another camera could
+otherwise be evaluated against the wrong zones and saved under the wrong camera.
+One Phase 0 `SiteAgent` owns one immutable profile/procedure bundle, so every job
+must assert the matching camera. The exact profile ID, version, and hash are then
+carried automatically into evidence. A later cloud job dispatcher can select
+the correct agent bundle using the same camera identity without changing the
+recorded-upload contract.
+
+The Phase 0 directory manifest shape is deliberately small:
+
+```json
+{
+  "sample.mp4": {
+    "camera_id": "sample",
+    "wall_start": "2026-08-03T09:00:00-04:00"
+  }
+}
+```
+
+The manifest is trusted operator input for recorded uploads. It enables the
+camera/profile consistency check but does not claim to infer camera provenance
+from pixels.
+
+For Layer 9 recorded uploads, `IngestionConfig.source_type` and `target_fps` are
+ingestion policy, while `RecordedUploadJob.source_path` is the specific asset to
+process. The config's `location` field remains the default source used by the
+lower-layer standalone scripts; Layer 9 deliberately does not treat that one
+fixture path as upload provenance. Future RTSP connection details belong to the
+separate camera stream-session configuration and credential flow described in
+the roadmap.
+
+**Why evidence uses effective rather than requested FPS.** Recorded-file
+sampling uses an integer frame stride, so the actual emitted cadence can differ
+from `target_fps` (for example, 12 FPS sampled with stride 2 emits 6 FPS even
+when 5 FPS was requested). Layer 9 opens the source first, then uses its
+`effective_fps` to size the evidence ring and encode review clips. Frame
+timestamps remain authoritative for rule timing. This does not change which
+frames are selected and does not define future RTSP behavior; live streams need
+timestamp-driven buffering because their cadence can fluctuate.
 
 **Why clips are processed sequentially, not in parallel.**
 The model uses the MPS backend (Apple Silicon GPU). Running two inference passes simultaneously on the same device creates scheduling contention and produces slower, less predictable throughput than sequential processing. Sequential also makes the progress output clean and deterministic. Parallel processing is a Milestone 2 concern.
 
-**Why the agent stops on config errors but continues on per-clip errors.**
-A missing config file or an invalid zone JSON means the whole run is misconfigured — stopping immediately and reporting the error is the right behaviour. A single corrupt or unreadable clip should not abort the batch. The agent logs the error, marks the clip as `FAILED` in the per-clip summary, and moves on to the next one. This is the NFR-048 requirement: recoverable errors (a bad clip) must not terminate the agent.
+**Why source failures and operational-core failures differ.**
+A missing, corrupt, truncated, unsupported, or dimension-mismatched upload is a
+recoverable `ClipResult` failure: available evidence is flushed and persisted,
+then the batch may try the next independent upload. Invalid configuration and
+failures in tracker reset, inference, evidence processing/recovery, or database
+persistence are agent-fatal. The CLI stops the batch and exits 2 rather than
+silently treating later clips as safely processed. A batch containing only
+recoverable clip failures exits 1; complete success or a safely completed
+operator-requested shutdown exits 0.
 
-**Why finalized events are persisted immediately.**
-Evidence finalization writes the clip, overlay, record, and profile snapshot, but it does not insert the event into SQLite. Holding all returned records until EOF can orphan evidence if a later frame fails and cannot work for a future live stream that has no normal EOF. `SiteAgent` therefore calls `ReviewStore.save_event()` as soon as each record is returned. A failure-time flush is persisted before the failed `ClipResult` is returned, and `events_captured` counts only new rows that were successfully inserted.
+**Why lifecycle snapshots are persisted immediately.**
+Holding an event until exit or EOF can orphan a long-running live-camera occurrence. `SiteAgent` calls `ReviewStore.save_event()` for the activation and each forward lifecycle advance as soon as Layer 6 returns it. A failure-time flush is persisted before the failed `ClipResult` is returned, and `events_captured` counts unique event rows rather than transition count.
+
+**Why recovery runs once at startup.** A process can stop between publishing
+evidence files and committing their matching SQLite snapshot. Layer 6 retains
+transition and database-pending journals; `EvidenceRecovery` reconciles them
+after the store opens and before any new upload is accepted. It runs even when
+no upload arrives and scans the evidence root once rather than once per clip.
+The agent removes a pending marker only after the exact snapshot commits.
 
 **Why frame dimensions are checked on every frame.**
 Zone polygons use the location profile's post-ingestion pixel coordinate space. Evaluating a frame with any other dimensions silently moves the effective zone. The check occurs before inference on every emitted frame so a bad upload—and, later, an RTSP resolution change after reconnect—fails with the expected and actual dimensions instead of producing incorrect events.
 
 **Why `SIGTERM` is handled the same as `SIGINT`.**
-In v1 the agent runs in the foreground. When a process manager (launchd, systemd, Docker) stops the container, it sends `SIGTERM`. Without a handler, Python exits immediately, leaving any in-flight `_OpenEvent` in `EvidenceCapture` without calling `flush()`. The clip and overlay would be partially written and the event record would never reach the DB. The signal handler calls `flush()` and closes the store before exiting.
+Both signals request cooperative shutdown; the signal handler itself performs
+no database or evidence I/O. The normal frame loop observes the flag at a safe
+boundary, flushes with `SHUTDOWN` at the last successfully processed timestamp,
+persists every returned snapshot, and only then closes resources. A flush or
+persistence error becomes `AgentFatalError` and CLI exit 2 instead of being
+swallowed by an unconditional signal exit.
 
 **Why `ClipResult` is a dataclass, not just a print statement.**
 Layer 8's `Reporter` already queries the DB. `ClipResult` is the per-run view that the agent itself maintains — events captured per clip, whether the clip succeeded or failed, how many frames it processed. This is also what makes the agent testable: tests can assert on `ClipResult` fields without reading the DB or parsing stdout.
 
 ---
 
-## 5. Steps
+## 5. Historical build steps
+
+> The embedded snippets below record the original Layer 9 construction plan;
+> they are not the current API contract. The Phase 0 amendments and production
+> files named above are authoritative. In particular, current code requires
+> an explicit camera-bound `RecordedUploadJob`, performs recovery once at
+> startup, resets tracker state per upload, enforces `SHADOW`, uses cooperative
+> signal shutdown, and distinguishes recoverable source failures from fatal
+> agent failures.
 
 ### L9-01 — Define ClipResult and SiteAgent
 
@@ -85,10 +251,9 @@ Layer 8's `Reporter` already queries the DB. `ClipResult` is the per-run view th
 ```python
 """Layer 9 — Site agent skeleton.
 
-SiteAgent loads all pipeline configuration once at construction and
-processes one recorded clip per run() call.  The tracker and all static
-config objects are shared across clips; the evaluator and ring buffer
-are reset between clips to prevent state bleed.
+SiteAgent loads all pipeline configuration and model weights once. Each
+recorded upload receives fresh tracker, evaluator, ring-buffer, evidence,
+and source-time state so independent observations cannot bleed together.
 
 ClipResult is the per-clip output: frame count, event count, and any
 error that prevented completion.
@@ -98,7 +263,6 @@ from __future__ import annotations
 import datetime
 import math
 import signal
-import zoneinfo
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -143,7 +307,15 @@ class SiteAgent:
             evidence_config=EvidenceConfig(),
             db_path="data/warehouse.db",
         )
-        result = agent.run("data/clips/sample.mp4")
+        result = agent.run_upload(
+            RecordedUploadJob(
+                source_path=Path("data/clips/sample.mp4"),
+                camera_id="sample",
+                wall_start=datetime.datetime.fromisoformat(
+                    "2026-08-03T09:00:00-04:00"
+                ),
+            )
+        )
         agent.close()
     """
 
@@ -156,14 +328,12 @@ class SiteAgent:
         procedure: ProcedureConfig,
         evidence_config: EvidenceConfig,
         db_path: str | Path,
-        wall_tz: str = "UTC",
     ) -> None:
         self._cam_config = cam_config
         self._det_config = det_config
         self._profile = profile
         self._procedure = procedure
         self._evidence_config = evidence_config
-        self._wall_tz = zoneinfo.ZoneInfo(wall_tz)
         self._store = ReviewStore(db_path)
         self._store.register_location_profile(profile)
 
@@ -176,13 +346,11 @@ class SiteAgent:
         )
         self._tracker.load()
 
-        # Active state — used by the signal handler for a correctly timed flush.
+        # Active state — used by cooperative shutdown at a safe loop boundary.
         self._active_capture: EvidenceCapture | None = None
         self._last_timestamp_s: float | None = None
-
-        # Graceful shutdown on SIGINT / SIGTERM.
-        signal.signal(signal.SIGINT, self._handle_signal)
-        signal.signal(signal.SIGTERM, self._handle_signal)
+        self._shutdown_requested = False
+        self._shutdown_signal: int | None = None
 
     # ------------------------------------------------------------------
     # Factory
@@ -198,7 +366,6 @@ class SiteAgent:
         procedure_config: str | Path,
         evidence_config: EvidenceConfig,
         db_path: str | Path,
-        wall_tz: str = "UTC",
     ) -> "SiteAgent":
         from warehouse_vpc.common.config import load_ingestion_config
 
@@ -216,7 +383,6 @@ class SiteAgent:
             procedure=procedure,
             evidence_config=evidence_config,
             db_path=db_path,
-            wall_tz=wall_tz,
         )
 
     # ------------------------------------------------------------------
@@ -226,17 +392,14 @@ class SiteAgent:
     def run(
         self,
         source_path: str | Path,
-        wall_start: datetime.datetime | None = None,
+        *,
+        wall_start: datetime.datetime,
     ) -> ClipResult:
         """Process one clip end-to-end.
 
         Args:
             source_path:  Path to the .mp4 (or any OpenCV-readable) clip.
-            wall_start:   Wall-clock datetime for frame 0.  Defaults to
-                          datetime.now(UTC) at the moment run() is called.
-                          This anchors the ISO-8601 wall-time fields on
-                          EvidenceRecord.  It is an anchor, not a verified
-                          wall-clock from the recording device.
+            wall_start:   Trusted, timezone-aware occurrence time for frame 0.
 
         Returns:
             ClipResult with frame count, event count, and any error.
@@ -244,8 +407,9 @@ class SiteAgent:
         from warehouse_vpc.ingestion import FileFrameSource
 
         source_path = Path(source_path)
-        if wall_start is None:
-            wall_start = datetime.datetime.now(datetime.timezone.utc)
+        if wall_start.tzinfo is None or wall_start.utcoffset() is None:
+            raise ValueError("wall_start must be timezone-aware")
+        self._tracker.reset()
 
         fps = self._cam_config.target_fps or 5.0
 
@@ -253,8 +417,7 @@ class SiteAgent:
         buffer_seconds = (
             self._evidence_config.pre_roll_s
             + self._procedure.timing.min_duration_s
-            + self._procedure.timing.cooldown_s
-            + self._evidence_config.post_roll_s
+            + self._evidence_config.max_post_activation_s
             + 5.0
         )
         ring_buffer = FrameRingBuffer(max_frames=math.ceil(buffer_seconds * fps))
@@ -341,19 +504,13 @@ class SiteAgent:
         self._store.close()
 
     # ------------------------------------------------------------------
-    # Signal handler
+    # Cooperative signal request
     # ------------------------------------------------------------------
 
-    def _handle_signal(self, signum: int, frame: object) -> None:
-        """Flush any in-flight evidence and close the store before exiting."""
-        if self._active_capture is not None:
-            try:
-                records = self._active_capture.flush(self._final_timestamp_s())
-                self._persist_records(records, set())
-            except Exception:
-                pass
-        self._store.close()
-        raise SystemExit(0)
+    def request_shutdown(self, signum: int) -> None:
+        """Request shutdown; the frame loop performs flush/persist safely."""
+        self._shutdown_requested = True
+        self._shutdown_signal = signum
 ```
 
 - Update `src/warehouse_vpc/agent/__init__.py`:
@@ -384,13 +541,16 @@ events to warehouse.db.
 
 Usage:
     # Process a single clip
-    .venv/bin/python scripts/agent.py --clips data/clips/sample.mp4
+    .venv/bin/python scripts/agent.py --clips data/clips/sample.mp4 \
+        --camera-id sample --wall-start 2026-08-03T09:00:00-04:00
 
     # Process all clips in a directory
-    .venv/bin/python scripts/agent.py --clips data/clips/
+    .venv/bin/python scripts/agent.py --clips data/clips/ \
+        --upload-manifest <manifest.json>
 
     # Specify a different DB path
-    .venv/bin/python scripts/agent.py --clips data/clips/ --db data/warehouse.db
+    .venv/bin/python scripts/agent.py --clips data/clips/ \
+        --upload-manifest <manifest.json> --db data/warehouse.db
 """
 from __future__ import annotations
 
@@ -411,7 +571,8 @@ DEFAULT_DB       = "data/warehouse.db"
 
 EVIDENCE_CONFIG = EvidenceConfig(
     pre_roll_s=5.0,
-    post_roll_s=3.0,
+    post_resolution_s=2.0,
+    max_post_activation_s=10.0,
     output_dir="data/events",
 )
 
@@ -469,7 +630,7 @@ def main() -> int:
     try:
         for i, clip in enumerate(clips, 1):
             print(f"  [{i}/{len(clips)}] {clip.name} ...", end=" ", flush=True)
-            result = agent.run(clip)
+            result = agent.run_upload(upload_jobs[clip])
             if result.succeeded:
                 print(f"{result.frames_processed} frames  "
                       f"{result.events_captured} event(s)")
@@ -498,7 +659,10 @@ if __name__ == "__main__":
     sys.exit(main())
 ```
 
-**Acceptance:** `.venv/bin/python scripts/agent.py --clips data/clips/sample.mp4 --db data/warehouse.db` processes the clip, prints the per-clip row, and exits 0.
+**Current acceptance:** `.venv/bin/python scripts/agent.py --clips
+data/clips/sample.mp4 --camera-id sample
+--wall-start 2026-08-03T09:00:00-04:00 --db
+data/warehouse.db` processes the clip, prints the per-clip row, and exits 0.
 
 ---
 
@@ -510,8 +674,10 @@ if __name__ == "__main__":
 - Create `tests/test_agent.py` covering:
   - `ClipResult.succeeded` is True when error is None
   - `ClipResult.succeeded` is False when error is set
-  - `SiteAgent.run()` on a valid clip returns a `ClipResult` with succeeded=True and events_captured >= 0
-  - `SiteAgent.run()` on a non-existent path returns a `ClipResult` with succeeded=False and a non-empty error
+  - `SiteAgent.run_upload()` on a valid camera-bound job returns a `ClipResult`
+    with succeeded=True and events_captured >= 0
+  - `SiteAgent.run_upload()` on a non-existent path returns a `ClipResult` with
+    succeeded=False and a non-empty error
   - Events from a successful run appear in the DB (save_event called)
   - Finalized events are persisted before the source requests another frame
   - Records produced by a failure-time flush are persisted before return
@@ -519,7 +685,8 @@ if __name__ == "__main__":
   - Shutdown flushes with the most recently received frame timestamp
   - A frame whose post-ingestion dimensions differ from the profile fails before inference
   - Exact duplicate events are idempotent and event-ID conflicts are rejected
-  - Stored events carry the registered profile ID/version/hash and schema version 2
+  - Stored events carry the registered profile ID/version/hash and current
+    event schema version 5
 - Tests that need a real clip use `data/clips/sample.mp4` and are marked `@pytest.mark.integration`.
 - Pure unit tests (ClipResult model, error path) require no external files.
 
@@ -535,7 +702,8 @@ if __name__ == "__main__":
 1. Place at least one `.mp4` clip in `data/clips/` (already done — `sample.mp4`).
 2. Run the agent over the clips directory:
    ```bash
-   .venv/bin/python scripts/agent.py --clips data/clips/ --db data/warehouse.db
+   .venv/bin/python scripts/agent.py --clips data/clips/ \
+       --upload-manifest <manifest.json> --db data/warehouse.db
    ```
    Expected: per-clip rows printed, aggregate summary shown, exit 0.
 3. Review the events:
@@ -562,17 +730,22 @@ A `SiteAgent` that processes a directory of clips unattended, saves all events t
 
 ## 7. Verification checklist
 
-- [ ] `uv run python -c "from warehouse_vpc.agent.agent import SiteAgent, ClipResult; print('ok')"` — passes
-- [ ] `uv run pytest tests/test_agent.py -v` — all tests pass, exit 0
-- [ ] `uv run pytest tests/ -v` — full suite green (no regressions)
-- [ ] `.venv/bin/python scripts/agent.py --clips data/clips/sample.mp4` — processes clip, exits 0
-- [ ] `.venv/bin/python scripts/agent.py --clips data/clips/` — processes all clips in directory
-- [ ] A non-existent clip path produces `FAILED — ...` row, not an unhandled exception
-- [ ] Ctrl+C mid-clip: flush uses the last processed frame timestamp and persists returned records
-- [ ] A late decode failure preserves already-finalized and failure-flushed events in the DB
-- [ ] A frame/profile resolution mismatch fails before inference with expected and actual dimensions
-- [ ] Re-running the agent on the same clips does not duplicate events in the DB
-- [ ] `scripts/review.py` and `scripts/report.py` work correctly on the DB produced by the agent
+- [x] `uv run python -c "from warehouse_vpc.agent.agent import SiteAgent, ClipResult; print('ok')"` — passes
+- [x] `uv run pytest tests/test_agent.py -v` — all tests pass, exit 0
+- [x] `uv run pytest tests/ -v` — full suite green (no regressions)
+- [x] `.venv/bin/python scripts/agent.py --clips data/clips/sample.mp4
+  --camera-id sample --wall-start 2026-08-03T09:00:00-04:00` — processes one
+  camera-bound clip, exits 0
+- [x] `.venv/bin/python scripts/agent.py --clips data/clips/
+  --upload-manifest <manifest.json>` — processes every exactly mapped and
+  camera-bound clip
+- [x] A non-existent clip path produces `FAILED — ...` row, not an unhandled exception
+- [x] Ctrl+C mid-clip: flush uses the last processed frame timestamp and persists returned records
+- [x] A late decode failure preserves already-finalized and failure-flushed events in the DB
+- [x] A frame/profile resolution mismatch fails before inference with expected and actual dimensions
+- [x] Processing two uploads on one agent resets ByteTrack state before each
+- [x] Missing or timezone-naive occurrence time fails before inference
+- [x] `scripts/review.py` and `scripts/report.py` work correctly on the DB produced by the agent
 
 ---
 
@@ -580,10 +753,17 @@ A `SiteAgent` that processes a directory of clips unattended, saves all events t
 
 Layer 9 is complete when:
 1. `SiteAgent.from_config()` loads all pipeline components once and returns a ready agent.
-2. `SiteAgent.run(path)` processes a clip end-to-end and returns a `ClipResult`.
-3. A failed clip logs an error and continues — it does not abort the batch.
-4. `SIGINT` and `SIGTERM` flush in-flight evidence before exiting.
-5. Re-running on the same clips is idempotent.
-6. All unit tests pass.
-7. The three-command end-to-end verification in L9-04 completes without errors.
-8. v1 definition of done point 1 is satisfied: "A recorded clip runs through the full pipeline unattended."
+2. `SiteAgent.run_upload(RecordedUploadJob(...))` validates camera and occurrence
+   identity, processes a clip end-to-end, and returns a `ClipResult`.
+3. Every upload begins with fresh tracker, evaluator, ring-buffer, evidence, and
+   source-time state while retaining the already-loaded model weights.
+4. A recoverable bad-source result may continue the batch; an operational-core
+   failure stops it with a fatal result.
+5. `SIGINT` and `SIGTERM` cooperatively flush and persist in-flight evidence;
+   failure to do so is fatal rather than swallowed.
+6. Evidence recovery runs once during startup without requiring a new upload.
+7. Phase 0 rejects RTSP configuration and non-`SHADOW` procedures explicitly.
+8. All unit and real-MPS integration tests pass.
+9. The three-command end-to-end verification in L9-04 completes without errors.
+10. v1 definition of done point 1 is satisfied: "A recorded clip runs through
+   the full pipeline unattended."

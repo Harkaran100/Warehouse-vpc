@@ -1,10 +1,15 @@
 # Layer 1 — Development Environment
 
 **Parent plan:** [`00_V1_BUILD_PLAN.md`](00_V1_BUILD_PLAN.md)
-**Version:** 0.1
-**Date:** 2026-07-31
-**Status:** Ready to execute
+**Version:** 0.2
+**Date:** 2026-08-06
+**Status:** Implemented; Phase 0 verified
 **Spec refs:** NFR-032 (shared format), NFR-034 (independent versioning)
+
+> **Phase 0 documentation note:** Embedded code blocks preserve the original
+> construction sequence and may be abridged. The current implementation under
+> `src/`, `scripts/`, `tests/`, `pyproject.toml`, and `uv.lock` is authoritative
+> for exact code and dependency versions.
 
 ## 1. Purpose
 
@@ -16,6 +21,10 @@ Stand up a reproducible local development environment and the repository skeleto
 - A pinned, reproducible Python environment.
 - At least one test clip in `data/clips/`.
 - A passing smoke test that runs YOLO11s on MPS and prints detections.
+
+**Verified 2026-08-06:** Python 3.12.13 and Torch 2.13.0 ran the smoke test on
+MPS over 100 frames with 101 person detections. MPS absence fails the smoke test
+explicitly; there is no silent v1 CPU fallback.
 
 ## 3. Prerequisites
 
@@ -207,12 +216,12 @@ Stand up a reproducible local development environment and the repository skeleto
 
 ## 5. Verification checklist
 
-- [ ] `git`, `ffmpeg`, `uv`, and Python 3.12 are installed.
-- [ ] Repository is initialized with `.gitignore` and `.python-version`.
-- [ ] Folder tree matches the build plan; packages import.
-- [ ] `uv sync` produces a working, pinned environment.
-- [ ] At least one clip exists in `data/clips/`.
-- [ ] Smoke test runs on **MPS** and reports detections.
+- [x] `git`, `ffmpeg`, `uv`, and Python 3.12 are installed.
+- [x] Repository is initialized with `.gitignore` and `.python-version`.
+- [x] Folder tree matches the build plan; packages import.
+- [x] `uv sync` produces a working, pinned environment.
+- [x] At least one clip exists in `data/clips/`.
+- [x] Smoke test runs on **MPS** and reports detections.
 
 ## 6. Definition of done
 

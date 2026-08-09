@@ -14,8 +14,8 @@ import sys
 import zoneinfo
 
 from warehouse_vpc.common.config import load_detector_config, load_ingestion_config
-from warehouse_vpc.ingestion import FileFrameSource
 from warehouse_vpc.inference import YoloTracker
+from warehouse_vpc.ingestion import FileFrameSource
 from warehouse_vpc.vpd import load_procedure_config
 from warehouse_vpc.vpd.evaluator import ProcedureEvaluator
 from warehouse_vpc.zones import load_location_profile
@@ -52,7 +52,7 @@ def main() -> int:
     evaluator = ProcedureEvaluator(
         procedure,
         profile,
-        known_labels=tracker.class_names,
+        enabled_labels=tracker.class_names,
     )
 
     print(f"Procedure : {procedure.procedure_id} v{procedure.version} [{procedure.mode.value}]")

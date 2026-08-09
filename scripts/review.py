@@ -66,27 +66,57 @@ def _run_session(store: ReviewStore, reviewer: str) -> None:
           f"{summary['total'] - summary['reviewed']} remaining")
 
     reviewed = 0
+    blocked_event_ids: set[str] = set()
     while True:
-        event = store.next_unlabelled()
+        event = store.next_unlabelled(exclude_event_ids=blocked_event_ids)
         if event is None:
             print(f"\nQueue empty. Reviewed {reviewed} event(s) this session.")
+            if blocked_event_ids:
+                print(
+                    f"{len(blocked_event_ids)} event(s) remain blocked because "
+                    "their evidence is unavailable; restore the clips and retry."
+                )
             break
 
-        dwell = event["exit_ts"] - event["entry_ts"]
+        if not event["review_available"]:
+            print("\n" + "=" * 62)
+            print(f"  Event ID  : {event['event_id']}")
+            print("  REVIEW BLOCKED — evidence unavailable")
+            print(f"  Reason    : {event['review_blocked_reason']}")
+            blocked_event_ids.add(event["event_id"])
+            continue
 
         print("\n" + "=" * 62)
         print(f"  Event ID  : {event['event_id']}")
         print(f"  Camera    : {event['camera_id']}")
         print(f"  Template  : {event['template_id']}")
-        print(f"  Procedure : {event['procedure_id']} v{event['procedure_version']}")
+        procedure_trace = (
+            f" [{event['procedure_hash'][:12]}]"
+            if event["procedure_hash"] is not None
+            else " [legacy hash unavailable]"
+        )
+        print(
+            f"  Procedure : {event['procedure_id']} v{event['procedure_version']}"
+            f"{procedure_trace}"
+        )
         if event["location_profile_id"] is None:
             print("  Profile   : unavailable (legacy event)")
         else:
             print(f"  Profile   : {event['location_profile_id']} "
                   f"v{event['location_profile_version']} "
                   f"[{event['location_profile_hash'][:12]}]")
-        print(f"  Duration  : {dwell:.1f}s  "
-              f"(entry {event['entry_ts']:.2f}s → exit {event['exit_ts']:.2f}s)")
+        dwell_prefix = "at least " if event["dwell_status"] == "LOWER_BOUND" else ""
+        status_time = (
+            f" at {event['exit_ts']:.2f}s"
+            if event["exit_ts"] is not None
+            else ""
+        )
+        print(f"  Duration  : {dwell_prefix}{event['dwell_s']:.1f}s")
+        print(f"  Status    : {event['event_status']}{status_time}")
+        if event["termination_reason"]:
+            print(f"  End reason: {event['termination_reason']}")
+        if event["evidence_status"] == "TRUNCATED":
+            print(f"  Evidence  : footage ended early ({event['evidence_end_reason']})")
         print(f"  Rule      : {event['rule_text']}")
         print(f"  Clip      : {event['clip_path'] or '(no clip)'}")
         print(f"  Overlay   : {event['overlay_path'] or '(no overlay)'}")
@@ -136,9 +166,11 @@ def _run_session(store: ReviewStore, reviewer: str) -> None:
 
     final = store.summary()
     if final["reviewed"] > 0:
-        precision = final["correct"] / final["reviewed"]
-        print(f"\nSummary: {final['reviewed']}/{final['total']} reviewed  |  "
-              f"precision {precision:.0%}  ({final['correct']} correct)")
+        print(
+            f"\nSummary: {final['reviewed']}/{final['total']} reviewed  |  "
+            f"{final['correct']} labelled CORRECT"
+        )
+        print("Run scripts/report.py for precision with NOT_OBSERVABLE excluded.")
 
 
 if __name__ == "__main__":

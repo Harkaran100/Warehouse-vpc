@@ -35,6 +35,21 @@ class _TrackState:
     last_event_s: float = -1.0   # timestamp of the last fired event (cooldown ref)
 
 
+@dataclass(frozen=True)
+class TrackResolution:
+    """One within-zone track that expired after its configured gap tolerance.
+
+    ``resolved_timestamp_s`` is when the evaluator concluded that the
+    occurrence was no longer active. ``last_observed_timestamp_s`` is the last
+    frame on which the entity was actually confirmed inside the zone, so
+    downstream layers can report a lower-bound dwell without inventing an exit.
+    """
+
+    track_id: int
+    resolved_timestamp_s: float
+    last_observed_timestamp_s: float
+
+
 class ProcedureEvaluator:
     """Stateful evaluator for a single ProcedureConfig.
 
@@ -54,7 +69,7 @@ class ProcedureEvaluator:
         self,
         config: ProcedureConfig,
         profile: LocationProfile,
-        known_labels: list[str] | None = None,
+        enabled_labels: list[str] | None = None,
     ) -> None:
         """Initialise and validate cross-references between config, zone, schedule.
 
@@ -63,10 +78,11 @@ class ProcedureEvaluator:
             profile:      Complete immutable LocationProfile. The evaluator
                           resolves both zone and schedule from this object so
                           the event trace cannot diverge from evaluated input.
-            known_labels: Optional list of class names the tracker can produce
-                          (tracker.class_names).  When provided, validates that
-                          config.entity.category is a known label so a typo
-                          fails loudly at startup rather than silently at runtime.
+            enabled_labels: Optional list of class names the configured tracker
+                            can actually emit after class filtering. When
+                            provided, validates that config.entity.category is
+                            enabled so an incompatible detector/VPD bundle fails
+                            loudly at startup rather than silently at runtime.
 
         Raises:
             ValueError: if a referenced zone/schedule is missing, the timezone
@@ -90,25 +106,23 @@ class ProcedureEvaluator:
                 f"v{profile.version} does not contain it."
             ) from exc
 
-        # Issue A — enforce tracking_requirement so unsupported modes fail loudly.
+        # Defend against programmatic construction paths that bypass Pydantic
+        # validation (for example model_copy(update=...)). The v1 executable
+        # subset supports only per-entity tracking within one zone.
         tr = config.entity.tracking_requirement
-        if tr == "cross-zone":
+        if tr != "within-zone":
             raise NotImplementedError(
-                "tracking_requirement='cross-zone' is not implemented in v1. "
-                "This mode requires multi-zone path tracking (deferred). "
-                "Use 'within-zone' for single-zone duration rules."
+                f"tracking_requirement={tr!r} is not implemented in v1. "
+                "Use 'within-zone'; anonymous occupancy and cross-zone path "
+                "tracking require different execution semantics."
             )
-        # TODO (future): when tr == "none", skip the track_id == -1 guard in
-        # evaluate() and accumulate anonymous per-frame occupancy instead of
-        # per-track dwell time.  For now "none" falls through to within-zone
-        # semantics, which is conservative (won't fire on untracked dets).
 
         # Issue 4 — validate entity category against known tracker labels.
-        if known_labels is not None and config.entity.category not in known_labels:
+        if enabled_labels is not None and config.entity.category not in enabled_labels:
             raise ValueError(
                 f"VPD entity category '{config.entity.category}' is not in the "
-                f"tracker's known labels: {known_labels}. Check for a typo in "
-                "the procedure config."
+                f"tracker's enabled labels: {enabled_labels}. Check the procedure "
+                "category and detector class_filter."
             )
 
         # Issue 3 — resolve timezone once at startup for efficient per-frame use.
@@ -125,7 +139,7 @@ class ProcedureEvaluator:
         self._zone = zone
         self._schedule = schedule
         self._tracks: dict[int, _TrackState] = {}
-        self._prev_schedule_active: bool = False  # Issue 3: schedule reactivation guard
+        self._resolutions: list[TrackResolution] = []
 
     # ------------------------------------------------------------------
     # Public API
@@ -164,27 +178,26 @@ class ProcedureEvaluator:
         timing = self._cfg.timing
         entity_cat = self._cfg.entity.category
         events: list[CandidateEvent] = []
-
-        # Issue 3 — on schedule reactivation, reset entry_timestamp_s for any
-        # tracks still alive so inactive-window time is not counted toward
-        # min_duration_s.  Tracks must earn the full threshold from scratch.
-        if schedule_active and not self._prev_schedule_active:
-            for state in self._tracks.values():
-                state.entry_timestamp_s = frame_timestamp_s
-        self._prev_schedule_active = schedule_active
+        self._resolutions.clear()
 
         # Step 1 — identify which tracked entity detections are inside the zone.
+        # Schedule semantics are entry-gated: a track may be admitted only while
+        # the schedule is active, but an occurrence that already began remains
+        # observable after the schedule closes and may finish its threshold.
+        # This prevents a schedule boundary from erasing a real occurrence while
+        # also preventing new off-schedule entries from starting state.
         present_track_ids: set[int] = set()
-        if schedule_active:
-            for det in detections:
-                if det.label != entity_cat:
-                    continue
-                if det.track_id == -1:
-                    # Untracked detection (first frame or tracking loss).
-                    # Skipping is conservative: no spurious accumulation.
-                    continue
-                if contains(self._zone, det.box):
-                    present_track_ids.add(det.track_id)
+        for det in detections:
+            if det.label != entity_cat:
+                continue
+            if det.track_id == -1:
+                # Untracked detection (first frame or tracking loss).
+                # Skipping is conservative: no spurious accumulation.
+                continue
+            if not contains(self._zone, det.box):
+                continue
+            if schedule_active or det.track_id in self._tracks:
+                present_track_ids.add(det.track_id)
 
         # Step 2 — update accumulators for tracks currently present.
         for tid in present_track_ids:
@@ -203,7 +216,14 @@ class ProcedureEvaluator:
             if frame_timestamp_s - state.last_seen_s > timing.gap_tolerance_s
         ]
         for tid in expired:
-            del self._tracks[tid]
+            state = self._tracks.pop(tid)
+            self._resolutions.append(
+                TrackResolution(
+                    track_id=tid,
+                    resolved_timestamp_s=frame_timestamp_s,
+                    last_observed_timestamp_s=state.last_seen_s,
+                )
+            )
 
         # Step 4 — check each active track for violation threshold.
         for tid, state in list(self._tracks.items()):
@@ -223,6 +243,7 @@ class ProcedureEvaluator:
                 events.append(CandidateEvent(
                     procedure_id=self._cfg.procedure_id,
                     procedure_version=self._cfg.version,
+                    procedure_hash=self._cfg.content_hash,
                     location_profile_id=self._profile.location_profile_id,
                     location_profile_version=self._profile.version,
                     location_profile_hash=self._profile.content_hash,
@@ -248,6 +269,11 @@ class ProcedureEvaluator:
         return self._profile
 
     @property
+    def procedure(self) -> ProcedureConfig:
+        """The immutable procedure whose rule this evaluator executes."""
+        return self._cfg
+
+    @property
     def zone(self) -> Zone:
         """Resolved zone used by this evaluator."""
         return self._zone
@@ -267,7 +293,7 @@ class ProcedureEvaluator:
         _TrackState entries that never expire.
         """
         self._tracks.clear()
-        self._prev_schedule_active = False
+        self._resolutions.clear()
 
     def active_track_count(self) -> int:
         """Number of tracks currently being accumulated (diagnostic use)."""
@@ -280,3 +306,15 @@ class ProcedureEvaluator:
         the zone (i.e. its ID disappears from this set).
         """
         return set(self._tracks.keys())
+
+    def active_track_observations(self) -> dict[int, float]:
+        """Map active track IDs to their last confirmed in-zone timestamps."""
+
+        return {track_id: state.last_seen_s for track_id, state in self._tracks.items()}
+
+    def drain_resolutions(self) -> tuple[TrackResolution, ...]:
+        """Return and clear track resolutions produced by the latest evaluate()."""
+
+        resolutions = tuple(self._resolutions)
+        self._resolutions.clear()
+        return resolutions

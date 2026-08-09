@@ -9,6 +9,8 @@ from __future__ import annotations
 import datetime
 
 import pytest
+from pydantic import ValidationError
+
 from warehouse_vpc.common.types import BoundingBox, TrackedDetection
 from warehouse_vpc.vpd.evaluator import ProcedureEvaluator
 from warehouse_vpc.vpd.model import (
@@ -23,7 +25,6 @@ from warehouse_vpc.vpd.model import (
 )
 from warehouse_vpc.vpd.schedule import Schedule, ScheduleDay, TimeWindow, is_schedule_active
 from warehouse_vpc.zones.model import LocationProfile, OccupancyRule, Zone
-
 
 # ---------------------------------------------------------------------------
 # Shared fixtures
@@ -59,11 +60,11 @@ LOCATION_PROFILE = LocationProfile(
 )
 
 # Monday 10:00 UTC — inside schedule.
-ACTIVE_TIME = datetime.datetime(2026, 8, 3, 10, 0, 0)
+ACTIVE_TIME = datetime.datetime(2026, 8, 3, 10, 0, 0, tzinfo=datetime.UTC)
 # Monday 23:00 UTC — outside schedule.
-INACTIVE_TIME = datetime.datetime(2026, 8, 3, 23, 0, 0)
+INACTIVE_TIME = datetime.datetime(2026, 8, 3, 23, 0, 0, tzinfo=datetime.UTC)
 # Saturday 10:00 UTC — weekend, outside schedule.
-WEEKEND_TIME = datetime.datetime(2026, 8, 8, 10, 0, 0)
+WEEKEND_TIME = datetime.datetime(2026, 8, 8, 10, 0, 0, tzinfo=datetime.UTC)
 
 
 def _config(
@@ -135,14 +136,44 @@ def test_schedule_inactive_on_weekend():
 
 def test_schedule_boundary_at_start_is_active():
     # 06:00:00 exactly — inclusive start.
-    t = datetime.datetime(2026, 8, 3, 6, 0, 0)
+    t = datetime.datetime(2026, 8, 3, 6, 0, 0, tzinfo=datetime.UTC)
     assert is_schedule_active(WEEKDAY_SCHEDULE, t)
 
 
 def test_schedule_boundary_at_end_is_inactive():
     # 22:00:00 exactly — exclusive end.
-    t = datetime.datetime(2026, 8, 3, 22, 0, 0)
+    t = datetime.datetime(2026, 8, 3, 22, 0, 0, tzinfo=datetime.UTC)
     assert not is_schedule_active(WEEKDAY_SCHEDULE, t)
+
+
+def test_overnight_window_uses_the_timestamp_actual_weekday():
+    """Weekdays are literal local calendar days, including after midnight.
+
+    A Monday 22:00-06:00 rule covers Monday's early and late segments. Tuesday
+    after midnight must be configured as Tuesday rather than inherited from
+    Monday.
+    """
+    schedule = Schedule(
+        schedule_id="night",
+        timezone="UTC",
+        days=[ScheduleDay(
+            weekdays=[0],
+            windows=[TimeWindow(start=datetime.time(22, 0), end=datetime.time(6, 0))],
+        )],
+    )
+
+    assert is_schedule_active(
+        schedule,
+        datetime.datetime(2026, 8, 3, 2, 0, tzinfo=datetime.UTC),
+    )
+    assert is_schedule_active(
+        schedule,
+        datetime.datetime(2026, 8, 3, 23, 0, tzinfo=datetime.UTC),
+    )
+    assert not is_schedule_active(
+        schedule,
+        datetime.datetime(2026, 8, 4, 2, 0, tzinfo=datetime.UTC),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -386,23 +417,40 @@ def test_unknown_entity_category_raises():
     with pytest.raises(ValueError, match="category"):
         ProcedureEvaluator(
             _config(), LOCATION_PROFILE,
-            known_labels=["truck", "car"],
+            enabled_labels=["truck", "car"],
         )
 
 
-def test_cross_zone_tracking_requirement_raises():
+@pytest.mark.parametrize("tracking_requirement", ["none", "cross-zone"])
+def test_unsupported_tracking_requirement_fails_schema_validation(
+    tracking_requirement: str,
+):
+    with pytest.raises(ValidationError, match="tracking_requirement"):
+        EntitySpec(
+            entity_id="e1",
+            category="person",
+            tracking_requirement=tracking_requirement,
+        )
+
+
+@pytest.mark.parametrize("tracking_requirement", ["none", "cross-zone"])
+def test_evaluator_defensively_rejects_bypassed_tracking_requirement(
+    tracking_requirement: str,
+):
     cfg = _config()
     cfg = cfg.model_copy(update={
-        "entity": cfg.entity.model_copy(update={"tracking_requirement": "cross-zone"})
+        "entity": cfg.entity.model_copy(
+            update={"tracking_requirement": tracking_requirement}
+        )
     })
-    with pytest.raises(NotImplementedError, match="cross-zone"):
+    with pytest.raises(NotImplementedError, match="within-zone"):
         ProcedureEvaluator(cfg, LOCATION_PROFILE)
 
 
 def test_valid_entity_category_passes():
     ev = ProcedureEvaluator(
         _config(), LOCATION_PROFILE,
-        known_labels=["person", "truck"],
+        enabled_labels=["person", "truck"],
     )
     assert ev.active_track_count() == 0
 
@@ -442,38 +490,141 @@ def test_evaluator_works_correctly_after_reset():
     assert results[0].violation_timestamp_s == 3.0
 
 
-def test_schedule_reactivation_resets_entry_timestamp():
-    """Issue 3 fix: inactive-window time must not count toward min_duration_s.
+def test_entry_admitted_while_active_can_finish_after_schedule_closes():
+    """Schedule gates admission, not completion of an open occurrence."""
+    ev = _evaluator(_config(min_duration_s=3.0, gap_tolerance_s=1.0))
 
-    Scenario: person enters zone at t=0. Schedule deactivates at t=1 (inactive
-    frame at t=2). Schedule reactivates at t=3. Person still in zone.
-    Without the fix, duration at t=6 = 6-0 = 6s >= 3s → fires.
-    With the fix, entry_timestamp_s is reset to t=3 on reactivation.
-    Duration at t=6 = 6-3 = 3s → fires at t=6, not earlier.
-    """
-    ev = _evaluator(_config(min_duration_s=3.0, gap_tolerance_s=2.0))
-
-    # t=0,1: schedule active — person enters and accumulates.
     results = []
     results += ev.evaluate([_det(1, 0.0)], 0.0, ACTIVE_TIME)
     results += ev.evaluate([_det(1, 1.0)], 1.0, ACTIVE_TIME)
-
-    # t=2: schedule INACTIVE — person still in zone but schedule off.
     results += ev.evaluate([_det(1, 2.0)], 2.0, INACTIVE_TIME)
+    results += ev.evaluate([_det(1, 3.0)], 3.0, INACTIVE_TIME)
 
-    # t=3: schedule ACTIVE again — entry_timestamp_s should reset to 3.0.
-    results += ev.evaluate([_det(1, 3.0)], 3.0, ACTIVE_TIME)
-
-    # t=4,5: still present — only 2s since reactivation, below threshold.
-    results += ev.evaluate([_det(1, 4.0)], 4.0, ACTIVE_TIME)
-    results += ev.evaluate([_det(1, 5.0)], 5.0, ACTIVE_TIME)
-    assert results == [], "Should not fire before 3s post-reactivation"
-
-    # t=6: 3s since reactivation (6-3=3) — threshold crossed.
-    results += ev.evaluate([_det(1, 6.0)], 6.0, ACTIVE_TIME)
     assert len(results) == 1
-    assert results[0].entry_timestamp_s == 3.0
+    assert results[0].entry_timestamp_s == 0.0
+    assert results[0].violation_timestamp_s == 3.0
+
+
+def test_schedule_inactive_does_not_admit_a_new_track():
+    """An existing track may continue, but a new off-schedule entry may not."""
+    ev = _evaluator(_config(min_duration_s=3.0, gap_tolerance_s=1.0))
+
+    results = []
+    results += ev.evaluate([_det(1, 0.0)], 0.0, ACTIVE_TIME)
+    for ts in [1.0, 2.0, 3.0, 4.0]:
+        results += ev.evaluate(
+            [_det(1, ts), _det(2, ts)],
+            ts,
+            INACTIVE_TIME,
+        )
+
+    assert [event.track_id for event in results] == [1]
+    assert ev.active_track_ids() == {1}
+
+
+def test_entry_gated_track_bridges_short_detection_gap_after_schedule_closes():
+    ev = _evaluator(_config(min_duration_s=3.0, gap_tolerance_s=1.0))
+
+    results = []
+    for ts in [0.0, 1.0, 2.0]:
+        results += ev.evaluate([_det(1, ts)], ts, ACTIVE_TIME)
+    results += ev.evaluate([], 2.5, INACTIVE_TIME)
+    results += ev.evaluate([_det(1, 3.0)], 3.0, INACTIVE_TIME)
+
+    assert len(results) == 1
+    assert results[0].entry_timestamp_s == 0.0
+    assert results[0].violation_timestamp_s == 3.0
+
+
+def test_entry_gated_track_expires_after_long_gap_while_schedule_inactive():
+    ev = _evaluator(_config(min_duration_s=3.0, gap_tolerance_s=1.0))
+
+    ev.evaluate([_det(1, 0.0)], 0.0, ACTIVE_TIME)
+    ev.evaluate([_det(1, 1.0)], 1.0, ACTIVE_TIME)
+    assert ev.evaluate([], 2.1, INACTIVE_TIME) == []
+    assert ev.active_track_count() == 0
+
+    results = []
+    for ts in [3.0, 4.0, 5.0, 6.0]:
+        results += ev.evaluate([_det(1, ts)], ts, INACTIVE_TIME)
+    assert results == []
+    assert ev.active_track_count() == 0
+
+
+def test_schedule_reactivation_does_not_reset_an_open_occurrence():
+    ev = _evaluator(_config(min_duration_s=6.0, gap_tolerance_s=1.0))
+
+    results = []
+    results += ev.evaluate([_det(1, 0.0)], 0.0, ACTIVE_TIME)
+    for ts in [1.0, 2.0, 3.0]:
+        results += ev.evaluate([_det(1, ts)], ts, INACTIVE_TIME)
+    for ts in [4.0, 5.0, 6.0]:
+        results += ev.evaluate([_det(1, ts)], ts, ACTIVE_TIME)
+
+    assert len(results) == 1
+    assert results[0].entry_timestamp_s == 0.0
     assert results[0].violation_timestamp_s == 6.0
+
+
+# ---------------------------------------------------------------------------
+# VPD schema: immutable, strict, and finite
+# ---------------------------------------------------------------------------
+
+def test_procedure_config_and_nested_models_are_immutable():
+    cfg = _config()
+
+    with pytest.raises(ValidationError, match="frozen"):
+        cfg.name = "Changed without a version"
+    with pytest.raises(ValidationError, match="frozen"):
+        cfg.zone_ref.zone_id = "another-zone"
+    with pytest.raises(ValidationError, match="frozen"):
+        cfg.timing.min_duration_s = 99.0
+    with pytest.raises(ValidationError, match="frozen"):
+        cfg.violation.rule_text = "Changed without a version"
+
+
+@pytest.mark.parametrize(
+    ("section", "field"),
+    [
+        (None, "procedure_id"),
+        (None, "name"),
+        (None, "template_id"),
+        ("entity", "entity_id"),
+        ("entity", "category"),
+        ("zone_ref", "zone_id"),
+        ("schedule_ref", "schedule_id"),
+        ("violation", "violation_id"),
+        ("violation", "rule_text"),
+        ("violation", "severity"),
+    ],
+)
+def test_procedure_config_rejects_blank_strings(
+    section: str | None,
+    field: str,
+):
+    data = _config().model_dump(mode="python")
+    target = data if section is None else data[section]
+    target[field] = "   "
+
+    with pytest.raises(ValidationError, match=field):
+        ProcedureConfig.model_validate(data)
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["min_duration_s", "gap_tolerance_s", "cooldown_s"],
+)
+@pytest.mark.parametrize("value", [float("inf"), float("-inf"), float("nan")])
+def test_timing_rejects_non_finite_values(field: str, value: float):
+    values = {
+        "min_duration_s": 3.0,
+        "gap_tolerance_s": 1.0,
+        "cooldown_s": 30.0,
+    }
+    values[field] = value
+
+    with pytest.raises(ValidationError, match=field):
+        TimingSpec(**values)
 
 
 # ---------------------------------------------------------------------------
@@ -515,7 +666,7 @@ def test_naive_utc_datetime_converted_to_local_schedule():
     # Tuesday 2026-08-04 01:00 UTC = Monday 2026-08-03 21:00 Toronto.
     # Monday 21:00 is inside 06:00-22:00 → event should fire.
     # Without timezone conversion, 01:00 UTC is outside the window → no event.
-    utc_time = datetime.datetime(2026, 8, 4, 1, 0, 0)
+    utc_time = datetime.datetime(2026, 8, 4, 1, 0, 0)  # noqa: DTZ001
     results = []
     for ts in [0.0, 1.0, 2.0, 3.0, 4.0]:
         results += ev.evaluate([_det(1, ts)], ts, utc_time)

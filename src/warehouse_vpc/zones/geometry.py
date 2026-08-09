@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import functools
 
-from shapely.geometry import Point, Polygon, box as shapely_box
+from shapely.geometry import Point, Polygon
+from shapely.geometry import box as shapely_box
 
 from warehouse_vpc.common.types import BoundingBox
 from warehouse_vpc.zones.model import OccupancyRule, Zone

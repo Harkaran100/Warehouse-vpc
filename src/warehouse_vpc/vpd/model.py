@@ -16,11 +16,18 @@ the only place the template is named.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import dataclass as _dataclass
 from enum import Enum
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+_NonBlankStr = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1),
+]
 
 
 class ProcedureMode(str, Enum):
@@ -61,16 +68,16 @@ class EntitySpec(BaseModel):
     (e.g. "person", "truck").  The evaluator filters incoming detections
     to this category before testing zone membership.
 
-    tracking_requirement controls what the evaluator expects from the tracker:
-      "none"        — anonymous detections; no persistent ID required.
-      "within-zone" — track ID required; accumulation per track inside the zone.
-      "cross-zone"  — track ID required across zone boundaries (future use).
+    v1 supports only ``within-zone`` tracking: a persistent track ID is
+    required and duration accumulates independently for each tracked entity.
+    Anonymous occupancy and cross-zone paths remain future execution modes;
+    declaring either in a v1 config is rejected during validation.
     """
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", frozen=True)
 
-    entity_id: str
-    category: str
-    tracking_requirement: Literal["none", "within-zone", "cross-zone"] = "within-zone"
+    entity_id: _NonBlankStr
+    category: _NonBlankStr
+    tracking_requirement: Literal["within-zone"] = "within-zone"
 
 
 class ZoneRef(BaseModel):
@@ -81,9 +88,9 @@ class ZoneRef(BaseModel):
     startup, keeping the VPD template free of camera coordinates (FR-008,
     NFR-033).
     """
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", frozen=True)
 
-    zone_id: str
+    zone_id: _NonBlankStr
 
 
 class ScheduleRef(BaseModel):
@@ -93,9 +100,9 @@ class ScheduleRef(BaseModel):
     profile, not in the reusable template.  The VPD holds only this reference;
     the evaluator resolves it to a Schedule object (L5-02) at runtime.
     """
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", frozen=True)
 
-    schedule_id: str
+    schedule_id: _NonBlankStr
 
 
 class TimingSpec(BaseModel):
@@ -114,11 +121,11 @@ class TimingSpec(BaseModel):
                       Prevents a single continuous presence from flooding the
                       event log.
     """
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", frozen=True)
 
-    min_duration_s: float = Field(gt=0.0)
-    gap_tolerance_s: float = Field(default=1.0, ge=0.0)
-    cooldown_s: float = Field(default=30.0, gt=0.0)
+    min_duration_s: float = Field(gt=0.0, allow_inf_nan=False)
+    gap_tolerance_s: float = Field(default=1.0, ge=0.0, allow_inf_nan=False)
+    cooldown_s: float = Field(default=30.0, gt=0.0, allow_inf_nan=False)
 
 
 class ViolationSpec(BaseModel):
@@ -132,12 +139,12 @@ class ViolationSpec(BaseModel):
     certification and MUST NOT be used to trigger automated safety-critical
     control (FR-087).
     """
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", frozen=True)
 
-    violation_id: str
+    violation_id: _NonBlankStr
     outcome: EventOutcome = EventOutcome.VIOLATED
-    rule_text: str
-    severity: str = "safety"
+    rule_text: _NonBlankStr
+    severity: _NonBlankStr = "safety"
 
 
 class ProcedureConfig(BaseModel):
@@ -157,18 +164,42 @@ class ProcedureConfig(BaseModel):
     carries this version so historical events remain traceable to the exact
     rule that produced them (FR-034, NFR-020, NFR-021).
     """
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", frozen=True)
 
-    procedure_id: str
+    procedure_id: _NonBlankStr
     version: int = Field(default=1, ge=1)
-    name: str
-    template_id: str          # e.g. "W-SAF-004" or "CUSTOM"
+    name: _NonBlankStr
+    template_id: _NonBlankStr          # e.g. "W-SAF-004" or "CUSTOM"
     mode: ProcedureMode = ProcedureMode.SHADOW
     entity: EntitySpec
     zone_ref: ZoneRef
     schedule_ref: ScheduleRef
     timing: TimingSpec
     violation: ViolationSpec
+
+    @property
+    def canonical_json(self) -> str:
+        """Canonical JSON used to identify this exact validated procedure."""
+        return json.dumps(
+            self.model_dump(mode="json"),
+            ensure_ascii=False,
+            separators=(",", ":"),
+            sort_keys=True,
+        )
+
+    @property
+    def content_hash(self) -> str:
+        """SHA-256 digest of the canonical validated procedure."""
+        return hashlib.sha256(self.canonical_json.encode("utf-8")).hexdigest()
+
+    def snapshot_json(self) -> str:
+        """Human-readable JSON whose parsed content reproduces content_hash."""
+        return json.dumps(
+            self.model_dump(mode="json"),
+            ensure_ascii=False,
+            indent=2,
+            sort_keys=True,
+        )
 
 
 @_dataclass(frozen=True)
@@ -188,6 +219,7 @@ class CandidateEvent:
     """
     procedure_id: str
     procedure_version: int
+    procedure_hash: str
     location_profile_id: str
     location_profile_version: int
     location_profile_hash: str

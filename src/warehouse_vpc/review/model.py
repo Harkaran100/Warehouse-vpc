@@ -45,7 +45,24 @@ class ReviewLabel:
     reviewed_at: datetime
 
     def __post_init__(self) -> None:
+        if not isinstance(self.primary, PrimaryLabel):
+            raise TypeError("primary must be a PrimaryLabel")
+        if self.cause is not None and not isinstance(self.cause, IncorrectCause):
+            raise TypeError("cause must be an IncorrectCause or None")
         if self.primary == PrimaryLabel.INCORRECT and self.cause is None:
             raise ValueError("cause is required when primary is INCORRECT")
         if self.primary == PrimaryLabel.CORRECT and self.cause is not None:
             raise ValueError("cause must be None when primary is CORRECT")
+        if not isinstance(self.event_id, str) or not self.event_id.strip():
+            raise ValueError("event_id must be a non-empty string")
+        if not isinstance(self.note, str):
+            raise TypeError("note must be a string")
+        if self.primary is PrimaryLabel.INCORRECT and not self.note.strip():
+            raise ValueError("note is required when primary is INCORRECT")
+        if not isinstance(self.reviewer, str) or not self.reviewer.strip():
+            raise ValueError("reviewer must be a non-empty string")
+        if not isinstance(self.reviewed_at, datetime):
+            raise TypeError("reviewed_at must be a datetime")
+        offset = self.reviewed_at.utcoffset()
+        if offset is None or offset.total_seconds() != 0:
+            raise ValueError("reviewed_at must be timezone-aware UTC")

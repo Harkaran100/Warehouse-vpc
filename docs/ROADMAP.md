@@ -164,8 +164,8 @@ deployment topology.
 - Complete the remaining layer audits and record known limitations.
 - Resolve only defects that threaten data integrity or the next architecture.
 - Preserve deterministic sample-video and real-model regression tests.
-- Define stable source, processing-run, stream-session, and event identity;
-  include upload rerun idempotency in the next-phase design.
+- Define stable source, processing-run, stream-session, event, and exact-delivery
+  retry identities for the next-phase design.
 - Tag a reproducible v1 baseline and document migration assumptions.
 
 **Gate:** The v1 definition of done passes, Layers 1–9 have an explicit audit

@@ -8,8 +8,8 @@ from warehouse_vpc.common.config import (
     load_detector_config,
     load_ingestion_config,
 )
-from warehouse_vpc.ingestion.file_source import FileFrameSource
 from warehouse_vpc.inference.yolo_detector import YoloDetector
+from warehouse_vpc.ingestion.file_source import FileFrameSource
 from warehouse_vpc.zones import contains, load_location_profile
 
 ROOT = Path(__file__).resolve().parents[1]

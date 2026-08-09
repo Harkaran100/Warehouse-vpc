@@ -69,7 +69,11 @@ python scripts/ingest_test.py
 python scripts/inference_test.py
 
 # Full recorded-video pipeline (Layers 2–9)
-python scripts/agent.py --clips data/clips/sample.mp4 --db data/warehouse.db
+python scripts/agent.py \
+  --clips data/clips/sample.mp4 \
+  --camera-id sample \
+  --wall-start 2026-08-03T09:00:00-04:00 \
+  --db data/warehouse.db
 ```
 
 ---

@@ -1,10 +1,14 @@
 # Layer 4 — Zone Configuration
 
 **Parent plan:** [`00_V1_BUILD_PLAN.md`](00_V1_BUILD_PLAN.md)
-**Version:** 0.1
-**Date:** 2026-07-31
-**Status:** Ready to execute
+**Version:** 0.2
+**Date:** 2026-08-06
+**Status:** Implemented; Phase 0 verified
 **Spec refs:** FR-005 (named polygonal/rectangular zones on a camera view), FR-008 (keep camera-specific config separate from the reusable template), NFR-020 (output traceable to a location-profile version)
+
+> **Phase 0 documentation note:** Embedded code blocks preserve the original
+> construction sequence and may be abridged. The current immutable implementation
+> in `src/warehouse_vpc/zones/` and `tests/test_zone_geometry.py` is authoritative.
 
 ## 1. Purpose
 
@@ -18,6 +22,13 @@ Turn raw pixel coordinates into named places. Layer 3 tells us "a person is at p
 - Zone-membership tests for a `Detection` (center-point and overlap-fraction rules).
 - A JSON zone config format under `config/cameras/`, kept separate from any template.
 - A CLI script that overlays zones + detections on a real frame and reports which detections fall inside each zone.
+
+**Verified contract (2026-08-06):** profiles, zones, schedules, and nested
+collections are immutable and reject unknown fields. Polygon geometry must be
+finite, non-degenerate, and contained within the declared post-ingestion frame:
+`0 <= x <= frame_width` and `0 <= y <= frame_height`. A violation identifies the
+zone, point, and expected dimensions during profile loading, before Layer 9 can
+start. Runtime frames must separately match the profile dimensions exactly.
 
 ## 3. Prerequisites
 
@@ -358,15 +369,17 @@ Turn raw pixel coordinates into named places. Layer 3 tells us "a person is at p
 
 ## 6. Verification checklist
 
-- [ ] `Zone`, `LocationProfile`, `OccupancyRule` import.
-- [ ] A zone with < 3 points is rejected at load.
-- [ ] `contains` passes all four geometry unit tests.
-- [ ] A location profile loads from JSON.
-- [ ] Snapshot JSON round-trips to the same SHA-256 content hash.
-- [ ] Profile, zones, schedules, and nested collections cannot be mutated.
-- [ ] The overlay script writes an image with zones and detections drawn.
-- [ ] After fitting the polygon to the clip, at least one detection reports inside the aisle.
-- [ ] People are judged by feet (`BOTTOM_CENTER`), confirmed visually on the overlay.
+- [x] `Zone`, `LocationProfile`, `OccupancyRule` import.
+- [x] A zone with < 3 points is rejected at load.
+- [x] `contains` passes all four geometry unit tests.
+- [x] A location profile loads from JSON.
+- [x] Snapshot JSON round-trips to the same SHA-256 content hash.
+- [x] Profile, zones, schedules, and nested collections cannot be mutated.
+- [x] The overlay script writes an image with zones and detections drawn.
+- [x] After fitting the polygon to the clip, at least one detection reports inside the aisle.
+- [x] People are judged by feet (`BOTTOM_CENTER`), confirmed visually on the overlay.
+- [x] Non-finite, negative, or over-frame polygon coordinates fail profile validation descriptively.
+- [x] Points exactly on the declared frame boundary remain valid.
 
 ## 7. Definition of done
 

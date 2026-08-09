@@ -7,6 +7,9 @@
 **Entry gate:** [`PHASE_00_V1_CLOSEOUT.md`](PHASE_00_V1_CLOSEOUT.md)
 **Governs:** Edge/cloud platform contracts and minimum administration foundation
 
+**Required identity contract:**
+[`../architecture/IDENTITY_AND_DELIVERY_RETRY.md`](../architecture/IDENTITY_AND_DELIVERY_RETRY.md)
+
 ## 1. Purpose
 
 Phase 1 creates the production platform boundary around the verified v1 core.
@@ -229,7 +232,8 @@ are mutable and never used as keys.
 | `processing_run_id` | Unique attempt to process one source/session under fixed versions |
 | `source_asset_id` | Stable recorded-upload identity; Phase 2 adds live-source semantics |
 | `stream_session_id` | One future continuous observable connection interval |
-| `event_id` | Durable semantic event identity independent of tracker ID |
+| `occurrence_id` | One logical rule occurrence within a source/session, independent of tracker ID |
+| `event_id` | Durable occurrence identity independent of tracker ID |
 | `evidence_id` | Immutable evidence artifact identity with digest |
 | `outbox_item_id` | Stable retry/idempotency identity for one sync operation |
 
@@ -238,25 +242,18 @@ version. Every edge-produced record carries the producing agent installation,
 camera, configuration bundle, VPD, location profile, model, pipeline, processing
 run, and source/session identities applicable to it.
 
-### 7.3 Event rerun semantics
+### 7.3 Delivery-retry idempotency
 
-Phase 1 must implement the Phase 0 identity decision with these externally
-observable rules:
+Phase 1 must implement these externally observable rules:
 
 - Retrying the same outbox operation returns the original logical result.
-- Reprocessing the same recorded source with materially identical execution
-  versions does not create a second customer-visible event for the same
-  occurrence.
-- The new processing attempt remains recorded for diagnostics and audit.
-- A changed VPD, location profile, model, or pipeline is a distinct evaluation
-  and never overwrites prior results.
-- Run-local tracker IDs may be provenance but are excluded from stable identity.
 - If the same idempotency key arrives with a different digest or tenant scope,
   ingestion rejects it as an integrity/security error.
-
-Exact event fingerprint construction must be fixed by ADR after Phase 0 rerun
-measurements. It must tolerate harmless tracker-ID changes without merging two
-genuinely separate nearby events.
+- Retrying event metadata, evidence upload, acknowledgement, or notification
+  delivery converges on the already-created operation rather than duplicating
+  its effect.
+- Independent inference/reprocessing runs remain distinct results and are not
+  semantically merged by Phase 1.
 
 ## 8. State machines
 
@@ -478,7 +475,8 @@ Create and approve ADRs for:
    service supervisor.
 8. API style/versioning and generated or shared contract types.
 9. Observability and error-reporting stack with explicit data-redaction rules.
-10. Event fingerprint/idempotency design based on Phase 0 rerun evidence.
+10. Stable outbox, event/evidence delivery, acknowledgement, and notification
+    retry-idempotency keys and conflict behavior.
 
 Each ADR states context, constraints, options, decision, security/cost/operations
 impact, reversal cost, and validation plan. Provider selection is not a roadmap
@@ -635,14 +633,15 @@ and ambiguous network outcomes.
 - Implement metadata registration, bounded evidence upload authorization,
   digest verification, completion, acknowledgement, retry/backoff, and
   quarantine.
-- Use stable outbox and semantic-event identities from the Phase 0/ADR decision.
+- Use stable outbox, event, and evidence identities from the Phase 0/ADR
+  decision.
 - Keep local evidence until cloud verification and applicable retention policy.
 - Reconcile local/cloud state after crash or timeout without blind re-upload.
 - Use recorded v1 evidence and synthetic fixtures, never continuous video.
 
-**Acceptance:** Fault-injection tests at every network/database/object-store
-boundary converge on one cloud event and one verified evidence object, while
-preserving each processing attempt and exposing permanent failures.
+**Acceptance:** Repeated delivery of the same stable operation at every
+network/database/object-store boundary converges on one cloud event and one
+verified evidence object while exposing permanent failures.
 
 ### P1-09 — Heartbeat and health projection
 
@@ -822,8 +821,9 @@ The Phase 1 gate demonstration must complete this sequence:
    record.
 10. Interrupt cloud connectivity during synchronization, restore it, and verify
     one cloud event and one digest-verified evidence object.
-11. Repeat the same upload and confirm idempotent customer-visible results while
-    retaining processing-attempt audit history.
+11. Repeat the same event/evidence outbox delivery after an ambiguous timeout
+    and confirm one cloud event, one verified object, and the original
+    acknowledgement.
 12. Stop heartbeats and verify the UI becomes stale/offline without SMS.
 13. Rotate the agent credential and camera credential successfully.
 14. Revoke the agent and verify config, secret, upload, and heartbeat access are
@@ -882,7 +882,8 @@ Phase 1 intentionally requires user review at these points:
 3. User authentication approach and administrator onboarding experience.
 4. Agent pairing/revocation experience and warehouse IT requirements.
 5. Credential offline-storage/rotation policy.
-6. Event fingerprint and exact rerun behaviour.
+6. Exact retry keys and conflict behavior for event/evidence synchronization,
+   acknowledgements, and notification delivery.
 7. Data retention defaults and test-environment region.
 8. Phase 1 gate result before any Phase 2 live RTSP work.
 

@@ -1,10 +1,15 @@
 # Layer 3 — Inference Engine
 
 **Parent plan:** [`00_V1_BUILD_PLAN.md`](00_V1_BUILD_PLAN.md)
-**Version:** 0.1
-**Date:** 2026-07-31
-**Status:** Ready to execute
+**Version:** 0.2
+**Date:** 2026-08-06
+**Status:** Implemented; Phase 0 verified
 **Spec refs:** FR-040 (evaluate supported entities), NFR-035 (replacing a model component must not require rewriting definitions), NFR-036 (declare primitives, no hidden ones)
+
+> **Phase 0 documentation note:** Embedded code blocks preserve the original
+> construction sequence and may be abridged. The current implementation in
+> `src/warehouse_vpc/inference/`, `src/warehouse_vpc/common/config.py`, and the
+> real-MPS scripts/tests is authoritative.
 
 ## 1. Purpose
 
@@ -17,6 +22,27 @@ Take the `Frame` stream from Layer 2 and turn each frame into structured **detec
 - A `YoloDetector` implementation wrapping YOLO11s on the MPS backend.
 - Detector configuration (weights path, device, confidence floor, class filter) in config, not code.
 - A CLI script that runs ingestion → inference over the sample clip and reports detections per class.
+
+**Verified contract (2026-08-06):** detector configuration rejects unknown
+fields and confidence floors outside the finite inclusive range 0.0–1.0. Direct
+`YoloDetector` and `YoloTracker` construction applies the same confidence
+validation. Class filters must be non-empty, non-blank, unique, and supported by
+the loaded model. `Detector.class_names` reports the labels the configured
+detector can actually emit after filtering, which lets VPD startup reject a
+disabled required entity. The sample pipeline ran 91 frames on MPS with 235
+retained detections, all within the configured class filter and confidence
+floor.
+
+**Tracker lifecycle contract (2026-08-07):** model weights and tracker state
+have different lifetimes. A `YoloTracker` may retain its loaded model across
+many jobs, but `reset()` clears ByteTrack's temporal state at every observation-
+session boundary. Each recorded upload is an independent session and therefore
+resets before its first frame. A future RTSP camera keeps tracker state for the
+entire uninterrupted stream so IDs remain useful from frame to frame, then
+resets after a disconnect/reconnect, camera replacement, resolution/session
+change, or any other boundary where continuity can no longer be trusted. The
+VPD evaluator is reset at the same boundary. Track IDs are local hints within
+one session, never durable event or person identities.
 
 ## 3. Prerequisites
 
@@ -109,7 +135,7 @@ Take the `Frame` stream from Layer 2 and turn each frame into structured **detec
       @property
       @abstractmethod
       def class_names(self) -> list[str]:
-          """The labels this detector can produce."""
+          """The labels this configured detector can emit after filtering."""
   ```
 
 **Acceptance:** `uv run python -c "from warehouse_vpc.inference.detector import Detector; print('ok')"` prints `ok`.
@@ -124,9 +150,13 @@ Take the `Frame` stream from Layer 2 and turn each frame into structured **detec
 - Add to `src/warehouse_vpc/common/config.py`:
   ```python
   class DetectorConfig(BaseModel):
-      weights_path: str = "data/models/yolo11s.pt"
-      device: str = "mps"                    # "mps", "cpu", or "cuda"
-      confidence_floor: float = 0.25         # drop detections below this
+      model_config = ConfigDict(extra="forbid")
+
+      weights_path: str = Field(default="data/models/yolo11s.pt", min_length=1)
+      device: Literal["mps", "cpu", "cuda"] = "mps"
+      confidence_floor: float = Field(
+          default=0.25, ge=0.0, le=1.0, allow_inf_nan=False
+      )
       class_filter: list[str] | None = None  # keep only these labels; None = all
 
 
@@ -201,7 +231,7 @@ Take the `Frame` stream from Layer 2 and turn each frame into structured **detec
               names = r.names
               for box in r.boxes:
                   label = names[int(box.cls)]
-                  if self._class_filter and label not in self._class_filter:
+                  if self._class_filter is not None and label not in self._class_filter:
                       continue
                   x1, y1, x2, y2 = (float(v) for v in box.xyxy[0])
                   detections.append(
@@ -303,14 +333,15 @@ Take the `Frame` stream from Layer 2 and turn each frame into structured **detec
 
 ## 6. Verification checklist
 
-- [ ] `Detection` and `BoundingBox` types import.
-- [ ] `Detector` interface imports.
-- [ ] Detector config loads and validates from `config/detector.json`.
-- [ ] `YoloDetector` loads weights and reports `class_names`.
-- [ ] Running over the clip yields a non-zero `person` count.
-- [ ] Only classes in `class_filter` appear in the output.
-- [ ] Confidence floor drops low-confidence boxes (no detection below the floor).
-- [ ] Each `Detection` carries the correct `frame_index` and `timestamp_s`.
+- [x] `Detection` and `BoundingBox` types import.
+- [x] `Detector` interface imports.
+- [x] Detector config loads and validates from `config/detector.json`.
+- [x] `YoloDetector` loads weights and reports `class_names`.
+- [x] Running over the clip yields a non-zero `person` count.
+- [x] Only classes in `class_filter` appear in the output.
+- [x] Confidence floor drops low-confidence boxes (no detection below the floor).
+- [x] Each `Detection` carries the correct `frame_index` and `timestamp_s`.
+- [x] Invalid or non-finite confidence floors and unknown config fields are rejected.
 
 ## 7. Definition of done
 

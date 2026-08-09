@@ -1,6 +1,6 @@
 {
   "procedure_id": "proc-w-saf-004-sample",
-  "version": 1,
+  "version": 2,
   "name": "Person in forklift travel aisle",
   "template_id": "W-SAF-004",
   "mode": "SHADOW",
@@ -23,7 +23,7 @@
   "violation": {
     "violation_id": "person-in-aisle",
     "outcome": "VIOLATED",
-    "rule_text": "PRESENT(person, aisle_1) during SCHEDULE_ACTIVE(forklift_hours) FOR >= 3s",
+    "rule_text": "Person enters aisle_1 while forklift_hours is active and remains present for >= 3s",
     "severity": "safety"
   }
 }

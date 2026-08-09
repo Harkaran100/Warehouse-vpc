@@ -1,10 +1,15 @@
 # Layer 2 — Video Ingestion
 
 **Parent plan:** [`00_V1_BUILD_PLAN.md`](00_V1_BUILD_PLAN.md)
-**Version:** 0.1
-**Date:** 2026-07-31
-**Status:** Ready to execute
+**Version:** 0.2
+**Date:** 2026-08-06
+**Status:** Implemented; Phase 0 verified
 **Spec refs:** FR-002 (register a fixed camera or recorded source), FR-003 (test reachable/decodable), NFR-012 (disconnection visible within 5 minutes)
+
+> **Phase 0 documentation note:** Embedded code blocks preserve the original
+> construction sequence and may be abridged. The current implementation in
+> `src/warehouse_vpc/ingestion/`, `src/warehouse_vpc/common/config.py`, and
+> `tests/test_ingestion.py` is authoritative.
 
 ## 1. Purpose
 
@@ -19,6 +24,23 @@ Turn a raw video source — a recorded file now, an RTSP camera later — into a
   reconnection for live sources and premature-decode detection for recorded sources.
 - A CLI script that reads the sample clip and prints frame count, timing, and health.
 
+**Verified contract (2026-08-06):** v1 activates recorded-file input only.
+`target_fps`, reconnect values, and unknown config fields are validated before
+processing. Frames whose long edge exceeds 1280 pixels are downscaled; smaller
+frames remain unchanged. A missing, undecodable, corrupt, or materially
+truncated upload reports `FAILED`; normal EOF reports `ENDED`. The experimental
+RTSP adapter remains deferred and its exceptions never include the RTSP URL or
+embedded credentials.
+
+**Effective-rate correction (2026-08-09):** Recorded-file sampling still uses
+the same whole-frame integer stride. After opening a file, `effective_fps`
+reports the cadence that stride actually emits (`native_fps / stride`), which
+may differ slightly from the requested target. Downstream evidence code uses
+that measured rate rather than assuming the requested value was exact. Missing,
+zero, non-finite, or otherwise invalid native-FPS metadata now fails the upload
+descriptively instead of emitting frames whose timestamps are all zero. Future
+RTSP cadence remains timestamp-driven and is outside this upload-only contract.
+
 ## 3. Prerequisites
 
 - Layer 1 complete (environment, repo structure, passing smoke test).
@@ -28,7 +50,7 @@ Turn a raw video source — a recorded file now, an RTSP camera later — into a
 ## 4. Design notes (read before building)
 
 - **Why decouple ingestion from inference.** The smoke test let YOLO read the file directly (`model.predict(source=...)`). That is convenient but wrong for a real system: it ties frame reading to the model, gives no control over frame rate, and has no health signal. Layer 2 takes ownership of reading so inference (Layer 3) only ever receives frames.
-- **Why normalize frame rate.** A 25–30 fps camera does not need every frame evaluated. Sampling to a target rate (e.g. 5 fps) cuts inference cost ~5× with no loss for slow warehouse events, and makes cost predictable per the spec's cost goals. The target is **config, not code**.
+- **Why normalize frame rate.** A 25–30 fps camera does not need every frame evaluated. Sampling near a target rate (e.g. 5 fps) cuts inference cost ~5× with no loss for slow warehouse events, and makes cost predictable per the spec's cost goals. Recorded files use a whole-frame stride, so the exact emitted cadence is exposed separately as `effective_fps`. The target is **config, not code**.
 - **Why a health signal.** NFR-012 requires camera disconnection to be visible. Ingestion is the only layer that talks to the source, so it is the only place that can detect a dead stream. It must distinguish "stream ended normally" (file finished) from "stream dropped" (camera lost).
 - **Why one interface for file and RTSP.** Development uses recorded clips for deterministic, repeatable runs; production uses RTSP. Hiding both behind one `FrameSource` means no layer above changes when we switch.
 
@@ -155,6 +177,8 @@ Turn a raw video source — a recorded file now, an RTSP camera later — into a
       def open(self) -> None:
           cap = cv2.VideoCapture(self._path)
           if not cap.isOpened():
+              cap.release()
+              self._status = HealthStatus.FAILED
               raise RuntimeError(f"Cannot open or decode source: {self._path}")
           self._cap = cap
           self._native_fps = cap.get(cv2.CAP_PROP_FPS) or 0.0
@@ -241,8 +265,10 @@ Turn a raw video source — a recorded file now, an RTSP camera later — into a
       def _connect(self) -> cv2.VideoCapture:
           cap = cv2.VideoCapture(self._url, cv2.CAP_FFMPEG)
           if not cap.isOpened():
+              cap.release()
               self._status = HealthStatus.DISCONNECTED
-              raise RuntimeError(f"Cannot open RTSP source: {self._url}")
+              # The URL may contain credentials and must never enter an error.
+              raise RuntimeError("Cannot open RTSP source")
           self._status = HealthStatus.CONNECTED
           return cap
 
@@ -307,15 +333,19 @@ Turn a raw video source — a recorded file now, an RTSP camera later — into a
   import json
   from pathlib import Path
 
-  from pydantic import BaseModel
+  from typing import Literal
+
+  from pydantic import BaseModel, ConfigDict, Field
 
 
   class IngestionConfig(BaseModel):
-      source_type: str          # "file" or "rtsp"
-      location: str             # file path or RTSP url
-      target_fps: float | None = 5.0
-      reconnect_attempts: int = 5
-      reconnect_delay_s: float = 2.0
+      model_config = ConfigDict(extra="forbid")
+
+      source_type: Literal["file", "rtsp"]
+      location: str = Field(min_length=1)
+      target_fps: float | None = Field(default=5.0, gt=0.0, allow_inf_nan=False)
+      reconnect_attempts: int = Field(default=5, ge=0)
+      reconnect_delay_s: float = Field(default=2.0, ge=0.0, allow_inf_nan=False)
 
 
   def load_ingestion_config(path: str | Path) -> IngestionConfig:
@@ -391,17 +421,20 @@ Turn a raw video source — a recorded file now, an RTSP camera later — into a
 
 ## 6. Verification checklist
 
-- [ ] `Frame` and `HealthStatus` types import.
-- [ ] `FrameSource` interface imports and supports `with`.
-- [ ] `FileFrameSource` reads the sample clip and emits frames.
-- [ ] FPS normalization reduces the emitted count (e.g. ~90 vs ~450 at 5 fps).
-- [ ] Emitted frame dimensions are at most 1280px on the long edge (resolution cap).
-- [ ] Timestamps increase monotonically and cover ~18s.
-- [ ] `RtspFrameSource` imports and instantiates without a live camera.
-- [ ] Ingestion config loads and validates from `config/cameras/sample.json`.
-- [ ] Health reports `ENDED` after a file finishes (not `DISCONNECTED`).
-- [ ] A recorded source that decodes substantially fewer frames than its container declares
+- [x] `Frame` and `HealthStatus` types import.
+- [x] `FrameSource` interface imports and supports `with`.
+- [x] `FileFrameSource` reads the sample clip and emits frames.
+- [x] FPS normalization reduces the emitted count (e.g. ~90 vs ~450 at 5 fps).
+- [x] Emitted frame dimensions are at most 1280px on the long edge (resolution cap).
+- [x] Timestamps increase monotonically and cover ~18s.
+- [x] `RtspFrameSource` imports and instantiates without a live camera.
+- [x] Ingestion config loads and validates from `config/cameras/sample.json`.
+- [x] Health reports `ENDED` after a file finishes (not `DISCONNECTED`).
+- [x] A recorded source that decodes substantially fewer frames than its container declares
       raises a descriptive error and reports `FAILED` rather than `ENDED`.
+- [x] Missing/unopenable recorded sources report `FAILED` and release the capture.
+- [x] Invalid FPS/reconnect configuration and unknown fields fail validation.
+- [x] RTSP connection errors exclude the URL and any embedded credentials.
 
 ## 7. Definition of done
 

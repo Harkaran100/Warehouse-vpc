@@ -1,6 +1,8 @@
 """YOLO11s detector implementation (Ultralytics), MPS-capable."""
 from __future__ import annotations
 
+import math
+
 from ultralytics import YOLO
 
 from warehouse_vpc.common.types import BoundingBox, Detection, Frame
@@ -17,20 +19,38 @@ class YoloDetector(Detector):
         confidence_floor: float = 0.25,
         class_filter: list[str] | None = None,
     ) -> None:
+        if not math.isfinite(confidence_floor) or not 0.0 <= confidence_floor <= 1.0:
+            raise ValueError(
+                "confidence_floor must be a finite number between 0.0 and 1.0, "
+                f"got {confidence_floor}"
+            )
         self._weights_path = weights_path
         self._device = device
         self._confidence_floor = confidence_floor
-        self._class_filter = set(class_filter) if class_filter else None
+        self._class_filter = set(class_filter) if class_filter is not None else None
         self._model: YOLO | None = None
 
     def load(self) -> None:
-        self._model = YOLO(self._weights_path)
+        model = YOLO(self._weights_path)
+        model_labels = set(model.names.values())
+        if self._class_filter is not None:
+            unknown = sorted(self._class_filter - model_labels)
+            if unknown:
+                raise ValueError(
+                    "class_filter contains labels unsupported by the loaded "
+                    f"model: {unknown}. Available labels: {sorted(model_labels)}"
+                )
+        self._model = model
 
     @property
     def class_names(self) -> list[str]:
+        """Labels this configured detector can emit after class filtering."""
         if self._model is None:
             raise RuntimeError("load() must be called first")
-        return list(self._model.names.values())
+        model_labels = list(self._model.names.values())
+        if self._class_filter is None:
+            return model_labels
+        return [label for label in model_labels if label in self._class_filter]
 
     def detect(self, frame: Frame) -> list[Detection]:
         if self._model is None:
@@ -46,7 +66,7 @@ class YoloDetector(Detector):
             names = r.names
             for box in r.boxes:
                 label = names[int(box.cls)]
-                if self._class_filter and label not in self._class_filter:
+                if self._class_filter is not None and label not in self._class_filter:
                     continue
                 x1, y1, x2, y2 = (float(v) for v in box.xyxy[0])
                 detections.append(

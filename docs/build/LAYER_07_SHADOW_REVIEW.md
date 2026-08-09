@@ -3,10 +3,56 @@
 **Parent plan:** [`00_V1_BUILD_PLAN.md`](00_V1_BUILD_PLAN.md)
 **Version:** 0.1
 **Date:** 2026-08-04
-**Status:** Ready to execute
+**Status:** Implemented; Phase 0 verified 2026-08-07
 **Spec refs:** FR-048 (shadow mode required before active), FR-049 (no alerts in shadow), FR-050 (present candidate events for review), FR-051 (fired events only — no random clips), FR-052 (two-step label flow: CORRECT / INCORRECT → cause), FR-053 (free-text note; cause replaces field-level correction in v1), FR-068 (store every labelled clip as reference library seed)
 
 ---
+
+> **Phase 0 lifecycle amendment (2026-08-07):** Layer 6 now emits schema-v4
+> lifecycle snapshots beginning with `OPEN / CAPTURING`. `ReviewStore.save_event`
+> inserts the event identity once, permits validated forward lifecycle advances,
+> and appends every distinct snapshot to `event_transitions`. Immutable identity,
+> rule, procedure/profile trace, and activation timing cannot change. The review
+> queue exposes only `COMPLETE` or `TRUNCATED` evidence, and lower-bound dwell or
+> observation loss is displayed explicitly. Legacy `exit_ts NOT NULL` schemas
+> are migrated to allow an open or observation-lost event without inventing an
+> exit. Schema v4 also persists source asset, processing run, future stream
+> session, occurrence, and opaque event identity. Older code/schema snippets
+> below are the original v1 build history and
+> are superseded where they conflict with this amendment and the Layer 6 contract.
+> Each filesystem snapshot now retains a database-pending marker until the exact
+> lifecycle version commits successfully. Startup recovery retries pending
+> writes idempotently. `FAILED / PROCESS_RECOVERY` rows remain auditable but are
+> excluded from review and reporting because they have no valid clip.
+>
+> **Phase 0 persistence amendment (2026-08-07):** one event snapshot and its
+> transition now commit as a single SQLite transaction; any exception rolls the
+> entire write back so a durable evidence acknowledgement cannot point at a
+> partial database result. Every new event's `camera_id` must match the camera
+> declared by its registered immutable location-profile snapshot. Review labels
+> require supported enum values, a non-empty event/reviewer, a UTC timestamp,
+> and a non-blank note for `INCORRECT`; only `COMPLETE` or `TRUNCATED` evidence
+> can be labelled. The review queue is deterministically ordered by global
+> creation time, then source-relative entry time and event ID, with supporting
+> indexes for a growing live-stream database. The Layer 7 CLI reports counts
+> only; precision remains Layer 8's responsibility because it excludes
+> `NOT_OBSERVABLE` labels from the denominator. Original code snippets below are
+> superseded wherever they conflict with these requirements.
+>
+> **Phase 0 closeout amendment (2026-08-07):** schema v5 adds an immutable
+> procedure registry and requires new events to match the exact registered
+> procedure hash as well as the location-profile hash/camera. One review label
+> is allowed per event, enforced by a unique database index so UI retries,
+> double-clicks, and concurrent reviewers cannot inflate metrics. Once evidence
+> leaves `CAPTURING`, its clip identity, interval, end reason, and path cannot be
+> replaced; later violation-resolution metadata may still advance under the
+> same event ID. Review checks current evidence availability and blocks missing,
+> empty, unreadable, or unsupported-location clips without deleting the event;
+> the checker is replaceable for future cloud object storage. Schema migrations
+> are atomic and monotonic, refuse databases newer than the application, and
+> stop with an explicit remediation error rather than guessing which duplicate
+> historical label to retain.
+
 
 ## 1. Purpose
 
@@ -18,18 +64,22 @@ Shadow mode enforces the spec's safety guarantee: no code path emits a live aler
 
 ## 2. Outcome / artifact
 
-- A SQLite database at `data/warehouse.db` with two tables: `events` and `review_labels`.
+- A SQLite database at `data/warehouse.db` with current `events`, append-only
+  `event_transitions`, immutable `location_profiles` and `procedures`
+  registries, and separate `review_labels`.
 - A `ReviewStore` class (`src/warehouse_vpc/review/store.py`) that persists events and labels and queries the review queue.
 - A `ReviewLabel` model (`src/warehouse_vpc/review/model.py`) that encodes the two-step label structure.
 - A CLI review script (`scripts/review.py`) that presents one event at a time and collects the label interactively.
-- Integration: after `EvidenceCapture.flush()` produces an `EvidenceRecord`, it is written to `ReviewStore`.
+- Integration: every activation and later lifecycle snapshot returned by
+  `EvidenceCapture` is written immediately to `ReviewStore`.
 - Unit tests covering the store, the model, and the label flow.
 
 ---
 
 ## 3. Prerequisites
 
-- Layer 6 complete: `EvidenceCapture.flush()` returns a populated `EvidenceRecord` with clip path, overlay path, entry/exit timestamps, and rule text.
+- Layer 6 provides schema-v5 lifecycle snapshots and one bounded clip. A source
+  ending without a rule resolution has no exit timestamp.
 - `data/warehouse.db` path resolvable from the project root (SQLite creates the file on first use).
 - No additional dependencies required — `sqlite3` is in the Python standard library.
 
@@ -39,13 +89,18 @@ Shadow mode enforces the spec's safety guarantee: no code path emits a live aler
 
 **Why SQLite, not another JSON file.** Layer 6 already writes one JSON record per event to the filesystem. That is fine for the evidence payload (paths, timestamps, rule text). But the review queue is relational: you need to query "next unlabelled event", join a label back to its event, count reviewed vs. unreviewed, and filter by camera or template. SQLite handles this cleanly and is already named in `00_V1_BUILD_PLAN.md §9`. The event JSON stays on disk for evidence; the DB is the index and label store.
 
-**Why two tables and not one.** Events and labels have different lifecycles. An event is immutable once written — the system result must never be erased (FR-079). A label is written later, by a human, and could be amended. Keeping them in separate tables enforces that the original system result is always preserved alongside any human correction.
+**Why two tables and not one.** Events and labels have different lifecycles. An
+event is immutable once written — the system result must never be erased
+(FR-079). A v1 label is written once, later, by a human. Keeping them separate
+preserves the original system result alongside the human decision; a future
+label-revision history can be added explicitly without overwriting either.
 
-**Profile registry and legacy migration.** SQLite also contains a
-`location_profiles` table keyed by `(location_profile_id, version)`. Re-registering
-that key with a different hash fails. Schema-v1 rows migrate non-destructively:
-new trace columns remain `NULL` because their historical profile cannot be
-reconstructed honestly. New schema-v2 events require complete trace data.
+**Configuration registries and legacy migration.** SQLite contains immutable
+`location_profiles` and `procedures` registries keyed by ID/version.
+Re-registering either key with different content fails. Legacy rows migrate
+non-destructively: unavailable historical hashes remain `NULL` because they
+cannot be reconstructed honestly. New schema-v5 events require both complete
+configuration identities and snapshot paths.
 
 **Why a two-step label flow.** A flat list of seven labels (the original FR-052) puts the cognitive burden on the reviewer to pick the right combination upfront. The two-step design mirrors how a reviewer actually thinks: first "was this right or wrong?", then (only if wrong) "why?". Sub-cause labels (`WRONG_BOUNDARY`, `VALID_EXCEPTION`, `NOT_OBSERVABLE`, `MODEL_ERROR`) only surface after `INCORRECT` is chosen, so a reviewer who clicks `CORRECT` is done in one step.
 

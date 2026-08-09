@@ -1,10 +1,15 @@
 # Layer 5 — VPD Execution Engine
 
 **Parent plan:** [`00_V1_BUILD_PLAN.md`](00_V1_BUILD_PLAN.md)
-**Version:** 0.1
-**Date:** 2026-08-03
-**Status:** Ready to execute
+**Version:** 0.2
+**Date:** 2026-08-06
+**Status:** Implemented; Phase 0 verified
 **Spec refs:** FR-040 (evaluate supported entities, zones, states, durations), FR-041 (maintain state across time), FR-042 (current state, last confirmed transition, pending transition, timeout), FR-043 (represent uncertainty), FR-044 (COMPLETED / VIOLATED / UNCERTAIN / NOT_OBSERVABLE / CANCELLED_BY_EXCEPTION outcomes), FR-045 (preserve timestamps for each transition), FR-046 (apply schedule before producing an actionable event), FR-047 (no uncoded cause), FR-048–FR-049 (shadow mode — candidate events only, no alerts), NFR-020 (traceable to procedure version and location-profile version), NFR-032 (same canonical format for presets and custom), NFR-033 (no template-specific code fork), NFR-036 (no hidden primitives)
+
+> **Phase 0 documentation note:** Embedded code blocks preserve the original
+> construction sequence and may be abridged. The current implementation in
+> `src/warehouse_vpc/vpd/`, `src/warehouse_vpc/inference/yolo_tracker.py`, and
+> the tests/scripts is authoritative.
 
 ## 1. Purpose
 
@@ -16,7 +21,27 @@ For v1, the engine implements the two operators required by W-SAF-004:
 - `PRESENT(person, forklift_aisle_zone)` — is a tracked person inside the configured zone right now?
 - `SCHEDULE_ACTIVE(forklift_hours)` — is the current time inside a declared operating window?
 
-Both must be true for an accumulation period exceeding the configured minimum duration before a candidate event fires.
+The schedule must be active when a track is admitted. Once admitted, continuous
+presence remains observable across schedule close and may satisfy the configured
+minimum duration afterward.
+
+**Verified contract (2026-08-06):** the schedule is entry-gated. A qualifying
+track may start only while its actual local calendar day/time is scheduled; an
+already-open occurrence remains observable after schedule close and may finish
+its threshold. No new off-schedule track is admitted. Existing tracks continue
+to receive detections and use the configured gap tolerance, so schedule closure
+does not masquerade as tracking loss. VPD models are immutable, reject blank
+identity/explanation fields and non-finite timing, and v1 accepts only
+`within-zone` tracking. Procedure categories are checked against the labels the
+configured tracker can actually emit after class filtering.
+
+**Procedure identity amendment (2026-08-07):** every validated
+`ProcedureConfig` now has canonical JSON, a SHA-256 content hash, and a
+human-readable immutable snapshot. `CandidateEvent` carries the hash actually
+executed so downstream recovery cannot associate old evidence with a newly
+edited procedure that reused the same ID/version. Re-registering changed
+content under an existing procedure ID/version is an integrity error; the
+version must be incremented.
 
 ## 2. What is a VPD?
 
@@ -110,7 +135,7 @@ YOLO is a probabilistic model. On a 5 fps stream, a single missed detection mean
   from enum import Enum
   from typing import Literal
 
-  from pydantic import BaseModel, Field
+  from pydantic import BaseModel, ConfigDict, Field
 
 
   class ProcedureMode(str, Enum):
@@ -129,30 +154,35 @@ YOLO is a probabilistic model. On a 5 fps stream, a single missed detection mean
 
   class EntitySpec(BaseModel):
       """Declares what category of object the rule watches."""
+      model_config = ConfigDict(extra="forbid", frozen=True)
       entity_id: str
       category: str            # e.g. "person" — must match Detection.label
-      tracking_requirement: Literal["none", "within-zone", "cross-zone"] = "within-zone"
+      tracking_requirement: Literal["within-zone"] = "within-zone"
 
 
   class ZoneRef(BaseModel):
       """Reference to a named zone in the location profile."""
+      model_config = ConfigDict(extra="forbid", frozen=True)
       zone_id: str             # must match a Zone.zone_id in LocationProfile
 
 
   class ScheduleRef(BaseModel):
       """Reference to a named schedule in the location profile."""
+      model_config = ConfigDict(extra="forbid", frozen=True)
       schedule_id: str         # must match a Schedule.schedule_id
 
 
   class TimingSpec(BaseModel):
       """Duration thresholds for the violation condition."""
-      min_duration_s: float = Field(gt=0.0)   # continuous presence required
-      gap_tolerance_s: float = Field(default=1.0, ge=0.0)  # max gap to bridge
-      cooldown_s: float = Field(default=30.0, ge=0.0)  # min gap between events for same track
+      model_config = ConfigDict(extra="forbid", frozen=True)
+      min_duration_s: float = Field(gt=0.0, allow_inf_nan=False)
+      gap_tolerance_s: float = Field(default=1.0, ge=0.0, allow_inf_nan=False)
+      cooldown_s: float = Field(default=30.0, gt=0.0, allow_inf_nan=False)
 
 
   class ViolationSpec(BaseModel):
       """What the engine produces when the violation condition is satisfied."""
+      model_config = ConfigDict(extra="forbid", frozen=True)
       violation_id: str
       outcome: EventOutcome = EventOutcome.VIOLATED
       rule_text: str           # human-readable rule attached to the candidate event
@@ -167,6 +197,7 @@ YOLO is a probabilistic model. On a 5 fps stream, a single missed detection mean
       LocationProfile (Layer 4).  One config file deploys to any facility
       running W-SAF-004 by pointing at that facility's LocationProfile.
       """
+      model_config = ConfigDict(extra="forbid", frozen=True)
       procedure_id: str
       version: int = Field(default=1, ge=1)
       name: str
@@ -182,6 +213,11 @@ YOLO is a probabilistic model. On a 5 fps stream, a single missed detection mean
 **Acceptance:** `uv run python -c "from warehouse_vpc.vpd.model import ProcedureConfig, ProcedureMode, EventOutcome; print('ok')"` prints `ok`.
 
 > The types are deliberately narrow — only the fields the evaluator actually reads. Everything in the full VPD spec (§8.3) that is not consumed by the runtime engine (source_request, clarification answers, evidence policy, reporting fields, action config) is deferred to later milestones. Adding a field later is a config and model change, not an engine change.
+>
+> The implemented models are frozen and use stripped non-blank strings for
+> identifiers and reviewer-facing text. `none` and `cross-zone` remain canonical
+> future tracking concepts, but the v1 executable schema rejects them until
+> their distinct state machines exist.
 
 ---
 
@@ -261,6 +297,11 @@ YOLO is a probabilistic model. On a 5 fps stream, a single missed detection mean
 **Acceptance:** `uv run python -c "from warehouse_vpc.vpd.schedule import Schedule, is_schedule_active; print('ok')"` prints `ok`. Verified further by unit tests in L5-05.
 
 > The `timezone` field is stored with the schedule but time localisation is the caller's responsibility — the caller passes a `datetime` already adjusted to the correct local time. This keeps `is_schedule_active` a pure function with no dependency on a timezone library, which simplifies testing. A v1 caller running a recorded clip just converts the frame's `timestamp_s` to a `datetime` assuming the configured timezone.
+>
+> Weekdays use the timestamp's actual local calendar day. After-midnight
+> coverage must be configured for that day; it is not inherited from the prior
+> day's rule. A wraparound `TimeWindow` can cover the early and late portions of
+> the weekdays explicitly attached to it.
 
 ---
 
@@ -314,7 +355,7 @@ YOLO is a probabilistic model. On a 5 fps stream, a single missed detection mean
   ```json
   {
     "procedure_id": "proc-w-saf-004-sample",
-    "version": 1,
+    "version": 2,
     "name": "Person in forklift travel aisle",
     "template_id": "W-SAF-004",
     "mode": "SHADOW",
@@ -337,7 +378,7 @@ YOLO is a probabilistic model. On a 5 fps stream, a single missed detection mean
     "violation": {
       "violation_id": "person-in-aisle",
       "outcome": "VIOLATED",
-      "rule_text": "PRESENT(person, aisle_1) during SCHEDULE_ACTIVE(forklift_hours) FOR >= 3s",
+      "rule_text": "Person enters aisle_1 while forklift_hours is active and remains present for >= 3s",
       "severity": "safety"
     }
   }
@@ -459,20 +500,29 @@ prints `proc-w-saf-004-sample W-SAF-004 forklift_hours`.
           self._weights_path = weights_path
           self._device = device
           self._confidence_floor = confidence_floor
-          self._class_filter = set(class_filter) if class_filter else None
+          self._class_filter = set(class_filter) if class_filter is not None else None
           self._model: YOLO | None = None
 
       def load(self) -> None:
-          self._model = YOLO(self._weights_path)
+          model = YOLO(self._weights_path)
+          # Reject configured labels the loaded model cannot produce.
+          ...
+          self._model = model
 
       @property
       def class_names(self) -> list[str]:
-          assert self._model is not None, "load() must be called first"
-          return list(self._model.names.values())
+          """Labels this configured tracker can emit after filtering."""
+          if self._model is None:
+              raise RuntimeError("load() must be called first")
+          labels = list(self._model.names.values())
+          if self._class_filter is None:
+              return labels
+          return [label for label in labels if label in self._class_filter]
 
       def detect(self, frame: Frame) -> list[TrackedDetection]:
           """Run tracking on one frame; returns TrackedDetection objects."""
-          assert self._model is not None, "load() must be called first"
+          if self._model is None:
+              raise RuntimeError("load() must be called first")
           results = self._model.track(
               source=frame.image,
               device=self._device,
@@ -490,7 +540,7 @@ prints `proc-w-saf-004-sample W-SAF-004 forklift_hours`.
                   track_ids = [int(tid) for tid in r.boxes.id]
               for box, tid in zip(r.boxes, track_ids):
                   label = names[int(box.cls)]
-                  if self._class_filter and label not in self._class_filter:
+                  if self._class_filter is not None and label not in self._class_filter:
                       continue
                   x1, y1, x2, y2 = (float(v) for v in box.xyxy[0])
                   detections.append(
@@ -633,14 +683,15 @@ resolves its zone and schedule internally and emits events carrying that profile
           entity_cat = self._cfg.entity.category
           present_track_ids: set[int] = set()
 
-          if schedule_active:
-              for det in detections:
-                  if det.label != entity_cat:
-                      continue
-                  if det.track_id == -1:
-                      continue  # untracked detection; skip
-                  if contains(self._zone, det.box):
-                      present_track_ids.add(det.track_id)
+          for det in detections:
+              if det.label != entity_cat or det.track_id == -1:
+                  continue
+              if not contains(self._zone, det.box):
+                  continue
+              # Entry-gated schedule: admit new tracks only while active, but
+              # keep observing an occurrence that began before schedule close.
+              if schedule_active or det.track_id in self._tracks:
+                  present_track_ids.add(det.track_id)
 
           # Update accumulators for tracks currently in the zone.
           for tid in present_track_ids:
@@ -703,15 +754,13 @@ resolves its zone and schedule internally and emits events carrying that profile
 
 **Acceptance:** imports succeed; evaluator behaviour verified in L5-06.
 
-> **Deferred fixes to implement at the top of this step before writing any other evaluator code:**
->
-> **Issue 3 — Timezone must be enforced, not trusted.** `Schedule.timezone` is stored but `is_schedule_active()` is a pure function that operates on whatever `datetime` the caller passes. If the caller passes UTC and the facility is in Toronto (UTC-4), schedule checks will be wrong by 4 hours — silently. At evaluator startup, use `zoneinfo.ZoneInfo(schedule.timezone)` to build a timezone object. In `evaluate()`, convert `wall_time` to local time via `wall_time.replace(tzinfo=zoneinfo.ZoneInfo(schedule.timezone))` (for naive datetimes) before passing to `is_schedule_active()`. Add a test case in L5-06 that passes a UTC time and expects correct local-time evaluation.
->
-> **Issue 4 — EntitySpec.category typo produces silent zero-matches.** If `config.entity.category = "persn"` the evaluator runs silently and produces no events — indistinguishable from a correctly configured system with no violations. At evaluator `__init__`, accept an optional `known_labels: list[str]` parameter (passed from `tracker.class_names`). If provided, validate `config.entity.category in known_labels` and raise `ValueError` with a clear message if not.
->
-> **Issue 5 — ZoneRef and ScheduleRef are not cross-validated at startup.** The loader validates the VPD structure in isolation. At evaluator `__init__`, after receiving the `Zone` and `Schedule` objects, assert that `zone.zone_id == config.zone_ref.zone_id` and `schedule.schedule_id == config.schedule_ref.schedule_id`. Raise a descriptive `ValueError` if either mismatches — e.g. "VPD references zone 'aisle_2' but provided Zone has zone_id 'aisle_1'."
-
-> **Issue 3 (new, deferred) — Schedule-inactive time silently counted in duration.** When the schedule deactivates mid-accumulation (e.g. end of shift), a track's `last_seen_s` stops updating and the track expires after `gap_tolerance_s`. However, if two back-to-back shifts produce an inactive gap shorter than `gap_tolerance_s`, the track resumes and `duration = frame_timestamp_s - entry_timestamp_s` includes the inactive window. A person present for 2.4s active + 0.6s inactive-schedule could satisfy a 3.0s threshold. Maximum overcount equals `gap_tolerance_s` (default 1.0s). With the W-SAF-004 defaults this is at most a 1s overcount at the margin — acceptable for v1. Fix when implementing multi-shift schedules: on schedule reactivation, reset `entry_timestamp_s` to the current frame for any track still in `_tracks`.
+> **Phase 0 audit resolutions:** timezone conversion is enforced by the
+> evaluator; zone and schedule references resolve from the immutable location
+> profile at startup; entity categories are checked against tracker labels
+> enabled after `class_filter`; and schedule boundaries use explicit entry-gated
+> semantics. Tracks already admitted continue to receive detections after close,
+> may bridge only genuine short detection gaps, and expire normally after a long
+> gap. New tracks are not admitted while the schedule is inactive.
 
 > The evaluator processes only tracks with `track_id != -1`. Anonymous detections are not accumulated — this is conservative (may miss a genuine event on the first frame) but correct (prevents a transient untracked box from firing a spurious event). The gap tolerance and cooldown are both read from `ProcedureConfig.timing` — no magic constants in the engine.
 
@@ -1016,46 +1065,49 @@ from warehouse_vpc.zones import load_location_profile
 
 ## 7. Verification checklist
 
-- [ ] `ProcedureConfig`, `ProcedureMode`, `EventOutcome`, `CandidateEvent` import.
-- [ ] `Schedule`, `TimeWindow`, `is_schedule_active` import.
-- [ ] `load_procedure_config('config/templates/w_saf_004.json')` validates and returns `procedure_id = "proc-w-saf-004-sample"`.
-- [ ] `load_location_profile('config/cameras/sample_profile.json').schedule('forklift_hours')` resolves.
-- [ ] `TrackedDetection` imports from `warehouse_vpc.common.types`.
-- [ ] `YoloTracker` imports from `warehouse_vpc.inference` and implements the `Detector` interface.
-- [ ] `YoloTracker.detect()` returns `TrackedDetection` objects with non-`(-1)` track IDs on most frames.
-- [ ] All evaluator unit tests pass (`pytest tests/test_vpd_evaluator.py -v`).
-- [ ] All zone geometry tests still pass (`pytest tests/test_zone_geometry.py -v`).
-- [ ] `vpd_test.py` runs end-to-end without error.
-- [ ] Shadow mode is respected: no operational action is taken, events are labelled `mode=SHADOW`.
-- [ ] Candidate events carry procedure ID/version and location-profile ID/version/hash.
+- [x] `ProcedureConfig`, `ProcedureMode`, `EventOutcome`, `CandidateEvent` import.
+- [x] `Schedule`, `TimeWindow`, `is_schedule_active` import.
+- [x] `load_procedure_config('config/templates/w_saf_004.json')` validates and returns `procedure_id = "proc-w-saf-004-sample"`.
+- [x] `load_location_profile('config/cameras/sample_profile.json').schedule('forklift_hours')` resolves.
+- [x] `TrackedDetection` imports from `warehouse_vpc.common.types`.
+- [x] `YoloTracker` imports from `warehouse_vpc.inference` and implements the `Detector` interface.
+- [x] `YoloTracker.detect()` returns `TrackedDetection` objects with non-`(-1)` track IDs on most frames.
+- [x] All evaluator unit tests pass (`pytest tests/test_vpd_evaluator.py -v`).
+- [x] All zone geometry tests still pass (`pytest tests/test_zone_geometry.py -v`).
+- [x] `vpd_test.py` runs end-to-end without error on MPS.
+- [x] Shadow mode is respected: no operational action is taken, events are labelled `mode=SHADOW`.
+- [x] Candidate events carry procedure ID/version and location-profile ID/version/hash.
 
 ## 8. Definition of done
 
 Layer 5 is done when the verification checklist passes: the VPD schema is defined, the W-SAF-004 config file loads and validates, the schedule evaluator correctly gates on operating hours, `YoloTracker` provides persistent track IDs, the `ProcedureEvaluator` accumulates per-track time and emits `CandidateEvent` objects when the violation condition is satisfied, all unit tests are green, and the full pipeline CLI script runs end-to-end over the sample clip producing the correct output. No code path sends an alert. The evidence capture layer (Layer 6) can now consume `CandidateEvent` objects and save clips.
 
-## 10. Known gaps (deferred to Layer 6)
+## 10. Layer 6 resolution of the dwell handoff
 
-### GAP-L5-01 — Dwell time is not recorded; only the threshold-crossing moment is
+### GAP-L5-01 — Resolved without fabricating exact dwell
 
 **Observed:** `CandidateEvent` captures the timestamps at the instant the minimum-duration threshold is crossed (`entry_timestamp_s`, `violation_timestamp_s`). If a person stays in the zone for 10 seconds, the event still shows `entry=1.4s, violation=4.4s, duration=3.0s` — the actual dwell time is lost.
 
-**Impact:** Downstream review and severity ranking cannot distinguish a 3-second brush-past from a 3-minute deliberate presence. Both produce identical `CandidateEvent` records.
+**Impact:** `CandidateEvent` remains an activation message; downstream lifecycle
+state is required to distinguish a threshold crossing from a longer occurrence.
 
-**Root cause:** The evaluator fires once at threshold-crossing and sets `event_fired=True`, suppressing all subsequent updates for that track entry. There is no concept of an exit event.
+**Implemented resolution (2026-08-07):** The evaluator publishes expired-track
+metadata containing both the time gap tolerance concluded and the last confirmed
+in-zone observation. Layer 6 advances the existing event to `RESOLVED /
+TRACK_LOST`, retains one bounded clip, and records dwell through the last
+confirmed observation as `LOWER_BOUND`. Source EOF/failure/shutdown instead
+produce `OBSERVATION_LOST`; they do not create a false exit or exact dwell.
 
-**Proposed fix (implement in Layer 6):**
-Add a second event type — `CandidateEventResolved` (or add an `exit_timestamp_s` field to `CandidateEvent`) — emitted by the evaluator when a track expires (gap tolerance exceeded or end of stream). Layer 6 would then pair `VIOLATED` + `RESOLVED` records to compute true dwell time and attach it to the evidence record.
-
-Alternatively, the evaluator can continuously update `violation_timestamp_s` every frame the track remains present (i.e. always record the most recent "last seen" time) so that even without an explicit exit event, the final emitted value reflects the full dwell window.
-
-**Priority:** Medium — not needed for shadow-mode proof-of-concept but required before any severity-based alerting or operator review UI is built.
+An exact dwell remains reserved for a future operator that can establish an
+observable completion boundary. This prevents a lost track from being presented
+as a physically observed exit.
 
 ---
 
 ## 9. Handoff to Layer 6
 
 Layer 6 will consume `CandidateEvent` objects from this layer and:
-- Save the pre/post-event video clip from the frame buffer.
+- Save one bounded pre-context/post-activation video clip from the frame buffer.
 - Render a zone + bounding box overlay on the evidence frame.
 - Write a structured event record (JSON or SQLite) containing all `CandidateEvent` fields plus evidence paths.
 

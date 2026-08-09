@@ -1,6 +1,7 @@
 """RTSP camera frame source with basic reconnection."""
 from __future__ import annotations
 
+import math
 import time
 from collections.abc import Iterator
 
@@ -21,6 +22,22 @@ class RtspFrameSource(FrameSource):
         reconnect_attempts: int = 5,
         reconnect_delay_s: float = 2.0,
     ) -> None:
+        if target_fps is not None and (
+            not math.isfinite(target_fps) or target_fps <= 0.0
+        ):
+            raise ValueError(
+                f"target_fps must be a finite number greater than zero, got {target_fps}"
+            )
+        if reconnect_attempts < 0:
+            raise ValueError(
+                "reconnect_attempts must be greater than or equal to zero, "
+                f"got {reconnect_attempts}"
+            )
+        if not math.isfinite(reconnect_delay_s) or reconnect_delay_s < 0.0:
+            raise ValueError(
+                "reconnect_delay_s must be a finite number greater than or equal "
+                f"to zero, got {reconnect_delay_s}"
+            )
         self._url = url
         self._target_fps = target_fps
         self._reconnect_attempts = reconnect_attempts
@@ -34,8 +51,11 @@ class RtspFrameSource(FrameSource):
     def _connect(self) -> cv2.VideoCapture:
         cap = cv2.VideoCapture(self._url, cv2.CAP_FFMPEG)
         if not cap.isOpened():
+            cap.release()
             self._status = HealthStatus.DISCONNECTED
-            raise RuntimeError(f"Cannot open RTSP source: {self._url}")
+            # RTSP URLs commonly embed usernames and passwords. Never include
+            # the URL in errors, logs, analytics, or support output.
+            raise RuntimeError("Cannot open RTSP source")
         self._status = HealthStatus.CONNECTED
         return cap
 

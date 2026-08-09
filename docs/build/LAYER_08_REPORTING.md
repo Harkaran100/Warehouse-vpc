@@ -1,302 +1,179 @@
 # Layer 8 — Reporting
 
 **Parent plan:** [`00_V1_BUILD_PLAN.md`](00_V1_BUILD_PLAN.md)
-**Version:** 0.1
-**Date:** 2026-08-04
-**Status:** Ready to execute
-**Spec refs:** FR-088 (event frequency and duration distributions), FR-090 (distinguish OBSERVED, CALCULATED, ESTIMATED), NFR-006 (metrics calculated per camera-procedure pair), NFR-007 (MUST NOT combine unreviewed events with reviewed ground truth)
-
----
-
-## 1. Purpose
-
-Layer 7 stores labelled events in SQLite. Layer 8 reads that database and produces a structured summary: how many events fired, how many were reviewed, and what precision the reviewed set demonstrates. This is the last functional step of the v1 pipeline and the proof that the full vertical slice works end-to-end.
-
-The report separates three kinds of statement (FR-090):
-- **OBSERVED** — raw counts read directly from the database (e.g. total events, reviewed events)
-- **CALCULATED** — derived from observed facts using a defined formula (e.g. precision, false positive count)
-- **ESTIMATED** — not produced in v1; customer-configured financial estimates are a Milestone 4 concern
-
-No estimated figures are produced in v1. Every number in the report traces directly to a count or formula.
-
----
-
-## 2. Outcome / artifact
-
-- A `ShadowReport` dataclass (`src/warehouse_vpc/reporting/reporter.py`) holding all report fields with their statement type.
-- A `Reporter` class that queries `ReviewStore` and computes the report.
-- A CLI script (`scripts/report.py`) that prints the report to stdout in a human-readable format.
-- Unit tests covering report computation, edge cases (zero events, zero reviewed, all incorrect), and the OBSERVED/CALCULATED distinction.
-
----
-
-## 3. Prerequisites
-
-- Layer 7 complete: `warehouse.db` populated with at least one event row and one review label row.
-- `ReviewStore` available and queryable (no new DB dependency — same SQLite file, same connection pattern).
-- No additional dependencies required.
-
----
-
-## 4. Design notes (read before building)
-
-**Why a dedicated `Reporter` class and not just a query in the CLI.** The spec requires metrics to be calculated per camera-procedure pair (NFR-006) and to distinguish OBSERVED from CALCULATED (FR-090). A class with typed output makes both requirements testable. The CLI is just a thin formatter on top of it.
-
-**Why reports are configuration-scoped.** `compute_all()` returns one report per
-camera, procedure version, and exact location-profile ID/version/hash. `compute()`
-works only when zero or one scope exists and raises if multiple scopes would be
-combined. Legacy rows form an explicit “profile unavailable” scope.
-
-**What precision means here and what it does not mean.** Precision = `correct_labels / reviewed_labels`. This is measured only on the reviewed subset — intentionally. NFR-007 forbids mixing unreviewed events into this count. An event that hasn't been reviewed is neither correct nor incorrect; treating it as either would inflate or deflate the metric. The report always shows the reviewed count alongside precision so the reader knows how much of the total it covers.
-
-**Why recall is not reported in v1.** Recall requires knowing how many real violations the system *missed*. That needs either random normal-period sampling (deliberately excluded from v1 — see Layer 7 design notes) or a separate ground-truth annotation pass. It is deferred to Milestone 2.
-
-**Why `NOT_OBSERVABLE` events are excluded from precision.** If a reviewer couldn't judge an event due to occlusion or camera angle, it contains no signal about system correctness. Including it in the denominator would deflate precision unfairly; excluding it keeps the metric honest. The report still counts them separately so the operator can see if the camera placement needs attention.
-
-**Label cause breakdown.** The report shows a count per `IncorrectCause`. This is the primary actionable output: if most false positives are `WRONG_BOUNDARY`, the fix is a zone redraw; if most are `VALID_EXCEPTION`, a scheduled exception should be added to the procedure config. Without the breakdown, the precision number alone doesn't tell the operator what to do next.
-
----
-
-## 5. Steps
-
-### L8-01 — Define ShadowReport and Reporter
-
-**Goal:** A typed, testable data model for the report and a class that computes it from the database.
-
-**Actions:**
-- Create `src/warehouse_vpc/reporting/reporter.py`:
-  ```python
-  """Layer 8 — shadow-mode precision report.
-
-  ShadowReport holds all v1 report fields. Every field is either OBSERVED
-  (a raw count from the DB) or CALCULATED (derived from observed facts).
-  No ESTIMATED fields are produced in v1.
-
-  Reporter queries ReviewStore and computes the report.
-  """
-  from __future__ import annotations
-
-  import sqlite3
-  from dataclasses import dataclass
-  from pathlib import Path
-
-
-  @dataclass(frozen=True)
-  class ShadowReport:
-      # --- OBSERVED ---
-      total_events: int          # all rows in events table
-      reviewed: int              # events with at least one label
-      correct: int               # primary_label == 'CORRECT'
-      incorrect: int             # primary_label == 'INCORRECT'
-      not_observable: int        # cause == 'NOT_OBSERVABLE'
-      wrong_boundary: int        # cause == 'WRONG_BOUNDARY'
-      valid_exception: int       # cause == 'VALID_EXCEPTION'
-      model_error: int           # cause == 'MODEL_ERROR'
-
-      # --- CALCULATED ---
-      precision: float | None    # correct / (reviewed - not_observable); None if no judged reviews
-      unreviewed: int            # total_events - reviewed
-      judged: int                # reviewed - not_observable (denominator for precision)
-
-  class Reporter:
-      """Compute a ShadowReport from the warehouse SQLite database."""
-
-      def __init__(self, db_path: str | Path) -> None:
-          self._con = sqlite3.connect(str(db_path))
-
-      def compute(self) -> ShadowReport:
-          c = self._con
-
-          (total,) = c.execute("SELECT COUNT(*) FROM events").fetchone()
-          (reviewed,) = c.execute(
-              "SELECT COUNT(DISTINCT event_id) FROM review_labels"
-          ).fetchone()
-          (correct,) = c.execute(
-              "SELECT COUNT(*) FROM review_labels WHERE primary_label = 'CORRECT'"
-          ).fetchone()
-          (incorrect,) = c.execute(
-              "SELECT COUNT(*) FROM review_labels WHERE primary_label = 'INCORRECT'"
-          ).fetchone()
-          (not_obs,) = c.execute(
-              "SELECT COUNT(*) FROM review_labels WHERE cause = 'NOT_OBSERVABLE'"
-          ).fetchone()
-          (wrong_b,) = c.execute(
-              "SELECT COUNT(*) FROM review_labels WHERE cause = 'WRONG_BOUNDARY'"
-          ).fetchone()
-          (valid_ex,) = c.execute(
-              "SELECT COUNT(*) FROM review_labels WHERE cause = 'VALID_EXCEPTION'"
-          ).fetchone()
-          (model_err,) = c.execute(
-              "SELECT COUNT(*) FROM review_labels WHERE cause = 'MODEL_ERROR'"
-          ).fetchone()
-
-          judged = reviewed - not_obs
-          precision = (correct / judged) if judged > 0 else None
-
-          return ShadowReport(
-              total_events=total,
-              reviewed=reviewed,
-              correct=correct,
-              incorrect=incorrect,
-              not_observable=not_obs,
-              wrong_boundary=wrong_b,
-              valid_exception=valid_ex,
-              model_error=model_err,
-              precision=precision,
-              unreviewed=total - reviewed,
-              judged=judged,
-          )
-
-      def close(self) -> None:
-          self._con.close()
-  ```
-- Update `src/warehouse_vpc/reporting/__init__.py` to export `Reporter` and `ShadowReport`.
-
-**Acceptance:** `uv run python -c "from warehouse_vpc.reporting.reporter import Reporter, ShadowReport; print('ok')"` prints `ok`.
-
----
-
-### L8-02 — Build the report CLI
-
-**Goal:** A script that reads `warehouse.db` and prints a clean, human-readable shadow report to stdout.
-
-**Actions:**
-- Create `scripts/report.py`:
-  ```python
-  #!/usr/bin/env python
-  """L8-02: Shadow-mode precision report CLI.
-
-  Reads warehouse.db and prints a structured report separating OBSERVED
-  counts from CALCULATED metrics.
-
-  Usage:
-      uv run python scripts/report.py --db data/warehouse.db
-  """
-  from __future__ import annotations
-
-  import argparse
-
-  from warehouse_vpc.reporting.reporter import Reporter
-
-
-  def main() -> None:
-      parser = argparse.ArgumentParser(description="Shadow-mode precision report")
-      parser.add_argument("--db", default="data/warehouse.db",
-                          help="Path to warehouse.db (default: data/warehouse.db)")
-      args = parser.parse_args()
-
-      reporter = Reporter(args.db)
-      try:
-          reports = reporter.compute_all()
-      finally:
-          reporter.close()
-
-      print()
-      print("=" * 58)
-      print("  Shadow Mode Report — W-SAF-004")
-      print("=" * 58)
-      print()
-      print("  OBSERVED")
-      print(f"    Total events fired     : {r.total_events}")
-      print(f"    Reviewed               : {r.reviewed}")
-      print(f"    Unreviewed             : {r.unreviewed}")
-      print(f"    Correct (true positive): {r.correct}")
-      print(f"    Incorrect (FP total)   : {r.incorrect}")
-      if r.incorrect > 0:
-          print(f"      ↳ Wrong boundary     : {r.wrong_boundary}")
-          print(f"      ↳ Valid exception     : {r.valid_exception}")
-          print(f"      ↳ Not observable      : {r.not_observable}")
-          print(f"      ↳ Model error         : {r.model_error}")
-      print()
-      print("  CALCULATED  (reviewed set only — excludes NOT_OBSERVABLE)")
-      print(f"    Judged events          : {r.judged}")
-      if r.precision is not None:
-          print(f"    Precision              : {r.precision:.0%}  "
-                f"({r.correct}/{r.judged})")
-      else:
-          print("    Precision              : n/a  (no judged events yet)")
-      print()
-      if r.unreviewed > 0:
-          print(f"  NOTE: {r.unreviewed} event(s) not yet reviewed — "
-                f"precision covers {r.reviewed}/{r.total_events} events.")
-      if r.not_observable > 0:
-          print(f"  NOTE: {r.not_observable} event(s) excluded from precision "
-                f"(NOT_OBSERVABLE — check camera placement).")
-      print()
-
-
-  if __name__ == "__main__":
-      main()
-  ```
-
-**Acceptance:** `uv run python scripts/report.py --db data/warehouse.db` prints a report with correct counts matching what's in `warehouse.db`.
-
----
-
-### L8-03 — Unit tests
-
-**Goal:** Test `ShadowReport` computation across all edge cases without requiring a real clip or pipeline run.
-
-**Actions:**
-- Create `tests/test_reporting.py` covering:
-  - Empty DB: all counts zero, precision is None
-  - Events with no labels: unreviewed == total, precision None
-  - All events labelled CORRECT: precision 1.0
-  - All events labelled INCORRECT: precision 0.0
-  - Mixed CORRECT/INCORRECT: precision calculated correctly
-  - NOT_OBSERVABLE events excluded from judged and precision denominator
-  - All four IncorrectCause values counted separately
-  - unreviewed = total - reviewed always holds
-  - judged = reviewed - not_observable always holds
-- Use `ReviewStore` to populate the DB via fixtures so tests exercise the full data path, not raw SQL.
-
-**Acceptance:** `uv run pytest tests/test_reporting.py -v` exits 0 with all tests passing.
-
----
-
-### L8-04 — End-to-end verification
-
-**Goal:** Confirm the full v1 pipeline — video → detection → evidence → review → report — produces a correct printed report.
-
-**Actions:**
-1. Ensure `data/warehouse.db` has at least one reviewed event (from Layer 7 end-to-end run).
-2. Run the report:
-   ```bash
-   uv run python scripts/report.py --db data/warehouse.db
-   ```
-3. Verify the printed output shows:
-   - `Total events fired` matches the number of records produced by the pipeline
-   - `Reviewed` matches how many events were labelled via the CLI
-   - `Precision` is correct (e.g. 100% if all were labelled CORRECT)
-   - No estimated figures appear anywhere in the output
-
-**Acceptance:** Report prints without errors; counts match the DB; no ESTIMATED section appears.
-
----
-
-## 6. Artifact produced
-
-A printed `ShadowReport` showing observed event counts and calculated precision over the reviewed set. This is the v1 prototype's final output — the proof that the pipeline produces measurable, reviewable results with traceable metrics.
-
----
-
-## 7. Verification checklist
-
-- [ ] `uv run python -c "from warehouse_vpc.reporting.reporter import Reporter, ShadowReport; print('ok')"` — passes
-- [ ] `uv run pytest tests/test_reporting.py -v` — all tests pass, exit 0
-- [ ] `uv run python scripts/report.py --db data/warehouse.db` — prints correct report
-- [ ] Precision is calculated only over judged events (reviewed − not_observable)
-- [ ] No ESTIMATED figures appear in the v1 report output
-- [ ] `uv run pytest tests/ -v` — full suite green (no regressions)
-
----
-
-## 8. Definition of done
-
-Layer 8 is complete when:
-1. `Reporter.compute_all()` returns correct configuration-separated reports.
-2. `scripts/report.py` prints a clean report distinguishing OBSERVED from CALCULATED.
-3. Precision excludes `NOT_OBSERVABLE` events from the denominator.
-4. All unit tests pass.
-5. The end-to-end run (L8-04) produces a report consistent with the events and labels in the DB.
-6. v1 definition of done point 6 is satisfied: "A summary reports event count and precision over the reviewed set."
+**Version:** 0.3
+**Date:** 2026-08-07
+**Status:** Phase 0 audit complete — verified 2026-08-07
+**Spec refs:** FR-090 (distinguish OBSERVED, CALCULATED, ESTIMATED),
+NFR-006 (configuration-scoped metrics), NFR-007 (do not mix unreviewed or
+unjudgeable events with reviewed ground truth). The full FR-088 analytics
+requirement is assigned to Roadmap Phase 5; v1 implements only scoped event
+counts and review-quality metrics.
+
+## 1. Purpose and v1 boundary
+
+Layer 8 reads the Layer 7 SQLite database and reports the health and measured
+precision of the shadow-mode pipeline. The v1 report is an all-time snapshot,
+split by exact camera, procedure version/hash, and location-profile
+ID/version/hash. Every scope carries the same UTC `generated_at` timestamp,
+identifying the database snapshot represented by that reporting run. The v1
+report does not report recall, financial impact, event-frequency time series,
+duration distributions, or estimated values.
+
+The report must not hide an activated event because its evidence is unfinished
+or failed. It also must not treat an unreviewable or unjudgeable event as a
+false positive.
+
+## 2. Statement types
+
+- **OBSERVED:** counts read from persisted event/evidence/review rows.
+- **CALCULATED:** values derived from observed counts using the formulas below.
+- **ESTIMATED:** not produced in v1.
+
+## 3. Current report contract
+
+### Configuration scope
+
+Each `ShadowReport` is scoped by:
+
+- camera ID;
+- procedure ID, version, and content hash;
+- location-profile ID, version, and content hash.
+
+`Reporter.compute_all()` returns every scope. `Reporter.compute()` returns a
+single scope and refuses to combine multiple scopes. A fully absent legacy
+profile identity remains explicitly unavailable. A partially populated profile
+identity is corrupt traceability and causes a descriptive reporting error.
+
+### Observed event and evidence counts
+
+- `total_fired`: every persisted event identity, irrespective of evidence state.
+- `review_eligible`: events whose evidence is `COMPLETE` or `TRUNCATED`.
+- `awaiting_evidence`: events whose evidence remains `CAPTURING`.
+- `evidence_failed`: events whose evidence is `FAILED`.
+- `evidence_complete`: review-eligible events with a complete policy clip.
+- `evidence_truncated`: review-eligible events whose clip ended early.
+- `observation_lost`: events for which the real-world resolution was not
+  observed.
+
+Required reconciliation:
+
+```text
+total_fired = review_eligible + awaiting_evidence + evidence_failed
+review_eligible = evidence_complete + evidence_truncated
+```
+
+### Observed review counts
+
+- `reviewed`: review-eligible events with one valid review label.
+- `correct`: labels whose primary value is `CORRECT`.
+- `incorrect`: labels whose primary value is `INCORRECT`.
+- `not_observable`, `wrong_boundary`, `valid_exception`, and `model_error`:
+  structured cause counts.
+
+Raw legacy rows are validated against the Layer 7 `ReviewLabel` contract before
+any metric is returned. Unsupported enums, invalid primary/cause combinations,
+missing notes, invalid reviewer/timestamp data, orphan labels, labels attached
+to non-reviewable evidence, and duplicate labels stop the report with a
+descriptive integrity error.
+
+### Calculated review metrics
+
+```text
+unreviewed_eligible = review_eligible - reviewed
+judged_false_positives = incorrect - not_observable
+judged = correct + judged_false_positives
+precision = correct / judged
+```
+
+Precision is `None` when `judged == 0`. `NOT_OBSERVABLE` is reported as an
+unjudgeable primary-incorrect label, not as a judged false positive. It is
+excluded from the precision denominator because it provides no ground-truth
+signal about model correctness.
+
+## 4. Read-only database behavior
+
+Reporting is a read-only operation:
+
+- the database path must already exist and be a regular file;
+- SQLite is opened with URI `mode=ro` and `PRAGMA query_only=ON`;
+- Layer 8 never creates a typo path and never performs schema migration;
+- the database must match the current Layer 7 schema version and contain the
+  columns required by the report;
+- an older database must be migrated explicitly through Layer 7 before it can
+  be reported.
+
+This separation prevents a reporting command from silently changing production
+state or making an accidental empty database look like “no events.”
+
+### Snapshot consistency and aggregation
+
+`compute_all()` establishes one explicit SQLite read transaction. The snapshot
+timestamp and every validation/count query therefore observe the same database
+state even if the site agent advances an event concurrently. The transaction is
+committed immediately after report construction so a report does not retain a
+long-lived reader lock.
+
+All camera/procedure/profile scopes are produced by one grouped aggregation
+query. Layer 8 does not issue one event-table aggregation per scope, so query
+count does not grow linearly with the number of configured cameras or versions.
+Indexes for future date-window reporting will be selected against Phase 5 query
+shapes and realistic retained datasets rather than added speculatively in v1.
+
+## 5. CLI behavior
+
+Run:
+
+```bash
+chflags nohidden .venv/lib/python3.12/site-packages/_editable_impl_warehouse_vpc.pth && .venv/bin/python scripts/report.py --db data/warehouse.db
+```
+
+The CLI prints `generated_at` and the all-data snapshot coverage in its header,
+then prints observed lifecycle/review counts and calculated precision. It emits
+explicit warnings when:
+
+- evidence is still capturing;
+- evidence failed;
+- a reviewable clip is truncated;
+- observation ended before a violation resolution was confirmed;
+- review-eligible events remain unreviewed; or
+- `NOT_OBSERVABLE` labels were excluded from precision.
+
+Invalid paths, schemas, labels, or traceability exit non-zero with a descriptive
+error rather than printing an empty or misleading report.
+
+## 6. Verification
+
+Layer 8 tests cover:
+
+- empty, unreviewed, fully reviewed, partially reviewed, correct, incorrect,
+  mixed, and all-`NOT_OBSERVABLE` datasets;
+- each review cause and the precision/count invariants;
+- complete, truncated, capturing, failed, and observation-lost event states;
+- missing paths, read-only enforcement, and explicit schema migration;
+- unsupported evidence states, malformed labels, labels on non-reviewable
+  evidence, duplicate labels, and incomplete profile traceability;
+- multiple profile versions remaining separate; and
+- one grouped aggregation for multiple configuration scopes;
+- a concurrent WAL writer becoming visible only to the next reporting snapshot;
+- one shared, timezone-aware UTC `generated_at` value; and
+- CLI disclosure of evidence-quality warnings.
+
+Automated command:
+
+```bash
+chflags nohidden .venv/lib/python3.12/site-packages/_editable_impl_warehouse_vpc.pth && .venv/bin/python -m pytest tests/test_reporting.py -q
+```
+
+## 7. Formal analytics deferral
+
+Phase 0 closes Layer 8 with an all-time, exact-configuration snapshot containing
+event/evidence health, review coverage, cause breakdowns, and measured
+precision. Phase 2 will expose this minimal scoped report in the one-camera web
+vertical slice.
+
+Selectable time windows, event-frequency series, duration distributions,
+trends, comparable-period analysis, scheduled reports, and exports are Roadmap
+Phase 5 — Operational Intelligence. Adding those metrics to the local Phase 0
+CLI would prematurely define cloud analytics, retention, coverage-gap, and
+cross-version comparison semantics.

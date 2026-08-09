@@ -10,7 +10,10 @@ Key difference from YoloDetector:
   - persist=True keeps ByteTrack state alive between calls on this instance;
     destroying and recreating YoloTracker mid-stream resets all track IDs
 """
+
 from __future__ import annotations
+
+import math
 
 from ultralytics import YOLO
 
@@ -21,12 +24,12 @@ from warehouse_vpc.inference.detector import Detector
 class YoloTracker(Detector):
     """Wraps YOLO .track() to produce TrackedDetection objects with stable IDs.
 
-    One instance must be used for the full lifetime of a single camera stream.
-    Do not recreate between frames — ByteTrack state lives inside the YOLO
-    model object and resets on recreation, invalidating all active track IDs.
-
-    On camera reconnection (Layer 9), call reset() on the ProcedureEvaluator
-    before resuming so stale per-track accumulators are cleared.
+    One instance may keep the expensive model weights loaded across observation
+    sessions, but ByteTrack state is session-scoped. Keep that state between
+    frames of one continuous camera stream. Call ``reset()`` before each
+    independent upload and after a camera disconnect/reconnect, camera
+    replacement, or any other stream-session boundary. The evaluator must also
+    be recreated or reset at the same boundary.
     """
 
     def __init__(
@@ -36,20 +39,58 @@ class YoloTracker(Detector):
         confidence_floor: float = 0.35,
         class_filter: list[str] | None = None,
     ) -> None:
+        if not math.isfinite(confidence_floor) or not 0.0 <= confidence_floor <= 1.0:
+            raise ValueError(
+                "confidence_floor must be a finite number between 0.0 and 1.0, "
+                f"got {confidence_floor}"
+            )
         self._weights_path = weights_path
         self._device = device
         self._confidence_floor = confidence_floor
-        self._class_filter = set(class_filter) if class_filter else None
+        self._class_filter = set(class_filter) if class_filter is not None else None
         self._model: YOLO | None = None
 
     def load(self) -> None:
         """Load weights and prepare the model for tracking inference."""
-        self._model = YOLO(self._weights_path)
+        model = YOLO(self._weights_path)
+        model_labels = set(model.names.values())
+        if self._class_filter is not None:
+            unknown = sorted(self._class_filter - model_labels)
+            if unknown:
+                raise ValueError(
+                    "class_filter contains labels unsupported by the loaded "
+                    f"model: {unknown}. Available labels: {sorted(model_labels)}"
+                )
+        self._model = model
 
     @property
     def class_names(self) -> list[str]:
-        assert self._model is not None, "load() must be called first"
-        return list(self._model.names.values())
+        """Labels this configured tracker can emit after class filtering."""
+        if self._model is None:
+            raise RuntimeError("load() must be called first")
+        model_labels = list(self._model.names.values())
+        if self._class_filter is None:
+            return model_labels
+        return [label for label in model_labels if label in self._class_filter]
+
+    def reset(self) -> None:
+        """Clear temporal tracking state without reloading model weights.
+
+        Independent uploads are separate observation sessions and must call
+        this before their first frame. A continuous RTSP session must retain
+        state between frames, but call this at a disconnect/reconnect, camera
+        replacement, or other stream-session boundary.
+        """
+        if self._model is None:
+            raise RuntimeError("load() must be called first")
+        predictor = getattr(self._model, "predictor", None)
+        trackers = getattr(predictor, "trackers", None)
+        if trackers is None:
+            return
+        for tracker in trackers:
+            tracker.reset()
+        if hasattr(predictor, "_feats"):
+            predictor._feats = None
 
     def detect(self, frame: Frame) -> list[TrackedDetection]:
         """Run tracking on one frame; return TrackedDetection objects.
@@ -62,7 +103,8 @@ class YoloTracker(Detector):
         be None.  In that case all detections on that frame receive track_id=-1
         and the evaluator will skip them — correct conservative behaviour.
         """
-        assert self._model is not None, "load() must be called first"
+        if self._model is None:
+            raise RuntimeError("load() must be called first")
         results = self._model.track(
             source=frame.image,
             device=self._device,
@@ -80,7 +122,7 @@ class YoloTracker(Detector):
                 track_ids = [int(tid) for tid in r.boxes.id]
             for box, tid in zip(r.boxes, track_ids):
                 label = names[int(box.cls)]
-                if self._class_filter and label not in self._class_filter:
+                if self._class_filter is not None and label not in self._class_filter:
                     continue
                 x1, y1, x2, y2 = (float(v) for v in box.xyxy[0])
                 detections.append(

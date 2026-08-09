@@ -4,6 +4,7 @@ from __future__ import annotations
 import datetime
 import hashlib
 import json
+import math
 from enum import Enum
 from typing import Literal
 
@@ -33,6 +34,12 @@ class Zone(BaseModel):
     def model_post_init(self, _ctx: object) -> None:
         if len(self.polygon) < 3:
             raise ValueError(f"Zone {self.zone_id} needs >= 3 points")
+        for point_index, (x, y) in enumerate(self.polygon):
+            if not math.isfinite(x) or not math.isfinite(y):
+                raise ValueError(
+                    f"Zone {self.zone_id} point {point_index} ({x}, {y}) "
+                    "contains a non-finite coordinate"
+                )
         p = _ShapelyPolygon(self.polygon)
         if not p.is_valid or p.area == 0:
             raise ValueError(
@@ -113,7 +120,7 @@ class LocationProfile(BaseModel):
         return value
 
     @model_validator(mode="after")
-    def _unique_local_ids(self) -> LocationProfile:
+    def _validate_local_content(self) -> LocationProfile:
         zone_ids = [zone.zone_id for zone in self.zones]
         if len(zone_ids) != len(set(zone_ids)):
             dupes = {item for item in zone_ids if zone_ids.count(item) > 1}
@@ -129,6 +136,18 @@ class LocationProfile(BaseModel):
             raise ValueError(
                 f"Duplicate schedule_id(s) in {self.camera_id}: {dupes}"
             )
+
+        for zone in self.zones:
+            for point_index, (x, y) in enumerate(zone.polygon):
+                if not (0.0 <= x <= self.frame_width) or not (
+                    0.0 <= y <= self.frame_height
+                ):
+                    raise ValueError(
+                        f"Zone {zone.zone_id} point {point_index} ({x}, {y}) is "
+                        f"outside profile frame {self.frame_width}x{self.frame_height}; "
+                        f"expected 0 <= x <= {self.frame_width} and "
+                        f"0 <= y <= {self.frame_height}"
+                    )
         return self
 
     @property

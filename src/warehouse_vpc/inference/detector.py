@@ -20,4 +20,4 @@ class Detector(ABC):
     @property
     @abstractmethod
     def class_names(self) -> list[str]:
-        """The labels this detector can produce."""
+        """The labels this configured detector can emit after filtering."""
