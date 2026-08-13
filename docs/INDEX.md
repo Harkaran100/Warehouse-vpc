@@ -2,7 +2,7 @@
 
 **Baseline date:** 2026-08-06
 **Document version:** 0.3
-**Status:** Founding baseline + approved roadmap + Phase 0/1 detailed plans
+**Status:** Founding baseline + approved roadmap + Phase 0 closeout + approved lean Phase 1 plans
 
 This directory records the company and product definition, canonical VPD semantics, approved high-level architecture, and phased product roadmap. Detailed implementation architecture is created one phase at a time.
 
@@ -15,7 +15,8 @@ This directory records the company and product definition, canonical VPD semanti
 | `ROADMAP.md` | What milestones follow v1, and in what order? |
 | `build/00_V1_BUILD_PLAN.md` | How is the v1 prototype being built, layer by layer? |
 | `build/PHASE_00_V1_CLOSEOUT.md` | How will the recorded-video v1 be audited, corrected, verified, and closed? |
-| `build/PHASE_01_PLATFORM_FOUNDATION.md` | How will the edge/cloud production foundation be built and verified before live RTSP work? |
+| `build/PHASE_01_PLATFORM_FOUNDATION.md` | How will the minimum secure edge/cloud foundation be built without premature hardware or fleet work? |
+| `build/PHASE_01_EXECUTION_TICKETS.md` | In what commit-sized order will Phase 1 be executed, and where may work proceed in parallel? |
 
 ## Authority order
 
@@ -35,7 +36,7 @@ The following artifacts are intentionally created inside their owning phase rath
 - Phase 1 architecture decision records, including cloud and framework selection
 - Database migrations and wire-contract schemas
 - API specification and Phase 1 administration UI flows
-- Standard off-the-shelf pilot-server specification
+- Phase 3 pilot-server specification based on measured one-camera behavior
 - Detailed Phase 2 live-RTSP vertical-slice plan
 - Full security and compliance program
 - Investor presentation

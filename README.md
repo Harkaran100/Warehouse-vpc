@@ -4,7 +4,8 @@ A computer vision system that monitors warehouse operations through existing fix
 
 > v1 runs on Apple Silicon (MPS backend). See [`docs/build/LAYER_01_DEV_ENVIRONMENT.md`](docs/build/LAYER_01_DEV_ENVIRONMENT.md) for setup.
 
-**Status:** The nine-layer recorded-video v1 is implemented and awaiting the Phase 0 audit and closeout gate before production-platform work begins.
+**Status:** The nine-layer recorded-video v1 and Phase 0 closeout are complete;
+the lean Phase 1 production-platform plan is approved and P1-001 is next.
 
 ---
 
@@ -91,3 +92,4 @@ All product and engineering documentation lives in [`docs/`](docs/):
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | Post-v1 milestone sequence through to production |
 | [`docs/build/PHASE_00_V1_CLOSEOUT.md`](docs/build/PHASE_00_V1_CLOSEOUT.md) | Detailed v1 audit and closeout plan |
 | [`docs/build/PHASE_01_PLATFORM_FOUNDATION.md`](docs/build/PHASE_01_PLATFORM_FOUNDATION.md) | Detailed edge/cloud platform foundation plan |
+| [`docs/build/PHASE_01_EXECUTION_TICKETS.md`](docs/build/PHASE_01_EXECUTION_TICKETS.md) | Commit-sized Phase 1 dependency and parallel-work backlog |

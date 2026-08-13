@@ -1,27 +1,33 @@
 # Phase 1 — Production Platform Foundation
 
 **Parent roadmap:** [`../ROADMAP.md`](../ROADMAP.md)
-**Version:** 0.1
-**Date:** 2026-08-06
-**Status:** Detailed execution plan — ready to begin
+**Version:** 0.2
+**Date:** 2026-08-12
+**Status:** Approved lean execution plan — P1-001 next
 **Entry gate:** [`PHASE_00_V1_CLOSEOUT.md`](PHASE_00_V1_CLOSEOUT.md)
 **Governs:** Edge/cloud platform contracts and minimum administration foundation
 
 **Required identity contract:**
 [`../architecture/IDENTITY_AND_DELIVERY_RETRY.md`](../architecture/IDENTITY_AND_DELIVERY_RETRY.md)
 
+**Commit-sized execution backlog:**
+[`PHASE_01_EXECUTION_TICKETS.md`](PHASE_01_EXECUTION_TICKETS.md)
+
 ## 1. Purpose
 
-Phase 1 creates the production platform boundary around the verified v1 core.
-It establishes tenant identity, facility and camera metadata, site-agent pairing,
-cloud-managed RTSP secrets, immutable configuration delivery, local durable
-outbox semantics, cloud persistence, health exchange, and the minimum
-authenticated administration UI needed to operate those capabilities.
+Phase 1 creates the smallest secure production-platform boundary around the
+verified v1 core. It establishes tenant identity, facility and camera metadata,
+site-agent pairing, cloud-managed RTSP secrets, immutable configuration
+delivery, local durable outbox semantics, cloud persistence, health exchange,
+and the minimum authenticated administration UI needed to operate those
+capabilities.
 
 Phase 1 deliberately does not claim live monitoring. The edge may use recorded
 fixtures and synthetic contract data to prove every control and synchronization
 path. Production RTSP decode, reconnection, live zone setup, event review, and
-the complete one-camera workflow belong to Phase 2.
+the complete one-camera workflow belong to Phase 2. Phase 1 must not delay that
+validation for premature server purchasing, fleet operations, or multi-camera
+capacity work.
 
 ## 2. Outcome and gate
 
@@ -73,9 +79,10 @@ an adapter or migration is insufficient.
 - Heartbeat and health-state exchange displayed in the UI without SMS.
 - Audit records for administrative, credential, pairing, configuration, and
   evidence-access operations implemented in this phase.
-- Retention/deletion foundations for cloud objects and metadata.
-- Standardized pilot-server selection criteria, installation approach, service
-  supervision, diagnostic bundle, update/rollback design, and capacity test.
+- A fixed initial retention/deletion foundation for cloud objects and metadata;
+  customer-configurable policy belongs to the pilot phase.
+- Portable runtime boundaries and reproducible development-host packaging using
+  the existing macOS/MPS machine, without selecting or purchasing pilot hardware.
 - Automated contract, migration, security, failure, and end-to-end foundation
   tests.
 
@@ -90,6 +97,11 @@ an adapter or migration is insufficient.
 - Additional templates, VPD primitives, custom language compilation, or model
   fine-tuning.
 - Supporting six concurrent cameras; that is a Phase 3 capacity gate.
+- Selecting or purchasing the production pilot server; Linux/CUDA qualification,
+  production service packaging, automated updates/rollback, backup/restore, and
+  multi-camera capacity testing belong to Phase 3 after one-camera measurement.
+- A degraded CPU execution mode. Hardware fallback remains disabled unless later
+  evidence proves it can meet a declared procedure requirement.
 - Cross-industry product features.
 - Automated billing or speculative third-party integrations.
 
@@ -123,6 +135,11 @@ delivery only. The site agent must not open the camera stream until Phase 2.
     configuration, and lost connectivity are explicit health states.
 12. **Warehouse scope, reusable contracts.** Core identifiers and APIs do not
     encode one template or warehouse-specific control flow.
+13. **Portable where replacement is foreseeable.** Video sources, inference
+    runtime/device selection, edge persistence, cloud transport, object storage,
+    and secret management use narrow boundaries. Domain and VPD logic must not
+    depend on macOS/MPS, a future Linux/CUDA server, or one cloud vendor. Do not
+    manufacture abstractions for components with no foreseeable replacement.
 
 ## 6. Logical architecture
 
@@ -139,7 +156,7 @@ Cloud
 Site network                   │
 ┌──────────────────────────────▼───────────────────────────────────────┐
 │ Site-agent supervisor                                                │
-│  identity/pairing │ config client │ health │ outbox sync │ updater   │
+│  identity/pairing │ config client │ health │ outbox sync │ runtime   │
 │          │                 │                    │                     │
 │          └────────── local durable operational store ────────────────┤
 │                                    │                                 │
@@ -177,7 +194,7 @@ owns:
 - local secret receipt and protected storage/access;
 - durable outbox upload and retry;
 - health observation and heartbeat publication;
-- service/update state and diagnostic collection; and
+- runtime capability/version state and secret-safe diagnostics; and
 - invocation of the existing recorded-video pipeline through an adapter for
   contract verification.
 
@@ -359,8 +376,9 @@ are mandatory.
 - Delivery requires a paired, authorized agent and is protected specifically for
   that agent/session using the ADR-selected mechanism.
 - The agent acknowledges only secret version receipt/status, never content.
-- Logs, traces, exception messages, analytics, audit payloads, test snapshots,
-  and support bundles are scanned for secret leakage.
+- Every implemented output channel—including logs, exception messages, metrics,
+  audit payloads, test snapshots, database exports, and support diagnostics—is
+  scanned for secret leakage.
 - Revocation or camera reassignment prevents further retrieval and causes local
   removal according to the approved offline/rotation policy.
 
@@ -424,15 +442,16 @@ Security is part of every work package and a Phase 1 gate condition.
 - Plaintext exists only for the minimum time required to submit, deliver, store
   locally, and use the credential.
 - No API returns stored plaintext to a browser.
-- Automated redaction tests use canary secret values across logs, error bodies,
-  traces, audit rows, analytics payloads, and diagnostic archives.
+- Automated redaction tests use canary secret values across every implemented
+  output channel, including logs, error bodies, metrics, audit rows, database
+  exports, and diagnostic archives.
 
 ### 10.4 Evidence and retention
 
 - Continuous video upload is technically absent, not merely hidden in UI.
 - Object access uses short-lived authorization and is audit logged.
-- Default event-clip retention is 30 days and event-metadata retention is 12
-  months unless a configured policy says otherwise.
+- Phase 1 uses fixed defaults of 30 days for event clips and 12 months for event
+  metadata. Customer-configurable overrides belong to Phase 3.
 - Deletion uses explicit states, retry, and final confirmation across metadata
   and object storage.
 - Training use remains disabled by default and requires explicit administrator
@@ -471,8 +490,10 @@ Create and approve ADRs for:
 4. PostgreSQL, object storage, and secret-manager deployment choices.
 5. Agent authentication, pairing, and credential-delivery mechanism.
 6. Edge embedded database and migration mechanism.
-7. Standard site-server CPU/GPU, OS, disk, hardware security capability, and
-   service supervisor.
+7. Development-host runtime and portability boundaries: use the existing
+   macOS/MPS machine for Phase 1 and the first one-camera development slice;
+   define configuration and capability checks that permit a later Linux/CUDA
+   host without changing domain, VPD, evidence, or edge/cloud contracts.
 8. API style/versioning and generated or shared contract types.
 9. Observability and error-reporting stack with explicit data-redaction rules.
 10. Stable outbox, event/evidence delivery, acknowledgement, and notification
@@ -480,19 +501,22 @@ Create and approve ADRs for:
 
 Each ADR states context, constraints, options, decision, security/cost/operations
 impact, reversal cost, and validation plan. Provider selection is not a roadmap
-decision; it becomes authorized only through these reviewed ADRs.
+decision; it becomes authorized only through these reviewed ADRs. Hardware
+purchase and final pilot-server selection are explicitly deferred until live
+one-camera measurements exist.
 
 **Acceptance:** No unresolved decision would force incompatible schemas,
 identity, trust, or deployment patterns in P1-01 through P1-11.
 
-### P1-01 — Contract schemas and compatibility policy
+### P1-01 — Contract policy and trust-spine schemas
 
-**Goal:** Define versioned edge/cloud messages before implementing either side.
+**Goal:** Define the common versioning rules and trust-spine messages needed to
+build cloud and edge safely without specifying every later feature up front.
 
 **Actions:**
 
-- Specify pairing, configuration bundle, acknowledgement, credential metadata,
-  event, evidence manifest, upload completion, heartbeat, and error schemas.
+- Specify pairing/enrollment, authenticated agent request, replay protection,
+  and structured-error schemas.
 - Define required/optional fields, enum evolution, canonical serialization,
   timestamps/time zones, size limits, digests, and idempotency keys.
 - Define supported schema ranges and compatibility negotiation.
@@ -500,9 +524,15 @@ identity, trust, or deployment patterns in P1-01 through P1-11.
   to edge storage models.
 - Maintain golden valid/invalid payloads and redact all fixture secrets.
 
-**Acceptance:** Cloud and edge contract tests independently accept every golden
-valid fixture and reject every invalid or incompatible fixture with the same
-structured reason.
+Configuration, acknowledgement, credential, event, evidence, upload-completion,
+heartbeat, and health messages are added and fixture-tested in their consuming
+Phase 1 work packages. Phase 1 must not guess Phase 2/3 payloads merely to make
+an up-front catalogue appear complete.
+
+**Acceptance:** Cloud and edge contract tests independently agree on the common
+policy and trust-spine fixtures, reject invalid/incompatible versions with the
+same structured reason, and can add a feature contract without changing the
+shared envelope.
 
 ### P1-02 — Cloud domain schema and migrations
 
@@ -511,18 +541,23 @@ structured reason.
 **Actions:**
 
 - Model organizations, facilities, users/role assignments, site agents,
-  installations, cameras, credential references, configuration bundles,
-  acknowledgements, processing runs, events, evidence manifests, outbox receipt
-  keys, health samples/current health, audit entries, and deletion state.
+  installations, cameras, and shared audit/idempotency primitives first.
+- Add credential, configuration, acknowledgement, processing-run, event,
+  evidence, health, and deletion records through the work package that first
+  consumes each concept.
 - Enforce ownership, immutability, uniqueness, and idempotency invariants in
   database constraints as well as application code.
 - Use forward migrations, transactional deployment where supported, and tested
   rollback/roll-forward procedures.
 - Seed development/test tenants without real secrets or footage.
 
-**Acceptance:** Fresh creation and upgrade from every supported prior schema pass;
-cross-tenant foreign keys and duplicate idempotency keys with conflicting
-content fail atomically.
+Create the tenant and identity foundation first. Feature-specific tables and
+constraints may arrive in their owning work package through additive migrations;
+do not prebuild speculative Phase 2/3 schema.
+
+**Acceptance:** Fresh creation and upgrade from every supported prior schema
+pass; cross-tenant foreign keys fail atomically; each feature migration adds its
+own constraints before use; and no speculative Phase 2/3 table is introduced.
 
 ### P1-03 — Authentication, RBAC, and audit foundation
 
@@ -598,8 +633,8 @@ site agent without exposing it elsewhere.
 
 **Acceptance:** An authorized administrator can set and replace a canary
 credential; only the correct agent can retrieve it; unauthorized users/agents
-cannot distinguish or access it; and the canary appears nowhere in logs, errors,
-audit payloads, traces, database exports, or diagnostics.
+cannot distinguish or access it; and the canary appears nowhere in any
+implemented log, error, metric, audit payload, database export, or diagnostic.
 
 ### P1-07 — Edge runtime separation and local durable store
 
@@ -685,28 +720,33 @@ and SMS settings are Phase 2/3 work.
 **Acceptance:** A test user completes every minimum flow through the UI, and
 server-side authorization tests prove the UI cannot bypass tenant boundaries.
 
-### P1-11 — Pilot-server operations foundation
+### P1-11 — Development-host portability foundation
 
-**Goal:** Make the edge foundation reproducibly installable and recoverable on
-the selected off-the-shelf server.
+**Goal:** Keep the edge foundation reproducible on the existing macOS/MPS
+development host while preserving a low-friction path to a future Linux/CUDA
+pilot server.
 
 **Actions:**
 
-- Record hardware/OS/storage/network requirements and supported accelerator.
-- Package installation and service supervision with least-privilege filesystem
-  and network access.
-- Define secure local paths, backup responsibility, log rotation, disk reserve,
-  diagnostics, and factory-reset/re-enrollment procedure.
-- Implement signed or equivalently authenticated update manifest, staged update,
-  health verification, failed-update rollback, and prior-version retention.
-- Benchmark accelerator and CPU throughput using the v1 fixture. CPU fallback is
-  disabled unless a later measured degraded-mode policy can meet a declared
-  procedure requirement; it is never silent.
-- Define support-visible version and compatibility information.
+- Package and document one reproducible Phase 1 development-host runtime without
+  source edits or machine-specific paths in core logic.
+- Keep video source, inference runtime/device, operational store, cloud client,
+  object storage, and secret storage behind the narrow boundaries defined in the
+  approved ADRs.
+- Select the accelerator through validated configuration and explicit capability
+  detection. Phase 1 remains MPS-only in operation and never silently falls back.
+- Define secure local paths, single-instance behavior, disk reserve, bounded
+  logs, runtime version, and secret-safe diagnostics needed by the current host.
+- Record the Linux/CUDA qualification checklist and deferred measurements without
+  claiming support or purchasing hardware.
+- Preserve manual, reproducible install/update procedures for development; do
+  not build authenticated OTA, automatic rollback, or backup/restore automation.
 
-**Acceptance:** A clean supported server can be installed, paired, upgraded,
-restarted, rolled back, diagnosed, and revoked from documented procedures
-without source-code edits.
+**Acceptance:** A clean checkout on the existing supported development host can
+be installed, paired, started, restarted, diagnosed, and revoked through
+documented commands; platform-specific code does not enter domain, VPD,
+evidence, or edge/cloud contracts; and all deferred production-host work has a
+Phase 3 owner.
 
 ### P1-12 — Security, failure, and foundation gate verification
 
@@ -724,13 +764,13 @@ Run:
 - outbox network/database/object-store fault injection;
 - agent restart and disk-pressure tests;
 - health-state projection tests;
-- dependency and secret scans selected in the approved security ADR;
+- proportionate dependency and secret scans selected in the approved security ADR;
 - the complete Phase 0 v1 regression matrix; and
-- one foundation end-to-end scenario on the selected pilot-server class.
+- one foundation end-to-end scenario on the existing supported development host.
 
 On the current macOS development repository, apply the documented `chflags
-nohidden` repair before invoking repository Python tests or scripts. CI and the
-pilot-server environment must instead use reproducible installs that do not
+nohidden` repair before invoking repository Python tests or scripts. CI and any
+future Linux/CUDA environment must instead use reproducible installs that do not
 depend on this macOS filesystem workaround.
 
 **Acceptance:** The scenario in Section 15 succeeds and no open critical/high
@@ -773,8 +813,8 @@ security or data-integrity finding remains.
 6. **Security tests:** tenant isolation, replay, credential leakage, upload
    constraints, revocation, dependency/secret scanning.
 7. **Regression tests:** all Phase 0 unit and real-model checks.
-8. **Foundation end-to-end:** one paired physical/representative site server and
-   cloud test environment.
+8. **Foundation end-to-end:** one paired agent on the existing supported
+   development host and one isolated cloud test environment.
 
 ### 13.2 Test-data rules
 
@@ -808,7 +848,7 @@ The Phase 1 gate demonstration must complete this sequence:
 
 1. Create an authenticated test organization, facility, and authorized site
    administrator.
-2. Install an unpaired agent on the selected pilot-server class.
+2. Install an unpaired agent on the existing supported development host.
 3. Generate and consume a one-time facility pairing challenge.
 4. Register camera metadata through the UI.
 5. Enter a synthetic RTSP credential through the UI and confirm it is masked.
@@ -828,8 +868,9 @@ The Phase 1 gate demonstration must complete this sequence:
 13. Rotate the agent credential and camera credential successfully.
 14. Revoke the agent and verify config, secret, upload, and heartbeat access are
     denied.
-15. Search logs, errors, audit records, traces, diagnostics, and ordinary
-    database exports for the canary secret and find no occurrence.
+15. Search every implemented output channel—including logs, errors, metrics,
+    audit records, diagnostics, and ordinary database exports—for the canary
+    secret and find no occurrence.
 
 ## 16. Requirement traceability
 
@@ -841,8 +882,11 @@ The Phase 1 gate demonstration must complete this sequence:
 | Health and recovery | FR-085a, NFR-011–NFR-014 |
 | Security and retention | NFR-023–NFR-031a |
 | Edge/cloud deployment | NFR-040–NFR-043 |
-| Agent/model update foundation | NFR-048–NFR-054 |
+| Runtime portability foundation | NFR-040–NFR-043, NFR-048 |
 | Compatibility | NFR-032–NFR-036 |
+
+Automated agent/model update, rollback, backup/restore, and production-server
+qualification requirements in NFR-049–NFR-054 retain Phase 3 ownership.
 
 Requirements whose user-facing workflow belongs to Phase 2 or 3 remain
 partially satisfied; Phase 1 must not report them complete merely because their
@@ -864,7 +908,7 @@ P1-04 pairing
              ↓
 P1-07 edge runtime/store → P1-08 outbox synchronization
              ↓
-P1-10 admin UI + P1-11 pilot-server operations
+P1-10 admin UI + P1-11 development-host portability
              ↓
 P1-12 gate verification
 ```
@@ -878,14 +922,15 @@ should become canonical merely because one implementation emitted it first.
 Phase 1 intentionally requires user review at these points:
 
 1. ADR set and estimated recurring/operational cost before implementation.
-2. Standard pilot-server hardware and purchase/support implications.
+2. Runtime abstraction boundaries and the explicit decision to defer pilot-server
+   selection/purchase until measured live-camera evidence exists.
 3. User authentication approach and administrator onboarding experience.
 4. Agent pairing/revocation experience and warehouse IT requirements.
 5. Credential offline-storage/rotation policy.
 6. Exact retry keys and conflict behavior for event/evidence synchronization,
    acknowledgements, and notification delivery.
 7. Data retention defaults and test-environment region.
-8. Phase 1 gate result before any Phase 2 live RTSP work.
+8. Phase 1 gate result before the Phase 2 one-camera live slice.
 
 These decisions are not required to approve this plan. They are required at the
 specified work-package boundary and must not be made invisibly in code.
@@ -897,8 +942,9 @@ Phase 1 is complete only when:
 - all required ADRs and contract schemas are approved and committed;
 - PostgreSQL, object storage, secret management, authentication, and tenant
   authorization operate in an isolated production-like environment;
-- one standardized site-agent installation can pair, rotate, revoke, restart,
-  update, and roll back through documented procedures;
+- one site-agent installation on the existing supported development host can
+  pair, rotate credentials, revoke, restart, and diagnose through documented
+  procedures;
 - RTSP credentials entered through the cloud UI are masked, protected, scoped,
   audited, delivered only to the correct agent, and absent from every tested
   observability/export path;
@@ -909,6 +955,7 @@ Phase 1 is complete only when:
 - health status is accurate and visible without SMS;
 - continuous video upload is absent by design and test;
 - Phase 0 regressions still pass;
-- the complete Section 15 scenario passes on the selected server class;
+- the complete Section 15 scenario passes on the existing supported development
+  host;
 - no open critical/high security or data-integrity finding remains; and
 - the Phase 1 closeout report is reviewed before Phase 2 begins.

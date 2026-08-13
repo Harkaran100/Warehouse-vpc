@@ -242,7 +242,7 @@ separate auditable results.
 | Recorded uploads only | Trustworthy deterministic baseline; no live-camera claim | Phase 2: one RTSP camera passes reconnect, stale-frame, resolution-change, coverage-gap, and session-reset tests |
 | One hardcoded CLI camera/procedure bundle | Developer-operated fixture only | Phase 1/2: immutable bundle delivery selects camera/profile/procedure without editing code |
 | `SHADOW` only; no SMS/actions | Prevents unsafe premature alerts | Phase 3: approved lifecycle enables ACTIVE and correctly timed/delayed SMS |
-| MPS required; no degraded CPU mode | Clear startup failure is safer than silent missed monitoring | Phase 1: measured capacity and visible degraded-CPU policy with acceptance thresholds |
+| MPS required; no degraded CPU mode | Clear startup failure is safer than silent missed monitoring | Phase 2 measures one-camera MPS behavior; Phase 3 selects/qualifies pilot hardware and introduces a visible degraded-CPU policy only if evidence supports it |
 | Sequential uploads; no multi-camera scheduler | Adequate for recorded v1 | Phase 3: six concurrent cameras meet measured capacity and isolation gate |
 | Synchronous evidence encoding | Acceptable for offline upload; would block a live loop | Phase 2: bounded asynchronous live evidence path cannot block frame acquisition/inference |
 | Frame-count ring sized from effective upload FPS | Correct for constant-rate files | Phase 2: live buffer is timestamp/time bounded under fluctuating RTSP cadence |

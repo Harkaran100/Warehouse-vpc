@@ -1,0 +1,880 @@
+# Phase 1 — Commit-Sized Execution Tickets
+
+**Parent plan:** [`PHASE_01_PLATFORM_FOUNDATION.md`](PHASE_01_PLATFORM_FOUNDATION.md)
+**Version:** 0.2
+**Date:** 2026-08-12
+**Status:** Approved lean execution backlog — P1-001 next
+**Scope:** Phase 1 production platform foundation only
+
+## 1. Purpose
+
+This document converts the approved Phase 1 work packages into dependency-aware,
+commit-sized tickets. It is the day-to-day execution guide; the parent Phase 1
+plan remains authoritative for scope, architecture invariants, failure behavior,
+security, acceptance, and definition of done.
+
+Every ticket below should result in one reviewable commit after branch squash.
+That commit includes the implementation, tests, migrations, fixtures, and
+documentation required for the ticket's acceptance criteria. A ticket is not
+complete when only its production code exists.
+
+## 2. Guidance for future agents
+
+This plan is a reviewed execution guideline, not an instruction to follow a
+known-inferior path blindly. If a future agent finds a safer, simpler, more
+efficient, or materially better implementation or dependency order, the agent
+must pause the affected ticket, explain the evidence and tradeoffs, and bring
+the proposal to the founder before changing the approved approach. The agent
+must neither silently deviate nor continue with an approach it believes is
+materially worse merely because it appears here.
+
+Routine implementation detail that preserves scope, contracts, dependencies,
+and acceptance criteria does not require a new product decision. A change that
+alters a gate, public contract, security boundary, storage identity, provider,
+user workflow, Phase 1 scope, or future migration path does.
+
+## 3. Ticket and commit rules
+
+1. One ticket produces one final commit. Development branches may contain
+   intermediate commits, but they are squashed before integration.
+2. Start a ticket only when every listed dependency is merged into the Phase 1
+   integration branch.
+3. Keep tests and documentation in the same ticket commit as the behavior they
+   verify.
+4. If a ticket cannot remain cohesive and reviewable, stop and propose a split
+   before implementation. Do not hide two independent changes in one commit.
+5. Do not combine tickets or reorder a dependency gate without founder review.
+6. Preserve Phase 0 behavior behind adapters. Replacing a v1 component requires
+   the ADR and evidence required by the parent plan.
+7. All repository Python commands retain the documented macOS `chflags nohidden`
+   repair until the selected reproducible Phase 1 environment removes that need.
+8. Every ticket must leave its targeted tests passing. Integration merges also
+   run the affected contract, cloud, edge, and Phase 0 regression subsets.
+9. No ticket in this plan enables live RTSP decoding, `ACTIVE` procedures, SMS,
+   zone drawing, new templates, model fine-tuning, or continuous-video upload.
+
+Suggested integration branch:
+
+```text
+phase1/platform-foundation
+```
+
+Suggested ticket branch and worktree naming:
+
+```text
+phase1/p1-001-architecture-decisions
+phase1/p1-007-cloud-schema
+phase1/p1-012-edge-schema
+```
+
+Parallel agents share the same default workspace. Give each code-writing agent
+its own Git worktree and short-lived ticket branch. The integration owner alone
+merges ticket commits and owns conflict resolution.
+
+## 4. Ownership and merge constraints
+
+- One contract owner controls shared wire schemas, canonical serialization, and
+  golden fixtures through the first gate.
+- One cloud migration owner orders the PostgreSQL migration chain.
+- One edge migration owner orders the embedded-store migration chain.
+- The integration owner controls dependency manifests, root tooling, shared
+  configuration, and cross-cutting contract changes.
+- UI code consumes server authorization decisions; it never defines or replaces
+  them.
+- Customer-controlled names, URLs, and filenames never become storage keys or
+  durable identities.
+- A branch may request a shared-contract change, but that change is reviewed and
+  merged by the contract owner before dependent feature work continues.
+
+The current environment supports the primary agent plus three subagents. A wave
+may show four logical lanes, but no more than three implementation lanes should
+run concurrently. Start the fourth when a slot becomes available.
+
+## 5. Dependency and parallelism map
+
+```text
+SERIAL GATE A
+P1-001 decisions → P1-002 repository → P1-003 contract core
+                 → P1-004 trust contracts → P1-005 threat model
+                                      ↓
+PARALLEL FOUNDATION WAVE B
+Cloud:    P1-006 → P1-007 → P1-008 → P1-010 → P1-011
+                              └────→ P1-009 ───┘
+Edge:     P1-012 → P1-013 → P1-014 → P1-015 → P1-016
+Platform: P1-017 and P1-018
+                                      ↓
+SERIAL TRUST SPINE C
+P1-019 → P1-020 → P1-021 → P1-022
+                                      ↓
+PARALLEL FEATURE WAVE D (schedule at most three lanes at once)
+Config:      P1-023 → P1-024 → P1-025
+Credentials: P1-026 → P1-027 → P1-028
+Sync:        P1-029 → P1-030 → P1-031 → P1-032
+Health:      P1-033 → P1-034 → P1-035
+                                      ↓
+CONVERGENCE WAVE E
+UI:         P1-036 → P1-037 → P1-038
+Retention:  P1-039
+                                      ↓
+SERIAL CLOSEOUT GATE F
+P1-040 integration failures → P1-041 security verification
+                             → P1-042 full E2E/regressions
+                             → P1-043 closeout report and approval
+```
+
+Arrows describe required ordering inside a lane. The explicit dependency list
+on each ticket controls when work may actually start.
+
+## 6. Serial Gate A — decisions and shared contracts
+
+No implementation lane begins until P1-001 through P1-005 are approved and
+merged. These tickets prevent cloud, edge, and UI branches from inventing
+incompatible foundations.
+
+### P1-001 — Decide and document the Phase 1 architecture
+
+**Depends on:** Formally closed Phase 0
+**Commit:** `docs: approve Phase 1 architecture decisions`
+**References:** NFR-023–NFR-043; Phase 1 P1-00 and approval points 1–7
+
+Research alternatives using current primary documentation and realistic initial
+costs, then create the approved ADR set for cloud provider/region/environments,
+API and web stack, authentication, PostgreSQL, object storage, secret manager,
+agent trust/transport, edge database, runtime portability, API versioning,
+proportionate observability, deployment, and stable retry keys. Record security,
+cost, operations, reversal cost, validation plan, and founder decisions.
+
+The existing macOS/MPS machine is the approved Phase 1 and initial one-camera
+development host. Define narrow boundaries for video source, inference
+runtime/device, edge persistence, cloud transport, object storage, and secret
+management so later Linux/CUDA deployment does not change domain, VPD, evidence,
+or edge/cloud contracts. Do not select or purchase a pilot server in this ticket.
+
+**Acceptance:** No unresolved choice can force incompatible identity, schema,
+trust, repository, or deployment patterns in later tickets; initial recurring
+cost has explicit founder approval; portability constraints are recorded; and
+production hardware selection is explicitly deferred pending live measurements.
+
+### P1-002 — Establish the approved repository and tooling shape
+
+**Depends on:** P1-001
+**Commit:** `build: scaffold Phase 1 platform modules`
+**References:** NFR-032–NFR-036; Phase 1 architecture Sections 5–6
+
+Create the approved cloud, web, edge-supervisor, shared-contract, infrastructure,
+and test boundaries. Add dependency management, local commands, configuration
+loading, secret-safe example environment files, baseline lint/type/test tasks,
+and CI skeleton without moving v1 logic into cloud modules.
+
+**Acceptance:** A clean checkout can install and run empty cloud/web/edge/shared
+test targets; the existing Phase 0 test commands still pass.
+
+### P1-003 — Implement contract identity, envelope, and canonical digest rules
+
+**Depends on:** P1-002
+**Commit:** `feat: define Phase 1 contract identity core`
+**References:** FR-033–FR-034, FR-074–FR-080, NFR-020–NFR-022;
+[`IDENTITY_AND_DELIVERY_RETRY.md`](../architecture/IDENTITY_AND_DELIVERY_RETRY.md)
+
+Implement opaque identifiers, tenant/facility/agent scope, schema version,
+timestamps, canonical serialization, digests, operation identity, lifecycle
+versioning, size limits, and safe structured error envelopes. Add deterministic
+and invalid-input tests independent of cloud or edge storage.
+
+**Acceptance:** Cloud and edge libraries produce identical canonical bytes and
+digests; tracker IDs, display names, URLs, and filenames cannot satisfy durable
+identity fields.
+
+### P1-004 — Define the contract policy and trust-spine catalogue
+
+**Depends on:** P1-003
+**Commit:** `feat: add versioned edge cloud contracts`
+**References:** FR-001–FR-005, FR-074–FR-080, FR-085a, NFR-031a,
+NFR-040–NFR-043; Phase 1 P1-01
+
+Define pairing/enrollment, authenticated agent request, replay-protection, and
+structured-error schemas. Add supported-version negotiation plus redacted golden
+valid/invalid fixtures consumed independently by cloud and edge tests. Keep the
+shared envelope and compatibility rules stable. Configuration, credential,
+event/evidence, and heartbeat/health contracts are added by their consuming
+Phase 1 tickets; do not speculate on Phase 2/3 messages.
+
+**Acceptance:** Independent cloud and edge test targets agree on the trust-spine
+fixtures, reject incompatible payloads with the same safe reason, and can add a
+feature catalogue without changing the shared envelope.
+
+### P1-005 — Approve the Phase 1 threat model and verification matrix
+
+**Depends on:** P1-004
+**Commit:** `docs: define Phase 1 threat and verification model`
+**References:** NFR-023–NFR-031a; Phase 1 Sections 10, 12, and 13
+
+Document actual Phase 1 assets, trust boundaries, abuse cases, required controls,
+security-test owners, fault-injection boundaries, synthetic canary strategy,
+test isolation, and evidence needed to close each threat. Include tenant
+substitution, pairing abuse, replay, revoked credentials, secret leakage,
+malicious uploads, clock skew, disk exhaustion, database corruption, and
+cross-facility agent access. Do not require production-fleet controls or scan
+channels that the implemented foundation does not contain.
+
+**Acceptance:** Every required Phase 1 threat and failure has a prevention or
+detection control, an owning ticket, and a gate test; no real credential or
+customer footage is required.
+
+## 7. Parallel Foundation Wave B
+
+After Gate A, cloud, edge, and platform/runtime lanes may use separate
+worktrees. Tickets remain sequential inside their own lane unless their explicit
+dependencies allow otherwise.
+
+### Cloud lane
+
+#### P1-006 — Create the isolated platform development environment
+
+**Depends on:** P1-002, P1-005
+**Commit:** `build: add isolated Phase 1 service environment`
+**References:** NFR-023–NFR-031a, NFR-040–NFR-043
+
+Provision the selected local/test PostgreSQL, object-storage, secret-manager,
+authentication test mode, and cloud API dependencies with scoped setup/cleanup,
+health checks, synthetic seed data, and no production credentials.
+
+**Acceptance:** One documented command starts and verifies an isolated stack;
+cleanup can target only resources created by that test run.
+
+#### P1-007 — Add the tenant-scoped cloud schema and migrations
+
+**Depends on:** P1-004, P1-006
+**Commit:** `feat: add Phase 1 cloud domain schema`
+**References:** FR-001–FR-005, FR-074–FR-080, FR-105–FR-114,
+NFR-020–NFR-026; Phase 1 P1-02
+
+Create the tenant and identity foundation migrations for organizations,
+facilities, users/roles, agents, installations, cameras, and shared audit and
+idempotency primitives. Feature-specific bundle, acknowledgement, event,
+evidence, health, and deletion tables may be added through additive migrations
+in their owning tickets rather than guessed up front. Enforce ownership,
+immutable identities, and schema versions in PostgreSQL.
+
+**Acceptance:** Fresh creation and supported upgrades pass; cross-tenant foreign
+keys fail atomically; the migration chain supports additive feature tables; and
+no speculative Phase 2/3 table is introduced.
+
+#### P1-008 — Implement tenant-scoped domain repositories
+
+**Depends on:** P1-007
+**Commit:** `feat: enforce tenant scoped cloud persistence`
+**References:** FR-001–FR-005, FR-105–FR-114, NFR-024
+
+Implement organization/facility/camera/agent repositories and transaction
+helpers that require an explicit authorized scope. Prevent unscoped lookup
+helpers and raw customer names from controlling storage keys.
+
+**Acceptance:** Unit and database tests prove normal ownership, cross-tenant
+denial, non-disclosing not-found behavior, and atomic scope enforcement.
+
+#### P1-009 — Integrate authenticated user sessions
+
+**Depends on:** P1-006, P1-007
+**Commit:** `feat: add authenticated cloud sessions`
+**References:** NFR-023–NFR-025; Phase 1 P1-03
+
+Integrate the selected identity mechanism, session/token validation, user
+mapping, revocation/staleness handling, and secure test identities. Authentication
+proves identity only; resource authorization remains server-side.
+
+**Acceptance:** Valid, expired, revoked, malformed, and stale sessions have
+tested outcomes and no endpoint trusts a browser-supplied tenant as authority.
+
+#### P1-010 — Add RBAC and append-only audit foundations
+
+**Depends on:** P1-008, P1-009
+**Commit:** `feat: enforce Phase 1 RBAC and audit trails`
+**References:** FR-105–FR-114, NFR-024, NFR-026
+
+Implement Organization Administrator and Site Administrator permissions,
+central authorization policy, append-only audit events, actor/resource scope,
+and secret-safe audit payloads for Phase 1 actions.
+
+**Acceptance:** An authorization matrix covers allowed, denied, stale, revoked,
+and cross-tenant cases; audited actions cannot commit without their audit record
+where the contract requires atomicity.
+
+#### P1-011 — Establish cloud object and retention foundations
+
+**Depends on:** P1-007, P1-008, P1-010
+**Commit:** `feat: add scoped evidence retention foundations`
+**References:** NFR-026–NFR-031; Phase 1 Sections 6.3 and 10.4
+
+Create opaque tenant-scoped object namespaces, immutable manifest states,
+short-lived access policy, evidence-access audit hooks, default clip/metadata
+retention policy records, and deletion lifecycle state without implementing a
+training pipeline.
+
+**Acceptance:** Cross-tenant object access is impossible through tested policy;
+continuous-video object kinds are rejected; defaults are 30 days for clips and
+12 months for metadata; customer-configurable overrides are unavailable in
+Phase 1.
+
+### Edge lane
+
+#### P1-012 — Add the versioned edge operational schema
+
+**Depends on:** P1-004
+**Commit:** `feat: add Phase 1 edge operational store`
+**References:** NFR-040–NFR-043; identity/retry contract Sections 5–8
+
+Using the approved embedded database, add transactional migrations for agent
+identity, active/previous bundle, credential metadata, processing runs, events,
+evidence manifests, outbox operations, acknowledgements, health buffer, retry,
+and quarantine. Preserve the Phase 0 SQLite schema through an explicit adapter
+or import boundary.
+
+**Acceptance:** Fresh, upgrade, failed-migration, and newer-schema refusal tests
+leave either the complete prior or complete new state recoverable.
+
+#### P1-013 — Separate the supervisor from recorded-video execution
+
+**Depends on:** P1-002, P1-012
+**Commit:** `refactor: separate edge supervisor runtime`
+**References:** NFR-040–NFR-043, NFR-048; Phase 1 Sections 6.2 and P1-07
+
+Create the supervisor lifecycle, control-loop interfaces, bounded shutdown,
+service state, and recorded-video execution adapter boundary. Do not add network
+calls to detector, tracker, evaluator, or evidence capture.
+
+**Acceptance:** Supervisor tests can use a fake execution adapter; the real v1
+recorded pipeline still runs unchanged through the adapter.
+
+#### P1-014 — Protect local identity and single-instance state
+
+**Depends on:** P1-012, P1-013
+**Commit:** `feat: protect edge installation state`
+**References:** NFR-025, NFR-031a; Phase 1 Sections 8.1 and 10.2–10.3
+
+Implement installation identity bootstrap, approved protected local storage,
+filesystem permissions, single-instance locking, restart-safe state transitions,
+and factory-reset boundaries. Do not store reusable cloud user credentials.
+
+**Acceptance:** Concurrent launch, crash/restart, permission, tamper, and scoped
+reset tests cannot create two active identities or leak protected state.
+
+#### P1-015 — Add transactional v1 event/outbox adaptation
+
+**Depends on:** P1-003, P1-012, P1-013
+**Commit:** `feat: adapt v1 events to durable edge outbox`
+**References:** FR-074–FR-080, NFR-041–NFR-042; identity/retry contract
+
+Map Phase 0 records to versioned Phase 1 event/evidence identities and create
+the first outbox operation in the same transaction as sync-eligible local state.
+Independent reprocessing remains independent; exact retry retains one outbox ID.
+
+**Acceptance:** Failure at every transaction boundary yields neither an event
+without required outbox state nor an outbox reference to missing local state.
+
+#### P1-016 — Add edge recovery and resource diagnostics
+
+**Depends on:** P1-014, P1-015
+**Commit:** `feat: harden edge recovery diagnostics`
+**References:** NFR-011–NFR-014, NFR-042; Phase 1 failure matrix
+
+Implement startup recovery, corruption detection, disk-reserve checks, bounded
+health buffering, safe degraded/blocking states, and diagnostic outputs with
+redaction hooks. Never discard retained work silently under pressure.
+
+**Acceptance:** Restart, low/full disk, corrupted database, interrupted write,
+and retained-outbox scenarios produce explicit recoverable or blocking states.
+
+### Platform and runtime lane
+
+#### P1-017 — Add structured observability and redaction primitives
+
+**Depends on:** P1-002, P1-005
+**Commit:** `feat: add secret safe platform observability`
+**References:** NFR-026, NFR-031a, NFR-037
+
+Implement shared structured logging, essential metrics, safe errors,
+request/operation correlation, field classification, redaction, and canary
+scanning for the actual cloud and edge outputs introduced in Phase 1. Defer
+distributed tracing, fleet analytics, and elaborate cost dimensions.
+
+**Acceptance:** Synthetic secrets are removed from every implemented log, error,
+metric, audit, and diagnostic output; unsafe fields fail tests instead of being
+silently serialized.
+
+#### P1-018 — Establish the portable development-host runtime
+
+**Depends on:** P1-001, P1-002, P1-013
+**Commit:** `build: package the Phase 1 site agent`
+**References:** NFR-040–NFR-043, NFR-048; Phase 1 P1-11
+
+Create the approved reproducible runtime for the existing macOS/MPS development
+host with validated device configuration, explicit capability reporting,
+filesystem/network boundaries, bounded logs, version reporting, and clean
+uninstall/re-enrollment separation. Keep platform-specific setup outside domain,
+VPD, evidence, and wire-contract code. Record, but do not implement or claim,
+the future Linux/CUDA qualification checklist.
+
+**Acceptance:** A clean checkout on the existing supported development host
+installs, starts, stops, restarts, and removes the unpaired runtime from
+documented commands without source edits or silent device fallback; no server
+purchase, production daemon, OTA update, or backup system is introduced.
+
+## 8. Serial Trust Spine C — pairing and agent authorization
+
+These tickets intentionally reunify cloud and edge before credentials,
+configuration, health, or uploads use the trust channel.
+
+### P1-019 — Implement atomic cloud pairing challenges
+
+**Depends on:** P1-007–P1-010, P1-017
+**Commit:** `feat: add single use agent pairing challenges`
+**References:** NFR-023–NFR-026; Phase 1 Sections 8.1, 9.1, and P1-04
+
+Add authenticated facility-scoped challenge creation, expiry, atomic consume,
+rate limits, non-disclosing errors, and audit events. Bind successful consume to
+one installation public identity.
+
+**Acceptance:** Normal, expired, reused, concurrently consumed, brute-force,
+wrong-facility, and timeout-after-commit tests preserve single-use semantics.
+
+### P1-020 — Implement edge enrollment and pairing completion
+
+**Depends on:** P1-014, P1-019
+**Commit:** `feat: pair edge installations to facilities`
+**References:** NFR-040–NFR-043; Phase 1 Sections 8.1 and 9.1
+
+Implement local key proof, outbound enrollment, protected receipt of assigned
+identity/trust material, retry after ambiguous response, and the explicit
+`UNPAIRED → PAIRING_PENDING → PAIRED` lifecycle.
+
+**Acceptance:** Network interruption at every boundary converges to one pairing
+or an explicit retryable state without creating a second installation identity.
+
+### P1-021 — Authenticate agent requests and reject replay
+
+**Depends on:** P1-020
+**Commit:** `feat: authenticate scoped agent requests`
+**References:** NFR-024–NFR-025, NFR-031a; Phase 1 Section 10.2
+
+Apply the approved agent-auth mechanism, facility scope derivation, request
+nonce/time or equivalent replay control, credential status checks, and safe
+denials to control, secret, upload, and heartbeat endpoints.
+
+**Acceptance:** Forged, replayed, cross-facility, expired, and revoked requests
+are denied and audited without revealing another tenant's resources.
+
+### P1-022 — Add agent rotation, revocation, and re-enrollment
+
+**Depends on:** P1-021
+**Commit:** `feat: manage agent trust lifecycle`
+**References:** NFR-024–NFR-026; Phase 1 P1-04
+
+Implement device-credential rotation, revocation propagation, reinstall,
+factory reset, and audited re-enrollment while preserving logical agent history
+and changing installation identity when required.
+
+**Acceptance:** A revoked installation loses config, secret, upload, and
+heartbeat access; rotation does not change logical `site_agent_id`; reset does
+not retain former tenant authority.
+
+## 9. Parallel Feature Wave D
+
+The following are four logical lanes. Schedule no more than three at once. Each
+lane uses its own worktree and merges only after affected integration tests pass.
+
+### Configuration lane
+
+#### P1-023 — Publish immutable cloud configuration bundles
+
+**Depends on:** P1-004, P1-007–P1-010, P1-022
+**Commit:** `feat: publish immutable configuration bundles`
+**References:** FR-033–FR-034, FR-059, NFR-020–NFR-022; Phase 1 P1-05
+
+Implement draft validation, authorized publication, monotonic versions,
+canonical digest, scope, compatibility ranges, safe credential references, and
+immutable history, including the versioned configuration-bundle wire schema,
+redacted golden fixtures, and additive cloud migration for bundle state. Phase 1
+bundles remain explicitly non-live.
+
+**Acceptance:** Published content cannot mutate; duplicate exact publication is
+defined; wrong-scope, unresolved, or incompatible bundles cannot publish.
+
+#### P1-024 — Apply configuration transactionally at the edge
+
+**Depends on:** P1-014, P1-022, P1-023
+**Commit:** `feat: apply edge configuration transactionally`
+**References:** NFR-020–NFR-022, NFR-040–NFR-043
+
+Implement polling/download, integrity and compatibility validation,
+transactional apply, retained prior bundle, exact active digest after restart,
+and safe structured rejection without opening an RTSP stream.
+
+**Acceptance:** Tamper, wrong scope, unsupported version, missing reference, and
+crash-during-apply tests leave a complete prior or complete new configuration.
+
+#### P1-025 — Synchronize configuration status and rollback
+
+**Depends on:** P1-023, P1-024
+**Commit:** `feat: reconcile configuration acknowledgements`
+**References:** FR-033–FR-034, NFR-021; Phase 1 Section 8.2
+
+Implement idempotent acknowledgement, delivered/applied/rejected/stale cloud
+projection, the versioned acknowledgement wire schema and golden fixtures, the
+additive acknowledgement migration, structured reasons, prior-active identity,
+and rollback to a prior compatible immutable bundle without rewriting history.
+
+**Acceptance:** Lost acknowledgement responses retry to the same result; the
+cloud never displays a bundle as active before the exact edge acknowledgement.
+
+### Credential lane
+
+#### P1-026 — Store masked camera credentials through the cloud
+
+**Depends on:** P1-010, P1-011, P1-017, P1-022
+**Commit:** `feat: manage masked RTSP credentials`
+**References:** FR-002–FR-004, FR-003a, NFR-025–NFR-026, NFR-031a
+
+Implement camera metadata plus authorized credential create/replace APIs,
+the versioned credential metadata/delivery schemas and redacted fixtures,
+secret-manager storage, the additive credential-reference migration,
+reference-only domain rows, masked metadata, no readback, rotation metadata, and
+atomic audit behavior. Do not test RTSP reachability.
+
+**Acceptance:** Only authorized administrators can submit or replace a canary;
+no API, database export, audit payload, or error can return plaintext.
+
+#### P1-027 — Deliver credentials only to the paired agent
+
+**Depends on:** P1-014, P1-021, P1-026
+**Commit:** `feat: deliver camera secrets to paired agents`
+**References:** FR-003a, NFR-025, NFR-031a
+
+Implement agent-specific protected delivery, version receipt/status, minimal
+plaintext lifetime, approved local protection, retry for the same version, and
+strict facility/camera scope. Configuration carries only the credential ID.
+
+**Acceptance:** Only the currently paired authorized agent receives the current
+version; interrupted delivery is safely retryable and secret bytes never enter
+structured errors.
+
+#### P1-028 — Enforce credential rotation, revocation, and leak scanning
+
+**Depends on:** P1-017, P1-022, P1-027
+**Commit:** `feat: harden camera credential lifecycle`
+**References:** FR-003a, NFR-026, NFR-031a
+
+Implement replacement/revocation propagation, approved offline-removal policy,
+local cleanup state, support-export redaction, and canary scans across every
+output channel actually implemented in Phase 1, including logs, errors, metrics,
+audits, database exports, and diagnostics.
+
+**Acceptance:** Revoked/reassigned credentials cannot be retrieved or retained
+outside the approved policy; the canary appears in no tested output channel.
+
+### Synchronization lane
+
+#### P1-029 — Finalize evidence identities and manifests
+
+**Depends on:** P1-003–P1-004, P1-011, P1-015, P1-022
+**Commit:** `feat: add immutable evidence manifests`
+**References:** FR-074–FR-080, NFR-020–NFR-022; identity/retry contract Section 5
+
+Add `evidence_id`, artifact version, digest, byte size, MIME type, timing,
+capture state, trusted cloud key, source/session/run/config identities, and the
+Phase 0-to-Phase 1 mapping. Define the versioned event lifecycle, evidence
+manifest, and upload-completion schemas with golden fixtures, and add the cloud
+evidence-manifest migration. Changed bytes require a new identity.
+
+**Acceptance:** Manifest validation rejects missing traceability, unsafe paths,
+unsupported media, wrong digests, and attempts to reuse one evidence ID for
+different bytes.
+
+#### P1-030 — Ingest event metadata idempotently in the cloud
+
+**Depends on:** P1-008, P1-021, P1-029
+**Commit:** `feat: ingest idempotent cloud events`
+**References:** FR-074–FR-080, NFR-041–NFR-042; identity/retry contract Sections 6–8
+
+Implement authenticated event lifecycle ingest with tenant-scoped
+`outbox_item_id`, canonical digest, monotonic transition version, exact replay,
+conflict rejection, and durable original acknowledgements enforced by the
+feature's additive cloud migration and database constraints.
+
+**Acceptance:** Concurrent duplicates and timeout-after-commit produce one
+effect; conflicting digest/scope/backward transitions fail atomically and safely.
+
+#### P1-031 — Upload and verify bounded evidence objects
+
+**Depends on:** P1-011, P1-029, P1-030
+**Commit:** `feat: verify evidence object delivery`
+**References:** FR-076–FR-080, NFR-027, NFR-041–NFR-042
+
+Implement metadata-first authorization, bounded expiring object upload,
+trusted key generation, size/content-type constraints, digest verification,
+manifest commit, and visible pending/failed/verified/deleted states.
+
+**Acceptance:** Partial, oversized, wrong-type, wrong-key, wrong-digest, and
+cross-tenant uploads never become reviewable or acknowledged as complete.
+
+#### P1-032 — Reconcile the durable edge outbox
+
+**Depends on:** P1-016, P1-030, P1-031
+**Commit:** `feat: synchronize the durable edge outbox`
+**References:** NFR-041–NFR-042; identity/retry contract Sections 6–11
+
+Implement dispatcher state, bounded exponential backoff with jitter,
+acknowledgement durability, restart resume, evidence sequencing, retry
+classification, permanent quarantine, and reconciliation without blind
+re-upload or local deletion.
+
+**Acceptance:** Fault injection before/after every network, database, and object
+commit converges to one cloud event/object or a visible permanent quarantine.
+
+### Health lane
+
+#### P1-033 — Produce bounded edge heartbeat observations
+
+**Depends on:** P1-016, P1-021, P1-022
+**Commit:** `feat: publish edge health observations`
+**References:** FR-085a, NFR-011–NFR-014, NFR-037
+
+Collect software/config version, control contact, outbox backlog/age, disk,
+process, accelerator, and clock offset into bounded, secret-free heartbeat
+messages. Define their versioned heartbeat/health schemas and golden fixtures.
+The edge does not choose the cloud UI state. Fleet analytics and elaborate cost
+dimensions are deferred.
+
+**Acceptance:** Low disk, missing accelerator, rejected config, clock skew,
+backlog, and stopped control contact are represented without frames, URLs, or
+credentials.
+
+#### P1-034 — Ingest heartbeats and project current health
+
+**Depends on:** P1-007–P1-008, P1-021, P1-033
+**Commit:** `feat: project agent health in the cloud`
+**References:** FR-085a, FR-110–FR-114, NFR-011–NFR-014
+
+Implement idempotent/out-of-order heartbeat ingest, bounded history retention,
+the additive health/history migration, server-side
+`HEALTHY/DEGRADED/STALE/OFFLINE/UNPAIRED/REVOKED` projection, and safe
+current-health queries.
+
+**Acceptance:** Late heartbeats cannot move last-seen backward; simulated
+failure states match the documented projection and invoke no SMS path.
+
+#### P1-035 — Expose health and backlog diagnostics through the API
+
+**Depends on:** P1-010, P1-025, P1-032, P1-034
+**Commit:** `feat: expose scoped platform health`
+**References:** FR-085a, FR-110–FR-114, NFR-018
+
+Add authorized facility/agent health, active configuration, storage,
+accelerator, clock, outbox backlog, quarantine, and last-sync queries with
+audit/observability hooks and no camera-stream health claim.
+
+**Acceptance:** Role/scope tests prevent cross-tenant access, and every status
+can be traced to bounded stored observations rather than an agent-provided label.
+
+## 10. Convergence Wave E — UI, retention, and operations
+
+### P1-036 — Add the authenticated administration shell
+
+**Depends on:** P1-008–P1-010
+**Commit:** `feat: add organization facility admin UI`
+**References:** FR-001–FR-002, NFR-023–NFR-026; Phase 1 P1-10
+
+Build sign-in/session handling, authorized organization selection, facility
+create/view, access-denied behavior, common UI states, and server-derived scope.
+
+**Acceptance:** A test administrator completes the flow through the UI; browser
+parameter manipulation cannot bypass server authorization.
+
+### P1-037 — Add pairing and camera credential administration UI
+
+**Depends on:** P1-022, P1-026–P1-028, P1-036
+**Commit:** `feat: add agent and camera setup UI`
+**References:** FR-002–FR-004, FR-003a, NFR-031a
+
+Add enrollment challenge, pairing status, camera metadata, credential
+create/replace/mask, rotation metadata, and explicit revoke confirmations. No
+camera connection test or setup snapshot is included.
+
+**Acceptance:** All Phase 1 setup flows work without direct database edits or
+developer scripts; no rendered or browser-inspectable state contains a secret.
+
+### P1-038 — Add configuration, health, audit, and revocation UI
+
+**Depends on:** P1-025, P1-035, P1-036–P1-037
+**Commit:** `feat: complete Phase 1 administration UI`
+**References:** FR-033–FR-034, FR-085a, FR-110–FR-114
+
+Add non-live bundle publication/status, applied/rejected/stale distinction,
+agent health/backlog, permitted audit history, rollback, agent revocation, and
+credential revocation flows. Exclude zones, events, reports, and SMS settings.
+
+**Acceptance:** A test user completes every P1-10 flow and sees the exact edge
+acknowledgement/health truth rather than optimistic UI state.
+
+### P1-039 — Enforce fixed retention and evidence-access auditing
+
+**Depends on:** P1-010–P1-011, P1-031
+**Commit:** `feat: enforce cloud evidence retention`
+**References:** NFR-026–NFR-031
+
+Apply the approved fixed initial defaults, object lifecycle controls, scoped
+metadata cleanup/reconciliation, retry visibility, and evidence-access auditing.
+Do not build customer-configurable retention policy UI or organization-specific
+overrides in Phase 1. Training consent remains disabled and no training pipeline
+is introduced.
+
+**Acceptance:** Fixed defaults delete only due scoped data; metadata/object
+disagreement is visible and retryable; evidence access is audited; and policy
+customization is explicitly unavailable.
+
+## 11. Serial Closeout Gate F
+
+No Phase 2 live RTSP work begins until all four closeout tickets pass and the
+founder approves the Phase 1 report.
+
+### P1-040 — Run cross-component failure and compatibility verification
+
+**Depends on:** P1-023–P1-039
+**Commit:** `test: verify Phase 1 failure boundaries`
+**References:** Phase 1 Sections 12–14 and P1-12
+
+Complete golden-contract compatibility, cloud/edge migrations, authorization,
+pairing races, bundle crash/tamper, outbox timeout, object-store failure, restart,
+disk-pressure, corruption, clock-skew, and rolling current/next version tests.
+Fix only issues within approved Phase 1 scope; raise architecture changes.
+
+**Acceptance:** Every required failure has the documented durable state and no
+open critical/high data-integrity defect remains.
+
+### P1-041 — Complete the Phase 1 security verification
+
+**Depends on:** P1-040
+**Commit:** `test: verify Phase 1 security controls`
+**References:** NFR-023–NFR-031a; Phase 1 Sections 10 and 13
+
+Run tenant isolation, ID substitution, replay, revoked-agent, pairing abuse,
+secret canary, upload constraints, object authorization, support-export,
+dependency, and secret scans selected by P1-005. Record findings and approved
+dispositions.
+
+**Acceptance:** Canary secrets appear nowhere, continuous-video upload is absent
+by design/test, and no open critical/high security finding remains.
+
+### P1-042 — Pass the development-host E2E and Phase 0 regressions
+
+**Depends on:** P1-041
+**Commit:** `test: verify the Phase 1 foundation end to end`
+**References:** Phase 1 Sections 13, 15, and 19
+
+Automate and record the complete 15-step foundation scenario on the existing
+supported development host, including ambiguous sync retry and revocation. Run
+all Phase 0 unit, MPS integration, layer-script, damaged-source, shutdown, and
+recorded-video end-to-end regressions using the documented `chflags` requirement
+where needed.
+
+**Acceptance:** The Phase 1 scenario and complete Phase 0 regression matrix pass
+with traceable versions, commands, artifacts, and no continuous-video transfer.
+
+### P1-043 — Produce and approve the Phase 1 closeout report
+
+**Depends on:** P1-042
+**Commit:** `docs: record Phase 1 platform closeout`
+**References:** Phase 1 Section 19
+
+Record the audited implementation commit, ADRs, contracts, environment,
+migrations, security/failure evidence, E2E result, known limitations, deferred
+Phase 2 owners, recurring cost measurement, and recommendation. Update this
+ticket ledger, the parent plan, roadmap, index, and README to the approved state.
+
+**Acceptance:** Founder approval is recorded, every Phase 1 definition-of-done
+condition is evidenced, no critical/high gate finding remains, and Phase 2 is
+marked ready without implying live RTSP is already implemented. Any release tag
+or remote action remains separately authorized.
+
+## 12. Decision checkpoints
+
+The following checkpoints require founder review even when their ticket's code
+and tests are otherwise ready:
+
+1. P1-001: complete ADR set, recurring cost, and provider/framework choices.
+2. P1-005: threat model and gate evidence expectations.
+3. P1-018: runtime portability boundaries and deferred Linux/CUDA qualification.
+4. P1-019–P1-022: pairing, revocation, and re-enrollment experience.
+5. P1-026–P1-028: credential offline-storage, rotation, and removal policy.
+6. P1-029–P1-032: final idempotency keys, conflict, quarantine, and retention
+   behavior.
+7. P1-039: fixed retention defaults, region, deletion, and deferred customization.
+8. P1-043: Phase 1 gate result before the Phase 2 one-camera live slice.
+
+## 13. Progress ledger
+
+Update the matching row in the ticket commit that changes a ticket to
+`Complete`. `Blocked` requires a named dependency or founder decision, not
+merely difficult work.
+
+| Ticket | Wave/lane | Status | Depends on |
+|---|---|---|---|
+| P1-001 | A — serial decisions | Pending | Phase 0 closed |
+| P1-002 | A — serial repository | Pending | P1-001 |
+| P1-003 | A — serial contract core | Pending | P1-002 |
+| P1-004 | A — serial trust contracts | Pending | P1-003 |
+| P1-005 | A — serial threat model | Pending | P1-004 |
+| P1-006 | B — cloud environment | Pending | P1-002, P1-005 |
+| P1-007 | B — cloud schema | Pending | P1-004, P1-006 |
+| P1-008 | B — cloud repositories | Pending | P1-007 |
+| P1-009 | B — cloud authentication | Pending | P1-006, P1-007 |
+| P1-010 | B — cloud RBAC/audit | Pending | P1-008, P1-009 |
+| P1-011 | B — cloud objects/retention | Pending | P1-007, P1-008, P1-010 |
+| P1-012 | B — edge schema | Pending | P1-004 |
+| P1-013 | B — edge supervisor | Pending | P1-002, P1-012 |
+| P1-014 | B — edge identity | Pending | P1-012, P1-013 |
+| P1-015 | B — edge adapter/outbox | Pending | P1-003, P1-012, P1-013 |
+| P1-016 | B — edge recovery | Pending | P1-014, P1-015 |
+| P1-017 | B — observability | Pending | P1-002, P1-005 |
+| P1-018 | B — portable development runtime | Pending | P1-001, P1-002, P1-013 |
+| P1-019 | C — serial cloud pairing | Pending | P1-007–P1-010, P1-017 |
+| P1-020 | C — serial edge pairing | Pending | P1-014, P1-019 |
+| P1-021 | C — serial agent auth | Pending | P1-020 |
+| P1-022 | C — serial trust lifecycle | Pending | P1-021 |
+| P1-023 | D — configuration | Pending | P1-004, P1-007–P1-010, P1-022 |
+| P1-024 | D — configuration | Pending | P1-014, P1-022, P1-023 |
+| P1-025 | D — configuration | Pending | P1-023, P1-024 |
+| P1-026 | D — credentials | Pending | P1-010, P1-011, P1-017, P1-022 |
+| P1-027 | D — credentials | Pending | P1-014, P1-021, P1-026 |
+| P1-028 | D — credentials | Pending | P1-017, P1-022, P1-027 |
+| P1-029 | D — synchronization | Pending | P1-003, P1-004, P1-011, P1-015, P1-022 |
+| P1-030 | D — synchronization | Pending | P1-008, P1-021, P1-029 |
+| P1-031 | D — synchronization | Pending | P1-011, P1-029, P1-030 |
+| P1-032 | D — synchronization | Pending | P1-016, P1-030, P1-031 |
+| P1-033 | D — health | Pending | P1-016, P1-021, P1-022 |
+| P1-034 | D — health | Pending | P1-007, P1-008, P1-021, P1-033 |
+| P1-035 | D — health | Pending | P1-010, P1-025, P1-032, P1-034 |
+| P1-036 | E — administration UI | Pending | P1-008–P1-010 |
+| P1-037 | E — setup UI | Pending | P1-022, P1-026–P1-028, P1-036 |
+| P1-038 | E — operations UI | Pending | P1-025, P1-035–P1-037 |
+| P1-039 | E — fixed retention | Pending | P1-010, P1-011, P1-031 |
+| P1-040 | F — serial failure gate | Pending | P1-023–P1-039 |
+| P1-041 | F — serial security gate | Pending | P1-040 |
+| P1-042 | F — serial E2E gate | Pending | P1-041 |
+| P1-043 | F — serial closeout | Pending | P1-042 |
+
+## 14. Phase boundary reminder
+
+Phase 1 proves the production platform boundary using recorded or synthetic
+fixtures. It does not process a production RTSP stream. Live decode,
+reconnection, stale frames, resolution changes, coverage gaps, setup snapshots,
+zone drawing, evidence review UI, reports, `ACTIVE` procedures, SMS, additional
+templates, and multi-camera scheduling retain their Phase 2/3 owners.
+
+Phase 1 also does not select or purchase production hardware, qualify
+Linux/CUDA, build production service supervision, automate OTA updates or
+rollback, automate edge backup/restore, enable CPU fallback, or claim
+multi-camera capacity. Phase 2 measures the real one-camera workload on the
+existing macOS/MPS host; Phase 3 owns the resulting pilot-server and fleet
+operations decisions. Future agents must preserve the portability boundaries
+now without pulling those deferred implementations back into this phase.

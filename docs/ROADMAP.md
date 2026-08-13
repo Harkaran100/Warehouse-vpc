@@ -166,7 +166,8 @@ deployment topology.
 - Preserve deterministic sample-video and real-model regression tests.
 - Define stable source, processing-run, stream-session, event, and exact-delivery
   retry identities for the next-phase design.
-- Tag a reproducible v1 baseline and document migration assumptions.
+- Identify a reproducible v1 baseline and document migration assumptions. Any
+  release tag remains a separately authorized release-management action.
 
 **Gate:** The v1 definition of done passes, Layers 1–9 have an explicit audit
 status, and every deferred issue has an owner phase.
@@ -179,7 +180,8 @@ status, and every deferred issue has an owner phase.
 [`build/PHASE_01_PLATFORM_FOUNDATION.md`](build/PHASE_01_PLATFORM_FOUNDATION.md)
 
 **Outcome:** Establish the edge/cloud contracts and minimum product foundation
-without yet claiming a live customer deployment.
+without yet claiming a live customer deployment or purchasing production
+hardware.
 
 - Define the organization → facility → site agent → camera → procedure domain.
 - Separate the edge runtime, cloud API/control plane, and web application.
@@ -188,16 +190,22 @@ without yet claiming a live customer deployment.
 - Define idempotent configuration, event, evidence, health, and acknowledgement
   synchronization contracts.
 - Add authentication, initial role-based authorization, audit foundations,
-  retention controls, encryption, and secrets management.
+  fixed initial retention, encryption, and secrets management.
 - Implement cloud-entered RTSP credentials with paired-agent-only delivery.
-- Define the standardized pilot server, installation, pairing, upgrades,
-  rollback, backup, and diagnostics approach.
-- Measure accelerator throughput and define a visible, measured degraded-CPU
-  policy; never fall back silently.
+- Use the existing macOS/MPS machine as the Phase 1 and initial one-camera
+  development host.
+- Keep video source, inference runtime/device, edge persistence, cloud transport,
+  object storage, and secret management behind narrow portability boundaries so
+  later Linux/CUDA deployment does not change product or synchronization logic.
+- Defer pilot-server purchase, production service packaging, automated updates,
+  rollback, backup/restore, CPU fallback, and capacity commitments until live
+  one-camera measurements demonstrate what is needed.
 
 **Gate:** A paired edge agent and cloud account can exchange authenticated,
 versioned configuration and health data through an outbound-only connection,
-without transmitting continuous video.
+without transmitting continuous video; the foundation runs reproducibly on the
+existing development host and does not encode macOS/MPS into portable core
+contracts.
 
 ---
 
@@ -206,6 +214,9 @@ without transmitting continuous video.
 **Outcome:** Run one real RTSP camera through setup, shadow monitoring, evidence
 upload, review, and reporting from the web UI.
 
+- Run the first development slice on the existing macOS/MPS host and measure
+  sustained inference throughput, decode behavior, thermals, memory, storage,
+  and end-to-end latency before making a hardware purchase.
 - Harden RTSP ingestion for bounded latency, reconnection, stale frames,
   resolution changes, credential redaction, and explicit health states.
 - Record coverage gaps; never count unobserved time as normal or infer an event
@@ -230,6 +241,8 @@ developer script.
 **Outcome:** A warehouse can operate the product on the standardized site
 server with up to six cameras and the approved initial catalogue.
 
+- Select and purchase the pilot-server class from Phase 2 live measurements,
+  then qualify Linux/CUDA packaging and explicit accelerator behavior.
 - Support up to six concurrent fixed cameras with measured capacity and
   per-camera isolation.
 - Add the remaining initial templates through shared `PRESENT`, `ENTERED`,
@@ -242,8 +255,9 @@ server with up to six cameras and the approved initial catalogue.
 - Send SMS only for active procedures; record attempts and delivery state.
 - Mark event SMS as delayed when delivery occurs more than three minutes after
   the edge-recorded occurrence time. Do not send heartbeat SMS.
-- Add health and coverage-gap UI, retention/deletion, evidence access audit,
-  backup/restore, update/rollback, and operational diagnostics.
+- Add health and coverage-gap UI, customer-configurable retention/deletion,
+  evidence access audit, backup/restore, update/rollback, and operational
+  diagnostics.
 - Provide installation, camera qualification, onboarding, support, and incident
   procedures for the pilot.
 
