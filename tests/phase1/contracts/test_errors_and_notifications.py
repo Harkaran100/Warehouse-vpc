@@ -41,13 +41,27 @@ def test_safe_error_rejects_arbitrary_messages_dispositions_and_values() -> None
         "correlation_id": new_identity(IdentityKind.CORRELATION),
         "retry_disposition": RetryDisposition.PERMANENT,
     }
-    with pytest.raises(ValidationError, match="allowlisted"):
+    with pytest.raises(ValidationError, match="allowlisted") as unsafe_message_error:
         SafeContractError.model_validate(values)
+    assert "customer secret" not in str(unsafe_message_error.value)
 
     values["message"] = "The operation is not permitted."
     values["retry_disposition"] = RetryDisposition.RETRYABLE
     with pytest.raises(ValidationError, match="retry disposition"):
         SafeContractError.model_validate(values)
+
+    unknown_code = "SYNTHETIC_SECRET_ERROR_CODE"
+    values["code"] = unknown_code
+    with pytest.raises(ValidationError, match="error code must be allowlisted") as code_error:
+        SafeContractError.model_validate(values)
+    assert unknown_code not in str(code_error.value)
+
+    values["code"] = ErrorCode.FORBIDDEN
+    unknown_disposition = "SYNTHETIC_SECRET_RETRY_DISPOSITION"
+    values["retry_disposition"] = unknown_disposition
+    with pytest.raises(ValidationError, match="retry disposition") as disposition_error:
+        SafeContractError.model_validate(values)
+    assert unknown_disposition not in str(disposition_error.value)
 
     with pytest.raises(ValidationError, match="extra_forbidden"):
         FieldIssue.model_validate(

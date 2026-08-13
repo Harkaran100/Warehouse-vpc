@@ -1,7 +1,7 @@
 # Phase 1 Contract Identity Core
 
 **Ticket:** P1-003 — Implement contract identity, envelope, and canonical digest rules
-**Version:** 1.0
+**Version:** 1.1
 **Date:** 2026-08-13
 **Status:** Implemented and verified
 **Governing decisions:** TD-010 and TD-013 in
@@ -19,8 +19,10 @@ tickets.
 
 P1-003 does not define pairing, credential, configuration, event/evidence,
 heartbeat, or health payloads; persist data; call AWS; deploy infrastructure; or
-send notifications. P1-004 adds only the approved trust-spine catalogue on this
-core.
+send notifications. P1-004 adds only the approved trust-spine catalogue,
+restricted enrollment scope, and trust payloads on this core. Its policy is
+recorded in
+[`PHASE_01_TRUST_CONTRACT_POLICY.md`](PHASE_01_TRUST_CONTRACT_POLICY.md).
 
 ## 2. Identity namespaces
 
@@ -66,15 +68,19 @@ upload semantics did not change.
 
 ## 3. Complete scopes
 
-Contracts use one of four discriminated, immutable scope objects:
+Contracts use one of five discriminated, immutable scope objects:
 
-1. Organization scope: `organization_id`.
-2. Facility scope: organization and facility.
-3. Agent-installation scope: organization, facility, logical site agent, and
+1. Enrollment scope: pending installation identity only.
+2. Organization scope: `organization_id`.
+3. Facility scope: organization and facility.
+4. Agent-installation scope: organization, facility, logical site agent, and
    installation.
-4. Camera scope: the complete agent-installation scope plus camera.
+5. Camera scope: the complete agent-installation scope plus camera.
 
 An object cannot claim a lower-level identity while omitting its parent scope.
+Enrollment is the sole exception because an unpaired installation has no tenant
+authority yet; P1-004 restricts it to enrollment contracts and the cloud derives
+assigned scope from the consumed challenge rather than trusting payload scope.
 The scope carried by a message is still a claim: later authentication and
 authorization tickets derive authoritative scope from the authenticated actor
 or installation and compare it without trusting payload scope.
@@ -155,6 +161,9 @@ the envelope. Canonical wire serialization rechecks the digest so even nested
 collection mutation after construction fails locally rather than emitting a
 stale digest. Changing canonical payload values without the matching digest
 fails closed. Feature tickets add typed payloads without changing this wrapper.
+Formatted validation exceptions hide rejected input values so credential-like
+contract fields do not leak merely because an exception is logged; application
+boundaries still own safe error mapping and structured redaction.
 
 ## 7. Safe structured errors
 

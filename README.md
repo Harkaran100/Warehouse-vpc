@@ -5,8 +5,9 @@ A computer vision system that monitors warehouse operations through existing fix
 > v1 runs on Apple Silicon (MPS backend). See [`docs/build/LAYER_01_DEV_ENVIRONMENT.md`](docs/build/LAYER_01_DEV_ENVIRONMENT.md) for setup.
 
 **Status:** The nine-layer recorded-video v1 and Phase 0 closeout are complete.
-Phase 1 architecture, repository foundations, and contract identity core
-(P1-001–P1-003) are complete; P1-004 trust-spine contracts are next.
+Phase 1 architecture, repository foundations, contract identity core, and
+trust-spine policy (P1-001–P1-004) are complete; P1-005 threat modelling and
+verification ownership is next.
 
 ---
 

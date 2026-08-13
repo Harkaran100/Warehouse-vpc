@@ -22,6 +22,8 @@ class ErrorCode(StrEnum):
     NOT_FOUND = "NOT_FOUND"
     CONFLICT = "CONFLICT"
     INTEGRITY_CONFLICT = "INTEGRITY_CONFLICT"
+    REPLAY_DETECTED = "REPLAY_DETECTED"
+    REQUEST_EXPIRED = "REQUEST_EXPIRED"
     RATE_LIMITED = "RATE_LIMITED"
     SERVICE_UNAVAILABLE = "SERVICE_UNAVAILABLE"
     INTERNAL_ERROR = "INTERNAL_ERROR"
@@ -49,6 +51,8 @@ _PUBLIC_MESSAGE: dict[ErrorCode, str] = {
     ErrorCode.NOT_FOUND: "The requested resource was not found.",
     ErrorCode.CONFLICT: "The operation conflicts with the current state.",
     ErrorCode.INTEGRITY_CONFLICT: "The operation failed an integrity check.",
+    ErrorCode.REPLAY_DETECTED: "The request was rejected by replay protection.",
+    ErrorCode.REQUEST_EXPIRED: "The request is outside the accepted time window.",
     ErrorCode.RATE_LIMITED: "The service is temporarily rate limited.",
     ErrorCode.SERVICE_UNAVAILABLE: "The service is temporarily unavailable.",
     ErrorCode.INTERNAL_ERROR: "The operation could not be completed.",
@@ -63,6 +67,8 @@ _DISPOSITION: dict[ErrorCode, RetryDisposition] = {
     ErrorCode.NOT_FOUND: RetryDisposition.PERMANENT,
     ErrorCode.CONFLICT: RetryDisposition.PERMANENT,
     ErrorCode.INTEGRITY_CONFLICT: RetryDisposition.PERMANENT,
+    ErrorCode.REPLAY_DETECTED: RetryDisposition.PERMANENT,
+    ErrorCode.REQUEST_EXPIRED: RetryDisposition.RETRYABLE,
     ErrorCode.RATE_LIMITED: RetryDisposition.RETRYABLE,
     ErrorCode.SERVICE_UNAVAILABLE: RetryDisposition.RETRYABLE,
     ErrorCode.INTERNAL_ERROR: RetryDisposition.RETRYABLE,
@@ -107,14 +113,21 @@ class SafeContractError(ContractModel):
         normalized = dict(value)
         if "code" not in normalized:
             return normalized
-        code = ErrorCode(normalized["code"])
+        try:
+            code = ErrorCode(normalized["code"])
+        except (TypeError, ValueError):
+            raise ValueError("error code must be allowlisted") from None
         expected_message = _PUBLIC_MESSAGE[code]
         expected_disposition = _DISPOSITION[code]
         supplied_message = normalized.get("message", expected_message)
         supplied_disposition = normalized.get("retry_disposition", expected_disposition)
         if supplied_message != expected_message:
             raise ValueError("error message must be the allowlisted message for its code")
-        if RetryDisposition(supplied_disposition) is not expected_disposition:
+        try:
+            normalized_disposition = RetryDisposition(supplied_disposition)
+        except (TypeError, ValueError):
+            raise ValueError("retry disposition must match the error code") from None
+        if normalized_disposition is not expected_disposition:
             raise ValueError("retry disposition must match the error code")
         normalized["message"] = expected_message
         normalized["retry_disposition"] = expected_disposition

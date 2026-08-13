@@ -1,0 +1,66 @@
+{
+  "definition": {
+    "contract_name": "test.feature",
+    "direction": "CLOUD_TO_EDGE",
+    "operation_kind": "test_feature",
+    "allowed_scope_kinds": ["agent_installation"],
+    "representations": [
+      {
+        "schema_version": 2,
+        "required_capabilities": ["test.feature.v2"]
+      },
+      {
+        "schema_version": 1,
+        "required_capabilities": []
+      }
+    ]
+  },
+  "current_agent": {
+    "agent_software_version": "2.4.0",
+    "supported_contracts": [
+      {
+        "contract_name": "test.feature",
+        "schema_versions": [2, 1]
+      }
+    ],
+    "capabilities": ["test.feature.v2", "unknown.future.capability"]
+  },
+  "previous_agent": {
+    "agent_software_version": "1.9.0",
+    "supported_contracts": [
+      {
+        "contract_name": "test.feature",
+        "schema_versions": [1]
+      }
+    ],
+    "capabilities": []
+  },
+  "unsupported_schema_agent": {
+    "agent_software_version": "3.0.0",
+    "supported_contracts": [
+      {
+        "contract_name": "test.feature",
+        "schema_versions": [3]
+      }
+    ],
+    "capabilities": []
+  },
+  "missing_capability_agent": {
+    "agent_software_version": "2.0.0",
+    "supported_contracts": [
+      {
+        "contract_name": "test.feature",
+        "schema_versions": [2]
+      }
+    ],
+    "capabilities": []
+  },
+  "expected": {
+    "current_version": 2,
+    "previous_version": 1,
+    "unsupported_schema_code": "UNSUPPORTED_SCHEMA",
+    "missing_capability_code": "UNSUPPORTED_CAPABILITY",
+    "canonical_current_agent": "{\"agent_software_version\":\"2.4.0\",\"capabilities\":[\"test.feature.v2\",\"unknown.future.capability\"],\"supported_contracts\":[{\"contract_name\":\"test.feature\",\"schema_versions\":[2,1]}]}",
+    "canonical_current_agent_sha256": "c42c39c69d81de75db2f54e633e33a01abb0585a18509a1a720e2367b3795f4c"
+  }
+}

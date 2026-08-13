@@ -1,8 +1,8 @@
 # Identity and Delivery-Retry Contract
 
-**Version:** 1.2
+**Version:** 1.3
 **Date:** 2026-08-13
-**Status:** Ratified by P1-001; P1-003 identity/canonical core implemented
+**Status:** Ratified by P1-001; P1-003 identity core and P1-004 trust policy implemented
 **Applies to:** Recorded uploads now; RTSP stream sessions and edge/cloud synchronization later
 
 ## 1. Decision
@@ -27,6 +27,15 @@ digest-verifying envelope, and notification identity-only fixtures. The exact
 wire rules are governed by
 [`PHASE_01_CONTRACT_IDENTITY_CORE.md`](PHASE_01_CONTRACT_IDENTITY_CORE.md).
 Feature-specific persistence and delivery remain with their owning tickets.
+
+P1-004 distinguishes one immutable message submission from one logical
+operation. Exact replay of the same message ID and canonical envelope is a
+transport duplicate. A new message ID with the same operation identity, scope,
+semantics, and payload digest is a legitimate retry. Reusing either identity
+with conflicting bytes or scope is a permanent integrity/replay failure. The
+wire classifiers and compatibility catalogue are governed by
+[`PHASE_01_TRUST_CONTRACT_POLICY.md`](PHASE_01_TRUST_CONTRACT_POLICY.md);
+authenticated durable enforcement remains with P1-021 and feature persistence.
 
 ## 2. Identity boundaries
 

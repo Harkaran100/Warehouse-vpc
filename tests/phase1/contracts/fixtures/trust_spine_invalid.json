@@ -1,0 +1,32 @@
+{
+  "unsorted_versions": {
+    "contract_name": "test.feature",
+    "schema_versions": [1, 2]
+  },
+  "unknown_agent_field": {
+    "agent_software_version": "1.0.0",
+    "supported_contracts": [],
+    "capabilities": [],
+    "cloud_decides_for_agent": true
+  },
+  "private_key_in_enrollment": {
+    "enrollment_challenge": "REDACTED_SYNTHETIC_CHALLENGE_01",
+    "certificate_signing_request": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "advertisement": {
+      "agent_software_version": "1.0.0",
+      "supported_contracts": [],
+      "capabilities": []
+    },
+    "private_key": "[REDACTED_SYNTHETIC_PRIVATE_KEY]"
+  },
+  "incomplete_authenticated_scope": {
+    "scope_kind": "agent_installation",
+    "agent_installation_id": "inst_11111111111111111111111111111111"
+  },
+  "unsafe_error_message": {
+    "code": "UNAUTHORIZED",
+    "message": "[REDACTED_UNSAFE_INTERNAL_DETAIL]",
+    "correlation_id": "corr_22222222222222222222222222222222",
+    "retry_disposition": "PERMANENT"
+  }
+}

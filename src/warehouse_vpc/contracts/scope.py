@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from enum import StrEnum
 from typing import Annotated, Literal
 
 from pydantic import Field
@@ -14,6 +15,21 @@ from warehouse_vpc.contracts.identity import (
     SiteAgentId,
 )
 from warehouse_vpc.contracts.model import ContractModel
+
+
+class ScopeKind(StrEnum):
+    ENROLLMENT = "enrollment"
+    ORGANIZATION = "organization"
+    FACILITY = "facility"
+    AGENT_INSTALLATION = "agent_installation"
+    CAMERA = "camera"
+
+
+class EnrollmentScope(ContractModel):
+    """Pending installation scope before tenant/facility authority exists."""
+
+    scope_kind: Literal["enrollment"] = "enrollment"
+    agent_installation_id: AgentInstallationId
 
 
 class OrganizationScope(ContractModel):
@@ -45,6 +61,6 @@ class CameraScope(ContractModel):
 
 
 type ContractScope = Annotated[
-    OrganizationScope | FacilityScope | AgentInstallationScope | CameraScope,
+    EnrollmentScope | OrganizationScope | FacilityScope | AgentInstallationScope | CameraScope,
     Field(discriminator="scope_kind"),
 ]

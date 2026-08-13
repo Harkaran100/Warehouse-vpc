@@ -1,9 +1,9 @@
 # Phase 1 — Production Platform Foundation
 
 **Parent roadmap:** [`../ROADMAP.md`](../ROADMAP.md)
-**Version:** 0.7
+**Version:** 0.8
 **Date:** 2026-08-13
-**Status:** Approved lean execution plan — P1-001–P1-003 complete; P1-004 next
+**Status:** Approved lean execution plan — P1-001–P1-004 complete; P1-005 next
 **Entry gate:** [`PHASE_00_V1_CLOSEOUT.md`](PHASE_00_V1_CLOSEOUT.md)
 **Governs:** Edge/cloud platform contracts and minimum administration foundation
 
@@ -670,6 +670,13 @@ build cloud and edge safely without specifying every later feature up front.
 - Generate or validate shared contract fixtures without coupling cloud internals
   to edge storage models.
 - Maintain golden valid/invalid payloads and redact all fixture secrets.
+
+P1-003 and P1-004 implement the common edge/cloud envelope, identity,
+canonicalization, safe errors, trust catalogue, enrollment boundary,
+compatibility negotiation, and replay classifiers. The human `/api/v1` OpenAPI
+artifact is created when P1-009 first introduces the FastAPI surface; P1-036
+generates its TypeScript client before UI consumption. This sequencing preserves
+the approved API authority and drift gates without generating an empty client.
 
 Configuration, acknowledgement, credential, event, evidence, upload-completion,
 heartbeat, and health messages are added and fixture-tested in their consuming

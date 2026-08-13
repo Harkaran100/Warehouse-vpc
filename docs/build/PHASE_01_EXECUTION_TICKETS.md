@@ -1,9 +1,9 @@
 # Phase 1 — Commit-Sized Execution Tickets
 
 **Parent plan:** [`PHASE_01_PLATFORM_FOUNDATION.md`](PHASE_01_PLATFORM_FOUNDATION.md)
-**Version:** 0.7
+**Version:** 0.8
 **Date:** 2026-08-13
-**Status:** Approved lean execution backlog — P1-001–P1-003 complete; P1-004 next
+**Status:** Approved lean execution backlog — P1-001–P1-004 complete; P1-005 next
 **Scope:** Phase 1 production platform foundation only
 
 ## 1. Purpose
@@ -251,6 +251,21 @@ fixtures; incompatible schema/capability payloads reject with the same safe
 reason while the prior bundle remains active; and a feature catalogue can be
 added without changing the shared envelope.
 
+**Completion note (2026-08-13):** Added an extensible two-version contract
+catalogue, strict agent schema/capability advertisement and negotiation,
+restricted pre-tenant enrollment scope, enrollment claim/result schemas,
+authenticated-request metadata, provider-neutral public trust material,
+envelope direction/name/version/operation/scope/payload-type policy, replay and freshness
+classification, and fixed safe replay errors. Synthetic/redacted fixtures prove
+current/previous selection and identical cloud/edge outcomes without inventing
+feature payloads or a historical production schema. Incompatibility returns no
+representation and structurally requires prior active configuration retention;
+P1-024 later enforces the durable pointer. Pairing persistence, X.509
+authentication, replay receipts, AWS integration, configuration, credentials,
+events/evidence, health, RTSP, and SMS remain with their owning tickets. The
+wire policy is documented in
+[`PHASE_01_TRUST_CONTRACT_POLICY.md`](../architecture/PHASE_01_TRUST_CONTRACT_POLICY.md).
+
 ### P1-005 — Approve the Phase 1 threat model and verification matrix
 
 **Depends on:** P1-004
@@ -334,6 +349,9 @@ denial, non-disclosing not-found behavior, and atomic scope enforcement.
 Integrate the selected identity mechanism, session/token validation, user
 mapping, revocation/staleness handling, and secure test identities. Authentication
 proves identity only; resource authorization remains server-side.
+Establish the FastAPI human API under `/api/v1`, check in its deterministic
+OpenAPI artifact, and fail CI when the application and artifact drift. Do not
+generate a speculative client before a UI consumes the API.
 
 **Acceptance:** Valid, expired, revoked, malformed, and stale sessions have
 tested outcomes and no endpoint trusts a browser-supplied tenant as authority.
@@ -782,6 +800,9 @@ can be traced to bounded stored observations rather than an agent-provided label
 
 Build sign-in/session handling, authorized organization selection, facility
 create/view, access-denied behavior, common UI states, and server-derived scope.
+Generate the TypeScript client from the checked-in FastAPI OpenAPI artifact and
+fail CI on generated-client drift; the UI must not maintain a second handwritten
+wire schema.
 
 **Acceptance:** A test administrator completes the flow through the UI; browser
 parameter manipulation cannot bypass server authorization.
@@ -918,7 +939,7 @@ merely difficult work.
 | P1-001 | A — serial decisions | Complete | Phase 0 closed |
 | P1-002 | A — serial repository | Complete | P1-001 |
 | P1-003 | A — serial contract core | Complete | P1-002 |
-| P1-004 | A — serial trust contracts | Pending | P1-003 |
+| P1-004 | A — serial trust contracts | Complete | P1-003 |
 | P1-005 | A — serial threat model | Pending | P1-004 |
 | P1-006 | B — cloud environment | Pending | P1-002, P1-005 |
 | P1-007 | B — cloud schema | Pending | P1-004, P1-006 |
