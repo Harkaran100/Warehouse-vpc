@@ -1,9 +1,9 @@
 # Phase 1 — Commit-Sized Execution Tickets
 
 **Parent plan:** [`PHASE_01_PLATFORM_FOUNDATION.md`](PHASE_01_PLATFORM_FOUNDATION.md)
-**Version:** 0.8
+**Version:** 1.0
 **Date:** 2026-08-13
-**Status:** Approved lean execution backlog — P1-001–P1-004 complete; P1-005 next
+**Status:** Serial Gate A complete — P1-006, P1-012, and P1-017 ready for Wave B
 **Scope:** Phase 1 production platform foundation only
 
 ## 1. Purpose
@@ -188,11 +188,12 @@ edge boundaries; npm web and infrastructure workspaces; a static Next.js shell;
 an empty CDK stack; locked Python and Node dependency workflows; secret-safe
 environment loading; root lint, type, test, build, and synth commands; isolated
 scaffold tests; and a two-lane CI skeleton. Existing Phase 0 code was not moved.
-The latest CDK library currently bundles `brace-expansion` 5.0.8, which npm
-reports under GHSA-rgw5-rvv9-x895 and cannot override independently. It is a
-build-time dependency and is absent from deployed application artifacts; P1-005
-owns dependency-scan policy and the upgrade/disposition check before security
-gates.
+P1-005 rechecked the recorded CDK advisory after an upstream patch became
+available. The exact `aws-cdk-lib` 2.265.0 update replaces bundled
+`brace-expansion` 5.0.8 with 5.0.9; the locked Node graph now reports zero known
+vulnerabilities. P1-005 also defines the continuing dependency-scan and finding
+disposition policy rather than treating this one clean result as a permanent
+security guarantee.
 
 ### P1-003 — Implement contract identity, envelope, and canonical digest rules
 
@@ -283,6 +284,20 @@ channels that the implemented foundation does not contain.
 **Acceptance:** Every required Phase 1 threat and failure has a prevention or
 detection control, an owning ticket, and a gate test; no real credential or
 customer footage is required.
+
+**Completion note (2026-08-13):** Added the scoped Phase 1 threat
+model and security verification matrix covering assets, actors, data flow,
+trust boundaries, forty threat/abuse cases, implementation and gate ownership,
+durable-boundary fault injection, synthetic canaries, isolated cleanup, lean
+scan policy, evidence rules, and review triggers. The existing High CDK
+transitive advisory was removed through an exact patch update and both Node and
+installed locked Python dependency baselines are clean. No AWS resource,
+production credential, customer footage, live RTSP, or later-phase feature was
+introduced. The founder approved the completed model, matrix, risk gates, scan
+policy, and evidence expectations; Gate A is closed and P1-006, P1-012, and
+P1-017 may begin. See
+[`PHASE_01_THREAT_MODEL.md`](../architecture/PHASE_01_THREAT_MODEL.md) and
+[`PHASE_01_SECURITY_VERIFICATION_MATRIX.md`](../architecture/PHASE_01_SECURITY_VERIFICATION_MATRIX.md).
 
 ## 7. Parallel Foundation Wave B
 
@@ -940,7 +955,7 @@ merely difficult work.
 | P1-002 | A — serial repository | Complete | P1-001 |
 | P1-003 | A — serial contract core | Complete | P1-002 |
 | P1-004 | A — serial trust contracts | Complete | P1-003 |
-| P1-005 | A — serial threat model | Pending | P1-004 |
+| P1-005 | A — serial threat model | Complete | P1-004 |
 | P1-006 | B — cloud environment | Pending | P1-002, P1-005 |
 | P1-007 | B — cloud schema | Pending | P1-004, P1-006 |
 | P1-008 | B — cloud repositories | Pending | P1-007 |

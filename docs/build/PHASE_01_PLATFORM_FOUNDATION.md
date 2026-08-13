@@ -1,9 +1,9 @@
 # Phase 1 — Production Platform Foundation
 
 **Parent roadmap:** [`../ROADMAP.md`](../ROADMAP.md)
-**Version:** 0.8
+**Version:** 1.0
 **Date:** 2026-08-13
-**Status:** Approved lean execution plan — P1-001–P1-004 complete; P1-005 next
+**Status:** Serial Gate A complete — P1-006, P1-012, and P1-017 ready for Wave B
 **Entry gate:** [`PHASE_00_V1_CLOSEOUT.md`](PHASE_00_V1_CLOSEOUT.md)
 **Governs:** Edge/cloud platform contracts and minimum administration foundation
 
@@ -12,6 +12,11 @@
 
 **P1-001 decision register:**
 [`../architecture/PHASE_01_DECISION_REGISTER.md`](../architecture/PHASE_01_DECISION_REGISTER.md)
+
+**Phase 1 threat and verification policy:**
+[`../architecture/PHASE_01_THREAT_MODEL.md`](../architecture/PHASE_01_THREAT_MODEL.md)
+and
+[`../architecture/PHASE_01_SECURITY_VERIFICATION_MATRIX.md`](../architecture/PHASE_01_SECURITY_VERIFICATION_MATRIX.md)
 
 **Commit-sized execution backlog:**
 [`PHASE_01_EXECUTION_TICKETS.md`](PHASE_01_EXECUTION_TICKETS.md)

@@ -5,9 +5,9 @@ A computer vision system that monitors warehouse operations through existing fix
 > v1 runs on Apple Silicon (MPS backend). See [`docs/build/LAYER_01_DEV_ENVIRONMENT.md`](docs/build/LAYER_01_DEV_ENVIRONMENT.md) for setup.
 
 **Status:** The nine-layer recorded-video v1 and Phase 0 closeout are complete.
-Phase 1 architecture, repository foundations, contract identity core, and
-trust-spine policy (P1-001–P1-004) are complete; P1-005 threat modelling and
-verification ownership is next.
+Phase 1 serial Gate A (P1-001–P1-005) is complete. The approved threat model and
+verification matrix now govern parallel foundation work; P1-006, P1-012, and
+P1-017 are ready to begin.
 
 ---
 
@@ -108,3 +108,5 @@ All product and engineering documentation lives in [`docs/`](docs/):
 | [`docs/build/PHASE_00_V1_CLOSEOUT.md`](docs/build/PHASE_00_V1_CLOSEOUT.md) | Detailed v1 audit and closeout plan |
 | [`docs/build/PHASE_01_PLATFORM_FOUNDATION.md`](docs/build/PHASE_01_PLATFORM_FOUNDATION.md) | Detailed edge/cloud platform foundation plan |
 | [`docs/build/PHASE_01_EXECUTION_TICKETS.md`](docs/build/PHASE_01_EXECUTION_TICKETS.md) | Commit-sized Phase 1 dependency and parallel-work backlog |
+| [`docs/architecture/PHASE_01_THREAT_MODEL.md`](docs/architecture/PHASE_01_THREAT_MODEL.md) | Phase 1 assets, boundaries, threats, controls, and risk gates |
+| [`docs/architecture/PHASE_01_SECURITY_VERIFICATION_MATRIX.md`](docs/architecture/PHASE_01_SECURITY_VERIFICATION_MATRIX.md) | Threat-to-ticket test ownership, canaries, isolation, scans, and gate evidence |
