@@ -4,8 +4,9 @@ A computer vision system that monitors warehouse operations through existing fix
 
 > v1 runs on Apple Silicon (MPS backend). See [`docs/build/LAYER_01_DEV_ENVIRONMENT.md`](docs/build/LAYER_01_DEV_ENVIRONMENT.md) for setup.
 
-**Status:** The nine-layer recorded-video v1 and Phase 0 closeout are complete;
-the lean Phase 1 production-platform plan is approved and P1-001 is next.
+**Status:** The nine-layer recorded-video v1 and Phase 0 closeout are complete.
+Phase 1 architecture and repository foundations (P1-001–P1-002) are complete;
+P1-003 contract identity work is next.
 
 ---
 
@@ -13,6 +14,9 @@ the lean Phase 1 production-platform plan is approved and P1-001 is next.
 
 ```
 src/warehouse_vpc/
+├── cloud/        # Phase 1 cloud application boundary
+├── contracts/    # Phase 1 shared edge/cloud contract boundary
+├── edge/         # Phase 1 edge-supervisor boundary
 ├── common/       # shared types and config models
 ├── ingestion/    # Layer 2 — video frame source (file + RTSP)
 ├── inference/    # Layer 3 — detection engine behind an interface
@@ -32,6 +36,9 @@ data/             # gitignored — clips, model weights, events, SQLite db
 scripts/          # dev and diagnostic scripts
 tests/            # unit and integration tests
 docs/             # product and build documentation (see below)
+web/              # Phase 1 Next.js static administration shell
+infra/            # Phase 1 AWS CDK infrastructure boundary
+.github/          # continuous-integration workflows
 ```
 
 ---
@@ -39,21 +46,28 @@ docs/             # product and build documentation (see below)
 ## Setup
 
 ```sh
-uv sync
-chflags nohidden .venv .venv/lib .venv/lib/python3.12 \
-  .venv/lib/python3.12/site-packages \
-  .venv/lib/python3.12/site-packages/_editable_impl_warehouse_vpc.pth
-source .venv/bin/activate
+make bootstrap
 ```
 
-The `chflags` step is required on macOS because Python 3.12 skips an editable
-install whose `.pth` path carries the hidden flag. Repeat it after `uv sync` if
-imports unexpectedly fail, and after recreating `.venv`.
+`make bootstrap` installs the locked Python and Node dependencies. On macOS it
+also applies the required `chflags nohidden` repair because Python 3.12 skips an
+editable install whose `.pth` path carries the hidden flag.
+
+Run all repository quality gates, or one Phase 1 test boundary, with:
+
+```sh
+make check
+make test-cloud
+make test-edge
+make test-contracts
+make test-web
+make test-infra
+```
 
 Verify the environment is working:
 
 ```sh
-python scripts/smoke_test.py
+.venv/bin/python scripts/smoke_test.py
 ```
 
 ---

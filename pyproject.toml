@@ -16,12 +16,24 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "mypy>=1.17.0",
     "pytest>=8.0.0",
     "ruff>=0.5.0",
 ]
 
 [tool.ruff]
 line-length = 100
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = [
+    "src/warehouse_vpc/cloud",
+    "src/warehouse_vpc/contracts",
+    "src/warehouse_vpc/edge",
+    "src/warehouse_vpc/settings.py",
+    "tests/phase1",
+]
 
 [build-system]
 requires = ["hatchling"]

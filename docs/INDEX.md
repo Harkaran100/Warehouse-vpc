@@ -1,9 +1,9 @@
 # Warehouse Visual Procedure Compiler: Founding Documents
 
 **Baseline date:** 2026-08-06
-**Document version:** 0.6
+**Document version:** 0.7
 **Updated:** 2026-08-13
-**Status:** Founding baseline + approved roadmap + Phase 0 closeout + approved lean Phase 1 plans + P1-001 complete
+**Status:** Founding baseline + approved roadmap + Phase 0 closeout + approved lean Phase 1 plans + P1-001–P1-002 complete
 
 This directory records the company and product definition, canonical VPD semantics, approved high-level architecture, and phased product roadmap. Detailed implementation architecture is created one phase at a time.
 

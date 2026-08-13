@@ -1,9 +1,9 @@
 # Phase 1 — Production Platform Foundation
 
 **Parent roadmap:** [`../ROADMAP.md`](../ROADMAP.md)
-**Version:** 0.5
+**Version:** 0.6
 **Date:** 2026-08-13
-**Status:** Approved lean execution plan — P1-001 complete; P1-002 next
+**Status:** Approved lean execution plan — P1-001–P1-002 complete; P1-003 next
 **Entry gate:** [`PHASE_00_V1_CLOSEOUT.md`](PHASE_00_V1_CLOSEOUT.md)
 **Governs:** Edge/cloud platform contracts and minimum administration foundation
 

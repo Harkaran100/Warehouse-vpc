@@ -9,6 +9,18 @@ __pycache__/
 dist/
 /build/
 
+# Local configuration (examples are intentionally tracked)
+.env
+.env.*
+!.env.example
+
+# Node / TypeScript
+node_modules/
+.next/
+out/
+cdk.out/
+*.tsbuildinfo
+
 # Data + artifacts (keep folder skeleton, ignore contents)
 data/models/*
 data/events/*

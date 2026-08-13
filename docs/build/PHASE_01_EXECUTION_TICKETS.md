@@ -1,9 +1,9 @@
 # Phase 1 — Commit-Sized Execution Tickets
 
 **Parent plan:** [`PHASE_01_PLATFORM_FOUNDATION.md`](PHASE_01_PLATFORM_FOUNDATION.md)
-**Version:** 0.5
+**Version:** 0.6
 **Date:** 2026-08-13
-**Status:** Approved lean execution backlog — P1-001 complete; P1-002 next
+**Status:** Approved lean execution backlog — P1-001–P1-002 complete; P1-003 next
 **Scope:** Phase 1 production platform foundation only
 
 ## 1. Purpose
@@ -182,6 +182,17 @@ and CI skeleton without moving v1 logic into cloud modules.
 
 **Acceptance:** A clean checkout can install and run empty cloud/web/edge/shared
 test targets; the existing Phase 0 test commands still pass.
+
+**Completion note (2026-08-13):** Added explicit Python cloud, contract, and
+edge boundaries; npm web and infrastructure workspaces; a static Next.js shell;
+an empty CDK stack; locked Python and Node dependency workflows; secret-safe
+environment loading; root lint, type, test, build, and synth commands; isolated
+scaffold tests; and a two-lane CI skeleton. Existing Phase 0 code was not moved.
+The latest CDK library currently bundles `brace-expansion` 5.0.8, which npm
+reports under GHSA-rgw5-rvv9-x895 and cannot override independently. It is a
+build-time dependency and is absent from deployed application artifacts; P1-005
+owns dependency-scan policy and the upgrade/disposition check before security
+gates.
 
 ### P1-003 — Implement contract identity, envelope, and canonical digest rules
 
@@ -895,7 +906,7 @@ merely difficult work.
 | Ticket | Wave/lane | Status | Depends on |
 |---|---|---|---|
 | P1-001 | A — serial decisions | Complete | Phase 0 closed |
-| P1-002 | A — serial repository | Pending | P1-001 |
+| P1-002 | A — serial repository | Complete | P1-001 |
 | P1-003 | A — serial contract core | Pending | P1-002 |
 | P1-004 | A — serial trust contracts | Pending | P1-003 |
 | P1-005 | A — serial threat model | Pending | P1-004 |
