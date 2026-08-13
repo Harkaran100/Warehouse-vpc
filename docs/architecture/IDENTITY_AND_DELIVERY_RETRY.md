@@ -1,8 +1,8 @@
 # Identity and Delivery-Retry Contract
 
-**Version:** 1.0
-**Date:** 2026-08-09
-**Status:** Phase 0 decision record; implementation owner is Phase 1
+**Version:** 1.1
+**Date:** 2026-08-13
+**Status:** Ratified by P1-001; implementation owner is Phase 1
 **Applies to:** Recorded uploads now; RTSP stream sessions and edge/cloud synchronization later
 
 ## 1. Decision
@@ -12,6 +12,11 @@ already-created delivery operation must converge on its original cloud result.
 Independently running inference again is a new processing attempt and remains a
 distinct auditable result; Phase 1 must not guess that two independently
 produced events describe the same real-world occurrence.
+
+Phase 1 establishes the durable operation identities and acknowledgement rules.
+It does not enable customer SMS. The notification identities below reserve the
+correct boundary for the later notification phase without selecting a provider
+or claiming exactly-once behavior from an external messaging network.
 
 Tracker IDs are diagnostic, session-local data. They never identify durable
 sources, occurrences, events, evidence, or delivery operations.
@@ -27,6 +32,8 @@ sources, occurrences, events, evidence, or delivery operations.
 | `event_id` | Durable customer-visible event record for one occurrence | New when the occurrence activates; lifecycle transitions update that event without changing its ID |
 | `evidence_id` | Immutable identity of one finalized evidence artifact/version | Added in Phase 1 when an artifact manifest is finalized; changed bytes require a new artifact version/ID |
 | `outbox_item_id` | Stable identity of one synchronization operation | Created once with the durable local outbox row and reused for every transport retry |
+| `notification_intent_id` | One future logical notification for an eligible event, action configuration, and destination reference | Created once when a later active-procedure notification becomes eligible; never created for heartbeat or health state |
+| `notification_attempt_id` | One future provider submission attempt under a notification intent | New for each intentionally authorized provider attempt; a network retry of that same attempt reuses its provider idempotency/reconciliation identity |
 
 Opaque IDs are globally unique and path-safe. Display names, filenames,
 tracker IDs, camera URLs, and database row numbers are not durable identities.
@@ -135,6 +142,28 @@ Evidence delivery can follow event metadata. Until verified evidence arrives,
 the cloud event remains visibly awaiting evidence; it must not be shown as a
 complete review package.
 
+### 8.1 Future notification boundary
+
+Customer notification delivery is outside Phase 1, but later implementation
+must preserve these identities and invariants:
+
+- one stable `notification_intent_id` represents one logical event/action/
+  destination notification;
+- provider attempts are auditable children of that intent and never create a
+  second logical intent merely because a response was lost;
+- use a provider-supported idempotency key or delivery-status reconciliation
+  when available;
+- duplicate or out-of-order provider callbacks update the same attempt/intent
+  idempotently;
+- if a provider cannot resolve an ambiguous submission, its later phase must
+  choose and document a safe policy rather than claim exactly-once SMS; and
+- heartbeat, stale, offline, and other agent/camera health states never create a
+  customer notification intent.
+
+The `DELAYED EVENT` calculation remains based on the edge-recorded occurrence
+time and actual delivery time. Delay labelling changes neither the event nor the
+notification-intent identity.
+
 ## 9. RTSP session boundary
 
 Future RTSP tracker/evaluator state persists only during one continuous,
@@ -160,6 +189,9 @@ was observed. `source_asset_id` is absent for RTSP contexts.
 - Local work is never deleted merely because cloud delivery fails.
 - Acknowledgement is persisted before local retention policy may consider an
   artifact delivered.
+- An idempotency receipt or compact tombstone cannot expire while its original
+  operation remains eligible for retry. Exact retention and compaction periods
+  are Phase 1 persistence details, but they must preserve that invariant.
 - Outbox backlog, oldest-item age, quarantine count, and last successful sync
   are health signals. They do not send heartbeat SMS.
 
@@ -182,6 +214,9 @@ Phase 1 must prove:
    evidence semantics.
 9. RTSP reconnect creates a new stream session and cannot continue an old
    tracker/occurrence across the gap.
+10. Future notification fixtures prove that provider retry/callback replay
+    converges on one intent and that health state cannot create an intent; Phase
+    1 tests only the contract boundary and do not send SMS.
 
 ## 12. Deferred decisions
 

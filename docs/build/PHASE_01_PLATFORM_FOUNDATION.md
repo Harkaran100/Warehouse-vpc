@@ -1,14 +1,17 @@
 # Phase 1 — Production Platform Foundation
 
 **Parent roadmap:** [`../ROADMAP.md`](../ROADMAP.md)
-**Version:** 0.2
-**Date:** 2026-08-12
-**Status:** Approved lean execution plan — P1-001 next
+**Version:** 0.5
+**Date:** 2026-08-13
+**Status:** Approved lean execution plan — P1-001 complete; P1-002 next
 **Entry gate:** [`PHASE_00_V1_CLOSEOUT.md`](PHASE_00_V1_CLOSEOUT.md)
 **Governs:** Edge/cloud platform contracts and minimum administration foundation
 
 **Required identity contract:**
 [`../architecture/IDENTITY_AND_DELIVERY_RETRY.md`](../architecture/IDENTITY_AND_DELIVERY_RETRY.md)
+
+**P1-001 decision register:**
+[`../architecture/PHASE_01_DECISION_REGISTER.md`](../architecture/PHASE_01_DECISION_REGISTER.md)
 
 **Commit-sized execution backlog:**
 [`PHASE_01_EXECUTION_TICKETS.md`](PHASE_01_EXECUTION_TICKETS.md)
@@ -140,6 +143,9 @@ delivery only. The site agent must not open the camera stream until Phase 2.
     and secret management use narrow boundaries. Domain and VPD logic must not
     depend on macOS/MPS, a future Linux/CUDA server, or one cloud vendor. Do not
     manufacture abstractions for components with no foreseeable replacement.
+14. **Bounded, secret-safe observability.** Developer telemetry is structured,
+    correlated, explicitly retained, and cost-bounded. It never substitutes for
+    customer-visible health or durable audit records.
 
 ## 6. Logical architecture
 
@@ -205,7 +211,8 @@ Phase 1 must not retrofit network calls into the pure VPD evaluator.
 | Store | Responsibility | Must not contain |
 |---|---|---|
 | Edge embedded store | Applied config state, local agent/camera identity, processing runs, events, evidence manifest, durable outbox, retry state, health buffer | Cloud user sessions; unencrypted reusable cloud credentials |
-| Cloud PostgreSQL | Tenant/domain records, bundle metadata, acknowledgements, event metadata, evidence manifests, health history, audit, retention state | Raw continuous video; plaintext RTSP passwords |
+| AWS IoT Device Shadow | Latest reported agent-health snapshot, per-field timestamps, and shadow version | Durable audit/transition history; authorization state; secrets; frames or continuous footage |
+| Cloud PostgreSQL | Tenant/domain records, bundle metadata, acknowledgements, event metadata, evidence manifests, meaningful health transitions, audit, retention state | Routine unchanged heartbeat history; raw continuous video; plaintext RTSP passwords |
 | Cloud object storage | Triggered evidence objects and their immutable versions/digests | Continuous camera footage; plaintext credentials |
 | Secret manager | Encrypted camera credential material and rotation metadata | Event/evidence payloads; authorization rules |
 
@@ -253,6 +260,8 @@ are mutable and never used as keys.
 | `event_id` | Durable occurrence identity independent of tracker ID |
 | `evidence_id` | Immutable evidence artifact identity with digest |
 | `outbox_item_id` | Stable retry/idempotency identity for one sync operation |
+| `notification_intent_id` | Reserved future identity for one logical eligible event/action/destination notification; health never creates one |
+| `notification_attempt_id` | Reserved future identity for one auditable provider attempt under an intent |
 
 Every mutable record also carries creation/update timestamps and a schema
 version. Every edge-produced record carries the producing agent installation,
@@ -266,11 +275,19 @@ Phase 1 must implement these externally observable rules:
 - Retrying the same outbox operation returns the original logical result.
 - If the same idempotency key arrives with a different digest or tenant scope,
   ingestion rejects it as an integrity/security error.
-- Retrying event metadata, evidence upload, acknowledgement, or notification
-  delivery converges on the already-created operation rather than duplicating
-  its effect.
+- Retrying event metadata, evidence upload, or acknowledgement delivery
+  converges on the already-created operation rather than duplicating its effect.
 - Independent inference/reprocessing runs remain distinct results and are not
   semantically merged by Phase 1.
+- The cloud stores the original acknowledgement atomically with the first
+  effect under a database uniqueness constraint; application-level
+  read-before-write is not sufficient.
+- An idempotency receipt or compact tombstone is retained while the original
+  operation can legitimately retry.
+- Phase 1 contract fixtures reserve one future notification intent and
+  auditable provider-attempt identities. They do not send SMS. A later provider
+  integration must use idempotency/reconciliation where possible and explicitly
+  handle ambiguous submissions rather than promise exactly-once SMS.
 
 ## 8. State machines
 
@@ -404,10 +421,24 @@ are mandatory.
 - Heartbeat includes agent/software version, active bundle ID/digest, last
   successful control contact, outbox counts/oldest age, disk capacity, process
   health, accelerator state, and clock offset estimate.
-- Cloud stores bounded health history and derives current state from timestamps;
-  the agent does not choose its own UI status label.
+- The default periodic cadence is approximately 60 seconds, and a material
+  health change is published immediately. Cadence and stale/offline thresholds
+  are configuration constants, not protocol assumptions; they may be tuned
+  after live-camera measurement while preserving the five-minute visibility
+  requirement.
+- AWS IoT Device Shadow stores the latest reported snapshot, field timestamps,
+  and version. Routine unchanged observations overwrite current state and are
+  not copied into permanent history.
+- PostgreSQL records meaningful health-state transitions, configuration
+  rejection/recovery, and (from Phase 2) camera coverage gaps. It does not store
+  an unbounded row for each normal heartbeat.
+- Cloud derives current state from the latest trusted observation timestamp and
+  contents; the agent does not choose its own UI status label.
 - Repeated/out-of-order heartbeats are accepted idempotently but do not move the
   last-seen time backward.
+- AWS IoT connect/disconnect lifecycle events may accelerate state detection but
+  are advisory because they can be duplicated or delivered out of order; the
+  latest reported snapshot and elapsed-time thresholds remain authoritative.
 - Heartbeats never include RTSP URLs with credentials, secret values, frames, or
   continuous footage.
 
@@ -449,15 +480,48 @@ Security is part of every work package and a Phase 1 gate condition.
 ### 10.4 Evidence and retention
 
 - Continuous video upload is technically absent, not merely hidden in UI.
-- Object access uses short-lived authorization and is audit logged.
+- Triggered evidence is stored in a private, versioned Amazon S3 Standard bucket
+  for each environment in the selected AWS Region. All public access is blocked.
+- Evidence is encrypted with a customer-managed KMS key per environment and S3
+  Bucket Keys. Phase 1 does not create a bucket or KMS key for each customer.
+- Agent upload and authenticated playback use short-lived, operation-specific
+  presigned URLs and are audit logged; no durable public object URL exists.
+- The cloud verifies the authorized opaque object key, size, media type, and
+  checksum before committing the object version as verified in PostgreSQL.
 - Phase 1 uses fixed defaults of 30 days for event clips and 12 months for event
   metadata. Customer-configurable overrides belong to Phase 3.
 - Deletion uses explicit states, retry, and final confirmation across metadata
-  and object storage.
+  and object storage. Lifecycle rules cover current versions, noncurrent
+  versions, expired delete markers, and incomplete multipart uploads so S3
+  Versioning cannot retain evidence past the intended deletion workflow.
 - Training use remains disabled by default and requires explicit administrator
   opt-in; Phase 1 does not build a training pipeline.
 
-### 10.5 Required threat analysis
+### 10.5 Observability and safe errors
+
+- Cloud application/Lambda logs use structured JSON in CloudWatch Logs with
+  explicit retention: 14 days in development/test and 30 days in a future pilot
+  environment. Indefinite default retention is prohibited.
+- Edge logs use the same safe structured vocabulary and rotate at the earlier of
+  14 days or 100 MB per installation. They are not continuously uploaded.
+- A correlation ID follows requests and asynchronous operations where
+  applicable but never replaces an event, evidence, outbox, or idempotency ID.
+- Custom CloudWatch metrics use only low-cardinality dimensions. Customer,
+  camera, request, event, evidence, and outbox IDs are prohibited dimensions;
+  per-camera cost accounting uses bounded domain usage records instead.
+- Actionable platform alarms notify the founder/developer by operational email
+  and never use the customer SMS event path.
+- User-facing errors expose only a stable safe code, bounded message, and
+  correlation ID. Stack traces, SQL/AWS internals, secret references, tokens,
+  credential-bearing URLs, and cross-tenant information are prohibited.
+- Logs, metrics, errors, audits, diagnostics, exports, and test snapshots use
+  allowlisted fields plus centralized redaction and canary-leak tests.
+- Phase 1 does not add Sentry, Datadog, distributed tracing/X-Ray, a hosted
+  OpenTelemetry collector, browser session replay, or continuous edge-log
+  shipping. Correlation and structured-event boundaries preserve a later
+  exporter path.
+
+### 10.6 Required threat analysis
 
 Before the gate, review at minimum:
 
@@ -482,6 +546,11 @@ Before the gate, review at minimum:
 **Goal:** Resolve choices that affect every later package before implementation
 spreads them implicitly.
 
+The authoritative confirmed decision inventory is maintained in
+[`PHASE_01_DECISION_REGISTER.md`](../architecture/PHASE_01_DECISION_REGISTER.md).
+Implementation summaries below repeat only constraints needed by later work
+packages; they do not replace that register.
+
 Create and approve ADRs for:
 
 1. Cloud provider, initial region, and environment separation.
@@ -496,8 +565,73 @@ Create and approve ADRs for:
    host without changing domain, VPD, evidence, or edge/cloud contracts.
 8. API style/versioning and generated or shared contract types.
 9. Observability and error-reporting stack with explicit data-redaction rules.
-10. Stable outbox, event/evidence delivery, acknowledgement, and notification
+10. Infrastructure-as-code, static hosting, CI identity, network egress,
+    migration, promotion, rollback, and teardown policy.
+11. Stable outbox, event/evidence delivery, acknowledgement, and notification
     retry-idempotency keys and conflict behavior.
+
+Confirmed P1-001 database constraints:
+
+- The cloud system of record is Aurora Serverless v2 with a supported
+  PostgreSQL-compatible engine version, one writer, no read replicas, Aurora
+  Standard storage, a minimum capacity of zero ACUs, and auto-pause enabled.
+  Phase 1 must preserve auto-pause eligibility: application connection handling
+  must not keep the database awake indefinitely, and cold-resume timeout/retry
+  behavior must be tested. Cost and resume latency are reviewed again before the
+  first pilot.
+- The Python cloud API uses SQLAlchemy for database access and Alembic for the
+  ordered, reviewed cloud schema-migration chain.
+- The edge agent retains SQLite through Python's direct `sqlite3` interface and
+  the existing explicit numbered migration approach. Phase 1 hardens and
+  separates that migration registry, tests every supported upgrade path, and
+  adds recovery around complex migrations instead of replacing the proven edge
+  persistence layer with a cloud ORM.
+
+Confirmed P1-001 object-storage constraints:
+
+- Triggered evidence uses private Amazon S3 Standard storage in the selected
+  AWS Region, with one bucket per environment rather than one bucket per
+  customer. Continuous footage is never uploaded.
+- All S3 public-access blocks are enabled. A customer-managed symmetric KMS key
+  is used per environment with S3 Bucket Keys enabled; per-customer keys are
+  deferred unless a later contractual or compliance requirement justifies them.
+- S3 Versioning is enabled. Fixed lifecycle rules expire current and noncurrent
+  evidence versions, remove expired delete markers, and abort incomplete
+  multipart uploads so versioning cannot silently defeat retention.
+- The agent uploads only through short-lived, operation-specific presigned URLs
+  after cloud authorization. The cloud verifies the expected opaque object key,
+  size, media type, and checksum before marking evidence verified. Authenticated
+  UI playback also uses short-lived authorization; no durable public URL exists.
+- Object keys use immutable internal UUIDs, never customer-controlled names or
+  filenames. PostgreSQL stores the object key, S3 version ID, digest, size,
+  media type, verification state, and lifecycle state.
+
+Confirmed P1-001 deployment constraints:
+
+- AWS CDK v2 in TypeScript defines the AWS infrastructure and synthesizes
+  CloudFormation. GitHub Actions deploys through narrowly scoped OIDC roles;
+  long-lived AWS access keys are not CI secrets.
+- The static UI uses a dedicated private S3 origin behind CloudFront Origin
+  Access Control. Artifacts are identified by Git commit SHA. Development may
+  promote automatically after required checks; a future pilot requires manual
+  approval.
+- Alembic runs as an explicit serialized deployment job, not during API Lambda
+  startup or as a CloudFormation custom resource. Migrations remain additive
+  and backward-compatible; application artifacts can roll back against the
+  forward-compatible schema, while schema/data failures are repaired forward.
+- The initial dual-stack VPC has no NAT gateway. VPC-connected Lambdas use
+  private Aurora access, outbound-only IPv6 for supported dual-stack endpoints,
+  and a no-hourly-charge S3 gateway endpoint where appropriate. Add a paid
+  interface endpoint only after deployed testing proves it necessary.
+- CI/IaC policy rejects an unapproved NAT gateway or paid endpoint. Reconsider
+  NAT when IPv4-only or static-egress requirements appear or when the count of
+  paid endpoints approaches the NAT cost crossover. This remains a deployment
+  change, not a change to portable application contracts.
+- The founder-approved expected light-use development baseline is CAD
+  15–35/month without relying on introductory credits, under the detailed
+  assumptions in the P1-001 decision register. CAD 50/month is the target
+  ceiling and CAD 75/month requires founder review. Any NAT gateway or paid
+  interface endpoint requires founder approval and a refreshed estimate.
 
 Each ADR states context, constraints, options, decision, security/cost/operations
 impact, reversal cost, and validation plan. Provider selection is not a roadmap
@@ -515,11 +649,24 @@ build cloud and edge safely without specifying every later feature up front.
 
 **Actions:**
 
+- Expose the human control API under `/api/v1`, generate its TypeScript client
+  from the approved FastAPI OpenAPI artifact, and fail CI on contract/client
+  drift.
 - Specify pairing/enrollment, authenticated agent request, replay protection,
   and structured-error schemas.
 - Define required/optional fields, enum evolution, canonical serialization,
   timestamps/time zones, size limits, digests, and idempotency keys.
-- Define supported schema ranges and compatibility negotiation.
+- Put a contract name and schema version in each agent/cloud envelope. Have the
+  agent advertise supported schema versions and capabilities; publish only a
+  compatible representation.
+- Support the current and immediately previous approved agent contract. Do not
+  remove previous support until affected pilot installations are manually
+  upgraded and confirmed while Phase 1 lacks automatic updates.
+- Permit only backward-compatible additions within one major version. Validate
+  requests, configuration, and commands strictly; unsupported execution
+  semantics reject visibly as `UNSUPPORTED_SCHEMA`,
+  `UNSUPPORTED_CAPABILITY`/`UPGRADE_REQUIRED`, and preserve the prior active
+  bundle.
 - Generate or validate shared contract fixtures without coupling cloud internals
   to edge storage models.
 - Maintain golden valid/invalid payloads and redact all fixture secrets.
@@ -530,9 +677,11 @@ Phase 1 work packages. Phase 1 must not guess Phase 2/3 payloads merely to make
 an up-front catalogue appear complete.
 
 **Acceptance:** Cloud and edge contract tests independently agree on the common
-policy and trust-spine fixtures, reject invalid/incompatible versions with the
-same structured reason, and can add a feature contract without changing the
-shared envelope.
+policy and trust-spine fixtures; current cloud accepts current and immediately
+previous supported agent contracts; generated UI-client drift fails CI;
+invalid/incompatible versions and capabilities reject with the same structured
+reason and preserve the prior active bundle; and a feature contract can be added
+without changing the shared envelope.
 
 ### P1-02 — Cloud domain schema and migrations
 
@@ -685,8 +834,10 @@ verified evidence object while exposing permanent failures.
 **Actions:**
 
 - Publish bounded periodic heartbeats with the fields in Section 9.5.
-- Store health history under a retention limit and derive current state
-  server-side.
+- Keep the latest reported snapshot in AWS IoT Device Shadow, derive current
+  state server-side, and persist only meaningful transitions in PostgreSQL.
+- Verify routine unchanged observations do not create an unbounded relational
+  heartbeat history.
 - Display agent identity, pairing, last seen, software/config version, storage,
   accelerator, clock offset, and outbox backlog in the admin UI.
 - Distinguish never connected, stale, offline, degraded, revoked, and config
@@ -695,7 +846,9 @@ verified evidence object while exposing permanent failures.
 
 **Acceptance:** Simulated clock skew, out-of-order heartbeat, missed heartbeat,
 large backlog, low disk, missing accelerator, rejected config, and revoked agent
-produce the documented UI state and no notification action.
+produce the documented UI state and no notification action. One-minute routine
+healthy observations update current state without accumulating PostgreSQL rows;
+material transitions are durably recorded once.
 
 ### P1-10 — Minimal administration UI
 
@@ -927,13 +1080,16 @@ Phase 1 intentionally requires user review at these points:
 3. User authentication approach and administrator onboarding experience.
 4. Agent pairing/revocation experience and warehouse IT requirements.
 5. Credential offline-storage/rotation policy.
-6. Exact retry keys and conflict behavior for event/evidence synchronization,
-   acknowledgements, and notification delivery.
+6. Exact retry keys and conflict behavior for event/evidence synchronization
+   and acknowledgements, plus the future notification identity boundary without
+   implementing notification delivery in Phase 1.
 7. Data retention defaults and test-environment region.
 8. Phase 1 gate result before the Phase 2 one-camera live slice.
 
-These decisions are not required to approve this plan. They are required at the
-specified work-package boundary and must not be made invisibly in code.
+P1-001 and its approved decision register satisfy points 1–7. Point 8 remains a
+later founder review at the Phase 1 gate. A later implementation finding that
+invalidates an approved assumption must amend the applicable decision rather
+than silently changing it in code.
 
 ## 19. Definition of done
 

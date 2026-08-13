@@ -1,8 +1,9 @@
 # Warehouse Visual Procedure Compiler: Founding Documents
 
 **Baseline date:** 2026-08-06
-**Document version:** 0.3
-**Status:** Founding baseline + approved roadmap + Phase 0 closeout + approved lean Phase 1 plans
+**Document version:** 0.6
+**Updated:** 2026-08-13
+**Status:** Founding baseline + approved roadmap + Phase 0 closeout + approved lean Phase 1 plans + P1-001 complete
 
 This directory records the company and product definition, canonical VPD semantics, approved high-level architecture, and phased product roadmap. Detailed implementation architecture is created one phase at a time.
 
@@ -17,6 +18,8 @@ This directory records the company and product definition, canonical VPD semanti
 | `build/PHASE_00_V1_CLOSEOUT.md` | How will the recorded-video v1 be audited, corrected, verified, and closed? |
 | `build/PHASE_01_PLATFORM_FOUNDATION.md` | How will the minimum secure edge/cloud foundation be built without premature hardware or fleet work? |
 | `build/PHASE_01_EXECUTION_TICKETS.md` | In what commit-sized order will Phase 1 be executed, and where may work proceed in parallel? |
+| `architecture/PHASE_01_DECISION_REGISTER.md` | Which P1-001 founder and technical architecture decisions were approved, and why? |
+| `architecture/IDENTITY_AND_DELIVERY_RETRY.md` | Which identities survive processing, sessions, evidence finalization, and at-least-once delivery retries? |
 
 ## Authority order
 
@@ -33,7 +36,8 @@ A hypothesis is not a verified fact. Product and engineering work must not conve
 
 The following artifacts are intentionally created inside their owning phase rather than decided speculatively in the founding documents:
 
-- Phase 1 architecture decision records, including cloud and framework selection
+- Phase 1 implementation ADRs or amendments required by evidence that changes
+  the approved `architecture/PHASE_01_DECISION_REGISTER.md`
 - Database migrations and wire-contract schemas
 - API specification and Phase 1 administration UI flows
 - Phase 3 pilot-server specification based on measured one-camera behavior

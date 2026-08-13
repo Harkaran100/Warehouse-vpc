@@ -57,7 +57,8 @@ The cloud hosts:
 - location-profile, zone, template, and VPD authoring/versioning;
 - procedure lifecycle and activation approval;
 - event review, labels, reporting, and SMS delivery;
-- site-agent and camera health history;
+- current site-agent/camera health plus meaningful health transitions and
+  coverage gaps (not an unbounded history of routine heartbeats);
 - central PostgreSQL metadata and event storage;
 - object storage for triggered clips, overlays, and immutable snapshots.
 
@@ -83,6 +84,15 @@ location-profile version/hash, and model/pipeline version that produced it.
 
 Camera and agent health are shown in the UI; missing heartbeats do not send SMS
 notifications.
+
+The site agent publishes a compact health observation approximately once per
+minute and publishes material changes immediately. AWS IoT Device Shadow holds
+the latest reported snapshot and its timestamp; routine unchanged observations
+are not copied into permanent history. PostgreSQL records durable health-state
+transitions, configuration rejections, and camera coverage gaps. The cloud
+derives `STALE`/`OFFLINE` from the observation age, with camera disconnection
+visible within five minutes. The cadence and thresholds remain configurable so
+they can be tuned from pilot measurements without changing the contract.
 
 An SMS is sent only for an event produced by an `ACTIVE` procedure. If the SMS
 is delivered more than three minutes after the occurrence time recorded by the
@@ -179,6 +189,9 @@ status, and every deferred issue has an owner phase.
 **Detailed plan:**
 [`build/PHASE_01_PLATFORM_FOUNDATION.md`](build/PHASE_01_PLATFORM_FOUNDATION.md)
 
+**Approved architecture decisions:**
+[`architecture/PHASE_01_DECISION_REGISTER.md`](architecture/PHASE_01_DECISION_REGISTER.md)
+
 **Outcome:** Establish the edge/cloud contracts and minimum product foundation
 without yet claiming a live customer deployment or purchasing production
 hardware.
@@ -197,9 +210,11 @@ hardware.
 - Keep video source, inference runtime/device, edge persistence, cloud transport,
   object storage, and secret management behind narrow portability boundaries so
   later Linux/CUDA deployment does not change product or synchronization logic.
-- Defer pilot-server purchase, production service packaging, automated updates,
-  rollback, backup/restore, CPU fallback, and capacity commitments until live
-  one-camera measurements demonstrate what is needed.
+- Defer pilot-server purchase, production edge-service packaging, automated
+  edge-agent updates and software rollback, backup/restore, CPU fallback, and
+  capacity commitments until live one-camera measurements demonstrate what is
+  needed. This does not defer Phase 1 cloud deployment rollback or immutable
+  configuration-bundle rollback.
 
 **Gate:** A paired edge agent and cloud account can exchange authenticated,
 versioned configuration and health data through an outbound-only connection,

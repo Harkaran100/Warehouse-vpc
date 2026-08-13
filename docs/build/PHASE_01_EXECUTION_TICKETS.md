@@ -1,9 +1,9 @@
 # Phase 1 — Commit-Sized Execution Tickets
 
 **Parent plan:** [`PHASE_01_PLATFORM_FOUNDATION.md`](PHASE_01_PLATFORM_FOUNDATION.md)
-**Version:** 0.2
-**Date:** 2026-08-12
-**Status:** Approved lean execution backlog — P1-001 next
+**Version:** 0.5
+**Date:** 2026-08-13
+**Status:** Approved lean execution backlog — P1-001 complete; P1-002 next
 **Scope:** Phase 1 production platform foundation only
 
 ## 1. Purpose
@@ -137,12 +137,26 @@ incompatible foundations.
 **Commit:** `docs: approve Phase 1 architecture decisions`
 **References:** NFR-023–NFR-043; Phase 1 P1-00 and approval points 1–7
 
+Maintain the authoritative founder/technical decision inventory in
+[`PHASE_01_DECISION_REGISTER.md`](../architecture/PHASE_01_DECISION_REGISTER.md).
+Do not mark this ticket complete while that register contains an open decision.
+
 Research alternatives using current primary documentation and realistic initial
 costs, then create the approved ADR set for cloud provider/region/environments,
 API and web stack, authentication, PostgreSQL, object storage, secret manager,
 agent trust/transport, edge database, runtime portability, API versioning,
 proportionate observability, deployment, and stable retry keys. Record security,
 cost, operations, reversal cost, validation plan, and founder decisions.
+
+The deployment ADR uses AWS CDK v2 in TypeScript, CloudFormation, GitHub Actions
+OIDC, a private S3/CloudFront OAC static site, explicit serialized Alembic
+migrations, immutable commit-SHA artifacts, and guarded stateful teardown. The
+initial dual-stack VPC has no NAT gateway: use outbound-only IPv6 and free
+gateway endpoints first, add a paid interface endpoint only after a deployed
+connectivity test and founder cost approval, and fail CI on unapproved
+fixed-cost network resources. The approved light-use baseline estimate is CAD
+15–35/month under the decision register assumptions; CAD 50 is the target
+ceiling and projected or actual baseline above CAD 75 requires founder review.
 
 The existing macOS/MPS machine is the approved Phase 1 and initial one-camera
 development host. Define narrow boundaries for video source, inference
@@ -179,11 +193,18 @@ test targets; the existing Phase 0 test commands still pass.
 Implement opaque identifiers, tenant/facility/agent scope, schema version,
 timestamps, canonical serialization, digests, operation identity, lifecycle
 versioning, size limits, and safe structured error envelopes. Add deterministic
-and invalid-input tests independent of cloud or edge storage.
+and invalid-input tests independent of cloud or edge storage. Reserve future
+notification-intent and provider-attempt identities without implementing SMS;
+health state must be structurally ineligible to create a notification intent.
+Each agent/cloud
+envelope declares its contract name and integer schema version; configuration
+version, agent software version, model version, and Device Shadow state version
+remain separate concepts.
 
 **Acceptance:** Cloud and edge libraries produce identical canonical bytes and
 digests; tracker IDs, display names, URLs, and filenames cannot satisfy durable
-identity fields.
+identity fields; future notification fixtures converge on one intent under
+retry/callback replay and health fixtures cannot create an intent.
 
 ### P1-004 — Define the contract policy and trust-spine catalogue
 
@@ -194,14 +215,20 @@ NFR-040–NFR-043; Phase 1 P1-01
 
 Define pairing/enrollment, authenticated agent request, replay-protection, and
 structured-error schemas. Add supported-version negotiation plus redacted golden
-valid/invalid fixtures consumed independently by cloud and edge tests. Keep the
-shared envelope and compatibility rules stable. Configuration, credential,
-event/evidence, and heartbeat/health contracts are added by their consuming
-Phase 1 tickets; do not speculate on Phase 2/3 messages.
+valid/invalid fixtures consumed independently by cloud and edge tests. Agents
+advertise supported schemas and capabilities; the cloud publishes only a
+compatible representation and supports the current and immediately previous
+approved agent contract. Strictly reject unsupported configuration/command
+semantics, preserve the prior active bundle, and expose `UPGRADE_REQUIRED`.
+Keep the shared envelope and compatibility rules stable. Configuration,
+credential, event/evidence, and heartbeat/health contracts are added by their
+consuming Phase 1 tickets; do not speculate on Phase 2/3 messages.
 
 **Acceptance:** Independent cloud and edge test targets agree on the trust-spine
-fixtures, reject incompatible payloads with the same safe reason, and can add a
-feature catalogue without changing the shared envelope.
+fixtures; current cloud accepts current and immediately previous supported agent
+fixtures; incompatible schema/capability payloads reject with the same safe
+reason while the prior bundle remains active; and a feature catalogue can be
+added without changing the shared envelope.
 
 ### P1-005 — Approve the Phase 1 threat model and verification matrix
 
@@ -254,7 +281,11 @@ facilities, users/roles, agents, installations, cameras, and shared audit and
 idempotency primitives. Feature-specific bundle, acknowledgement, event,
 evidence, health, and deletion tables may be added through additive migrations
 in their owning tickets rather than guessed up front. Enforce ownership,
-immutable identities, and schema versions in PostgreSQL.
+immutable identities, and schema versions in Aurora Serverless v2 PostgreSQL.
+Use SQLAlchemy for cloud persistence and Alembic as the sole ordered cloud
+migration chain. Configure application connections so idle workers do not
+silently defeat the approved zero-ACU auto-pause behavior, and exercise database
+cold-resume retry/timeouts in integration tests.
 
 **Acceptance:** Fresh creation and supported upgrades pass; cross-tenant foreign
 keys fail atomically; the migration chain supports additive feature tables; and
@@ -306,15 +337,33 @@ where the contract requires atomicity.
 **Commit:** `feat: add scoped evidence retention foundations`
 **References:** NFR-026–NFR-031; Phase 1 Sections 6.3 and 10.4
 
-Create opaque tenant-scoped object namespaces, immutable manifest states,
-short-lived access policy, evidence-access audit hooks, default clip/metadata
-retention policy records, and deletion lifecycle state without implementing a
-training pipeline.
+Provision one private, versioned Amazon S3 Standard evidence bucket per
+environment in the selected AWS Region with every public-access block enabled.
+Encrypt it with one customer-managed symmetric KMS key per environment and
+enable S3 Bucket Keys. Do not create per-customer buckets or keys in Phase 1.
 
-**Acceptance:** Cross-tenant object access is impossible through tested policy;
-continuous-video object kinds are rejected; defaults are 30 days for clips and
-12 months for metadata; customer-configurable overrides are unavailable in
+Create the immutable UUID-based object namespace, evidence manifest records,
+fixed retention policy records, and deletion lifecycle state without
+implementing a customer policy editor or training pipeline. Customer-controlled
+names, URLs, and filenames must not become object keys. Triggered evidence and
+explicitly requested setup artifacts are permitted object kinds;
+continuous-video object kinds are rejected. Agent upload and authenticated
+playback use short-lived, operation-specific presigned URLs. Verify the
+authorized key, size, media type, and checksum before PostgreSQL records the S3
+version as verified.
+
+Defaults are 30 days for clips and 12 months for metadata. Lifecycle
+configuration must expire both current and noncurrent evidence versions, remove
+expired delete markers, and abort incomplete multipart uploads so versioning
+cannot bypass retention. Customer-configurable overrides are unavailable in
 Phase 1.
+
+**Acceptance:** Cross-tenant or public object access fails; expired or
+scope-mismatched presigned operations fail; checksum/size/media-type mismatch is
+never marked verified; unknown or continuous-video object kinds are rejected;
+current and noncurrent versions expire under the fixed policy; defaults are 30
+days for clips and 12 months for metadata; customer-configurable overrides are
+unavailable in Phase 1.
 
 ### Edge lane
 
@@ -324,11 +373,14 @@ Phase 1.
 **Commit:** `feat: add Phase 1 edge operational store`
 **References:** NFR-040–NFR-043; identity/retry contract Sections 5–8
 
-Using the approved embedded database, add transactional migrations for agent
-identity, active/previous bundle, credential metadata, processing runs, events,
-evidence manifests, outbox operations, acknowledgements, health buffer, retry,
-and quarantine. Preserve the Phase 0 SQLite schema through an explicit adapter
-or import boundary.
+Using SQLite through Python's direct `sqlite3` interface, add explicit numbered,
+transactional migrations for agent identity, active/previous bundle, credential
+metadata, processing runs, events, evidence manifests, outbox operations,
+acknowledgements, health buffer, retry, and quarantine. Preserve the Phase 0
+SQLite schema through an explicit adapter or import boundary. Keep one ordered
+edge migration registry, test every supported step, and add recovery around
+complex migrations; do not introduce SQLAlchemy or Alembic into the edge agent
+without a later evidence-backed ADR.
 
 **Acceptance:** Fresh, upgrade, failed-migration, and newer-schema refusal tests
 leave either the complete prior or complete new state recoverable.
@@ -395,12 +447,27 @@ and retained-outbox scenarios produce explicit recoverable or blocking states.
 
 Implement shared structured logging, essential metrics, safe errors,
 request/operation correlation, field classification, redaction, and canary
-scanning for the actual cloud and edge outputs introduced in Phase 1. Defer
-distributed tracing, fleet analytics, and elaborate cost dimensions.
+scanning for the actual cloud and edge outputs introduced in Phase 1. Send cloud
+JSON logs to CloudWatch with 14-day development/test retention and 30-day future
+pilot retention. Rotate local edge logs at the earlier of 14 days or 100 MB and
+do not continuously upload them. An explicitly requested local diagnostic
+package is bounded and sanitized.
 
-**Acceptance:** Synthetic secrets are removed from every implemented log, error,
-metric, audit, and diagnostic output; unsafe fields fail tests instead of being
-silently serialized.
+Use AWS service metrics and a small low-cardinality custom set. Prohibit
+customer, camera, request, event, evidence, and outbox IDs as CloudWatch metric
+dimensions; per-camera cost accounting uses bounded application usage records.
+Provision only actionable platform alarms and route them to founder/developer
+operational email, never the customer SMS path. Defer Sentry/Datadog,
+distributed tracing/X-Ray, hosted OpenTelemetry collectors, browser session
+replay, continuous edge-log shipping, fleet analytics, and elaborate cost
+dimensions while preserving correlation/export boundaries.
+
+**Acceptance:** Synthetic secrets are absent from every implemented log, error,
+metric, audit, diagnostic, export, and test snapshot; unsafe fields fail tests
+instead of being silently serialized; retention and edge-size limits are
+enforced; high-cardinality metric definitions are rejected; correlation follows
+an interrupted evidence operation; every alarm is exercised; and no operational
+alarm invokes customer SMS.
 
 #### P1-018 — Establish the portable development-host runtime
 
@@ -642,8 +709,9 @@ commit converges to one cloud event/object or a visible permanent quarantine.
 Collect software/config version, control contact, outbox backlog/age, disk,
 process, accelerator, and clock offset into bounded, secret-free heartbeat
 messages. Define their versioned heartbeat/health schemas and golden fixtures.
-The edge does not choose the cloud UI state. Fleet analytics and elaborate cost
-dimensions are deferred.
+Use an approximately 60-second configurable default cadence and publish material
+changes immediately. The edge does not choose the cloud UI state. Fleet
+analytics and elaborate cost dimensions are deferred.
 
 **Acceptance:** Low disk, missing accelerator, rejected config, clock skew,
 backlog, and stopped control contact are represented without frames, URLs, or
@@ -655,13 +723,20 @@ credentials.
 **Commit:** `feat: project agent health in the cloud`
 **References:** FR-085a, FR-110–FR-114, NFR-011–NFR-014
 
-Implement idempotent/out-of-order heartbeat ingest, bounded history retention,
-the additive health/history migration, server-side
+Store the latest reported snapshot and timestamps in AWS IoT Device Shadow;
+implement idempotent/out-of-order ingest, the additive durable-transition
+migration, server-side
 `HEALTHY/DEGRADED/STALE/OFFLINE/UNPAIRED/REVOKED` projection, and safe
-current-health queries.
+current-health queries. Persist only meaningful health transitions,
+configuration rejection/recovery, and later camera coverage gaps in PostgreSQL;
+routine unchanged observations must not accumulate as relational history. Treat
+IoT lifecycle connect/disconnect events as advisory acceleration, not the sole
+health authority.
 
-**Acceptance:** Late heartbeats cannot move last-seen backward; simulated
-failure states match the documented projection and invoke no SMS path.
+**Acceptance:** Late heartbeats cannot move last-seen backward; routine healthy
+observations update one current snapshot without growing PostgreSQL history;
+material transitions persist exactly once; simulated failure states match the
+documented projection and invoke no SMS path.
 
 #### P1-035 — Expose health and backlog diagnostics through the API
 
@@ -819,7 +894,7 @@ merely difficult work.
 
 | Ticket | Wave/lane | Status | Depends on |
 |---|---|---|---|
-| P1-001 | A — serial decisions | Pending | Phase 0 closed |
+| P1-001 | A — serial decisions | Complete | Phase 0 closed |
 | P1-002 | A — serial repository | Pending | P1-001 |
 | P1-003 | A — serial contract core | Pending | P1-002 |
 | P1-004 | A — serial trust contracts | Pending | P1-003 |
