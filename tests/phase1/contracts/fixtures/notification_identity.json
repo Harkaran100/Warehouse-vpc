@@ -1,0 +1,26 @@
+{
+  "intent": {
+    "notification_intent_id": "nintent_11111111111111111111111111111111",
+    "event_id": "evt_22222222222222222222222222222222",
+    "action_configuration_id": "naction_33333333333333333333333333333333",
+    "destination_reference_id": "dest_44444444444444444444444444444444"
+  },
+  "first_attempt": {
+    "notification_attempt_id": "nattempt_55555555555555555555555555555555",
+    "notification_intent_id": "nintent_11111111111111111111111111111111"
+  },
+  "transport_retry": {
+    "notification_attempt_id": "nattempt_55555555555555555555555555555555",
+    "notification_intent_id": "nintent_11111111111111111111111111111111"
+  },
+  "provider_callback_replay": {
+    "notification_attempt_id": "nattempt_55555555555555555555555555555555",
+    "notification_intent_id": "nintent_11111111111111111111111111111111"
+  },
+  "invalid_health_source": {
+    "notification_intent_id": "nintent_66666666666666666666666666666666",
+    "health_observation_id": "msg_77777777777777777777777777777777",
+    "action_configuration_id": "naction_33333333333333333333333333333333",
+    "destination_reference_id": "dest_44444444444444444444444444444444"
+  }
+}

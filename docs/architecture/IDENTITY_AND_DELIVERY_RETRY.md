@@ -1,8 +1,8 @@
 # Identity and Delivery-Retry Contract
 
-**Version:** 1.1
+**Version:** 1.2
 **Date:** 2026-08-13
-**Status:** Ratified by P1-001; implementation owner is Phase 1
+**Status:** Ratified by P1-001; P1-003 identity/canonical core implemented
 **Applies to:** Recorded uploads now; RTSP stream sessions and edge/cloud synchronization later
 
 ## 1. Decision
@@ -20,6 +20,13 @@ or claiming exactly-once behavior from an external messaging network.
 
 Tracker IDs are diagnostic, session-local data. They never identify durable
 sources, occurrences, events, evidence, or delivery operations.
+
+P1-003 implements the shared identity syntax, complete scope objects, RFC 8785
+canonical bytes, SHA-256 payload digests, strict timestamp/version primitives,
+digest-verifying envelope, and notification identity-only fixtures. The exact
+wire rules are governed by
+[`PHASE_01_CONTRACT_IDENTITY_CORE.md`](PHASE_01_CONTRACT_IDENTITY_CORE.md).
+Feature-specific persistence and delivery remain with their owning tickets.
 
 ## 2. Identity boundaries
 

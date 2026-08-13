@@ -1,14 +1,26 @@
 """Opaque source, run, session, and occurrence identity primitives."""
+
 from __future__ import annotations
 
 import hashlib
-import re
-import uuid
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 
-_OPAQUE_ID = re.compile(r"^[a-z][a-z0-9]*_[0-9a-f]{32,64}$")
+from warehouse_vpc.contracts.identity import (
+    IdentityKind,
+    new_identity,
+    require_identity,
+    source_asset_id_from_sha256,
+)
+
+_LEGACY_PREFIX_KIND = {
+    "asset": IdentityKind.SOURCE_ASSET,
+    "run": IdentityKind.PROCESSING_RUN,
+    "stream": IdentityKind.STREAM_SESSION,
+    "occ": IdentityKind.OCCURRENCE,
+    "evt": IdentityKind.EVENT,
+}
 
 
 class SourceKind(str, Enum):
@@ -20,9 +32,10 @@ class SourceKind(str, Enum):
 
 def new_opaque_id(prefix: str) -> str:
     """Create a path-safe opaque identifier with 128 random bits."""
-    if not prefix.isalpha() or not prefix.islower():
+    kind = _LEGACY_PREFIX_KIND.get(prefix)
+    if kind is None or kind is IdentityKind.SOURCE_ASSET:
         raise ValueError("opaque ID prefix must contain lowercase letters only")
-    return f"{prefix}_{uuid.uuid4().hex}"
+    return new_identity(kind)
 
 
 def upload_asset_id(path: str | Path) -> str:
@@ -32,7 +45,7 @@ def upload_asset_id(path: str | Path) -> str:
     with source.open("rb") as handle:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)
-    return f"asset_{digest.hexdigest()}"
+    return source_asset_id_from_sha256(digest.hexdigest())
 
 
 @dataclass(frozen=True)
@@ -54,15 +67,13 @@ class EvidenceIdentityContext:
         if self.source_kind is SourceKind.UPLOAD:
             if self.source_asset_id is None or self.stream_session_id is not None:
                 raise ValueError(
-                    "UPLOAD identity requires source_asset_id and forbids "
-                    "stream_session_id"
+                    "UPLOAD identity requires source_asset_id and forbids stream_session_id"
                 )
             require_opaque_id(self.source_asset_id, "source_asset_id", "asset")
         elif self.source_kind is SourceKind.RTSP:
             if self.stream_session_id is None or self.source_asset_id is not None:
                 raise ValueError(
-                    "RTSP identity requires stream_session_id and forbids "
-                    "source_asset_id"
+                    "RTSP identity requires stream_session_id and forbids source_asset_id"
                 )
             require_opaque_id(
                 self.stream_session_id,
@@ -110,8 +121,16 @@ class EvidenceIdentityContext:
 
 
 def require_opaque_id(value: str, field_name: str, prefix: str) -> None:
-    if not _OPAQUE_ID.fullmatch(value) or not value.startswith(f"{prefix}_"):
+    kind = _LEGACY_PREFIX_KIND.get(prefix)
+    if kind is None:
         raise ValueError(
             f"{field_name} must be an opaque '{prefix}_' ID containing only "
             "lowercase hexadecimal content"
         )
+    try:
+        require_identity(value, kind, field_name)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            f"{field_name} must be an opaque '{prefix}_' ID containing only "
+            "lowercase hexadecimal content"
+        ) from exc

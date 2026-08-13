@@ -1,0 +1,12 @@
+{
+  "input": {
+    "warehouse": "A",
+    "nested": {
+      "z": 2,
+      "a": "é"
+    },
+    "flags": [true, null]
+  },
+  "canonical": "{\"flags\":[true,null],\"nested\":{\"a\":\"é\",\"z\":2},\"warehouse\":\"A\"}",
+  "sha256": "d22bfb9acb06b6995a80e184e772236071c179b6f2c3c327d72e5ffdfe47a0ee"
+}

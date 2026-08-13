@@ -25,7 +25,8 @@ repair-python-visibility:
 
 lint: lint-python lint-node
 
-lint-python: repair-python-visibility
+lint-python:
+	$(MAKE) --no-print-directory repair-python-visibility
 	$(PYTHON) -m ruff check src tests scripts
 
 lint-node:
@@ -33,7 +34,8 @@ lint-node:
 
 typecheck: typecheck-python typecheck-node
 
-typecheck-python: repair-python-visibility
+typecheck-python:
+	$(MAKE) --no-print-directory repair-python-visibility
 	$(PYTHON) -m mypy
 
 typecheck-node:
@@ -41,18 +43,22 @@ typecheck-node:
 
 test: test-phase0 test-phase1
 
-test-phase0: repair-python-visibility
+test-phase0:
+	$(MAKE) --no-print-directory repair-python-visibility
 	$(PYTHON) -m pytest tests/test_*.py
 
 test-phase1: test-cloud test-edge test-contracts test-web test-infra
 
-test-cloud: repair-python-visibility
+test-cloud:
+	$(MAKE) --no-print-directory repair-python-visibility
 	$(PYTHON) -m pytest tests/phase1/cloud
 
-test-edge: repair-python-visibility
+test-edge:
+	$(MAKE) --no-print-directory repair-python-visibility
 	$(PYTHON) -m pytest tests/phase1/edge
 
-test-contracts: repair-python-visibility
+test-contracts:
+	$(MAKE) --no-print-directory repair-python-visibility
 	$(PYTHON) -m pytest tests/phase1/contracts tests/phase1/shared
 
 test-shared: test-contracts

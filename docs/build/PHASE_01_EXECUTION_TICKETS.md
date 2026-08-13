@@ -1,9 +1,9 @@
 # Phase 1 — Commit-Sized Execution Tickets
 
 **Parent plan:** [`PHASE_01_PLATFORM_FOUNDATION.md`](PHASE_01_PLATFORM_FOUNDATION.md)
-**Version:** 0.6
+**Version:** 0.7
 **Date:** 2026-08-13
-**Status:** Approved lean execution backlog — P1-001–P1-002 complete; P1-003 next
+**Status:** Approved lean execution backlog — P1-001–P1-003 complete; P1-004 next
 **Scope:** Phase 1 production platform foundation only
 
 ## 1. Purpose
@@ -216,6 +216,16 @@ remain separate concepts.
 digests; tracker IDs, display names, URLs, and filenames cannot satisfy durable
 identity fields; future notification fixtures converge on one intent under
 retry/callback replay and health fixtures cannot create an intent.
+
+**Completion note (2026-08-13):** Added exact opaque identity namespaces and
+Phase 0 compatibility adapters, complete scope models, RFC 8785 canonical JSON
+with bounded strict parsing, SHA-256 payload digests, normalized UTC timestamps,
+separate strict versions, a digest-verifying shared envelope, allowlisted safe
+errors, and notification identity-only fixtures. Independent cloud and edge
+targets consume the same checked-in canonical fixture. No feature-specific
+schema, persistence, AWS integration, live RTSP, or notification delivery was
+introduced. The resulting wire rules are recorded in
+[`PHASE_01_CONTRACT_IDENTITY_CORE.md`](../architecture/PHASE_01_CONTRACT_IDENTITY_CORE.md).
 
 ### P1-004 — Define the contract policy and trust-spine catalogue
 
@@ -907,7 +917,7 @@ merely difficult work.
 |---|---|---|---|
 | P1-001 | A — serial decisions | Complete | Phase 0 closed |
 | P1-002 | A — serial repository | Complete | P1-001 |
-| P1-003 | A — serial contract core | Pending | P1-002 |
+| P1-003 | A — serial contract core | Complete | P1-002 |
 | P1-004 | A — serial trust contracts | Pending | P1-003 |
 | P1-005 | A — serial threat model | Pending | P1-004 |
 | P1-006 | B — cloud environment | Pending | P1-002, P1-005 |

@@ -1,9 +1,9 @@
 # Warehouse Visual Procedure Compiler: Founding Documents
 
 **Baseline date:** 2026-08-06
-**Document version:** 0.7
+**Document version:** 0.8
 **Updated:** 2026-08-13
-**Status:** Founding baseline + approved roadmap + Phase 0 closeout + approved lean Phase 1 plans + P1-001–P1-002 complete
+**Status:** Founding baseline + approved roadmap + Phase 0 closeout + approved lean Phase 1 plans + P1-001–P1-003 complete
 
 This directory records the company and product definition, canonical VPD semantics, approved high-level architecture, and phased product roadmap. Detailed implementation architecture is created one phase at a time.
 
@@ -20,6 +20,7 @@ This directory records the company and product definition, canonical VPD semanti
 | `build/PHASE_01_EXECUTION_TICKETS.md` | In what commit-sized order will Phase 1 be executed, and where may work proceed in parallel? |
 | `architecture/PHASE_01_DECISION_REGISTER.md` | Which P1-001 founder and technical architecture decisions were approved, and why? |
 | `architecture/IDENTITY_AND_DELIVERY_RETRY.md` | Which identities survive processing, sessions, evidence finalization, and at-least-once delivery retries? |
+| `architecture/PHASE_01_CONTRACT_IDENTITY_CORE.md` | What exact identity, canonicalization, envelope, timestamp, size, and safe-error rules govern Phase 1 contracts? |
 
 ## Authority order
 
