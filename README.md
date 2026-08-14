@@ -6,8 +6,8 @@ A computer vision system that monitors warehouse operations through existing fix
 
 **Status:** The nine-layer recorded-video v1 and Phase 0 closeout are complete.
 Phase 1 serial Gate A (P1-001–P1-005) is complete. The approved threat model and
-verification matrix now govern parallel foundation work; P1-006, P1-012, and
-P1-017 are ready to begin.
+verification matrix govern parallel foundation work; the P1-006 isolated local
+service environment is complete.
 
 ---
 
@@ -70,6 +70,18 @@ Verify the environment is working:
 ```sh
 .venv/bin/python scripts/smoke_test.py
 ```
+
+Start and verify an isolated Phase 1 PostgreSQL/AWS-service test run with one
+command after bootstrap:
+
+```sh
+make phase1-env
+```
+
+The command prints the generated run ID, private connection-settings path, and
+exact verify/cleanup commands. See
+[`docs/build/P1_006_ISOLATED_ENVIRONMENT.md`](docs/build/P1_006_ISOLATED_ENVIRONMENT.md)
+for boundaries and recovery guidance.
 
 ---
 

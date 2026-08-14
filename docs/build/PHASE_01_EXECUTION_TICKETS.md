@@ -320,6 +320,23 @@ health checks, synthetic seed data, and no production credentials.
 **Acceptance:** One documented command starts and verifies an isolated stack;
 cleanup can target only resources created by that test run.
 
+**Completion note (2026-08-14):** Added one-command, run-scoped local service
+environments using pinned PostgreSQL 17 and Moto images on unique Compose
+projects with random loopback ports and health checks. Each run creates only
+synthetic PostgreSQL, S3, Secrets Manager, and invite-only Cognito test data;
+proves test authentication; writes private generated connection settings; and
+records exact container, volume, network, and logical service identities in a
+guarded manifest. Verification checks live ownership, health, records, and
+digests. Cleanup validates the exact manifest and Docker ownership labels before
+removing only recorded resources, is retry-safe for already absent resources,
+and leaves no run state after success. Locked FastAPI, Mangum, SQLAlchemy,
+Alembic, Psycopg, Boto3, and HTTPX dependencies establish the approved cloud
+implementation boundary. Focused isolation/security tests, the live
+start/re-verify/cleanup smoke cycle, repository lint/type/tests/build/synth, and
+Phase 0 regressions pass. No AWS resource, production credential, customer
+identifier/footage, RTSP connection, or production architecture change was
+introduced.
+
 #### P1-007 — Add the tenant-scoped cloud schema and migrations
 
 **Depends on:** P1-004, P1-006
@@ -956,7 +973,7 @@ merely difficult work.
 | P1-003 | A — serial contract core | Complete | P1-002 |
 | P1-004 | A — serial trust contracts | Complete | P1-003 |
 | P1-005 | A — serial threat model | Complete | P1-004 |
-| P1-006 | B — cloud environment | Pending | P1-002, P1-005 |
+| P1-006 | B — cloud environment | Complete | P1-002, P1-005 |
 | P1-007 | B — cloud schema | Pending | P1-004, P1-006 |
 | P1-008 | B — cloud repositories | Pending | P1-007 |
 | P1-009 | B — cloud authentication | Pending | P1-006, P1-007 |

@@ -7,7 +7,11 @@ EDITABLE_PTH := $(SITE_PACKAGES)/_editable_impl_warehouse_vpc.pth
 .PHONY: bootstrap python-sync node-sync repair-python-visibility \
 	lint lint-python lint-node typecheck typecheck-python typecheck-node \
 	test test-phase0 test-phase1 test-cloud test-edge test-contracts test-shared \
-	test-web test-infra build synth check
+	test-web test-infra phase1-env phase1-env-verify phase1-env-clean build synth check
+
+# Command-line RUN_ID values are exported directly to the Python process. Never
+# expand them into recipe text, where shell metacharacters would be re-parsed.
+export RUN_ID
 
 bootstrap: python-sync node-sync
 
@@ -68,6 +72,18 @@ test-web:
 
 test-infra:
 	$(NPM) run test --workspace @warehouse-vpc/infra
+
+phase1-env:
+	$(MAKE) --no-print-directory repair-python-visibility
+	PATH="$(HOME)/.docker/bin:$(PATH)" $(PYTHON) scripts/phase1_environment.py up
+
+phase1-env-verify:
+	$(MAKE) --no-print-directory repair-python-visibility
+	PATH="$(HOME)/.docker/bin:$(PATH)" $(PYTHON) scripts/phase1_environment.py verify
+
+phase1-env-clean:
+	$(MAKE) --no-print-directory repair-python-visibility
+	PATH="$(HOME)/.docker/bin:$(PATH)" $(PYTHON) scripts/phase1_environment.py cleanup
 
 build:
 	$(NPM) run build
