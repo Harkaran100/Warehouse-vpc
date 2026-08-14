@@ -117,7 +117,10 @@ Its container has no network, no added capabilities, and a read-only root; the
 input and reviewed configuration mounts are read-only. The policy extends the
 built-in catalogue with one narrow bracket-qualified-password rule and scopes
 the noisy built-in generic rule out of Next-generated `.next`/`out` chunks;
-provider rules still scan those chunks and repository source is unaffected.
+provider rules still scan those chunks and repository source is unaffected. The
+same generic rule narrowly allowlists only P1-006's exact, fixed, nonfunctional
+LocalStack credential placeholder; generated run credentials and every other
+source value remain scanned.
 Matching is still performed only by the official Gitleaks engine. Output is
 captured and only the count is reported,
 with matched values, paths, lines, and raw scanner output withheld. An actual

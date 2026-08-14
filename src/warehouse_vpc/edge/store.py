@@ -584,7 +584,11 @@ class Phase0ReviewSnapshot:
             raise ValueError(f"Phase 0 import table is not allowlisted: '{table}'")
         if table not in self.table_names:
             return ()
-        rows = self.__connection.execute(f'SELECT * FROM "{table}"').fetchall()
+        # `table` must be one of the schema-introspected names above; callers cannot
+        # supply an arbitrary identifier or any SQL fragment.
+        rows = self.__connection.execute(
+            f'SELECT * FROM "{table}"'  # noqa: S608 - allowlisted internal identifier
+        ).fetchall()
         return tuple(dict(row) for row in rows)
 
     def _invalidate(self) -> None:

@@ -107,15 +107,15 @@ audit-node:
 
 scan-secrets:
 	$(MAKE) --no-print-directory repair-python-visibility
-	$(PYTHON) scripts/scan_repository_secrets.py
+	PATH="$(HOME)/.docker/bin:$(PATH)" $(PYTHON) scripts/scan_repository_secrets.py
 
 gitleaks-self-test:
 	$(MAKE) --no-print-directory repair-python-visibility
-	$(PYTHON) scripts/scan_repository_secrets.py --self-test
+	PATH="$(HOME)/.docker/bin:$(PATH)" $(PYTHON) scripts/scan_repository_secrets.py --self-test
 
 scan-generated-artifacts: build synth
 	$(MAKE) --no-print-directory repair-python-visibility
-	$(PYTHON) scripts/scan_repository_secrets.py --generated
+	PATH="$(HOME)/.docker/bin:$(PATH)" $(PYTHON) scripts/scan_repository_secrets.py --generated
 
 check-ci-security:
 	$(PYTHON) scripts/check_ci_security.py

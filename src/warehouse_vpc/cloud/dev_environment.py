@@ -540,7 +540,7 @@ def _available_loopback_ports(count: int) -> list[int]:
 def _aws_clients(endpoint_url: str) -> dict[str, BaseClient]:
     session = boto3.session.Session(
         aws_access_key_id="p1-006-synthetic-access",
-        aws_secret_access_key="p1-006-synthetic-secret",
+        aws_secret_access_key="p1-006-synthetic-secret",  # noqa: S106 - LocalStack only
         region_name=AWS_REGION,
     )
     return {

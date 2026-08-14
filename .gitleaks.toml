@@ -10,6 +10,11 @@ id = "generic-api-key"
     description = "Next-generated chunks create unstable generic-rule false positives"
     paths = ['''(?:^|/)web/(?:\.next|out)/''']
 
+    [[rules.allowlists]]
+    description = "P1-006 fixed nonfunctional LocalStack credential"
+    regexTarget = "match"
+    regexes = ['''p1-006-synthetic-secret''']
+
 [[rules]]
 id = "warehouse-vpc-bracket-qualified-password"
 description = "Bracket-qualified password assignment"

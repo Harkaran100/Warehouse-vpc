@@ -271,7 +271,9 @@ def _synthetic_aws_state(run_id: str) -> tuple[dict[str, object], dict[str, Any]
     bucket = f"wvpc-p1-006-{suffix}"
     object_key = f"synthetic/{organization_id}/environment.json"
     secret_name = f"wvpc/p1-006/{run_id}/synthetic"
-    secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:synthetic"
+    secret_arn = (
+        "arn:aws:secretsmanager:us-east-1:123456789012:secret:synthetic"  # noqa: S105 - metadata
+    )
     secret_value = f"WVPC_CANARY_{run_id}_RTSP_{'a' * 24}"
     pool_id = "us-east-1_pool"
     client_id = "client-synthetic"
@@ -588,7 +590,7 @@ def test_postgres_password_cannot_override_owned_connection_endpoint(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     run_id = _run_id()
-    password = "x@198.51.100.20/evil?application_name="
+    password = "x@198.51.100.20/evil?application_name="  # noqa: S105 - injection fixture
     settings = {
         "P1_POSTGRES_DATABASE": "warehouse_vpc_test",
         "P1_POSTGRES_USER": "warehouse_vpc_test",
