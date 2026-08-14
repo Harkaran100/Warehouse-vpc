@@ -563,6 +563,21 @@ enforced; high-cardinality metric definitions are rejected; correlation follows
 an interrupted evidence operation; every alarm is exercised; and no operational
 alarm invokes customer SMS.
 
+**Completion note (2026-08-14):** Added a provider-neutral, fail-closed field
+classification/redaction boundary; correlated cloud/edge JSON logging; fixed
+safe-error serialization; essential low-cardinality CloudWatch EMF metrics;
+14-day development/test and 30-day future-pilot cloud retention; local edge log
+rotation at both the 14-day and 100 MiB limits; explicitly requested 5 MiB,
+JSON-only sanitized diagnostics; and three actionable platform alarms routed
+only through an optional founder/developer email subscription. Runtime canaries
+cover all eight implemented output channels and reject incomplete collection.
+Locked Python/Node dependency audits, selected Ruff security rules, and the
+immutable official Gitleaks v8.29.1 container scan committed, index,
+working-tree, and required generated outputs without automatic fixes. No AWS deployment, customer SMS route,
+continuous edge upload, production credential, customer data, or deferred
+observability vendor was introduced. See
+[`PHASE_01_OBSERVABILITY.md`](../architecture/PHASE_01_OBSERVABILITY.md).
+
 #### P1-018 — Establish the portable development-host runtime
 
 **Depends on:** P1-001, P1-002, P1-013
@@ -1007,7 +1022,7 @@ merely difficult work.
 | P1-014 | B — edge identity | Pending | P1-012, P1-013 |
 | P1-015 | B — edge adapter/outbox | Pending | P1-003, P1-012, P1-013 |
 | P1-016 | B — edge recovery | Pending | P1-014, P1-015 |
-| P1-017 | B — observability | Pending | P1-002, P1-005 |
+| P1-017 | B — observability | Complete | P1-002, P1-005 |
 | P1-018 | B — portable development runtime | Pending | P1-001, P1-002, P1-013 |
 | P1-019 | C — serial cloud pairing | Pending | P1-007–P1-010, P1-017 |
 | P1-020 | C — serial edge pairing | Pending | P1-014, P1-019 |

@@ -63,7 +63,12 @@ make test-edge
 make test-contracts
 make test-web
 make test-infra
+make security-scan
 ```
+
+`make security-scan` audits the locked Python and Node dependency graphs and
+scans committed plus candidate repository content for secrets. It reports an
+unavailable advisory service as a failure and never applies automatic fixes.
 
 Verify the environment is working:
 

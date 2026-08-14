@@ -25,12 +25,21 @@ dependencies = [
 [dependency-groups]
 dev = [
     "mypy>=1.17.0",
+    "pip-audit>=2.9.0,<3.0.0",
     "pytest>=8.0.0",
+    "pyyaml>=6.0,<7.0",
     "ruff>=0.5.0",
+    "types-pyyaml>=6.0,<7.0",
 ]
 
 [tool.ruff]
 line-length = 100
+
+[tool.ruff.lint]
+extend-select = ["S102", "S105", "S106", "S107", "S301", "S307", "S506", "S608"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["S101"]
 
 [tool.mypy]
 python_version = "3.12"
@@ -39,6 +48,7 @@ files = [
     "src/warehouse_vpc/cloud",
     "src/warehouse_vpc/contracts",
     "src/warehouse_vpc/edge",
+    "src/warehouse_vpc/observability",
     "src/warehouse_vpc/settings.py",
     "tests/phase1",
 ]

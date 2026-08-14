@@ -1,0 +1,16 @@
+title = "Warehouse VPC Gitleaks policy"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "generic-api-key"
+
+    [[rules.allowlists]]
+    description = "Next-generated chunks create unstable generic-rule false positives"
+    paths = ['''(?:^|/)web/(?:\.next|out)/''']
+
+[[rules]]
+id = "warehouse-vpc-bracket-qualified-password"
+description = "Bracket-qualified password assignment"
+regex = '''(?i)password\[[a-z0-9_-]+\][^\n]{0,32}~[^\n]{8,}'''

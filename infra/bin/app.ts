@@ -2,7 +2,17 @@
 import { App } from "aws-cdk-lib";
 
 import { Phase1FoundationStack } from "../lib/phase1-foundation-stack.js";
+import type { PlatformEnvironment } from "../lib/platform-observability.js";
 
 const app = new App();
+const supportedEnvironments = new Set<PlatformEnvironment>(["development", "test", "pilot"]);
+const configuredEnvironment = process.env.WAREHOUSE_VPC_ENVIRONMENT ?? "development";
+const configuredOperationalEmail = process.env.WAREHOUSE_VPC_OPERATIONAL_EMAIL?.trim() || undefined;
+if (!supportedEnvironments.has(configuredEnvironment as PlatformEnvironment)) {
+  throw new Error("WAREHOUSE_VPC_ENVIRONMENT must be development, test, or pilot");
+}
 
-new Phase1FoundationStack(app, "WarehouseVpcPhase1Scaffold");
+new Phase1FoundationStack(app, "WarehouseVpcPhase1Scaffold", {
+  environmentMode: configuredEnvironment as PlatformEnvironment,
+  operationalEmail: configuredOperationalEmail,
+});

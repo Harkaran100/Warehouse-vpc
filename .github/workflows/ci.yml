@@ -10,10 +10,10 @@ permissions:
 
 jobs:
   python:
-    name: Python scaffold and Phase 0 units
+    name: Python, Phase 0, and security
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Install uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
@@ -24,18 +24,33 @@ jobs:
         run: uv run ruff check src tests scripts
       - name: Type-check Phase 1 boundaries
         run: uv run mypy
-      - name: Run Phase 0 unit and Phase 1 scaffold tests
-        run: uv run pytest tests/test_*.py tests/phase1
+      - name: Run Phase 0 unit and Phase 1 tests
+        run: |
+          mkdir -p build/reports
+          uv run pytest tests/test_*.py tests/phase1 --junitxml=build/reports/pytest.xml
+      - name: Audit locked Python environment
+        run: uv run --locked pip-audit --local --skip-editable
+      - name: Scan committed and candidate content for secrets
+        run: uv run python scripts/scan_repository_secrets.py
+      - name: Prove pinned Gitleaks detection fixtures
+        run: uv run python scripts/scan_repository_secrets.py --self-test
+      - name: Scan generated Python test reports for secrets
+        run: uv run python scripts/scan_repository_secrets.py --generated --generated-group reports
+      - name: Validate immutable CI actions and read-only permissions
+        run: uv run python scripts/check_ci_security.py
 
   node:
-    name: Web and infrastructure scaffold
+    name: Web, infrastructure, and security
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "24.16.0"
           cache: npm
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
       - name: Install locked Node dependencies
         run: npm ci
       - name: Lint
@@ -44,7 +59,13 @@ jobs:
         run: npm run typecheck
       - name: Test
         run: npm test
+      - name: Audit locked Node dependencies
+        run: npm audit --audit-level=low
       - name: Build static web application and infrastructure
         run: npm run build
-      - name: Synthesize the empty CDK boundary
+      - name: Synthesize the CDK foundation
         run: npm run synth
+      - name: Scan generated web and infrastructure artifacts for secrets
+        run: >-
+          python scripts/scan_repository_secrets.py --generated
+          --generated-group web --generated-group infra

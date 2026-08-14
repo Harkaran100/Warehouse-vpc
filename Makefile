@@ -7,7 +7,9 @@ EDITABLE_PTH := $(SITE_PACKAGES)/_editable_impl_warehouse_vpc.pth
 .PHONY: bootstrap python-sync node-sync repair-python-visibility \
 	lint lint-python lint-node typecheck typecheck-python typecheck-node \
 	test test-phase0 test-phase1 test-cloud test-edge test-contracts test-shared \
-	test-web test-infra phase1-env phase1-env-verify phase1-env-clean build synth check
+	test-web test-infra phase1-env phase1-env-verify phase1-env-clean build synth \
+	audit-python audit-node scan-secrets gitleaks-self-test scan-generated-artifacts \
+	check-ci-security security-scan check
 
 # Command-line RUN_ID values are exported directly to the Python process. Never
 # expand them into recipe text, where shell metacharacters would be re-parsed.
@@ -49,21 +51,26 @@ test: test-phase0 test-phase1
 
 test-phase0:
 	$(MAKE) --no-print-directory repair-python-visibility
-	$(PYTHON) -m pytest tests/test_*.py
+	@mkdir -p build/reports
+	$(PYTHON) -m pytest tests/test_*.py --junitxml=build/reports/pytest-phase0.xml
 
 test-phase1: test-cloud test-edge test-contracts test-web test-infra
 
 test-cloud:
 	$(MAKE) --no-print-directory repair-python-visibility
-	$(PYTHON) -m pytest tests/phase1/cloud
+	@mkdir -p build/reports
+	$(PYTHON) -m pytest tests/phase1/cloud --junitxml=build/reports/pytest-cloud.xml
 
 test-edge:
 	$(MAKE) --no-print-directory repair-python-visibility
-	$(PYTHON) -m pytest tests/phase1/edge
+	@mkdir -p build/reports
+	$(PYTHON) -m pytest tests/phase1/edge --junitxml=build/reports/pytest-edge.xml
 
 test-contracts:
 	$(MAKE) --no-print-directory repair-python-visibility
-	$(PYTHON) -m pytest tests/phase1/contracts tests/phase1/shared
+	@mkdir -p build/reports
+	$(PYTHON) -m pytest tests/phase1/contracts tests/phase1/shared \
+		--junitxml=build/reports/pytest-contracts.xml
 
 test-shared: test-contracts
 
@@ -91,4 +98,28 @@ build:
 synth:
 	$(NPM) run synth
 
-check: lint typecheck test build synth
+audit-python:
+	$(MAKE) --no-print-directory repair-python-visibility
+	$(UV) run --locked pip-audit --local --skip-editable
+
+audit-node:
+	$(NPM) audit --audit-level=low
+
+scan-secrets:
+	$(MAKE) --no-print-directory repair-python-visibility
+	$(PYTHON) scripts/scan_repository_secrets.py
+
+gitleaks-self-test:
+	$(MAKE) --no-print-directory repair-python-visibility
+	$(PYTHON) scripts/scan_repository_secrets.py --self-test
+
+scan-generated-artifacts: build synth
+	$(MAKE) --no-print-directory repair-python-visibility
+	$(PYTHON) scripts/scan_repository_secrets.py --generated
+
+check-ci-security:
+	$(PYTHON) scripts/check_ci_security.py
+
+security-scan: audit-python audit-node gitleaks-self-test scan-secrets scan-generated-artifacts check-ci-security
+
+check: lint typecheck test build synth security-scan
