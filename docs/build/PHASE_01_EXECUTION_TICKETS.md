@@ -456,6 +456,29 @@ without a later evidence-backed ADR.
 **Acceptance:** Fresh, upgrade, failed-migration, and newer-schema refusal tests
 leave either the complete prior or complete new state recoverable.
 
+**Completion:** Complete — the edge store now uses one three-step direct-
+`sqlite3` migration registry with bounded `BEGIN IMMEDIATE` writes, an exact
+schema fingerprint, integrity and foreign-key gates, source-identity-bound
+recovery snapshots, a canonical code-owned registry, restricted migration and
+transaction sessions, and a fail-only private migration test seam. SQLite
+authorization and recursive undeletable-identity triggers protect store,
+installation, camera, and bundle coordinates from replacement or deletion. The
+Phase 0 adapter provides lifecycle-bound coherent read snapshots. Storage tests
+cover fresh creation, every supported upgrade, failed migrations with
+concurrent writers, preserved first-good backups across failed retries,
+cross-store recovery-artifact rejection, newer-schema refusal, busy writers,
+transaction and migration escape attempts, replacement/upsert probes, opaque
+identifiers, complete camera ownership, immutable coordinates, and lexical
+relative-path rejection.
+
+`local_relative_path` is lexically constrained metadata only; it is not a
+symlink-containment guarantee. Filesystem resolution, symlink containment, and
+exclusive creation remain owned by P1-015/P1-016. Lifecycle-specific
+status/timestamp transition constraints are likewise deferred to their owning
+identity, processing, evidence, retry, quarantine, and health tickets; P1-012
+does not guess those combinations and enforces only ratified identity, scope,
+referential-integrity, and immutability rules.
+
 #### P1-013 — Separate the supervisor from recorded-video execution
 
 **Depends on:** P1-002, P1-012
@@ -979,7 +1002,7 @@ merely difficult work.
 | P1-009 | B — cloud authentication | Pending | P1-006, P1-007 |
 | P1-010 | B — cloud RBAC/audit | Pending | P1-008, P1-009 |
 | P1-011 | B — cloud objects/retention | Pending | P1-007, P1-008, P1-010 |
-| P1-012 | B — edge schema | Pending | P1-004 |
+| P1-012 | B — edge schema | Complete | P1-004 |
 | P1-013 | B — edge supervisor | Pending | P1-002, P1-012 |
 | P1-014 | B — edge identity | Pending | P1-012, P1-013 |
 | P1-015 | B — edge adapter/outbox | Pending | P1-003, P1-012, P1-013 |

@@ -1,0 +1,1006 @@
+"""Ordered, transactional migrations for the Phase 1 edge operational store.
+
+This registry is deliberately independent of the Phase 0 ``ReviewStore``
+schema.  A Phase 0 database is an import source, never an earlier version of
+this database.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import sqlite3
+import tempfile
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+CURRENT_SCHEMA_VERSION = 3
+
+
+class EdgeMigrationError(RuntimeError):
+    """An edge schema could not be migrated without ambiguity."""
+
+
+class NewerEdgeSchemaError(EdgeMigrationError):
+    """The database was created by newer edge-agent code."""
+
+
+class InvalidEdgeSchemaError(EdgeMigrationError):
+    """The schema version, migration ledger, or database contents disagree."""
+
+
+class Phase0ImportRequiredError(EdgeMigrationError):
+    """A Phase 0 review database was supplied as an operational database."""
+
+
+_MIGRATION_SQL_STATEMENTS = frozenset({"CREATE", "DELETE", "INSERT", "UPDATE"})
+
+
+@dataclass(frozen=True)
+class MigrationResult:
+    """Materialized migration result without a cursor or connection escape."""
+
+    rows: tuple[tuple[Any, ...], ...]
+    rowcount: int
+    lastrowid: int | None
+
+    def fetchone(self) -> tuple[Any, ...] | None:
+        return self.rows[0] if self.rows else None
+
+    def fetchall(self) -> tuple[tuple[Any, ...], ...]:
+        return self.rows
+
+
+class MigrationSession:
+    """Restricted schema/data session; the store alone owns SQLite lifecycle."""
+
+    __slots__ = ("__execute_sql",)
+
+    def __init__(self, execute_sql: Callable[[str, Sequence[Any]], sqlite3.Cursor]) -> None:
+        self.__execute_sql = execute_sql
+
+    def execute(
+        self,
+        sql: str,
+        parameters: Sequence[Any] = (),
+    ) -> MigrationResult:
+        statement = sql.lstrip().split(maxsplit=1)
+        keyword = statement[0].upper() if statement else ""
+        if keyword not in _MIGRATION_SQL_STATEMENTS:
+            raise ValueError("Migration sessions accept registered DDL and data mutation only")
+        cursor = self.__execute_sql(sql, parameters)
+        rows = tuple(tuple(row) for row in cursor.fetchall()) if cursor.description else ()
+        return MigrationResult(rows, cursor.rowcount, cursor.lastrowid)
+
+
+MigrationAction = Callable[[MigrationSession], None]
+
+
+def _opaque_id_check(
+    column: str,
+    prefix: str,
+    *,
+    hex_length: int = 32,
+    nullable: bool = False,
+) -> str:
+    """Return a SQLite CHECK fragment for one ratified opaque identity."""
+    prefix_length = len(prefix)
+    expression = (
+        f"(length({column}) = {prefix_length + hex_length} "
+        f"AND substr({column}, 1, {prefix_length}) = '{prefix}' "
+        f"AND substr({column}, {prefix_length + 1}) NOT GLOB '*[^0-9a-f]*')"
+    )
+    return f"({column} IS NULL OR {expression})" if nullable else expression
+
+
+@dataclass(frozen=True)
+class Migration:
+    """One exact one-version edge schema transition."""
+
+    from_version: int
+    to_version: int
+    name: str
+    apply: MigrationAction
+    requires_recovery_backup: bool = False
+
+
+def _execute_statements(
+    connection: MigrationSession,
+    statements: Sequence[str],
+) -> None:
+    for statement in statements:
+        connection.execute(statement)
+
+
+def _migrate_0_to_1(connection: MigrationSession) -> None:
+    _execute_statements(
+        connection,
+        (
+            """CREATE TABLE edge_schema_migrations (
+                version     INTEGER PRIMARY KEY CHECK (version > 0),
+                name        TEXT NOT NULL UNIQUE,
+                applied_at  TEXT NOT NULL
+            )""",
+            """CREATE TABLE edge_store_metadata (
+                singleton         INTEGER PRIMARY KEY CHECK (singleton = 1),
+                database_identity TEXT NOT NULL UNIQUE CHECK (
+                    length(database_identity) = 64
+                    AND database_identity NOT GLOB '*[^0-9a-f]*'
+                ),
+                created_at        TEXT NOT NULL
+            )""",
+            """INSERT INTO edge_store_metadata(
+                   singleton, database_identity, created_at
+               ) VALUES (
+                   1, lower(hex(randomblob(32))),
+                   strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+               )""",
+            f"""CREATE TABLE agent_installations (
+                agent_installation_id TEXT PRIMARY KEY,
+                organization_id       TEXT,
+                facility_id           TEXT,
+                site_agent_id         TEXT,
+                pairing_state         TEXT NOT NULL CHECK (
+                    pairing_state IN (
+                        'UNPAIRED', 'PAIRING_PENDING', 'PAIRED', 'EXPIRED',
+                        'REVOKED', 'ROTATION_REQUIRED'
+                    )
+                ),
+                schema_version        INTEGER NOT NULL CHECK (schema_version > 0),
+                created_at            TEXT NOT NULL,
+                updated_at            TEXT NOT NULL,
+                CHECK ({_opaque_id_check("agent_installation_id", "inst_")}),
+                CHECK ({_opaque_id_check("organization_id", "org_", nullable=True)}),
+                CHECK ({_opaque_id_check("facility_id", "fac_", nullable=True)}),
+                CHECK ({_opaque_id_check("site_agent_id", "agent_", nullable=True)}),
+                UNIQUE (
+                    agent_installation_id, organization_id, facility_id
+                ),
+                CHECK (
+                    (
+                        organization_id IS NULL
+                        AND facility_id IS NULL
+                        AND site_agent_id IS NULL
+                    ) OR (
+                        organization_id IS NOT NULL
+                        AND facility_id IS NOT NULL
+                        AND site_agent_id IS NOT NULL
+                    )
+                )
+            )""",
+            f"""CREATE TABLE cameras (
+                camera_id             TEXT PRIMARY KEY,
+                agent_installation_id TEXT NOT NULL,
+                organization_id       TEXT NOT NULL,
+                facility_id           TEXT NOT NULL,
+                schema_version        INTEGER NOT NULL CHECK (schema_version > 0),
+                created_at            TEXT NOT NULL,
+                CHECK ({_opaque_id_check("camera_id", "cam_")}),
+                FOREIGN KEY (
+                    agent_installation_id, organization_id, facility_id
+                ) REFERENCES agent_installations(
+                    agent_installation_id, organization_id, facility_id
+                ),
+                UNIQUE (
+                    camera_id, agent_installation_id,
+                    organization_id, facility_id
+                )
+            )""",
+            f"""CREATE TABLE configuration_bundles (
+                configuration_bundle_id TEXT PRIMARY KEY,
+                agent_installation_id    TEXT NOT NULL
+                    REFERENCES agent_installations(agent_installation_id),
+                organization_id          TEXT NOT NULL,
+                facility_id              TEXT NOT NULL,
+                configuration_version    INTEGER NOT NULL
+                    CHECK (configuration_version > 0),
+                schema_version           INTEGER NOT NULL CHECK (schema_version > 0),
+                payload_digest           TEXT NOT NULL CHECK (
+                    length(payload_digest) = 64
+                    AND payload_digest NOT GLOB '*[^0-9a-f]*'
+                ),
+                canonical_payload        BLOB NOT NULL CHECK (
+                    typeof(canonical_payload) = 'blob'
+                ),
+                received_at              TEXT NOT NULL,
+                CHECK ({_opaque_id_check("configuration_bundle_id", "cfg_")}),
+                FOREIGN KEY (
+                    agent_installation_id, organization_id, facility_id
+                ) REFERENCES agent_installations(
+                    agent_installation_id, organization_id, facility_id
+                ),
+                UNIQUE (agent_installation_id, configuration_version),
+                UNIQUE (agent_installation_id, configuration_bundle_id)
+            )""",
+            """CREATE TABLE bundle_pointers (
+                agent_installation_id    TEXT PRIMARY KEY
+                    REFERENCES agent_installations(agent_installation_id),
+                active_bundle_id         TEXT,
+                previous_bundle_id       TEXT,
+                updated_at               TEXT NOT NULL,
+                schema_version          INTEGER NOT NULL CHECK (schema_version > 0),
+                FOREIGN KEY (agent_installation_id, active_bundle_id)
+                    REFERENCES configuration_bundles(
+                        agent_installation_id, configuration_bundle_id
+                    ),
+                FOREIGN KEY (agent_installation_id, previous_bundle_id)
+                    REFERENCES configuration_bundles(
+                        agent_installation_id, configuration_bundle_id
+                    ),
+                CHECK (
+                    previous_bundle_id IS NULL OR active_bundle_id IS NOT NULL
+                ),
+                CHECK (
+                    previous_bundle_id IS NULL
+                    OR previous_bundle_id <> active_bundle_id
+                )
+            )""",
+            f"""CREATE TABLE credential_metadata (
+                credential_id          TEXT NOT NULL,
+                credential_version     INTEGER NOT NULL
+                    CHECK (credential_version > 0),
+                agent_installation_id  TEXT NOT NULL
+                    REFERENCES agent_installations(agent_installation_id),
+                organization_id        TEXT NOT NULL,
+                facility_id            TEXT NOT NULL,
+                camera_id              TEXT NOT NULL,
+                status                 TEXT NOT NULL CHECK (
+                    status IN ('AVAILABLE', 'RECEIVED', 'REVOKED', 'REMOVED')
+                ),
+                received_at            TEXT,
+                revoked_at             TEXT,
+                updated_at             TEXT NOT NULL,
+                schema_version         INTEGER NOT NULL CHECK (schema_version > 0),
+                CHECK ({_opaque_id_check("credential_id", "cred_")}),
+                CHECK ({_opaque_id_check("camera_id", "cam_")}),
+                FOREIGN KEY (
+                    agent_installation_id, organization_id, facility_id
+                ) REFERENCES agent_installations(
+                    agent_installation_id, organization_id, facility_id
+                ),
+                FOREIGN KEY (
+                    camera_id, agent_installation_id,
+                    organization_id, facility_id
+                ) REFERENCES cameras(
+                    camera_id, agent_installation_id,
+                    organization_id, facility_id
+                ),
+                PRIMARY KEY (credential_id, credential_version)
+            )""",
+            f"""CREATE TABLE processing_runs (
+                processing_run_id       TEXT PRIMARY KEY,
+                agent_installation_id   TEXT NOT NULL
+                    REFERENCES agent_installations(agent_installation_id),
+                organization_id         TEXT NOT NULL,
+                facility_id             TEXT NOT NULL,
+                camera_id               TEXT NOT NULL,
+                configuration_bundle_id TEXT,
+                source_kind             TEXT NOT NULL
+                    CHECK (source_kind IN ('UPLOAD', 'STREAM')),
+                source_asset_id         TEXT,
+                stream_session_id       TEXT,
+                status                  TEXT NOT NULL CHECK (
+                    status IN ('STARTED', 'COMPLETED', 'FAILED', 'INTERRUPTED')
+                ),
+                software_version        TEXT NOT NULL,
+                model_version           TEXT NOT NULL,
+                pipeline_version        TEXT NOT NULL,
+                started_at              TEXT NOT NULL,
+                finished_at             TEXT,
+                schema_version          INTEGER NOT NULL CHECK (schema_version > 0),
+                CHECK ({_opaque_id_check("processing_run_id", "run_")}),
+                CHECK ({_opaque_id_check("camera_id", "cam_")}),
+                CHECK ({_opaque_id_check("configuration_bundle_id", "cfg_", nullable=True)}),
+                CHECK ({_opaque_id_check("source_asset_id", "asset_", hex_length=64, nullable=True)}),
+                CHECK ({_opaque_id_check("stream_session_id", "stream_", nullable=True)}),
+                FOREIGN KEY (
+                    agent_installation_id, organization_id, facility_id
+                ) REFERENCES agent_installations(
+                    agent_installation_id, organization_id, facility_id
+                ),
+                FOREIGN KEY (agent_installation_id, configuration_bundle_id)
+                    REFERENCES configuration_bundles(
+                    agent_installation_id, configuration_bundle_id
+                ),
+                FOREIGN KEY (
+                    camera_id, agent_installation_id,
+                    organization_id, facility_id
+                ) REFERENCES cameras(
+                    camera_id, agent_installation_id,
+                    organization_id, facility_id
+                ),
+                CHECK (
+                    (source_kind = 'UPLOAD'
+                     AND source_asset_id IS NOT NULL
+                     AND stream_session_id IS NULL)
+                    OR
+                    (source_kind = 'STREAM'
+                     AND source_asset_id IS NULL
+                     AND stream_session_id IS NOT NULL)
+                ),
+                UNIQUE (processing_run_id, camera_id),
+                UNIQUE (
+                    processing_run_id, agent_installation_id,
+                    organization_id, facility_id, camera_id
+                )
+            )""",
+            """CREATE TRIGGER immutable_edge_store_identity
+                BEFORE UPDATE ON edge_store_metadata
+                BEGIN
+                    SELECT RAISE(ABORT, 'edge store identity is immutable');
+                END""",
+            """CREATE TRIGGER undeletable_edge_store_identity
+                BEFORE DELETE ON edge_store_metadata
+                BEGIN
+                    SELECT RAISE(ABORT, 'edge store identity cannot be deleted');
+                END""",
+            """CREATE TRIGGER undeletable_agent_installation
+                BEFORE DELETE ON agent_installations
+                BEGIN
+                    SELECT RAISE(ABORT, 'agent installation cannot be deleted');
+                END""",
+            """CREATE TRIGGER immutable_bound_installation_scope
+                BEFORE UPDATE OF agent_installation_id, organization_id,
+                    facility_id, site_agent_id, schema_version, created_at
+                    ON agent_installations
+                WHEN NEW.agent_installation_id IS NOT OLD.agent_installation_id
+                  OR NEW.schema_version IS NOT OLD.schema_version
+                  OR NEW.created_at IS NOT OLD.created_at
+                  OR (
+                    OLD.organization_id IS NOT NULL
+                    AND (
+                        NEW.organization_id IS NOT OLD.organization_id
+                        OR NEW.facility_id IS NOT OLD.facility_id
+                        OR NEW.site_agent_id IS NOT OLD.site_agent_id
+                    )
+                  )
+                BEGIN
+                    SELECT RAISE(ABORT, 'bound installation scope is immutable');
+                END""",
+            """CREATE TRIGGER immutable_camera
+                BEFORE UPDATE ON cameras
+                BEGIN
+                    SELECT RAISE(ABORT, 'camera is immutable');
+                END""",
+            """CREATE TRIGGER undeletable_camera
+                BEFORE DELETE ON cameras
+                BEGIN
+                    SELECT RAISE(ABORT, 'camera cannot be deleted');
+                END""",
+            """CREATE TRIGGER immutable_configuration_bundle
+                BEFORE UPDATE ON configuration_bundles
+                BEGIN
+                    SELECT RAISE(ABORT, 'configuration bundle is immutable');
+                END""",
+            """CREATE TRIGGER undeletable_configuration_bundle
+                BEFORE DELETE ON configuration_bundles
+                BEGIN
+                    SELECT RAISE(ABORT, 'configuration bundle cannot be deleted');
+                END""",
+            """CREATE TRIGGER immutable_bundle_pointer_scope
+                BEFORE UPDATE OF agent_installation_id ON bundle_pointers
+                BEGIN
+                    SELECT RAISE(ABORT, 'bundle-pointer scope is immutable');
+                END""",
+            """CREATE TRIGGER immutable_credential_coordinates
+                BEFORE UPDATE OF credential_id, credential_version,
+                    agent_installation_id, organization_id, facility_id,
+                    camera_id, schema_version ON credential_metadata
+                BEGIN
+                    SELECT RAISE(ABORT, 'credential coordinates are immutable');
+                END""",
+            """CREATE TRIGGER immutable_processing_run_coordinates
+                BEFORE UPDATE OF processing_run_id, agent_installation_id,
+                    organization_id, facility_id, camera_id,
+                    configuration_bundle_id, source_kind, source_asset_id,
+                    stream_session_id, software_version, model_version,
+                    pipeline_version, started_at, schema_version
+                    ON processing_runs
+                BEGIN
+                    SELECT RAISE(ABORT, 'processing-run coordinates are immutable');
+                END""",
+            """CREATE INDEX idx_processing_runs_installation_started
+                ON processing_runs(agent_installation_id, started_at)""",
+        ),
+    )
+
+
+def _migrate_1_to_2(connection: MigrationSession) -> None:
+    _execute_statements(
+        connection,
+        (
+            f"""CREATE TABLE operational_events (
+                event_id                 TEXT PRIMARY KEY,
+                occurrence_id            TEXT NOT NULL UNIQUE,
+                processing_run_id        TEXT NOT NULL,
+                agent_installation_id    TEXT NOT NULL
+                    REFERENCES agent_installations(agent_installation_id),
+                organization_id          TEXT NOT NULL,
+                facility_id              TEXT NOT NULL,
+                camera_id                TEXT NOT NULL,
+                configuration_bundle_id  TEXT,
+                procedure_id             TEXT NOT NULL,
+                procedure_version        INTEGER NOT NULL
+                    CHECK (procedure_version > 0),
+                procedure_hash           TEXT NOT NULL,
+                location_profile_id      TEXT NOT NULL,
+                location_profile_version INTEGER NOT NULL
+                    CHECK (location_profile_version > 0),
+                location_profile_hash    TEXT NOT NULL,
+                lifecycle_status         TEXT NOT NULL CHECK (
+                    lifecycle_status IN ('OPEN', 'RESOLVED', 'OBSERVATION_LOST')
+                ),
+                transition_version       INTEGER NOT NULL
+                    CHECK (transition_version > 0),
+                status_at                TEXT NOT NULL,
+                payload_digest           TEXT NOT NULL CHECK (
+                    length(payload_digest) = 64
+                    AND payload_digest NOT GLOB '*[^0-9a-f]*'
+                ),
+                canonical_payload        BLOB NOT NULL CHECK (
+                    typeof(canonical_payload) = 'blob'
+                ),
+                created_at               TEXT NOT NULL,
+                updated_at               TEXT NOT NULL,
+                schema_version           INTEGER NOT NULL CHECK (schema_version > 0),
+                CHECK ({_opaque_id_check("event_id", "evt_")}),
+                CHECK ({_opaque_id_check("occurrence_id", "occ_")}),
+                CHECK ({_opaque_id_check("processing_run_id", "run_")}),
+                CHECK ({_opaque_id_check("camera_id", "cam_")}),
+                CHECK ({_opaque_id_check("configuration_bundle_id", "cfg_", nullable=True)}),
+                FOREIGN KEY (
+                    processing_run_id, agent_installation_id,
+                    organization_id, facility_id, camera_id
+                ) REFERENCES processing_runs(
+                    processing_run_id, agent_installation_id,
+                    organization_id, facility_id, camera_id
+                ),
+                FOREIGN KEY (agent_installation_id, configuration_bundle_id)
+                    REFERENCES configuration_bundles(
+                        agent_installation_id, configuration_bundle_id
+                    )
+            )""",
+            f"""CREATE TABLE evidence_manifests (
+                evidence_id             TEXT PRIMARY KEY,
+                event_id                TEXT NOT NULL
+                    REFERENCES operational_events(event_id),
+                artifact_version        INTEGER NOT NULL CHECK (artifact_version > 0),
+                artifact_kind           TEXT NOT NULL,
+                mime_type               TEXT NOT NULL,
+                byte_size               INTEGER NOT NULL CHECK (byte_size >= 0),
+                sha256_digest           TEXT NOT NULL CHECK (
+                    length(sha256_digest) = 64
+                    AND sha256_digest NOT GLOB '*[^0-9a-f]*'
+                ),
+                local_relative_path     TEXT NOT NULL CHECK (
+                    length(local_relative_path) > 0
+                    AND substr(local_relative_path, 1, 1) <> '/'
+                    AND instr(local_relative_path, '\\') = 0
+                    AND instr(local_relative_path, ':') = 0
+                    AND local_relative_path <> '..'
+                    AND local_relative_path NOT LIKE '../%'
+                    AND local_relative_path NOT LIKE '%/../%'
+                    AND local_relative_path NOT LIKE '%/..'
+                ),
+                cloud_object_key        TEXT,
+                capture_status          TEXT NOT NULL CHECK (
+                    capture_status IN ('CAPTURING', 'COMPLETE', 'TRUNCATED', 'FAILED')
+                ),
+                capture_end_reason      TEXT,
+                media_start_at          TEXT,
+                media_end_at            TEXT,
+                created_at              TEXT NOT NULL,
+                finalized_at            TEXT,
+                schema_version          INTEGER NOT NULL CHECK (schema_version > 0),
+                CHECK ({_opaque_id_check("evidence_id", "evd_")}),
+                CHECK ({_opaque_id_check("event_id", "evt_")}),
+                UNIQUE (event_id, artifact_kind, artifact_version)
+            )""",
+            f"""CREATE TABLE outbox_operations (
+                outbox_item_id          TEXT PRIMARY KEY,
+                agent_installation_id   TEXT NOT NULL
+                    REFERENCES agent_installations(agent_installation_id),
+                organization_id         TEXT NOT NULL,
+                facility_id             TEXT NOT NULL,
+                camera_id               TEXT,
+                operation_kind          TEXT NOT NULL,
+                operation_schema_version INTEGER NOT NULL
+                    CHECK (operation_schema_version > 0),
+                referenced_resource_kind TEXT NOT NULL,
+                referenced_resource_id  TEXT NOT NULL,
+                payload_digest          TEXT NOT NULL CHECK (
+                    length(payload_digest) = 64
+                    AND payload_digest NOT GLOB '*[^0-9a-f]*'
+                ),
+                canonical_payload       BLOB NOT NULL CHECK (
+                    typeof(canonical_payload) = 'blob'
+                ),
+                state                   TEXT NOT NULL CHECK (
+                    state IN (
+                        'PENDING', 'IN_FLIGHT', 'RETRYABLE_FAILURE',
+                        'ACKNOWLEDGED', 'PERMANENT_FAILURE', 'QUARANTINED'
+                    )
+                ),
+                attempt_count           INTEGER NOT NULL DEFAULT 0
+                    CHECK (attempt_count >= 0),
+                next_attempt_at         TEXT,
+                last_error_code         TEXT,
+                last_error_correlation_id TEXT,
+                last_error_retryable    INTEGER CHECK (
+                    last_error_retryable IN (0, 1)
+                ),
+                created_at              TEXT NOT NULL,
+                acknowledged_at         TEXT,
+                schema_version          INTEGER NOT NULL CHECK (schema_version > 0),
+                CHECK ({_opaque_id_check("outbox_item_id", "outbox_")}),
+                CHECK ({_opaque_id_check("camera_id", "cam_", nullable=True)}),
+                CHECK ({_opaque_id_check("last_error_correlation_id", "corr_", nullable=True)}),
+                FOREIGN KEY (
+                    agent_installation_id, organization_id, facility_id
+                ) REFERENCES agent_installations(
+                    agent_installation_id, organization_id, facility_id
+                ),
+                FOREIGN KEY (
+                    camera_id, agent_installation_id,
+                    organization_id, facility_id
+                ) REFERENCES cameras(
+                    camera_id, agent_installation_id,
+                    organization_id, facility_id
+                )
+            )""",
+            """CREATE TABLE acknowledgements (
+                outbox_item_id          TEXT PRIMARY KEY
+                    REFERENCES outbox_operations(outbox_item_id),
+                acknowledgement_schema_version INTEGER NOT NULL
+                    CHECK (acknowledgement_schema_version > 0),
+                acknowledgement_digest TEXT NOT NULL CHECK (
+                    length(acknowledgement_digest) = 64
+                    AND acknowledgement_digest NOT GLOB '*[^0-9a-f]*'
+                ),
+                canonical_acknowledgement BLOB NOT NULL CHECK (
+                    typeof(canonical_acknowledgement) = 'blob'
+                ),
+                cloud_result_id         TEXT,
+                acknowledged_at         TEXT NOT NULL,
+                schema_version          INTEGER NOT NULL CHECK (schema_version > 0)
+            )""",
+            """CREATE TRIGGER immutable_event_coordinates
+                BEFORE UPDATE OF event_id, occurrence_id, processing_run_id,
+                    agent_installation_id, organization_id, facility_id,
+                    camera_id, configuration_bundle_id, procedure_id,
+                    procedure_version, procedure_hash, location_profile_id,
+                    location_profile_version, location_profile_hash,
+                    created_at, schema_version ON operational_events
+                BEGIN
+                    SELECT RAISE(ABORT, 'event coordinates are immutable');
+                END""",
+            """CREATE TRIGGER immutable_evidence_coordinates
+                BEFORE UPDATE OF evidence_id, event_id, artifact_version,
+                    artifact_kind, mime_type, byte_size, sha256_digest,
+                    local_relative_path, created_at, schema_version
+                    ON evidence_manifests
+                BEGIN
+                    SELECT RAISE(ABORT, 'evidence coordinates are immutable');
+                END""",
+            """CREATE TRIGGER immutable_outbox_operation
+                BEFORE UPDATE OF outbox_item_id, agent_installation_id,
+                    organization_id, facility_id, camera_id, operation_kind,
+                    operation_schema_version, referenced_resource_kind,
+                    referenced_resource_id, payload_digest,
+                    canonical_payload, created_at, schema_version
+                    ON outbox_operations
+                BEGIN
+                    SELECT RAISE(ABORT, 'outbox operation is immutable');
+                END""",
+            """CREATE TRIGGER immutable_acknowledgement
+                BEFORE UPDATE ON acknowledgements
+                BEGIN
+                    SELECT RAISE(ABORT, 'acknowledgement is immutable');
+                END""",
+            """CREATE INDEX idx_outbox_due
+                ON outbox_operations(state, next_attempt_at, created_at)""",
+            """CREATE INDEX idx_outbox_resource
+                ON outbox_operations(referenced_resource_kind, referenced_resource_id)""",
+            """CREATE INDEX idx_evidence_event
+                ON evidence_manifests(event_id, artifact_version)""",
+        ),
+    )
+
+
+def _migrate_2_to_3(connection: MigrationSession) -> None:
+    """Add operational histories; guarded by a recovery backup."""
+    _execute_statements(
+        connection,
+        (
+            f"""CREATE TABLE outbox_retry_attempts (
+                outbox_item_id          TEXT NOT NULL
+                    REFERENCES outbox_operations(outbox_item_id),
+                attempt_number          INTEGER NOT NULL CHECK (attempt_number > 0),
+                started_at              TEXT NOT NULL,
+                completed_at            TEXT,
+                disposition             TEXT NOT NULL CHECK (
+                    disposition IN (
+                        'IN_FLIGHT', 'RETRYABLE_FAILURE',
+                        'PERMANENT_FAILURE', 'ACKNOWLEDGED'
+                    )
+                ),
+                error_code              TEXT,
+                correlation_id          TEXT,
+                next_attempt_at         TEXT,
+                schema_version          INTEGER NOT NULL CHECK (schema_version > 0),
+                CHECK ({_opaque_id_check("outbox_item_id", "outbox_")}),
+                CHECK ({_opaque_id_check("correlation_id", "corr_", nullable=True)}),
+                PRIMARY KEY (outbox_item_id, attempt_number)
+            )""",
+            f"""CREATE TABLE quarantine_entries (
+                outbox_item_id          TEXT PRIMARY KEY
+                    REFERENCES outbox_operations(outbox_item_id),
+                reason_code             TEXT NOT NULL,
+                correlation_id          TEXT,
+                quarantined_at          TEXT NOT NULL,
+                released_at             TEXT,
+                resolution_code         TEXT,
+                schema_version          INTEGER NOT NULL CHECK (schema_version > 0),
+                CHECK ({_opaque_id_check("outbox_item_id", "outbox_")}),
+                CHECK ({_opaque_id_check("correlation_id", "corr_", nullable=True)})
+            )""",
+            """CREATE TABLE health_buffer (
+                sequence               INTEGER PRIMARY KEY AUTOINCREMENT,
+                agent_installation_id  TEXT NOT NULL
+                    REFERENCES agent_installations(agent_installation_id),
+                organization_id        TEXT NOT NULL,
+                facility_id            TEXT NOT NULL,
+                observation_schema_version INTEGER NOT NULL
+                    CHECK (observation_schema_version > 0),
+                observed_at            TEXT NOT NULL,
+                payload_digest         TEXT NOT NULL CHECK (
+                    length(payload_digest) = 64
+                    AND payload_digest NOT GLOB '*[^0-9a-f]*'
+                ),
+                canonical_payload      BLOB NOT NULL CHECK (
+                    typeof(canonical_payload) = 'blob'
+                ),
+                buffered_at            TEXT NOT NULL,
+                delivered_at           TEXT,
+                schema_version         INTEGER NOT NULL CHECK (schema_version > 0),
+                FOREIGN KEY (
+                    agent_installation_id, organization_id, facility_id
+                ) REFERENCES agent_installations(
+                    agent_installation_id, organization_id, facility_id
+                )
+            )""",
+            """CREATE TRIGGER immutable_retry_coordinates
+                BEFORE UPDATE OF outbox_item_id, attempt_number, started_at,
+                    schema_version ON outbox_retry_attempts
+                BEGIN
+                    SELECT RAISE(ABORT, 'retry coordinates are immutable');
+                END""",
+            """CREATE TRIGGER immutable_quarantine_coordinates
+                BEFORE UPDATE OF outbox_item_id, reason_code, correlation_id,
+                    quarantined_at, schema_version ON quarantine_entries
+                BEGIN
+                    SELECT RAISE(ABORT, 'quarantine coordinates are immutable');
+                END""",
+            """CREATE TRIGGER immutable_health_observation
+                BEFORE UPDATE OF sequence, agent_installation_id,
+                    organization_id, facility_id,
+                    observation_schema_version, observed_at, payload_digest,
+                    canonical_payload, buffered_at, schema_version
+                    ON health_buffer
+                BEGIN
+                    SELECT RAISE(ABORT, 'health observation is immutable');
+                END""",
+            """CREATE INDEX idx_retry_attempts_outbox
+                ON outbox_retry_attempts(outbox_item_id, attempt_number)""",
+            """CREATE INDEX idx_quarantine_open
+                ON quarantine_entries(released_at, quarantined_at)""",
+            """CREATE INDEX idx_health_buffer_pending
+                ON health_buffer(delivered_at, sequence)""",
+        ),
+    )
+
+
+_CANONICAL_MIGRATIONS: tuple[Migration, ...] = (
+    Migration(0, 1, "001_edge_identity_and_configuration", _migrate_0_to_1),
+    Migration(1, 2, "002_edge_events_evidence_and_outbox", _migrate_1_to_2),
+    Migration(
+        2,
+        3,
+        "003_edge_retry_quarantine_and_health",
+        _migrate_2_to_3,
+        requires_recovery_backup=True,
+    ),
+)
+MIGRATIONS = _CANONICAL_MIGRATIONS
+
+
+def validate_migration_registry(migrations: Sequence[Migration]) -> None:
+    """Accept only the canonical, code-owned migration registry."""
+    expected_from = 0
+    names: set[str] = set()
+    for migration in migrations:
+        if migration.from_version != expected_from:
+            raise InvalidEdgeSchemaError(
+                "Edge migration registry is not contiguous: expected migration "
+                f"from version {expected_from}, found {migration.from_version}"
+            )
+        if migration.to_version != migration.from_version + 1:
+            raise InvalidEdgeSchemaError(
+                f"Edge migration '{migration.name}' is not an exact one-version step"
+            )
+        if migration.name in names:
+            raise InvalidEdgeSchemaError(f"Duplicate edge migration name '{migration.name}'")
+        names.add(migration.name)
+        expected_from = migration.to_version
+    if expected_from != CURRENT_SCHEMA_VERSION:
+        raise InvalidEdgeSchemaError(
+            "Edge migration registry ends at version "
+            f"{expected_from}, expected {CURRENT_SCHEMA_VERSION}"
+        )
+    if len(migrations) != len(_CANONICAL_MIGRATIONS):
+        raise InvalidEdgeSchemaError("Edge migration registry is not canonical")
+    for migration, canonical in zip(migrations, _CANONICAL_MIGRATIONS, strict=True):
+        if (
+            migration.from_version != canonical.from_version
+            or migration.to_version != canonical.to_version
+            or migration.name != canonical.name
+            or migration.requires_recovery_backup != canonical.requires_recovery_backup
+            or migration.apply is not canonical.apply
+        ):
+            raise InvalidEdgeSchemaError("Edge migration registry is not canonical")
+
+
+def migration_backup_path(database_path: Path, migration: Migration) -> Path:
+    """Return the deterministic recovery artifact for one complex migration."""
+    return database_path.with_name(
+        f"{database_path.name}.migration-v{migration.from_version}"
+        f"-to-v{migration.to_version}.backup"
+    )
+
+
+def migration_backup_metadata_path(backup_path: Path) -> Path:
+    """Return the authenticated metadata sidecar for a recovery artifact."""
+    return backup_path.with_name(f"{backup_path.name}.json")
+
+
+def sqlite_read_only_uri(path: Path) -> str:
+    """Build a percent-encoded SQLite URI for any legal local filename."""
+    return f"{path.resolve().as_uri()}?mode=ro"
+
+
+def schema_fingerprint(connection: sqlite3.Connection) -> str:
+    """Hash the complete application-owned SQLite schema deterministically."""
+    rows = connection.execute(
+        """SELECT type, name, tbl_name, sql
+           FROM sqlite_master
+           WHERE name NOT LIKE 'sqlite_%' AND sql IS NOT NULL
+           ORDER BY type, name"""
+    ).fetchall()
+    canonical = json.dumps(
+        [[str(value) for value in row] for row in rows],
+        ensure_ascii=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(canonical).hexdigest()
+
+
+def expected_schema_fingerprint(
+    migrations: Sequence[Migration],
+    version: int,
+) -> str:
+    """Build the exact expected schema at one supported registry boundary."""
+    expected = sqlite3.connect(":memory:", isolation_level=None)
+    try:
+        expected.execute("PRAGMA foreign_keys = ON")
+        for migration in migrations[:version]:
+            migration.apply(MigrationSession(expected.execute))
+        return schema_fingerprint(expected)
+    finally:
+        expected.close()
+
+
+def database_identity(connection: sqlite3.Connection) -> str:
+    """Read the immutable identity assigned when the edge store is created."""
+    try:
+        rows = connection.execute(
+            "SELECT singleton, database_identity FROM edge_store_metadata"
+        ).fetchall()
+    except sqlite3.DatabaseError as exc:
+        raise InvalidEdgeSchemaError("Edge database identity metadata is missing") from exc
+    if len(rows) != 1 or int(rows[0][0]) != 1:
+        raise InvalidEdgeSchemaError("Edge database identity metadata is invalid")
+    identity = str(rows[0][1])
+    if len(identity) != 64 or any(character not in "0123456789abcdef" for character in identity):
+        raise InvalidEdgeSchemaError("Edge database identity is not a ratified digest")
+    return identity
+
+
+def _file_digest(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _load_backup_metadata(metadata_path: Path) -> dict[str, Any]:
+    try:
+        value = json.loads(metadata_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise InvalidEdgeSchemaError("Recovery backup metadata is unreadable") from exc
+    if not isinstance(value, dict):
+        raise InvalidEdgeSchemaError("Recovery backup metadata is invalid")
+    return value
+
+
+def _validate_recovery_backup(
+    backup_path: Path,
+    migration: Migration,
+    *,
+    source_database_identity: str,
+    source_schema_fingerprint: str,
+) -> None:
+    metadata_path = migration_backup_metadata_path(backup_path)
+    if not backup_path.is_file() or not metadata_path.is_file():
+        raise InvalidEdgeSchemaError("Recovery backup and metadata must both exist")
+    metadata = _load_backup_metadata(metadata_path)
+    expected_metadata: dict[str, Any] = {
+        "manifest_version": 1,
+        "migration_name": migration.name,
+        "from_version": migration.from_version,
+        "to_version": migration.to_version,
+        "source_database_identity": source_database_identity,
+        "source_schema_fingerprint": source_schema_fingerprint,
+    }
+    for key, expected_value in expected_metadata.items():
+        if metadata.get(key) != expected_value:
+            raise InvalidEdgeSchemaError(
+                f"Recovery backup metadata does not match source field '{key}'"
+            )
+    if metadata.get("backup_sha256") != _file_digest(backup_path):
+        raise InvalidEdgeSchemaError("Recovery backup digest does not match metadata")
+
+    try:
+        with sqlite3.connect(sqlite_read_only_uri(backup_path), uri=True) as backup:
+            version = int(backup.execute("PRAGMA user_version").fetchone()[0])
+            integrity = str(backup.execute("PRAGMA integrity_check").fetchone()[0])
+            identity = database_identity(backup)
+            fingerprint = schema_fingerprint(backup)
+    except sqlite3.DatabaseError as exc:
+        raise InvalidEdgeSchemaError("Recovery backup is not readable SQLite") from exc
+    if (
+        version != migration.from_version
+        or integrity != "ok"
+        or identity != source_database_identity
+        or fingerprint != source_schema_fingerprint
+    ):
+        raise InvalidEdgeSchemaError("Recovery backup does not match its source schema")
+
+
+def create_recovery_backup(
+    connection: sqlite3.Connection,
+    database_path: Path,
+    migration: Migration,
+) -> Path:
+    """Create a source-bound snapshot while the caller owns the writer lock."""
+    if not connection.in_transaction:
+        raise EdgeMigrationError("Recovery backup requires an active SQLite writer lock")
+    backup_path = migration_backup_path(database_path, migration)
+    metadata_path = migration_backup_metadata_path(backup_path)
+    source_identity = database_identity(connection)
+    source_fingerprint = schema_fingerprint(connection)
+    if backup_path.exists() or metadata_path.exists():
+        _validate_recovery_backup(
+            backup_path,
+            migration,
+            source_database_identity=source_identity,
+            source_schema_fingerprint=source_fingerprint,
+        )
+        return backup_path
+
+    backup_descriptor, backup_temporary_name = tempfile.mkstemp(
+        prefix=f".{backup_path.name}.", suffix=".tmp", dir=backup_path.parent
+    )
+    os.close(backup_descriptor)
+    backup_temporary_path = Path(backup_temporary_name)
+    metadata_descriptor, metadata_temporary_name = tempfile.mkstemp(
+        prefix=f".{metadata_path.name}.", suffix=".tmp", dir=metadata_path.parent
+    )
+    metadata_temporary_path = Path(metadata_temporary_name)
+    try:
+        with (
+            sqlite3.connect(sqlite_read_only_uri(database_path), uri=True) as source,
+            sqlite3.connect(backup_temporary_path) as backup,
+        ):
+            source.backup(backup)
+            backup.commit()
+        os.chmod(backup_temporary_path, 0o600)
+        with backup_temporary_path.open("rb") as handle:
+            os.fsync(handle.fileno())
+        metadata = {
+            "manifest_version": 1,
+            "migration_name": migration.name,
+            "from_version": migration.from_version,
+            "to_version": migration.to_version,
+            "source_database_identity": source_identity,
+            "source_schema_fingerprint": source_fingerprint,
+            "backup_sha256": _file_digest(backup_temporary_path),
+        }
+        with os.fdopen(metadata_descriptor, "w", encoding="utf-8") as metadata_handle:
+            metadata_handle.write(
+                json.dumps(metadata, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
+            )
+            metadata_handle.write("\n")
+            metadata_handle.flush()
+            os.fsync(metadata_handle.fileno())
+        metadata_descriptor = -1
+        os.chmod(metadata_temporary_path, 0o600)
+        os.replace(backup_temporary_path, backup_path)
+        os.replace(metadata_temporary_path, metadata_path)
+        _fsync_directory(database_path.parent)
+    finally:
+        if metadata_descriptor >= 0:
+            os.close(metadata_descriptor)
+        backup_temporary_path.unlink(missing_ok=True)
+        metadata_temporary_path.unlink(missing_ok=True)
+
+    _validate_recovery_backup(
+        backup_path,
+        migration,
+        source_database_identity=source_identity,
+        source_schema_fingerprint=source_fingerprint,
+    )
+    return backup_path
+
+
+def remove_recovery_backup(backup_path: Path) -> None:
+    backup_path.unlink(missing_ok=True)
+    migration_backup_metadata_path(backup_path).unlink(missing_ok=True)
+    _fsync_directory(backup_path.parent)
+
+
+def recover_prior_schema(
+    connection: sqlite3.Connection,
+    migration: Migration,
+    backup_path: Path,
+) -> None:
+    """Verify rollback retained the exact source; never overwrite later commits."""
+    source_identity = database_identity(connection)
+    source_fingerprint = schema_fingerprint(connection)
+    _validate_recovery_backup(
+        backup_path,
+        migration,
+        source_database_identity=source_identity,
+        source_schema_fingerprint=source_fingerprint,
+    )
+    try:
+        version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+        integrity = connection.execute("PRAGMA integrity_check").fetchone()[0]
+    except sqlite3.DatabaseError:
+        version = -1
+        integrity = "unreadable"
+    if version == migration.from_version and integrity == "ok":
+        return
+    raise EdgeMigrationError(
+        f"Migration '{migration.name}' escaped transactional rollback; "
+        "the source-bound recovery backup was retained for explicit recovery"
+    )
+
+
+def utc_now_text() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def _fsync_directory(directory: Path) -> None:
+    descriptor = os.open(directory, os.O_RDONLY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+validate_migration_registry(MIGRATIONS)
