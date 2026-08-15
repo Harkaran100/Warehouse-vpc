@@ -3,7 +3,7 @@
 **Parent plan:** [`PHASE_01_PLATFORM_FOUNDATION.md`](PHASE_01_PLATFORM_FOUNDATION.md)
 **Version:** 1.0
 **Date:** 2026-08-13
-**Status:** Wave B active — P1-006, P1-007, P1-012, and P1-017 complete
+**Status:** Wave B active — P1-006–P1-008, P1-012, and P1-017 complete
 **Scope:** Phase 1 production platform foundation only
 
 ## 1. Purpose
@@ -384,7 +384,7 @@ owning tickets. See
 #### P1-008 — Implement tenant-scoped domain repositories
 
 **Depends on:** P1-007
-**Commit:** `feat: enforce tenant scoped cloud persistence`
+**Commit:** `feat(P1-008): enforce tenant-scoped cloud persistence`
 **References:** FR-001–FR-005, FR-105–FR-114, NFR-024
 
 Implement organization/facility/camera/agent repositories and transaction
@@ -393,6 +393,22 @@ helpers and raw customer names from controlling storage keys.
 
 **Acceptance:** Unit and database tests prove normal ownership, cross-tenant
 denial, non-disclosing not-found behavior, and atomic scope enforcement.
+
+**Completion note (2026-08-15):** Added organization, facility, camera,
+logical-site-agent, and read-only paired-installation repositories behind one
+explicit organization/facility-scoped transaction capability. Facility scopes
+are revalidated against the database inside the unit of work, every resource
+query retains complete tenant coordinates, generated opaque IDs keep customer
+names out of keys, and list methods use bounded keyset pagination. Input
+validation covers normalized display names, semantic IANA time zones, camera
+dimensions, statuses, identities, and cursors. Database errors are sanitized at
+the execution boundary, caught failed statements poison the transaction, and
+all failure paths roll back atomically. Real PostgreSQL tests prove normal CRUD,
+wrong-level capability denial, cross-tenant/nonexistent equivalence,
+non-disclosing failures, rollback, pagination, immutable records, and scoped
+installation reads. Authentication, RBAC/audit, and installation lifecycle
+mutation remain with their owning tickets. See
+[`PHASE_01_TENANT_REPOSITORIES.md`](../architecture/PHASE_01_TENANT_REPOSITORIES.md).
 
 #### P1-009 — Integrate authenticated user sessions
 
@@ -1035,7 +1051,7 @@ merely difficult work.
 | P1-005 | A — serial threat model | Complete | P1-004 |
 | P1-006 | B — cloud environment | Complete | P1-002, P1-005 |
 | P1-007 | B — cloud schema | Complete | P1-004, P1-006 |
-| P1-008 | B — cloud repositories | Pending | P1-007 |
+| P1-008 | B — cloud repositories | Complete | P1-007 |
 | P1-009 | B — cloud authentication | Pending | P1-006, P1-007 |
 | P1-010 | B — cloud RBAC/audit | Pending | P1-008, P1-009 |
 | P1-011 | B — cloud objects/retention | Pending | P1-007, P1-008, P1-010 |
