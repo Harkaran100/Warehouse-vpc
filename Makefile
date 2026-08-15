@@ -4,7 +4,7 @@ PYTHON := .venv/bin/python
 SITE_PACKAGES := .venv/lib/python3.12/site-packages
 EDITABLE_PTH := $(SITE_PACKAGES)/_editable_impl_warehouse_vpc.pth
 
-.PHONY: bootstrap python-sync node-sync repair-python-visibility \
+.PHONY: bootstrap python-sync node-sync repair-python-visibility cloud-migrate \
 	lint lint-python lint-node typecheck typecheck-python typecheck-node \
 	test test-phase0 test-phase1 test-cloud test-edge test-contracts test-shared \
 	test-web test-infra phase1-env phase1-env-verify phase1-env-clean build synth \
@@ -23,6 +23,10 @@ python-sync:
 
 node-sync:
 	$(NPM) ci
+
+cloud-migrate:
+	$(MAKE) --no-print-directory repair-python-visibility
+	$(PYTHON) scripts/cloud_migrate.py
 
 repair-python-visibility:
 	@if [ "$$(uname -s)" = "Darwin" ]; then \

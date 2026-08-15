@@ -7,7 +7,8 @@ A computer vision system that monitors warehouse operations through existing fix
 **Status:** The nine-layer recorded-video v1 and Phase 0 closeout are complete.
 Phase 1 serial Gate A (P1-001–P1-005) is complete. The approved threat model and
 verification matrix govern parallel foundation work; the P1-006 isolated local
-service environment is complete.
+service environment, P1-007 tenant-scoped cloud schema, P1-012 edge operational
+schema, and P1-017 observability foundations are complete.
 
 ---
 

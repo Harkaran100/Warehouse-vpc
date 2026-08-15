@@ -3,7 +3,7 @@
 **Parent roadmap:** [`../ROADMAP.md`](../ROADMAP.md)
 **Version:** 1.0
 **Date:** 2026-08-13
-**Status:** Serial Gate A complete — P1-006, P1-012, and P1-017 ready for Wave B
+**Status:** Wave B active — P1-006, P1-007, P1-012, and P1-017 complete
 **Entry gate:** [`PHASE_00_V1_CLOSEOUT.md`](PHASE_00_V1_CLOSEOUT.md)
 **Governs:** Edge/cloud platform contracts and minimum administration foundation
 
@@ -20,6 +20,9 @@ and
 
 **Commit-sized execution backlog:**
 [`PHASE_01_EXECUTION_TICKETS.md`](PHASE_01_EXECUTION_TICKETS.md)
+
+**Implemented cloud domain schema:**
+[`../architecture/PHASE_01_CLOUD_DOMAIN_SCHEMA.md`](../architecture/PHASE_01_CLOUD_DOMAIN_SCHEMA.md)
 
 ## 1. Purpose
 

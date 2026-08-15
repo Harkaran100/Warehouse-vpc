@@ -12,6 +12,23 @@ jobs:
   python:
     name: Python, Phase 0, and security
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17.6-alpine3.22@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
+        env:
+          POSTGRES_DB: warehouse_vpc_test
+          POSTGRES_USER: warehouse_vpc_test
+          POSTGRES_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U warehouse_vpc_test -d warehouse_vpc_test"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      WAREHOUSE_VPC_TEST_DATABASE_URL: >-
+        postgresql+psycopg://warehouse_vpc_test:${{ github.run_id }}-${{ github.run_attempt }}@127.0.0.1:5432/warehouse_vpc_test
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Install uv

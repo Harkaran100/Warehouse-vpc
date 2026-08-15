@@ -12,6 +12,7 @@ import yaml
 
 _PINNED_ACTION = re.compile(r"^[^/@\s]+/[^@\s]+@[0-9a-f]{40}$")
 _PINNED_DOCKER = re.compile(r"^docker://[^@\s]+@sha256:[0-9a-f]{64}$")
+_PINNED_SERVICE_IMAGE = re.compile(r"^[^\s@]+@sha256:[0-9a-f]{64}$")
 _READ_ONLY = frozenset({"read", "none"})
 
 
@@ -119,6 +120,18 @@ def validate_workflow(source: str, workflow: str) -> None:
         if "uses" in job:
             uses_count += 1
             _validate_uses(job["uses"], source=source, location=f"job {job_name!r}")
+        if "services" in job:
+            services = _mapping(job["services"], label=f"{source}: job {job_name!r} services")
+            for service_name, raw_service in services.items():
+                service = _mapping(
+                    raw_service,
+                    label=f"{source}: job {job_name!r} service {service_name!r}",
+                )
+                image = service.get("image")
+                if not isinstance(image, str) or _PINNED_SERVICE_IMAGE.fullmatch(image) is None:
+                    raise WorkflowSecurityError(
+                        f"{source}: service {service_name!r} image is not pinned by SHA-256 digest"
+                    )
         if "steps" not in job:
             continue
         steps = job["steps"]

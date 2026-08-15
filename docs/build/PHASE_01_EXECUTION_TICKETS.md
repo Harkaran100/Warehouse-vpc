@@ -3,7 +3,7 @@
 **Parent plan:** [`PHASE_01_PLATFORM_FOUNDATION.md`](PHASE_01_PLATFORM_FOUNDATION.md)
 **Version:** 1.0
 **Date:** 2026-08-13
-**Status:** Serial Gate A complete — P1-006, P1-012, and P1-017 ready for Wave B
+**Status:** Wave B active — P1-006, P1-007, P1-012, and P1-017 complete
 **Scope:** Phase 1 production platform foundation only
 
 ## 1. Purpose
@@ -358,6 +358,28 @@ cold-resume retry/timeouts in integration tests.
 **Acceptance:** Fresh creation and supported upgrades pass; cross-tenant foreign
 keys fail atomically; the migration chain supports additive feature tables; and
 no speculative Phase 2/3 table is introduced.
+
+**Completion note (2026-08-15):** Added the canonical tenant, facility, user,
+membership, role, logical-agent, physical-installation, camera, append-only
+audit, and tenant-scoped idempotency foundation through three ordered Alembic
+revisions and matching SQLAlchemy Core metadata. PostgreSQL composite foreign
+keys enforce complete ownership, opaque IDs and tenant coordinates are
+immutable, and an unpaired installation may bind exactly once without becoming
+reassignable. The explicit migration runner uses a transaction-scoped advisory
+lock, rejects unknown/backward targets, rolls failed DDL back atomically, and
+never runs at application startup. Application engines use Psycopg with
+`NullPool`, bounded acquisition timeouts, and cold-resume retry without
+replaying statements. Digest-pinned PostgreSQL CI and local P1-006 integration
+tests cover fresh/every-step upgrades, metadata drift, concurrent migration,
+failure rollback, cross-tenant atomicity, identity/scope checks, immutable and
+append-only behavior, cold resume, safe timeout, and physical connection
+cleanup. A second adversarial PostgreSQL review covers every foundation table's
+valid/default, malformed/boundary/null, cross-tenant, immutable, uniqueness,
+and restrictive-deletion paths; it also corrected and regression-tested the
+invariant that camera dimensions must be either both absent or both valid.
+Feature-specific Phase 1 and all Phase 2/3 tables remain deferred to their
+owning tickets. See
+[`PHASE_01_CLOUD_DOMAIN_SCHEMA.md`](../architecture/PHASE_01_CLOUD_DOMAIN_SCHEMA.md).
 
 #### P1-008 — Implement tenant-scoped domain repositories
 
@@ -1012,7 +1034,7 @@ merely difficult work.
 | P1-004 | A — serial trust contracts | Complete | P1-003 |
 | P1-005 | A — serial threat model | Complete | P1-004 |
 | P1-006 | B — cloud environment | Complete | P1-002, P1-005 |
-| P1-007 | B — cloud schema | Pending | P1-004, P1-006 |
+| P1-007 | B — cloud schema | Complete | P1-004, P1-006 |
 | P1-008 | B — cloud repositories | Pending | P1-007 |
 | P1-009 | B — cloud authentication | Pending | P1-006, P1-007 |
 | P1-010 | B — cloud RBAC/audit | Pending | P1-008, P1-009 |

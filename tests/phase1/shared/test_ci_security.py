@@ -104,3 +104,25 @@ def test_dynamic_or_mutable_docker_uses_fail_closed() -> None:
         )
         with pytest.raises(WorkflowSecurityError, match="pinned|reference"):
             validate_workflow("synthetic.yml", workflow)
+
+
+def test_service_containers_must_be_pinned_by_digest() -> None:
+    workflow = _workflow(
+        "  test:\n"
+        "    runs-on: ubuntu-latest\n"
+        "    services: {postgres: {image: 'postgres:17-alpine'}}\n"
+        f"    steps: [{{uses: actions/checkout@{PIN}}}]"
+    )
+    with pytest.raises(WorkflowSecurityError, match="service.*pinned"):
+        validate_workflow("synthetic.yml", workflow)
+
+    pinned = "a" * 64
+    validate_workflow(
+        "synthetic.yml",
+        _workflow(
+            "  test:\n"
+            "    runs-on: ubuntu-latest\n"
+            f"    services: {{postgres: {{image: 'postgres:17-alpine@sha256:{pinned}'}}}}\n"
+            f"    steps: [{{uses: actions/checkout@{PIN}}}]"
+        ),
+    )
