@@ -89,7 +89,8 @@ P1-008 does not add a speculative API, authorization policy, pairing state
 machine, or feature table:
 
 - P1-009 owns Cognito sessions, internal-user mapping, and `/api/v1`;
-- P1-010 owns membership/role authorization and atomic protected-action audit;
+- P1-010 now owns membership/role authorization, scoped invitation state, and
+  atomic protected-action audit;
 - P1-019 through P1-022 own installation creation, binding, and trust lifecycle
   transitions; and
 - later feature tickets add configuration, evidence, health, retention, and

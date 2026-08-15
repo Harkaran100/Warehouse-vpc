@@ -1,6 +1,21 @@
 """Phase 1 cloud-control-plane boundary."""
 
+from warehouse_vpc.cloud.access import (
+    AccessAdministrationError,
+    AccessAdministrationService,
+    InvitationAcceptanceError,
+    InvitationRecord,
+    InvitationStatus,
+    ProtectedActionExecutor,
+)
 from warehouse_vpc.cloud.api import HumanSessionResponse, create_human_api, create_lambda_handler
+from warehouse_vpc.cloud.audit import (
+    AuditCursor,
+    AuditPayload,
+    AuditRecord,
+    AuditResult,
+    AuditTarget,
+)
 from warehouse_vpc.cloud.auth import (
     AuthenticatedHumanSession,
     AuthenticationServiceUnavailable,
@@ -10,6 +25,12 @@ from warehouse_vpc.cloud.auth import (
     InternalUserDirectory,
     SessionAuthenticationError,
     create_cognito_status_client,
+)
+from warehouse_vpc.cloud.authorization import (
+    AuthorizationDeniedError,
+    AuthorizationPolicy,
+    HumanAction,
+    HumanRole,
 )
 from warehouse_vpc.cloud.database import (
     CloudDatabaseConfig,
@@ -30,8 +51,17 @@ from warehouse_vpc.cloud.repositories import (
 )
 
 __all__ = [
+    "AccessAdministrationError",
+    "AccessAdministrationService",
+    "AuditCursor",
+    "AuditPayload",
+    "AuditRecord",
+    "AuditResult",
+    "AuditTarget",
     "AuthenticatedHumanSession",
     "AuthenticationServiceUnavailable",
+    "AuthorizationDeniedError",
+    "AuthorizationPolicy",
     "CameraStatus",
     "CloudDatabaseConfig",
     "CloudDatabaseConfigurationError",
@@ -41,8 +71,14 @@ __all__ = [
     "CognitoAccessTokenVerifier",
     "CognitoAuthConfig",
     "CognitoHumanSessionAuthenticator",
+    "HumanAction",
+    "HumanRole",
     "HumanSessionResponse",
     "InternalUserDirectory",
+    "InvitationAcceptanceError",
+    "InvitationRecord",
+    "InvitationStatus",
+    "ProtectedActionExecutor",
     "RepositoryConflictError",
     "RepositoryError",
     "RepositoryNotFoundError",

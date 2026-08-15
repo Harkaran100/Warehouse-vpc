@@ -112,7 +112,7 @@ def test_fresh_migration_creates_only_ratified_foundation_tables(
         revision = connection.scalar(sa.text("SELECT version_num FROM alembic_version"))
 
     assert tables == set(FOUNDATION_TABLE_NAMES) | {"alembic_version"}
-    assert revision == "p1_007_003"
+    assert revision == "p1_010_001"
     assert not tables & {"events", "evidence", "health", "bundles", "acknowledgements"}
 
 
@@ -130,6 +130,7 @@ def test_every_supported_forward_revision_upgrades_cleanly(
         },
         "p1_007_002": {"site_agents", "agent_installations", "cameras"},
         "p1_007_003": {"audit_records", "idempotency_receipts"},
+        "p1_010_001": {"user_invitations"},
     }
     accumulated = {"alembic_version"}
     for revision, added_tables in expected_by_revision.items():
@@ -168,7 +169,7 @@ def test_concurrent_migration_attempts_are_serialized(
     assert results == [None, None]
     with _database_connection(isolated_cloud_database_url) as connection:
         assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == (
-            "p1_007_003"
+            "p1_010_001"
         )
 
 
@@ -177,7 +178,7 @@ def test_failed_migration_rolls_back_partial_ddl(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def interrupted_upgrade(config: Config, revision: str) -> None:
-        assert revision == "p1_007_003"
+        assert revision == "p1_010_001"
         connection = cast(Connection, config.attributes["connection"])
         connection.exec_driver_sql("CREATE TABLE migration_partial_state (id integer)")
         raise RuntimeError("synthetic interrupted migration")
@@ -205,7 +206,7 @@ def test_unknown_revision_and_downgrade_fail_without_schema_damage(
 
     with _database_connection(isolated_cloud_database_url) as connection:
         assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == (
-            "p1_007_003"
+            "p1_010_001"
         )
         assert set(FOUNDATION_TABLE_NAMES) <= set(sa.inspect(connection).get_table_names())
 

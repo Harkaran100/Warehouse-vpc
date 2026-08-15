@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 from types import TracebackType
-from typing import Any, Self
+from typing import TYPE_CHECKING, Any, Self
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import sqlalchemy as sa
@@ -31,6 +31,9 @@ from warehouse_vpc.cloud.schema import (
 )
 from warehouse_vpc.contracts.identity import IdentityKind, new_identity, require_identity
 from warehouse_vpc.contracts.scope import FacilityScope, OrganizationScope
+
+if TYPE_CHECKING:
+    from warehouse_vpc.cloud.audit import AuditRepository
 
 DEFAULT_LIST_LIMIT = 100
 MAX_LIST_LIMIT = 200
@@ -719,6 +722,15 @@ class CloudRepositoryTransaction:
     def agent_installations(self) -> AgentInstallationRepository:
         self._active_connection()
         return AgentInstallationRepository(self)
+
+    @property
+    def audits(self) -> AuditRepository:
+        """Return the append-only audit boundary without exposing its connection."""
+
+        from warehouse_vpc.cloud.audit import AuditRepository
+
+        self._active_connection()
+        return AuditRepository(self)
 
 
 class CloudRepositoryStore:

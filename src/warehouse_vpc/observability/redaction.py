@@ -45,6 +45,8 @@ _IDENTITY_FIELDS: Mapping[str, IdentityKind] = MappingProxyType(
         "operation_id": IdentityKind.OPERATION,
         "organization_id": IdentityKind.ORGANIZATION,
         "facility_id": IdentityKind.FACILITY,
+        "user_id": IdentityKind.USER,
+        "invitation_id": IdentityKind.INVITATION,
         "site_agent_id": IdentityKind.SITE_AGENT,
         "agent_installation_id": IdentityKind.AGENT_INSTALLATION,
         "camera_id": IdentityKind.CAMERA,

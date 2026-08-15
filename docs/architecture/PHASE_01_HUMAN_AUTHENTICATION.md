@@ -10,8 +10,9 @@ P1-009 establishes human identity proof for the Phase 1 cloud control plane. It
 does not decide what a user may do. Amazon Cognito owns passwords, sign-in,
 token issuance, and provider account status; PostgreSQL maps the immutable
 Cognito identity to a stable internal user and remains authoritative for
-application status. P1-010 adds organization membership, roles, authorization,
-and authentication/authorization audit events.
+application status. P1-010 now adds current-state organization/facility RBAC,
+server-owned invitation acceptance, and atomic authorization audit events; see
+[`PHASE_01_AUTHORIZATION_AND_AUDIT.md`](PHASE_01_AUTHORIZATION_AND_AUDIT.md).
 
 The first FastAPI human surface is `/api/v1/session`. It exists to prove the
 end-to-end authentication boundary and establish the versioned OpenAPI
@@ -65,8 +66,10 @@ browser app client with:
   pools remain disposable.
 
 An app-client secret is deliberately absent because a browser cannot protect a
-shared secret. Invite creation/acceptance and server-selected organization
-membership belong to P1-010 rather than this ticket.
+shared secret. P1-010 owns the implemented server-selected application
+invitation, membership, role, and acceptance state. Cognito continues to own
+administrator-created identity delivery and its temporary password; neither is
+copied into PostgreSQL.
 
 ## 4. API and deployment boundary
 

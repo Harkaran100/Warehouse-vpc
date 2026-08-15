@@ -71,6 +71,8 @@ FIELD_POLICIES: Mapping[str, FieldPolicy] = MappingProxyType(
         "operation_id": _policy(DataClassification.OPERATIONAL_SENSITIVE, _NON_METRIC),
         "organization_id": _policy(DataClassification.CUSTOMER_SENSITIVE, _NON_METRIC),
         "facility_id": _policy(DataClassification.CUSTOMER_SENSITIVE, _NON_METRIC),
+        "user_id": _policy(DataClassification.CUSTOMER_SENSITIVE, _NON_METRIC),
+        "invitation_id": _policy(DataClassification.CUSTOMER_SENSITIVE, _NON_METRIC),
         "site_agent_id": _policy(DataClassification.CUSTOMER_SENSITIVE, _NON_METRIC),
         "agent_installation_id": _policy(DataClassification.CUSTOMER_SENSITIVE, _NON_METRIC),
         "camera_id": _policy(DataClassification.CUSTOMER_SENSITIVE, _NON_METRIC),
@@ -89,6 +91,7 @@ FIELD_POLICIES: Mapping[str, FieldPolicy] = MappingProxyType(
         "actor_type": _policy(DataClassification.OPERATIONAL_SENSITIVE, _NON_METRIC),
         "resource_type": _policy(DataClassification.OPERATIONAL_SENSITIVE, _NON_METRIC),
         "result": _policy(DataClassification.PUBLIC, _NON_METRIC),
+        "role": _policy(DataClassification.OPERATIONAL_SENSITIVE, _NON_METRIC),
         # Bounded diagnostics and exports.
         "schema_version": _policy(DataClassification.PUBLIC, _NON_METRIC),
         "generated_at": _policy(DataClassification.OPERATIONAL_SENSITIVE, _NON_METRIC),

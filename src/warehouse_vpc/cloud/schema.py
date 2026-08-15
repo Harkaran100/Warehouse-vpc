@@ -183,6 +183,58 @@ facility_role_assignments = sa.Table(
     ),
 )
 
+user_invitations = sa.Table(
+    "user_invitations",
+    metadata,
+    sa.Column("invitation_id", sa.String(36), primary_key=True),
+    sa.Column("organization_id", sa.String(36), nullable=False),
+    sa.Column("facility_id", sa.String(36), nullable=True),
+    sa.Column("invited_user_id", sa.String(36), nullable=False),
+    sa.Column("created_by_user_id", sa.String(36), nullable=False),
+    sa.Column("role", sa.String(32), nullable=False),
+    sa.Column("status", sa.String(16), nullable=False, server_default="PENDING"),
+    sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
+    sa.Column("accepted_at", sa.DateTime(timezone=True), nullable=True),
+    sa.Column("revoked_at", sa.DateTime(timezone=True), nullable=True),
+    *_record_columns(),
+    sa.CheckConstraint(_opaque_id("invitation_id", "inv_"), name="invitation_id"),
+    sa.CheckConstraint(
+        "((role = 'ORGANIZATION_ADMINISTRATOR' AND facility_id IS NULL) OR "
+        "(role = 'SITE_ADMINISTRATOR' AND facility_id IS NOT NULL))",
+        name="role_scope",
+    ),
+    sa.CheckConstraint(
+        "status IN ('PENDING', 'ACCEPTED', 'REVOKED')",
+        name="status",
+    ),
+    sa.CheckConstraint(
+        "((status = 'PENDING' AND accepted_at IS NULL AND revoked_at IS NULL) OR "
+        "(status = 'ACCEPTED' AND accepted_at IS NOT NULL AND revoked_at IS NULL) OR "
+        "(status = 'REVOKED' AND accepted_at IS NULL AND revoked_at IS NOT NULL))",
+        name="status_timestamps",
+    ),
+    sa.CheckConstraint("expires_at > created_at", name="expiry_after_creation"),
+    sa.CheckConstraint(
+        "accepted_at IS NULL OR (accepted_at >= created_at AND accepted_at < expires_at)",
+        name="accepted_before_expiry",
+    ),
+    sa.CheckConstraint("revoked_at IS NULL OR revoked_at >= created_at", name="revoked_order"),
+    sa.CheckConstraint("schema_version > 0", name="schema_version"),
+    sa.CheckConstraint("updated_at >= created_at", name="timestamp_order"),
+    sa.ForeignKeyConstraint(
+        ["organization_id"],
+        ["organizations.organization_id"],
+        ondelete="RESTRICT",
+    ),
+    sa.ForeignKeyConstraint(
+        ["organization_id", "facility_id"],
+        ["facilities.organization_id", "facilities.facility_id"],
+        ondelete="RESTRICT",
+    ),
+    sa.ForeignKeyConstraint(["invited_user_id"], ["users.user_id"], ondelete="RESTRICT"),
+    sa.ForeignKeyConstraint(["created_by_user_id"], ["users.user_id"], ondelete="RESTRICT"),
+)
+
 site_agents = sa.Table(
     "site_agents",
     metadata,
@@ -301,7 +353,7 @@ audit_records = sa.Table(
         name="resource_type",
     ),
     sa.CheckConstraint(
-        "resource_id ~ '^((org|fac|usr|cam|cred|cfg|run|stream|occ|evt|evd|msg|corr)_"
+        "resource_id ~ '^((org|fac|usr|inv|cam|cred|cfg|run|stream|occ|evt|evd|msg|corr)_"
         "[0-9a-f]{32}|(agent|inst|outbox|op|nintent|nattempt|naction|dest)_[0-9a-f]{32}|"
         "asset_[0-9a-f]{64})$'",
         name="resource_id",
@@ -401,6 +453,12 @@ sa.Index(
     idempotency_receipts.c.organization_id,
     idempotency_receipts.c.created_at,
 )
+sa.Index(
+    "ix_user_invitations_invited_user_id_status_expires_at",
+    user_invitations.c.invited_user_id,
+    user_invitations.c.status,
+    user_invitations.c.expires_at,
+)
 
 __all__ = [
     "FOUNDATION_TABLE_NAMES",
@@ -415,5 +473,6 @@ __all__ = [
     "organization_role_assignments",
     "organizations",
     "site_agents",
+    "user_invitations",
     "users",
 ]

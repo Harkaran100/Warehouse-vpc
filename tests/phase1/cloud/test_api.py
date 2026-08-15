@@ -12,6 +12,7 @@ from warehouse_vpc.cloud.auth import (
     AuthenticationServiceUnavailable,
     SessionAuthenticationError,
 )
+from warehouse_vpc.cloud.authorization import AuthorizationDeniedError
 from warehouse_vpc.contracts.errors import ErrorCode
 from warehouse_vpc.contracts.identity import IdentityKind, new_identity
 
@@ -159,6 +160,22 @@ def test_unexpected_authenticator_exception_returns_no_internal_detail() -> None
     assert response.json()["code"] == ErrorCode.INTERNAL_ERROR
     assert "database DSN" not in response.text
     assert TEST_ACCESS_TOKEN not in response.text
+
+
+def test_authorization_denial_uses_one_secret_safe_forbidden_response() -> None:
+    app = create_human_api(_Authenticator(_session()))
+
+    @app.get("/synthetic-protected-action")
+    def synthetic_protected_action() -> None:
+        raise AuthorizationDeniedError("cross-tenant internal detail")
+
+    response = TestClient(app).get("/synthetic-protected-action")
+
+    assert response.status_code == 403
+    assert response.json()["code"] == ErrorCode.FORBIDDEN
+    assert response.json()["message"] == "The operation is not permitted."
+    assert "cross-tenant" not in response.text
+    assert response.headers[CORRELATION_HEADER] == response.json()["correlation_id"]
 
 
 def test_lambda_adapter_preserves_the_same_authenticated_api_contract() -> None:

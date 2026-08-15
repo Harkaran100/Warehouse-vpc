@@ -17,6 +17,7 @@ class IdentityKind(StrEnum):
     ORGANIZATION = "organization"
     FACILITY = "facility"
     USER = "user"
+    INVITATION = "invitation"
     SITE_AGENT = "site_agent"
     AGENT_INSTALLATION = "agent_installation"
     CAMERA = "camera"
@@ -56,6 +57,7 @@ _SPECS: dict[IdentityKind, _IdentitySpec] = {
     IdentityKind.ORGANIZATION: _IdentitySpec(("org", 32)),
     IdentityKind.FACILITY: _IdentitySpec(("fac", 32)),
     IdentityKind.USER: _IdentitySpec(("usr", 32)),
+    IdentityKind.INVITATION: _IdentitySpec(("inv", 32)),
     IdentityKind.SITE_AGENT: _IdentitySpec(("agent", 32)),
     IdentityKind.AGENT_INSTALLATION: _IdentitySpec(("inst", 32)),
     IdentityKind.CAMERA: _IdentitySpec(("cam", 32)),
@@ -165,6 +167,11 @@ type UserId = Annotated[
     str,
     _constraints(IdentityKind.USER),
     AfterValidator(_validator(IdentityKind.USER)),
+]
+type InvitationId = Annotated[
+    str,
+    _constraints(IdentityKind.INVITATION),
+    AfterValidator(_validator(IdentityKind.INVITATION)),
 ]
 type SiteAgentId = Annotated[
     str,

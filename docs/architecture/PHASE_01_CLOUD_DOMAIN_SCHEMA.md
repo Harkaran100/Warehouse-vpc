@@ -17,7 +17,8 @@ The foundation contains:
 
 - organizations, facilities, users, memberships, and the two ratified roles;
 - logical site agents, physical agent installations, and cameras;
-- an append-only audit-record base for P1-010; and
+- an append-only audit-record base for P1-010;
+- server-owned, expiring user-invitation state added by P1-010; and
 - tenant-scoped idempotency receipts for later retry-safe cloud effects.
 
 Configuration bundles, acknowledgements, events, evidence, health history,
@@ -109,7 +110,8 @@ The ordered cloud chain is:
 
 1. `p1_007_001` — organizations, users, facilities, memberships, and roles;
 2. `p1_007_002` — site agents, one-time-bound installations, and cameras; and
-3. `p1_007_003` — append-only audit and idempotency foundations.
+3. `p1_007_003` — append-only audit and idempotency foundations; and
+4. `p1_010_001` — scoped invitations and the invitation audit identity.
 
 Alembic is the sole cloud schema authority. The project runner:
 

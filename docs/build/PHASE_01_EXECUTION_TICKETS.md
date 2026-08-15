@@ -439,7 +439,7 @@ the first UI consumer. See
 #### P1-010 — Add RBAC and append-only audit foundations
 
 **Depends on:** P1-008, P1-009
-**Commit:** `feat: enforce Phase 1 RBAC and audit trails`
+**Commit:** `feat(P1-010): enforce Phase 1 RBAC and audit trails`
 **References:** FR-105–FR-114, NFR-024, NFR-026
 
 Implement Organization Administrator and Site Administrator permissions,
@@ -449,6 +449,22 @@ and secret-safe audit payloads for Phase 1 actions.
 **Acceptance:** An authorization matrix covers allowed, denied, stale, revoked,
 and cross-tenant cases; audited actions cannot commit without their audit record
 where the contract requires atomicity.
+
+**Implemented:** Added a finite immutable action/role policy for Organization
+Administrator and exact-facility Site Administrator authority, with current
+PostgreSQL status/membership/role checks on every protected operation. Added
+server-owned seven-day invitations bound to one mapped internal user and exact
+role/scope, atomic row-locked acceptance, revoked-membership cleanup, role and
+membership administration, explicit pending-invitation revocation, and
+last-organization-administrator protection.
+Protected mutations and secret-safe append-only audit rows now commit in one
+transaction; related revoked/disabled denials are audited without allowing an
+unaffiliated cross-tenant actor to write into another tenant. Action/scope shape
+and current audit-target ownership also fail closed. Added the
+`p1_010_001` migration, bounded audit reads, safe HTTP `403` mapping, real
+PostgreSQL concurrency/rollback/tenant tests, and architecture documentation.
+See
+[`PHASE_01_AUTHORIZATION_AND_AUDIT.md`](../architecture/PHASE_01_AUTHORIZATION_AND_AUDIT.md).
 
 #### P1-011 — Establish cloud object and retention foundations
 
@@ -1063,7 +1079,7 @@ merely difficult work.
 | P1-007 | B — cloud schema | Complete | P1-004, P1-006 |
 | P1-008 | B — cloud repositories | Complete | P1-007 |
 | P1-009 | B — cloud authentication | Complete | P1-006, P1-007 |
-| P1-010 | B — cloud RBAC/audit | Pending | P1-008, P1-009 |
+| P1-010 | B — cloud RBAC/audit | Complete | P1-008, P1-009 |
 | P1-011 | B — cloud objects/retention | Pending | P1-007, P1-008, P1-010 |
 | P1-012 | B — edge schema | Complete | P1-004 |
 | P1-013 | B — edge supervisor | Pending | P1-002, P1-012 |

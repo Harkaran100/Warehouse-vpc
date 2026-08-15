@@ -16,6 +16,7 @@ from warehouse_vpc.cloud.auth import (
     HumanSessionAuthenticator,
     SessionAuthenticationError,
 )
+from warehouse_vpc.cloud.authorization import AuthorizationDeniedError
 from warehouse_vpc.contracts.errors import ErrorCode, SafeContractError
 from warehouse_vpc.contracts.identity import UserId
 from warehouse_vpc.contracts.model import ContractModel
@@ -109,6 +110,13 @@ def create_human_api(authenticator: HumanSessionAuthenticator) -> FastAPI:
     ) -> JSONResponse:
         del error
         return _safe_response(request, ErrorCode.SERVICE_UNAVAILABLE, 503)
+
+    @app.exception_handler(AuthorizationDeniedError)
+    async def authorization_denied_handler(
+        request: Request, error: AuthorizationDeniedError
+    ) -> JSONResponse:
+        del error
+        return _safe_response(request, ErrorCode.FORBIDDEN, 403)
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request_handler(

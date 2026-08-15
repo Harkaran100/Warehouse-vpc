@@ -8,8 +8,8 @@ A computer vision system that monitors warehouse operations through existing fix
 Phase 1 serial Gate A (P1-001–P1-005) is complete. The approved threat model and
 verification matrix govern parallel foundation work; the P1-006 isolated local
 service environment, P1-007 cloud schema, P1-008 tenant-scoped repositories,
-P1-009 authenticated human sessions, P1-012 edge operational schema, and P1-017
-observability foundations are complete.
+P1-009 authenticated human sessions, P1-010 RBAC/audit foundations, P1-012 edge
+operational schema, and P1-017 observability foundations are complete.
 
 ---
 
@@ -130,3 +130,4 @@ All product and engineering documentation lives in [`docs/`](docs/):
 | [`docs/build/PHASE_01_EXECUTION_TICKETS.md`](docs/build/PHASE_01_EXECUTION_TICKETS.md) | Commit-sized Phase 1 dependency and parallel-work backlog |
 | [`docs/architecture/PHASE_01_THREAT_MODEL.md`](docs/architecture/PHASE_01_THREAT_MODEL.md) | Phase 1 assets, boundaries, threats, controls, and risk gates |
 | [`docs/architecture/PHASE_01_SECURITY_VERIFICATION_MATRIX.md`](docs/architecture/PHASE_01_SECURITY_VERIFICATION_MATRIX.md) | Threat-to-ticket test ownership, canaries, isolation, scans, and gate evidence |
+| [`docs/architecture/PHASE_01_AUTHORIZATION_AND_AUDIT.md`](docs/architecture/PHASE_01_AUTHORIZATION_AND_AUDIT.md) | Current-state RBAC, invitation lifecycle, and atomic append-only audit boundary |

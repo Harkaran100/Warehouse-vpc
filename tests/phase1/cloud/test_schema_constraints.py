@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 import sqlalchemy as sa
@@ -735,4 +735,65 @@ def test_restrictive_foreign_keys_prevent_parent_deletion(
             sa.delete(metadata.tables["site_agents"]).where(
                 metadata.tables["site_agents"].c.site_agent_id == AGENT_A
             ),
+        )
+
+
+def test_invitation_scope_state_and_immutable_authority_are_database_enforced(
+    isolated_cloud_database_url: str,
+) -> None:
+    upgrade_database(CloudDatabaseConfig(database_url=isolated_cloud_database_url))
+    invitation_id = "inv_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    with _database_connection(isolated_cloud_database_url) as connection, connection.begin():
+        _seed_complete_two_tenant_domain(connection)
+        connection.execute(
+            sa.insert(metadata.tables["user_invitations"]).values(
+                invitation_id=invitation_id,
+                organization_id=ORG_A,
+                facility_id=FAC_A,
+                invited_user_id=USER_A,
+                created_by_user_id=USER_A,
+                role="SITE_ADMINISTRATOR",
+                expires_at=datetime.now(tz=UTC) + timedelta(days=1),
+            )
+        )
+
+    invalid_inserts = [
+        sa.insert(metadata.tables["user_invitations"]).values(
+            invitation_id="inv_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            organization_id=ORG_A,
+            facility_id=FAC_B,
+            invited_user_id=USER_A,
+            created_by_user_id=USER_A,
+            role="SITE_ADMINISTRATOR",
+            expires_at=datetime.now(tz=UTC) + timedelta(days=1),
+        ),
+        sa.insert(metadata.tables["user_invitations"]).values(
+            invitation_id="inv_cccccccccccccccccccccccccccccccc",
+            organization_id=ORG_A,
+            facility_id=FAC_A,
+            invited_user_id=USER_A,
+            created_by_user_id=USER_A,
+            role="ORGANIZATION_ADMINISTRATOR",
+            expires_at=datetime.now(tz=UTC) + timedelta(days=1),
+        ),
+        sa.insert(metadata.tables["user_invitations"]).values(
+            invitation_id="inv_dddddddddddddddddddddddddddddddd",
+            organization_id=ORG_A,
+            invited_user_id=USER_A,
+            created_by_user_id=USER_A,
+            role="ORGANIZATION_ADMINISTRATOR",
+            status="ACCEPTED",
+            accepted_at=None,
+            expires_at=datetime.now(tz=UTC) + timedelta(days=1),
+        ),
+    ]
+    with _database_connection(isolated_cloud_database_url) as connection:
+        for statement in invalid_inserts:
+            _assert_rejected(connection, statement)
+        _assert_rejected(
+            connection,
+            sa.update(metadata.tables["user_invitations"])
+            .where(metadata.tables["user_invitations"].c.invitation_id == invitation_id)
+            .values(invited_user_id=USER_B, updated_at=sa.func.clock_timestamp()),
+            message="immutable",
         )
