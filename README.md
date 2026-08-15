@@ -9,7 +9,8 @@ Phase 1 serial Gate A (P1-001–P1-005) is complete. The approved threat model a
 verification matrix govern parallel foundation work; the P1-006 isolated local
 service environment, P1-007 cloud schema, P1-008 tenant-scoped repositories,
 P1-009 authenticated human sessions, P1-010 RBAC/audit foundations, P1-012 edge
-operational schema, and P1-017 observability foundations are complete.
+operational schema, P1-011 evidence storage/retention foundations, and P1-017
+observability foundations are complete.
 
 ---
 
@@ -131,3 +132,4 @@ All product and engineering documentation lives in [`docs/`](docs/):
 | [`docs/architecture/PHASE_01_THREAT_MODEL.md`](docs/architecture/PHASE_01_THREAT_MODEL.md) | Phase 1 assets, boundaries, threats, controls, and risk gates |
 | [`docs/architecture/PHASE_01_SECURITY_VERIFICATION_MATRIX.md`](docs/architecture/PHASE_01_SECURITY_VERIFICATION_MATRIX.md) | Threat-to-ticket test ownership, canaries, isolation, scans, and gate evidence |
 | [`docs/architecture/PHASE_01_AUTHORIZATION_AND_AUDIT.md`](docs/architecture/PHASE_01_AUTHORIZATION_AND_AUDIT.md) | Current-state RBAC, invitation lifecycle, and atomic append-only audit boundary |
+| [`docs/architecture/PHASE_01_EVIDENCE_STORAGE_AND_RETENTION.md`](docs/architecture/PHASE_01_EVIDENCE_STORAGE_AND_RETENTION.md) | Private versioned evidence storage, exact upload verification, playback, and fixed-retention state |

@@ -16,6 +16,7 @@ from warehouse_vpc.cloud.schema import (
     agent_installations,
     audit_records,
     cameras,
+    evidence_manifests,
     facilities,
     organization_memberships,
     site_agents,
@@ -250,6 +251,7 @@ class AuditRepository:
             "user": (organization_memberships, organization_memberships.c.user_id),
             "invitation": (user_invitations, user_invitations.c.invitation_id),
             "camera": (cameras, cameras.c.camera_id),
+            "evidence": (evidence_manifests, evidence_manifests.c.evidence_id),
             "site-agent": (site_agents, site_agents.c.site_agent_id),
             "agent-installation": (
                 agent_installations,

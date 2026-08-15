@@ -4,6 +4,7 @@ import os
 import re
 import secrets
 from collections.abc import Iterator
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
@@ -11,9 +12,24 @@ import sqlalchemy as sa
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.pool import NullPool
 
-from warehouse_vpc.cloud import dev_environment
+from warehouse_vpc.cloud.dev_environment import (
+    _load_bound_env,
+    _load_json,
+    resolve_run_directory,
+    validate_manifest,
+    validate_run_id,
+)
 
 _TEST_SCHEMA_PATTERN = re.compile(r"^p1_007_[0-9a-f]{16}$")
+
+
+@dataclass(frozen=True, slots=True)
+class Phase1AwsTestEnvironment:
+    endpoint_url: str
+    region: str
+    bucket: str
+    access_key_id: str = field(repr=False)
+    secret_access_key: str = field(repr=False)
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -27,14 +43,14 @@ def _test_database_url(pytestconfig: pytest.Config) -> URL:
     value = os.environ.get("WAREHOUSE_VPC_TEST_DATABASE_URL")
     run_id = pytestconfig.getoption("--phase1-run-id")
     if not value and run_id:
-        validated_run_id = dev_environment.validate_run_id(run_id)
+        validated_run_id = validate_run_id(run_id)
         repository = Path.cwd().resolve()
-        run_directory = dev_environment.resolve_run_directory(repository, validated_run_id)
-        manifest = dev_environment._load_json(run_directory / "manifest.json")
-        dev_environment.validate_manifest(manifest, validated_run_id)
+        run_directory = resolve_run_directory(repository, validated_run_id)
+        manifest = _load_json(run_directory / "manifest.json")
+        validate_manifest(manifest, validated_run_id)
         if manifest.get("status") != "ready":
             pytest.fail("selected P1-006 environment is not ready")
-        _, settings = dev_environment._load_bound_env(
+        _, settings = _load_bound_env(
             run_directory / "connection.env",
             manifest.get("connection_env_sha256"),
         )
@@ -50,6 +66,42 @@ def _test_database_url(pytestconfig: pytest.Config) -> URL:
     if url.drivername != "postgresql+psycopg" or not url.host or not url.database:
         pytest.fail("WAREHOUSE_VPC_TEST_DATABASE_URL must identify a PostgreSQL test database")
     return url
+
+
+@pytest.fixture(scope="session")
+def phase1_aws_environment(pytestconfig: pytest.Config) -> Phase1AwsTestEnvironment:
+    """Load only the synthetic, run-scoped AWS emulator settings without logging secrets."""
+
+    run_id = pytestconfig.getoption("--phase1-run-id")
+    if not run_id:
+        pytest.skip("--phase1-run-id is required for AWS emulator integration tests")
+    validated_run_id = validate_run_id(run_id)
+    repository = Path.cwd().resolve()
+    run_directory = resolve_run_directory(repository, validated_run_id)
+    manifest = _load_json(run_directory / "manifest.json")
+    validate_manifest(manifest, validated_run_id)
+    if manifest.get("status") != "ready":
+        pytest.fail("selected P1-006 environment is not ready")
+    _, settings = _load_bound_env(
+        run_directory / "connection.env",
+        manifest.get("connection_env_sha256"),
+    )
+    required = {
+        "WAREHOUSE_VPC_AWS_ENDPOINT_URL",
+        "WAREHOUSE_VPC_AWS_REGION",
+        "WAREHOUSE_VPC_OBJECT_BUCKET",
+        "AWS_ACCESS_KEY_ID",
+        "AWS_SECRET_ACCESS_KEY",
+    }
+    if not required.issubset(settings) or any(not settings[key] for key in required):
+        pytest.fail("selected P1-006 environment has incomplete AWS settings")
+    return Phase1AwsTestEnvironment(
+        endpoint_url=settings["WAREHOUSE_VPC_AWS_ENDPOINT_URL"],
+        region=settings["WAREHOUSE_VPC_AWS_REGION"],
+        bucket=settings["WAREHOUSE_VPC_OBJECT_BUCKET"],
+        access_key_id=settings["AWS_ACCESS_KEY_ID"],
+        secret_access_key=settings["AWS_SECRET_ACCESS_KEY"],
+    )
 
 
 @pytest.fixture

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { App, aws_logs as logs } from "aws-cdk-lib";
-import { Template } from "aws-cdk-lib/assertions";
+import { Match, Template } from "aws-cdk-lib/assertions";
 
 import { Phase1FoundationStack } from "../lib/phase1-foundation-stack.js";
 import { retentionFor } from "../lib/platform-observability.js";
@@ -21,8 +21,108 @@ test("the foundation provisions bounded observability without unrelated resource
   template.resourceCountIs("AWS::SNS::Subscription", 0);
   template.resourceCountIs("AWS::Cognito::UserPool", 1);
   template.resourceCountIs("AWS::Cognito::UserPoolClient", 1);
+  template.resourceCountIs("AWS::S3::Bucket", 1);
+  template.resourceCountIs("AWS::KMS::Key", 1);
   template.resourceCountIs("AWS::EC2::NatGateway", 0);
   template.resourceCountIs("AWS::RDS::DBCluster", 0);
+});
+
+test("evidence storage is private, versioned, encrypted, and lifecycle bounded", () => {
+  const app = new App();
+  const template = Template.fromStack(
+    new Phase1FoundationStack(app, "EvidenceStorageTest", {
+      environmentMode: "test",
+    }),
+  );
+
+  template.hasResourceProperties("AWS::KMS::Key", {
+    Description: "Warehouse VPC test evidence encryption",
+    EnableKeyRotation: true,
+    PendingWindowInDays: 7,
+  });
+  template.hasResourceProperties("AWS::S3::Bucket", {
+    BucketEncryption: {
+      ServerSideEncryptionConfiguration: [
+        {
+          BucketKeyEnabled: true,
+          ServerSideEncryptionByDefault: {
+            KMSMasterKeyID: Match.anyValue(),
+            SSEAlgorithm: "aws:kms",
+          },
+        },
+      ],
+    },
+    LifecycleConfiguration: {
+      Rules: [
+        {
+          AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 },
+          ExpirationInDays: 30,
+          Id: "ExpireEvidenceBytes",
+          NoncurrentVersionExpiration: { NoncurrentDays: 30 },
+          Prefix: "evidence/v1/",
+          Status: "Enabled",
+        },
+        {
+          ExpiredObjectDeleteMarker: true,
+          Id: "RemoveExpiredDeleteMarkers",
+          Prefix: "evidence/v1/",
+          Status: "Enabled",
+        },
+      ],
+    },
+    OwnershipControls: { Rules: [{ ObjectOwnership: "BucketOwnerEnforced" }] },
+    PublicAccessBlockConfiguration: {
+      BlockPublicAcls: true,
+      BlockPublicPolicy: true,
+      IgnorePublicAcls: true,
+      RestrictPublicBuckets: true,
+    },
+    VersioningConfiguration: { Status: "Enabled" },
+  });
+  template.hasResourceProperties("AWS::S3::BucketPolicy", {
+    PolicyDocument: {
+      Statement: [
+        {
+          Action: "s3:*",
+          Condition: { Bool: { "aws:SecureTransport": "false" } },
+          Effect: "Deny",
+          Principal: { AWS: "*" },
+          Resource: Match.anyValue(),
+        },
+      ],
+      Version: "2012-10-17",
+    },
+  });
+});
+
+test("pilot evidence is retained while disposable evidence is deletion eligible", () => {
+  const disposableTemplate = Template.fromStack(
+    new Phase1FoundationStack(new App(), "DisposableEvidence", {
+      environmentMode: "test",
+    }),
+  );
+  disposableTemplate.hasResource("AWS::S3::Bucket", {
+    DeletionPolicy: "Delete",
+    UpdateReplacePolicy: "Delete",
+  });
+  disposableTemplate.hasResource("AWS::KMS::Key", {
+    DeletionPolicy: "Delete",
+    UpdateReplacePolicy: "Delete",
+  });
+
+  const pilotTemplate = Template.fromStack(
+    new Phase1FoundationStack(new App(), "RetainedEvidence", {
+      environmentMode: "pilot",
+    }),
+  );
+  pilotTemplate.hasResource("AWS::S3::Bucket", {
+    DeletionPolicy: "Retain",
+    UpdateReplacePolicy: "Retain",
+  });
+  pilotTemplate.hasResource("AWS::KMS::Key", {
+    DeletionPolicy: "Retain",
+    UpdateReplacePolicy: "Retain",
+  });
 });
 
 test("human identity is invite-only with bounded revocable password sessions", () => {

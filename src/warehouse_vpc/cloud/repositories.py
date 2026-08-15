@@ -34,6 +34,7 @@ from warehouse_vpc.contracts.scope import FacilityScope, OrganizationScope
 
 if TYPE_CHECKING:
     from warehouse_vpc.cloud.audit import AuditRepository
+    from warehouse_vpc.cloud.evidence import EvidenceManifestRepository
 
 DEFAULT_LIST_LIMIT = 100
 MAX_LIST_LIMIT = 200
@@ -731,6 +732,15 @@ class CloudRepositoryTransaction:
 
         self._active_connection()
         return AuditRepository(self)
+
+    @property
+    def evidence(self) -> EvidenceManifestRepository:
+        """Return exact-scope evidence manifests without exposing the connection."""
+
+        from warehouse_vpc.cloud.evidence import EvidenceManifestRepository
+
+        self._active_connection()
+        return EvidenceManifestRepository(self)
 
 
 class CloudRepositoryStore:

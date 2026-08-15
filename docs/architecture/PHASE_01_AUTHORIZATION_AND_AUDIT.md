@@ -145,6 +145,12 @@ Audit reads require the same organization/facility scope and use bounded
 descending keyset pagination. A facility reader never receives organization-
 wide or sibling-facility audit rows.
 
+P1-011 composes this boundary for evidence playback. `evidence.read` is checked
+against current state and exact facility ownership before an exact-version S3
+grant is created. The successful audit and protected operation commit together;
+the allowlisted payload stores only the opaque evidence ID and never the signed
+URL.
+
 ## 6. Migration and verification
 
 Alembic revision `p1_010_001` adds `user_invitations`, its immutable-authority

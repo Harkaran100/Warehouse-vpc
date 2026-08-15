@@ -469,7 +469,7 @@ See
 #### P1-011 — Establish cloud object and retention foundations
 
 **Depends on:** P1-007, P1-008, P1-010
-**Commit:** `feat: add scoped evidence retention foundations`
+**Commit:** `feat(P1-011): add scoped evidence retention foundations`
 **References:** NFR-026–NFR-031; Phase 1 Sections 6.3 and 10.4
 
 Provision one private, versioned Amazon S3 Standard evidence bucket per
@@ -492,6 +492,20 @@ configuration must expire both current and noncurrent evidence versions, remove
 expired delete markers, and abort incomplete multipart uploads so versioning
 cannot bypass retention. Customer-configurable overrides are unavailable in
 Phase 1.
+
+**Implemented:** Added a private, TLS-only, bucket-owner-enforced, versioned S3
+Standard bucket with one rotating environment KMS key, S3 Bucket Keys, and
+current/noncurrent/delete-marker/multipart lifecycle coverage. Added immutable
+tenant/camera-scoped manifests, exact opaque namespaces, fixed 30-day object and
+12-month metadata authority, verified-version identity, and a database-enforced
+forward-only deletion lifecycle with premature metadata-deletion refusal.
+Short-lived PUT grants sign exact size/type/checksum/metadata/KMS requirements;
+verification fails closed on every mismatch. Human playback reuses current-
+state `evidence.read` authorization and atomic secret-safe audit to grant only
+the verified S3 version. Provider failures and signed URLs remain secret-safe,
+continuous footage is rejected, and no retention editor or premature agent
+endpoint was added. See
+[`PHASE_01_EVIDENCE_STORAGE_AND_RETENTION.md`](../architecture/PHASE_01_EVIDENCE_STORAGE_AND_RETENTION.md).
 
 **Acceptance:** Cross-tenant or public object access fails; expired or
 scope-mismatched presigned operations fail; checksum/size/media-type mismatch is
@@ -1080,7 +1094,7 @@ merely difficult work.
 | P1-008 | B — cloud repositories | Complete | P1-007 |
 | P1-009 | B — cloud authentication | Complete | P1-006, P1-007 |
 | P1-010 | B — cloud RBAC/audit | Complete | P1-008, P1-009 |
-| P1-011 | B — cloud objects/retention | Pending | P1-007, P1-008, P1-010 |
+| P1-011 | B — cloud objects/retention | Complete | P1-007, P1-008, P1-010 |
 | P1-012 | B — edge schema | Complete | P1-004 |
 | P1-013 | B — edge supervisor | Pending | P1-002, P1-012 |
 | P1-014 | B — edge identity | Pending | P1-012, P1-013 |
