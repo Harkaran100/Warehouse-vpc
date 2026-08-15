@@ -1096,7 +1096,7 @@ merely difficult work.
 | P1-010 | B — cloud RBAC/audit | Complete | P1-008, P1-009 |
 | P1-011 | B — cloud objects/retention | Complete | P1-007, P1-008, P1-010 |
 | P1-012 | B — edge schema | Complete | P1-004 |
-| P1-013 | B — edge supervisor | Pending | P1-002, P1-012 |
+| P1-013 | B — edge supervisor | Complete | P1-002, P1-012 |
 | P1-014 | B — edge identity | Pending | P1-012, P1-013 |
 | P1-015 | B — edge adapter/outbox | Pending | P1-003, P1-012, P1-013 |
 | P1-016 | B — edge recovery | Pending | P1-014, P1-015 |

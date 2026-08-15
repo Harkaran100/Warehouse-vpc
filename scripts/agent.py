@@ -14,7 +14,14 @@ import signal
 import sys
 from pathlib import Path
 
-from warehouse_vpc.agent import AgentFatalError, RecordedUploadJob, SiteAgent
+from warehouse_vpc.agent import RecordedUploadJob, SiteAgent
+from warehouse_vpc.edge import (
+    EdgeSupervisor,
+    RecordedExecutionSummary,
+    RecordedJobStatus,
+    RecordedVideoExecutionAdapter,
+    ShutdownCause,
+)
 from warehouse_vpc.evidence.model import EvidenceConfig
 
 CAMERA_CONFIG = "config/cameras/sample.json"
@@ -215,8 +222,8 @@ def main() -> int:
         output_dir=args.events_dir,
     )
 
-    try:
-        agent = SiteAgent.from_config(
+    def create_agent() -> SiteAgent:
+        return SiteAgent.from_config(
             camera_config=CAMERA_CONFIG,
             detector_config=DETECTOR_CONFIG,
             profile_config=PROFILE_CONFIG,
@@ -224,70 +231,70 @@ def main() -> int:
             evidence_config=evidence_config,
             db_path=args.db,
         )
-    except Exception as exc:  # noqa: BLE001 -- top-level executable boundary
-        # This is the executable boundary: configuration, model/device,
-        # database, and startup-recovery failures must be concise and
-        # operationally distinguishable from an individual bad upload.
-        print(f"FATAL — site agent startup failed: {exc}")
-        print()
-        return 2
+
+    adapter = RecordedVideoExecutionAdapter(create_agent, jobs)
+    supervisor: EdgeSupervisor[RecordedExecutionSummary] = EdgeSupervisor(adapter)
 
     previous_handlers: dict[int, signal.Handlers] = {}
 
     def request_shutdown(signum: int, _frame: object) -> None:
-        agent.request_shutdown(signum)
+        cause = ShutdownCause.SIGINT if signum == signal.SIGINT else ShutdownCause.SIGTERM
+        supervisor.request_shutdown(cause, signal_number=signum)
 
     for signum in (signal.SIGINT, signal.SIGTERM):
         previous_handlers[signum] = signal.getsignal(signum)
         signal.signal(signum, request_shutdown)
 
-    total_frames = 0
-    total_events = 0
-    attempted = 0
-    succeeded = 0
-    failed = 0
-    interrupted = False
-    fatal_error: str | None = None
-
     try:
-        for index, job in enumerate(jobs, 1):
-            clip = job.source_path
-            attempted += 1
-            print(
-                f"  [{index}/{len(jobs)}] {clip.name} [{job.camera_id}] ...",
-                end=" ",
-                flush=True,
-            )
-            try:
-                result = agent.run_upload(job)
-            except AgentFatalError as exc:
-                fatal_error = str(exc)
-                print(f"FATAL — {fatal_error}")
-                break
-            except (TypeError, ValueError) as exc:
-                failed += 1
-                print(f"REJECTED — {exc}")
-                continue
-
-            total_frames += result.frames_processed
-            total_events += result.events_captured
-            if result.interrupted:
-                interrupted = True
-                print(
-                    f"STOPPED — shutdown requested after "
-                    f"{result.frames_processed} frames; evidence flushed"
-                )
-                break
-            if result.succeeded:
-                succeeded += 1
-                print(f"{result.frames_processed} frames  {result.events_captured} event(s)")
-            else:
-                failed += 1
-                print(f"FAILED — {result.error}")
+        supervisor_result = supervisor.run()
     finally:
         for signum, previous in previous_handlers.items():
             signal.signal(signum, previous)
-        agent.close()
+
+    adapter_result = supervisor_result.adapter_result
+    summary = adapter_result.payload if adapter_result is not None else None
+    if summary is not None:
+        for outcome in summary.outcomes:
+            prefix = (
+                f"  [{outcome.index}/{outcome.total}] "
+                f"{outcome.job.source_path.name} [{outcome.job.camera_id}] ... "
+            )
+            if outcome.status is RecordedJobStatus.SUCCEEDED:
+                assert outcome.clip_result is not None
+                print(
+                    prefix
+                    + f"{outcome.clip_result.frames_processed} frames  "
+                    + f"{outcome.clip_result.events_captured} event(s)"
+                )
+            elif outcome.status is RecordedJobStatus.INTERRUPTED:
+                assert outcome.clip_result is not None
+                print(
+                    prefix
+                    + "STOPPED — shutdown requested after "
+                    + f"{outcome.clip_result.frames_processed} frames; evidence flushed"
+                )
+            elif outcome.status is RecordedJobStatus.REJECTED:
+                print(prefix + f"REJECTED — {outcome.error}")
+            elif outcome.status is RecordedJobStatus.FATAL:
+                print(prefix + f"FATAL — {outcome.error}")
+            else:
+                print(prefix + f"FAILED — {outcome.error}")
+
+    fatal_error = supervisor_result.failure_message
+    if supervisor_result.failure_code == "recorded_agent_startup_failed":
+        print(f"FATAL — site agent startup failed: {fatal_error}")
+    elif summary is None and fatal_error is not None:
+        print(
+            "FATAL — edge supervisor failed "
+            f"[{supervisor_result.failure_code}]: {fatal_error}"
+        )
+
+    attempted = summary.attempted if summary is not None else 0
+    succeeded = summary.succeeded if summary is not None else 0
+    failed = summary.failed if summary is not None else 0
+    interrupted = summary.interrupted if summary is not None else False
+    total_frames = summary.total_frames if summary is not None else 0
+    total_events = summary.total_events if summary is not None else 0
 
     print()
     print("─" * 62)
@@ -298,7 +305,7 @@ def main() -> int:
     if failed:
         print(f"  Failed clips    : {failed}")
     if interrupted:
-        print(f"  Shutdown signal : {agent.shutdown_signal}")
+        print(f"  Shutdown signal : {summary.shutdown_signal if summary is not None else None}")
     if fatal_error is not None:
         print("  Agent health     : FATAL — batch stopped; inspect DB/evidence recovery")
     if total_events > 0:

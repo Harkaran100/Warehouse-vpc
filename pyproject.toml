@@ -54,6 +54,13 @@ files = [
     "tests/phase1",
 ]
 
+# The Phase 0 computer-vision pipeline predates the strict Phase 1 type gate.
+# P1-013 consumes only its typed adapter surface; do not recursively expand the
+# legacy implementation while checking the new supervisor modules.
+[[tool.mypy.overrides]]
+module = ["warehouse_vpc.agent", "warehouse_vpc.agent.*"]
+follow_imports = "skip"
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
