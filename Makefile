@@ -9,7 +9,7 @@ EDITABLE_PTH := $(SITE_PACKAGES)/_editable_impl_warehouse_vpc.pth
 	test test-phase0 test-phase1 test-cloud test-edge test-contracts test-shared \
 	test-web test-infra phase1-env phase1-env-verify phase1-env-clean build synth \
 	audit-python audit-node scan-secrets gitleaks-self-test scan-generated-artifacts \
-	check-ci-security security-scan check
+	check-ci-security openapi-check openapi-write security-scan check
 
 # Command-line RUN_ID values are exported directly to the Python process. Never
 # expand them into recipe text, where shell metacharacters would be re-parsed.
@@ -124,6 +124,14 @@ scan-generated-artifacts: build synth
 check-ci-security:
 	$(PYTHON) scripts/check_ci_security.py
 
+openapi-check:
+	$(MAKE) --no-print-directory repair-python-visibility
+	$(PYTHON) scripts/generate_openapi.py --check
+
+openapi-write:
+	$(MAKE) --no-print-directory repair-python-visibility
+	$(PYTHON) scripts/generate_openapi.py --write
+
 security-scan: audit-python audit-node gitleaks-self-test scan-secrets scan-generated-artifacts check-ci-security
 
-check: lint typecheck test build synth security-scan
+check: lint typecheck openapi-check test build synth security-scan

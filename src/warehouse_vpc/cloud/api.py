@@ -1,0 +1,169 @@
+"""Versioned human API boundary for authenticated cloud sessions."""
+
+from collections.abc import Awaitable, Callable
+from typing import Annotated, Any
+
+from fastapi import Depends, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from mangum import Mangum
+from starlette.responses import Response
+
+from warehouse_vpc.cloud.auth import (
+    AuthenticatedHumanSession,
+    AuthenticationServiceUnavailable,
+    HumanSessionAuthenticator,
+    SessionAuthenticationError,
+)
+from warehouse_vpc.contracts.errors import ErrorCode, SafeContractError
+from warehouse_vpc.contracts.identity import UserId
+from warehouse_vpc.contracts.model import ContractModel
+from warehouse_vpc.contracts.timestamps import UtcDateTime
+from warehouse_vpc.observability import Correlation, bind_correlation, safe_error
+
+API_TITLE = "Warehouse VPC Human API"
+API_VERSION = "1.0.0"
+CORRELATION_HEADER = "X-Correlation-ID"
+
+
+class HumanSessionResponse(ContractModel):
+    """Authenticated identity metadata; never authority or bearer-token material."""
+
+    user_id: UserId
+    issued_at: UtcDateTime
+    expires_at: UtcDateTime
+    authenticated_at: UtcDateTime
+
+
+_bearer = HTTPBearer(
+    auto_error=False,
+    bearerFormat="Cognito access token",
+    description="Amazon Cognito access token. Tenant scope is resolved server-side.",
+)
+
+
+def _request_correlation(request: Request) -> Correlation:
+    correlation = getattr(request.state, "correlation", None)
+    if isinstance(correlation, Correlation):
+        return correlation
+    return Correlation.start()
+
+
+def _safe_response(
+    request: Request,
+    code: ErrorCode,
+    status_code: int,
+    *,
+    authenticate: bool = False,
+) -> JSONResponse:
+    error = safe_error(code, _request_correlation(request))
+    headers = {"WWW-Authenticate": "Bearer"} if authenticate else None
+    return JSONResponse(
+        status_code=status_code,
+        content=error.model_dump(mode="json"),
+        headers=headers,
+    )
+
+
+def create_human_api(authenticator: HumanSessionAuthenticator) -> FastAPI:
+    """Create the human API with an injected identity boundary."""
+
+    app = FastAPI(
+        title=API_TITLE,
+        version=API_VERSION,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+    )
+
+    @app.middleware("http")
+    async def correlation_middleware(
+        request: Request,
+        call_next: Callable[[Request], Awaitable[Response]],
+    ) -> Response:
+        supplied = request.headers.get(CORRELATION_HEADER)
+        try:
+            correlation = (
+                Correlation.resume(supplied) if supplied is not None else Correlation.start()
+            )
+        except (TypeError, ValueError):
+            correlation = Correlation.start()
+        request.state.correlation = correlation
+        with bind_correlation(correlation):
+            response = await call_next(request)
+        response.headers[CORRELATION_HEADER] = correlation.correlation_id
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.exception_handler(SessionAuthenticationError)
+    async def invalid_session_handler(
+        request: Request, error: SessionAuthenticationError
+    ) -> JSONResponse:
+        del error
+        return _safe_response(request, ErrorCode.UNAUTHORIZED, 401, authenticate=True)
+
+    @app.exception_handler(AuthenticationServiceUnavailable)
+    async def authentication_unavailable_handler(
+        request: Request, error: AuthenticationServiceUnavailable
+    ) -> JSONResponse:
+        del error
+        return _safe_response(request, ErrorCode.SERVICE_UNAVAILABLE, 503)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request_handler(
+        request: Request, error: RequestValidationError
+    ) -> JSONResponse:
+        del error
+        return _safe_response(request, ErrorCode.INVALID_REQUEST, 422)
+
+    @app.exception_handler(Exception)
+    async def internal_error_handler(request: Request, error: Exception) -> JSONResponse:
+        del error
+        return _safe_response(request, ErrorCode.INTERNAL_ERROR, 500)
+
+    def authenticated_session(
+        credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+    ) -> AuthenticatedHumanSession:
+        if credentials is None or credentials.scheme.lower() != "bearer":
+            raise SessionAuthenticationError("The authenticated session is invalid.")
+        return authenticator.authenticate(credentials.credentials)
+
+    @app.get(
+        "/api/v1/session",
+        operation_id="getAuthenticatedSession",
+        response_model=HumanSessionResponse,
+        responses={
+            401: {"model": SafeContractError, "description": "Invalid or absent session"},
+            503: {"model": SafeContractError, "description": "Authentication unavailable"},
+            500: {"model": SafeContractError, "description": "Internal service failure"},
+        },
+        summary="Return the authenticated internal user session",
+    )
+    def get_authenticated_session(
+        session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+    ) -> HumanSessionResponse:
+        return HumanSessionResponse(
+            user_id=session.user_id,
+            issued_at=session.issued_at,
+            expires_at=session.expires_at,
+            authenticated_at=session.authenticated_at,
+        )
+
+    return app
+
+
+def create_lambda_handler(authenticator: HumanSessionAuthenticator) -> Any:
+    """Create the thin API Gateway/Lambda adapter around the same FastAPI app."""
+
+    return Mangum(create_human_api(authenticator), lifespan="off")
+
+
+__all__ = [
+    "API_TITLE",
+    "API_VERSION",
+    "CORRELATION_HEADER",
+    "HumanSessionResponse",
+    "create_human_api",
+    "create_lambda_handler",
+]

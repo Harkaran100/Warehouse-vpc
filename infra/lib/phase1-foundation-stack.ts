@@ -1,6 +1,7 @@
 import { Stack, type StackProps } from "aws-cdk-lib";
 import type { Construct } from "constructs";
 
+import { HumanIdentity } from "./human-identity.js";
 import {
   PlatformObservability,
   type PlatformEnvironment,
@@ -16,9 +17,11 @@ export class Phase1FoundationStack extends Stack {
   public constructor(scope: Construct, id: string, props: Phase1FoundationStackProps = {}) {
     super(scope, id, props);
 
+    const environment = props.environmentMode ?? "development";
     new PlatformObservability(this, "Observability", {
-      environment: props.environmentMode ?? "development",
+      environment,
       operationalEmail: props.operationalEmail,
     });
+    new HumanIdentity(this, "HumanIdentity", { environment });
   }
 }

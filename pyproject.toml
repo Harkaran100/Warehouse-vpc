@@ -9,6 +9,7 @@ dependencies = [
     "fastapi>=0.116.0,<1.0.0",        # Phase 1 cloud API
     "httpx>=0.28.0,<1.0.0",           # API/integration test client
     "mangum>=0.19.0,<1.0.0",          # API Gateway/Lambda adapter
+    "pyjwt[crypto]>=2.13.0,<3.0.0",   # Cognito RS256 access-token verification
     "psycopg[binary]>=3.2.0,<4.0.0",  # PostgreSQL driver
     "sqlalchemy>=2.0.0,<3.0.0",       # cloud persistence boundary
     "ultralytics>=8.3.0",   # YOLO11

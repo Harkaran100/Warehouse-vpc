@@ -272,8 +272,8 @@ Cognito owns password authentication, account status, and identity tokens. The
 application PostgreSQL database is the source of truth for organizations,
 memberships, roles, invitations, and authorization.
 
-Map the Cognito issuer and immutable subject to a stable internal `user_id`
-UUID. Never use email address, display name, or a Cognito group as the durable
+Map the Cognito issuer and immutable subject to a stable opaque internal
+`user_id`. Never use email address, display name, or a Cognito group as the durable
 application identity or sole tenant-authorization decision.
 
 **Alternatives considered:** Auth0. Auth0 has strong B2B SaaS features, but

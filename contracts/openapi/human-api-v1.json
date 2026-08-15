@@ -1,0 +1,208 @@
+{
+  "components": {
+    "schemas": {
+      "CorrelationId": {
+        "pattern": "^corr_[0-9a-f]{32}$",
+        "type": "string"
+      },
+      "ErrorCode": {
+        "enum": [
+          "INVALID_REQUEST",
+          "PAYLOAD_TOO_LARGE",
+          "UNSUPPORTED_SCHEMA",
+          "UNSUPPORTED_CAPABILITY",
+          "UNAUTHORIZED",
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "CONFLICT",
+          "INTEGRITY_CONFLICT",
+          "REPLAY_DETECTED",
+          "REQUEST_EXPIRED",
+          "RATE_LIMITED",
+          "SERVICE_UNAVAILABLE",
+          "INTERNAL_ERROR"
+        ],
+        "title": "ErrorCode",
+        "type": "string"
+      },
+      "FieldIssue": {
+        "additionalProperties": false,
+        "description": "One safe validation location without rejected values or exception text.",
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/FieldIssueCode"
+          },
+          "path": {
+            "$ref": "#/components/schemas/FieldPath"
+          }
+        },
+        "required": [
+          "path",
+          "code"
+        ],
+        "title": "FieldIssue",
+        "type": "object"
+      },
+      "FieldIssueCode": {
+        "enum": [
+          "MISSING",
+          "INVALID",
+          "OUT_OF_RANGE",
+          "UNSUPPORTED"
+        ],
+        "title": "FieldIssueCode",
+        "type": "string"
+      },
+      "FieldPath": {
+        "maxLength": 160,
+        "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*|\\[[0-9]{1,4}\\])*$",
+        "type": "string"
+      },
+      "HumanSessionResponse": {
+        "additionalProperties": false,
+        "description": "Authenticated identity metadata; never authority or bearer-token material.",
+        "properties": {
+          "authenticated_at": {
+            "$ref": "#/components/schemas/UtcDateTime"
+          },
+          "expires_at": {
+            "$ref": "#/components/schemas/UtcDateTime"
+          },
+          "issued_at": {
+            "$ref": "#/components/schemas/UtcDateTime"
+          },
+          "user_id": {
+            "$ref": "#/components/schemas/UserId"
+          }
+        },
+        "required": [
+          "user_id",
+          "issued_at",
+          "expires_at",
+          "authenticated_at"
+        ],
+        "title": "HumanSessionResponse",
+        "type": "object"
+      },
+      "RetryDisposition": {
+        "enum": [
+          "PERMANENT",
+          "RETRYABLE"
+        ],
+        "title": "RetryDisposition",
+        "type": "string"
+      },
+      "SafeContractError": {
+        "additionalProperties": false,
+        "description": "Public error whose message and retry behavior are fixed by its code.",
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "correlation_id": {
+            "$ref": "#/components/schemas/CorrelationId"
+          },
+          "issues": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/FieldIssue"
+            },
+            "maxItems": 16,
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "retry_disposition": {
+            "$ref": "#/components/schemas/RetryDisposition"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "correlation_id",
+          "retry_disposition"
+        ],
+        "title": "SafeContractError",
+        "type": "object"
+      },
+      "UserId": {
+        "pattern": "^usr_[0-9a-f]{32}$",
+        "type": "string"
+      },
+      "UtcDateTime": {
+        "type": "string"
+      }
+    },
+    "securitySchemes": {
+      "HTTPBearer": {
+        "bearerFormat": "Cognito access token",
+        "description": "Amazon Cognito access token. Tenant scope is resolved server-side.",
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "title": "Warehouse VPC Human API",
+    "version": "1.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/session": {
+      "get": {
+        "operationId": "getAuthenticatedSession",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HumanSessionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Invalid or absent session"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Internal service failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Authentication unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Return the authenticated internal user session"
+      }
+    }
+  }
+}

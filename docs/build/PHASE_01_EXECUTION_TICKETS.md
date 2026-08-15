@@ -3,7 +3,7 @@
 **Parent plan:** [`PHASE_01_PLATFORM_FOUNDATION.md`](PHASE_01_PLATFORM_FOUNDATION.md)
 **Version:** 1.0
 **Date:** 2026-08-13
-**Status:** Wave B active — P1-006–P1-008, P1-012, and P1-017 complete
+**Status:** Wave B active — P1-006–P1-009, P1-012, and P1-017 complete
 **Scope:** Phase 1 production platform foundation only
 
 ## 1. Purpose
@@ -413,7 +413,7 @@ mutation remain with their owning tickets. See
 #### P1-009 — Integrate authenticated user sessions
 
 **Depends on:** P1-006, P1-007
-**Commit:** `feat: add authenticated cloud sessions`
+**Commit:** `feat(P1-009): add authenticated cloud sessions`
 **References:** NFR-023–NFR-025; Phase 1 P1-03
 
 Integrate the selected identity mechanism, session/token validation, user
@@ -425,6 +425,16 @@ generate a speculative client before a UI consumes the API.
 
 **Acceptance:** Valid, expired, revoked, malformed, and stale sessions have
 tested outcomes and no endpoint trusts a browser-supplied tenant as authority.
+
+**Implemented:** Cognito CDK policy disables public signup, enforces the approved
+password/session bounds, and enables revocation without a browser client secret.
+The cloud boundary strictly verifies canonical Cognito RS256 access tokens,
+maps immutable issuer/subject identities to active internal users, confirms
+current provider status, and exposes only `GET /api/v1/session`. Safe HTTP
+failures disclose neither credentials nor dependency details. The deterministic
+checked-in OpenAPI artifact is a CI gate; client generation remains deferred to
+the first UI consumer. See
+[`PHASE_01_HUMAN_AUTHENTICATION.md`](../architecture/PHASE_01_HUMAN_AUTHENTICATION.md).
 
 #### P1-010 — Add RBAC and append-only audit foundations
 
@@ -1052,7 +1062,7 @@ merely difficult work.
 | P1-006 | B — cloud environment | Complete | P1-002, P1-005 |
 | P1-007 | B — cloud schema | Complete | P1-004, P1-006 |
 | P1-008 | B — cloud repositories | Complete | P1-007 |
-| P1-009 | B — cloud authentication | Pending | P1-006, P1-007 |
+| P1-009 | B — cloud authentication | Complete | P1-006, P1-007 |
 | P1-010 | B — cloud RBAC/audit | Pending | P1-008, P1-009 |
 | P1-011 | B — cloud objects/retention | Pending | P1-007, P1-008, P1-010 |
 | P1-012 | B — edge schema | Complete | P1-004 |

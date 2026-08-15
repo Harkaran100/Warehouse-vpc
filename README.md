@@ -8,8 +8,8 @@ A computer vision system that monitors warehouse operations through existing fix
 Phase 1 serial Gate A (P1-001–P1-005) is complete. The approved threat model and
 verification matrix govern parallel foundation work; the P1-006 isolated local
 service environment, P1-007 cloud schema, P1-008 tenant-scoped repositories,
-P1-012 edge operational schema, and P1-017 observability foundations are
-complete.
+P1-009 authenticated human sessions, P1-012 edge operational schema, and P1-017
+observability foundations are complete.
 
 ---
 
@@ -65,6 +65,7 @@ make test-edge
 make test-contracts
 make test-web
 make test-infra
+make openapi-check
 make security-scan
 ```
 

@@ -19,8 +19,77 @@ test("the foundation provisions bounded observability without unrelated resource
   template.resourceCountIs("AWS::CloudWatch::Dashboard", 1);
   template.resourceCountIs("AWS::SNS::Topic", 1);
   template.resourceCountIs("AWS::SNS::Subscription", 0);
+  template.resourceCountIs("AWS::Cognito::UserPool", 1);
+  template.resourceCountIs("AWS::Cognito::UserPoolClient", 1);
   template.resourceCountIs("AWS::EC2::NatGateway", 0);
   template.resourceCountIs("AWS::RDS::DBCluster", 0);
+});
+
+test("human identity is invite-only with bounded revocable password sessions", () => {
+  const app = new App();
+  const template = Template.fromStack(
+    new Phase1FoundationStack(app, "IdentityTest", { environmentMode: "test" }),
+  );
+
+  template.hasResourceProperties("AWS::Cognito::UserPool", {
+    AdminCreateUserConfig: { AllowAdminCreateUserOnly: true },
+    AccountRecoverySetting: {
+      RecoveryMechanisms: [{ Name: "verified_email", Priority: 1 }],
+    },
+    MfaConfiguration: "OFF",
+    Policies: {
+      PasswordPolicy: {
+        MinimumLength: 16,
+        RequireLowercase: true,
+        RequireNumbers: true,
+        RequireSymbols: true,
+        RequireUppercase: true,
+        TemporaryPasswordValidityDays: 7,
+      },
+    },
+    UsernameAttributes: ["email"],
+    UserPoolName: "warehouse-vpc-test-humans",
+  });
+  template.hasResourceProperties("AWS::Cognito::UserPoolClient", {
+    AccessTokenValidity: 15,
+    AllowedOAuthFlowsUserPoolClient: false,
+    EnableTokenRevocation: true,
+    ExplicitAuthFlows: ["ALLOW_USER_SRP_AUTH", "ALLOW_REFRESH_TOKEN_AUTH"],
+    GenerateSecret: false,
+    IdTokenValidity: 15,
+    PreventUserExistenceErrors: "ENABLED",
+    RefreshTokenValidity: 480,
+    TokenValidityUnits: {
+      AccessToken: "minutes",
+      IdToken: "minutes",
+      RefreshToken: "minutes",
+    },
+    ClientName: "warehouse-vpc-test-human-api",
+  });
+});
+
+test("pilot identity is deletion-protected while disposable environments are not", () => {
+  const disposableApp = new App();
+  const testTemplate = Template.fromStack(
+    new Phase1FoundationStack(disposableApp, "DisposableIdentity", {
+      environmentMode: "development",
+    }),
+  );
+  testTemplate.hasResource("AWS::Cognito::UserPool", {
+    DeletionPolicy: "Delete",
+    UpdateReplacePolicy: "Delete",
+    Properties: { DeletionProtection: "INACTIVE" },
+  });
+
+  const pilotApp = new App();
+  const pilotTemplate = Template.fromStack(
+    new Phase1FoundationStack(pilotApp, "ProtectedIdentity", { environmentMode: "pilot" }),
+  );
+  pilotTemplate.hasResource("AWS::Cognito::UserPool", {
+    DeletionPolicy: "Retain",
+    UpdateReplacePolicy: "Retain",
+    Properties: { DeletionProtection: "ACTIVE" },
+  });
 });
 
 test("development/test retain logs for 14 days and future pilot for 30 days", () => {

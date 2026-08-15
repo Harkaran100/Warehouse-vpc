@@ -225,13 +225,14 @@ a configuration, command, credential, event, evidence, or health schema early.
 ## 9. Human API/OpenAPI ownership
 
 TD-001 and TD-010 still require the human control API under `/api/v1`, a
-deterministic FastAPI OpenAPI artifact, generated TypeScript client, and CI drift
-failure. P1-004 does not create an empty human API or generated client merely to
-claim that boundary exists.
+deterministic FastAPI OpenAPI artifact, a generated TypeScript client when a UI
+consumes it, and CI drift failure. P1-004 does not create an empty human API or
+generated client merely to claim that boundary exists.
 
 The first cloud HTTP API ticket owns `/api/v1` and deterministic OpenAPI
-generation. Generated-client drift becomes a required gate before the first
-administration UI consumes that API. This sequencing preserves the approved
+generation. P1-009 creates that API and artifact; generated-client drift becomes
+a required gate when P1-036 introduces the first administration UI consumer.
+This sequencing preserves the approved
 architecture while avoiding speculative empty schemas.
 
 ## 10. Change policy and later owners
