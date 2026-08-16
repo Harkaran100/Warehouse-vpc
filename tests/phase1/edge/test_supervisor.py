@@ -89,6 +89,29 @@ class _ExplodingAdapter:
         return
 
 
+class _FakeLease:
+    def __init__(
+        self,
+        *,
+        failure: Exception | None = None,
+        release_failure: Exception | None = None,
+    ) -> None:
+        self.failure = failure
+        self.release_failure = release_failure
+        self.acquire_calls = 0
+        self.release_calls = 0
+
+    def acquire(self) -> None:
+        self.acquire_calls += 1
+        if self.failure is not None:
+            raise self.failure
+
+    def release(self) -> None:
+        self.release_calls += 1
+        if self.release_failure is not None:
+            raise self.release_failure
+
+
 def _job(name: str = "sample.mp4") -> RecordedUploadJob:
     return RecordedUploadJob(
         source_path=Path(name),
@@ -246,6 +269,72 @@ def test_supervisor_is_one_use_and_terminal_shutdown_is_ignored() -> None:
     assert not supervisor.request_shutdown()
     with pytest.raises(RuntimeError, match="only be run once"):
         supervisor.run()
+
+
+def test_supervisor_holds_runtime_lease_only_while_normal_execution_is_active() -> None:
+    lease = _FakeLease()
+    supervisor = EdgeSupervisor(
+        _FakeAdapter(AdapterResult(AdapterStatus.COMPLETED, _FakePayload("done"))),
+        runtime_lease=lease,
+    )
+
+    result = supervisor.run()
+
+    assert result.succeeded
+    assert lease.acquire_calls == 1
+    assert lease.release_calls == 1
+
+
+def test_supervisor_refuses_to_run_when_installation_lease_is_unavailable() -> None:
+    lease = _FakeLease(failure=RuntimeError("held elsewhere"))
+    adapter = _FakeAdapter(AdapterResult(AdapterStatus.COMPLETED, _FakePayload("unused")))
+
+    result = EdgeSupervisor(adapter, runtime_lease=lease).run()
+
+    assert result.state is ServiceState.FAILED
+    assert result.failure_code == "installation_lease_unavailable"
+    assert adapter.execute_calls == 0
+    assert lease.release_calls == 0
+
+
+def test_supervisor_reports_a_safe_failure_when_runtime_lease_release_fails() -> None:
+    lease = _FakeLease(release_failure=OSError("no details exposed"))
+
+    result = EdgeSupervisor(
+        _FakeAdapter(AdapterResult(AdapterStatus.COMPLETED, _FakePayload("done"))),
+        runtime_lease=lease,
+    ).run()
+
+    assert result.state is ServiceState.FAILED
+    assert result.failure_code == "installation_lease_release_failed"
+    assert result.failure_message == "edge installation lease could not be released safely"
+    assert "details" not in result.failure_message
+    assert lease.acquire_calls == 1
+    assert lease.release_calls == 1
+
+
+def test_shutdown_timeout_keeps_runtime_lease_until_host_termination() -> None:
+    adapter = _HangingAdapter()
+    lease = _FakeLease()
+    supervisor = EdgeSupervisor(
+        adapter,
+        shutdown_timeout_s=0.1,
+        poll_interval_s=0.005,
+        runtime_lease=lease,
+    )
+    results: list[SupervisorResult[_FakePayload]] = []
+    runner = threading.Thread(target=lambda: results.append(supervisor.run()))
+    runner.start()
+    assert adapter.started.wait(1)
+
+    assert supervisor.request_shutdown()
+    runner.join(timeout=0.5)
+    adapter.release.set()
+
+    assert not runner.is_alive()
+    assert results[0].failure_code == "shutdown_timeout"
+    assert lease.acquire_calls == 1
+    assert lease.release_calls == 0
 
 
 def test_recorded_adapter_preserves_layer_nine_batch_semantics() -> None:

@@ -11,7 +11,9 @@ service environment, P1-007 cloud schema, P1-008 tenant-scoped repositories,
 P1-009 authenticated human sessions, P1-010 RBAC/audit foundations, P1-012 edge
 operational schema, P1-011 evidence storage/retention foundations, and P1-017
 observability foundations are complete. P1-013 now separates the edge supervisor
-lifecycle from the recorded-video execution adapter.
+lifecycle from the recorded-video execution adapter. P1-014 now adds one
+protected local installation identity, process-level single-instance ownership,
+and a scoped factory-reset boundary for that supervisor.
 
 ---
 

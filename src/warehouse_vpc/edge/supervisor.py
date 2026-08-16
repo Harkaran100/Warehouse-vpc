@@ -116,6 +116,14 @@ class ExecutionAdapter[PayloadT](Protocol):
     def request_shutdown(self, request: ShutdownRequest) -> None: ...
 
 
+class SupervisorLease(Protocol):
+    """Exclusive runtime ownership held while an execution adapter is active."""
+
+    def acquire(self) -> None: ...
+
+    def release(self) -> None: ...
+
+
 @dataclass(frozen=True)
 class SupervisorResult[PayloadT]:
     state: ServiceState
@@ -144,6 +152,7 @@ class EdgeSupervisor[PayloadT]:
         *,
         shutdown_timeout_s: float = 30.0,
         poll_interval_s: float = 0.05,
+        runtime_lease: SupervisorLease | None = None,
     ) -> None:
         if isinstance(shutdown_timeout_s, bool) or not 0.1 <= shutdown_timeout_s <= 300.0:
             raise ValueError("shutdown_timeout_s must be from 0.1 to 300 seconds")
@@ -152,6 +161,8 @@ class EdgeSupervisor[PayloadT]:
         self._adapter = adapter
         self._shutdown_timeout_s = float(shutdown_timeout_s)
         self._poll_interval_s = min(float(poll_interval_s), self._shutdown_timeout_s)
+        self._runtime_lease = runtime_lease
+        self._lease_acquired = False
         self._control = SupervisorControl()
         self._lock = threading.RLock()
         self._state = ServiceState.NEW
@@ -218,7 +229,33 @@ class EdgeSupervisor[PayloadT]:
                     adapter_result=None,
                     shutdown_request=existing_request,
                 )
-            self._transition(ServiceState.STARTING)
+        if self._runtime_lease is not None:
+            try:
+                self._runtime_lease.acquire()
+                self._lease_acquired = True
+            except Exception:  # noqa: BLE001 -- protected runtime boundary
+                return self._fail(
+                    "installation_lease_unavailable",
+                    "edge installation is already active or its lease is unsafe",
+                )
+        with self._lock:
+            request_after_lease = self._control.shutdown_request
+            if request_after_lease is None:
+                self._transition(ServiceState.STARTING)
+        if request_after_lease is not None:
+            if not self._release_lease():
+                return self._fail(
+                    "installation_lease_release_failed",
+                    "edge installation lease could not be released safely",
+                    release_lease=False,
+                )
+            with self._lock:
+                self._transition(ServiceState.STOPPED)
+                return SupervisorResult(
+                    state=self._state,
+                    adapter_result=None,
+                    shutdown_request=request_after_lease,
+                )
 
         finished = threading.Event()
         result_holder: list[AdapterResult[PayloadT]] = []
@@ -252,7 +289,7 @@ class EdgeSupervisor[PayloadT]:
                 message = "execution adapter did not stop before the shutdown deadline"
                 if self._shutdown_delivery_failed:
                     message = f"{message}; shutdown request delivery failed"
-                return self._fail("shutdown_timeout", message)
+                return self._fail("shutdown_timeout", message, release_lease=False)
 
         worker.join(timeout=0)
         if error_holder:
@@ -272,6 +309,12 @@ class EdgeSupervisor[PayloadT]:
                 adapter_result.failure_message or "execution adapter failed",
                 adapter_result=adapter_result,
             )
+        if not self._release_lease():
+            return self._fail(
+                "installation_lease_release_failed",
+                "edge installation lease could not be released safely",
+                release_lease=False,
+            )
         with self._lock:
             self._transition(ServiceState.STOPPED)
             return SupervisorResult(
@@ -286,16 +329,30 @@ class EdgeSupervisor[PayloadT]:
         message: str,
         *,
         adapter_result: AdapterResult[PayloadT] | None = None,
+        release_lease: bool = True,
     ) -> SupervisorResult[PayloadT]:
         with self._lock:
             self._transition(ServiceState.FAILED)
-            return SupervisorResult(
+            result = SupervisorResult(
                 state=self._state,
                 adapter_result=adapter_result,
                 shutdown_request=self._control.shutdown_request,
                 failure_code=code,
                 failure_message=message,
             )
+        if release_lease:
+            self._release_lease()
+        return result
+
+    def _release_lease(self) -> bool:
+        if not self._lease_acquired or self._runtime_lease is None:
+            return True
+        self._lease_acquired = False
+        try:
+            self._runtime_lease.release()
+        except Exception:  # noqa: BLE001 -- protected runtime boundary
+            return False
+        return True
 
     def _transition(self, state: ServiceState) -> None:
         if self._state is state:

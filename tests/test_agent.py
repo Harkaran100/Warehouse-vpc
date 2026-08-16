@@ -912,6 +912,45 @@ def test_cli_reports_startup_failure_without_unhandled_exception(
     assert "Traceback" not in output
 
 
+def test_cli_refuses_an_unsafe_edge_installation_root_before_starting_agent(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    clip = tmp_path / "upload.mp4"
+    clip.touch()
+    target = tmp_path / "edge-target"
+    target.mkdir()
+    unsafe_root = tmp_path / "edge-link"
+    unsafe_root.symlink_to(target, target_is_directory=True)
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "agent.py",
+            "--clips",
+            str(clip),
+            "--camera-id",
+            "sample",
+            "--wall-start",
+            "2026-08-03T09:00:00-04:00",
+            "--db",
+            str(tmp_path / "review.db"),
+            "--events-dir",
+            str(tmp_path / "events"),
+            "--edge-state-dir",
+            str(unsafe_root),
+        ],
+    )
+
+    with patch("scripts.agent.SiteAgent.from_config") as create_agent:
+        assert agent_main() == 2
+
+    output = capsys.readouterr().out
+    assert "FATAL — protected edge installation startup failed" in output
+    assert "Traceback" not in output
+    create_agent.assert_not_called()
+
+
 def test_cooperative_shutdown_flushes_and_persists_at_last_frame(
     tmp_path: pathlib.Path,
 ):

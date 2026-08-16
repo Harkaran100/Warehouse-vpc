@@ -17,10 +17,13 @@ from pathlib import Path
 from warehouse_vpc.agent import RecordedUploadJob, SiteAgent
 from warehouse_vpc.edge import (
     EdgeSupervisor,
+    ShutdownCause,
+)
+from warehouse_vpc.edge.installation import EdgeInstallation, EdgeInstallationError
+from warehouse_vpc.edge.recorded_adapter import (
     RecordedExecutionSummary,
     RecordedJobStatus,
     RecordedVideoExecutionAdapter,
-    ShutdownCause,
 )
 from warehouse_vpc.evidence.model import EvidenceConfig
 
@@ -175,6 +178,13 @@ def main() -> int:
         default=EVIDENCE_CONFIG.output_dir,
         help=f"Evidence root (default: {EVIDENCE_CONFIG.output_dir})",
     )
+    parser.add_argument(
+        "--edge-state-dir",
+        help=(
+            "Private Phase 1 edge-installation state directory "
+            "(default: .warehouse-vpc-edge beside --db)"
+        ),
+    )
     occurrence_group = parser.add_mutually_exclusive_group()
     occurrence_group.add_argument(
         "--wall-start",
@@ -222,6 +232,19 @@ def main() -> int:
         output_dir=args.events_dir,
     )
 
+    edge_state_dir = (
+        Path(args.edge_state_dir)
+        if args.edge_state_dir is not None
+        else Path(args.db).parent / ".warehouse-vpc-edge"
+    )
+    try:
+        installation = EdgeInstallation.bootstrap(edge_state_dir)
+    except EdgeInstallationError as exc:
+        # The installation boundary only produces bounded, path-free errors;
+        # never continue without the single-instance protection it establishes.
+        print(f"FATAL — protected edge installation startup failed: {exc}")
+        return 2
+
     def create_agent() -> SiteAgent:
         return SiteAgent.from_config(
             camera_config=CAMERA_CONFIG,
@@ -233,7 +256,10 @@ def main() -> int:
         )
 
     adapter = RecordedVideoExecutionAdapter(create_agent, jobs)
-    supervisor: EdgeSupervisor[RecordedExecutionSummary] = EdgeSupervisor(adapter)
+    supervisor: EdgeSupervisor[RecordedExecutionSummary] = EdgeSupervisor(
+        adapter,
+        runtime_lease=installation.new_lease(),
+    )
 
     previous_handlers: dict[int, signal.Handlers] = {}
 

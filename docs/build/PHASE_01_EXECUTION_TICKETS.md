@@ -605,6 +605,15 @@ and factory-reset boundaries. Do not store reusable cloud user credentials.
 **Acceptance:** Concurrent launch, crash/restart, permission, tamper, and scoped
 reset tests cannot create two active identities or leak protected state.
 
+**Completion:** Implemented a private local installation root, one opaque
+unpaired installation record, path/permission validation, descriptor-owned
+cross-process supervisor lease, bounded reset of unpaired state, and a
+macOS-Keychain-backed local-secret interface. The recorded-video CLI now
+bootstraps this state and holds the runtime lease before constructing its Phase
+0 adapter. Pairing, certificate receipt, RTSP delivery, and paired reset remain
+with their explicitly dependent tickets. See
+[`PHASE_01_EDGE_INSTALLATION.md`](../architecture/PHASE_01_EDGE_INSTALLATION.md).
+
 #### P1-015 — Add transactional v1 event/outbox adaptation
 
 **Depends on:** P1-003, P1-012, P1-013
@@ -1119,7 +1128,7 @@ merely difficult work.
 | P1-011 | B — cloud objects/retention | Complete | P1-007, P1-008, P1-010 |
 | P1-012 | B — edge schema | Complete | P1-004 |
 | P1-013 | B — edge supervisor | Complete | P1-002, P1-012 |
-| P1-014 | B — edge identity | Pending | P1-012, P1-013 |
+| P1-014 | B — edge identity | Complete | P1-012, P1-013 |
 | P1-015 | B — edge adapter/outbox | Pending | P1-003, P1-012, P1-013 |
 | P1-016 | B — edge recovery | Pending | P1-014, P1-015 |
 | P1-017 | B — observability | Complete | P1-002, P1-005 |
