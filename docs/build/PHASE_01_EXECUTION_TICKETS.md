@@ -3,7 +3,7 @@
 **Parent plan:** [`PHASE_01_PLATFORM_FOUNDATION.md`](PHASE_01_PLATFORM_FOUNDATION.md)
 **Version:** 1.0
 **Date:** 2026-08-13
-**Status:** Wave B active — P1-006–P1-009, P1-012, and P1-017 complete
+**Status:** Wave B active — P1-006–P1-013 and P1-017 complete
 **Scope:** Phase 1 production platform foundation only
 
 ## 1. Purpose
@@ -560,7 +560,7 @@ referential-integrity, and immutability rules.
 #### P1-013 — Separate the supervisor from recorded-video execution
 
 **Depends on:** P1-002, P1-012
-**Commit:** `refactor: separate edge supervisor runtime`
+**Commit:** `refactor(P1-013): separate edge supervisor runtime`
 **References:** NFR-040–NFR-043, NFR-048; Phase 1 Sections 6.2 and P1-07
 
 Create the supervisor lifecycle, control-loop interfaces, bounded shutdown,
@@ -569,6 +569,28 @@ calls to detector, tracker, evaluator, or evidence capture.
 
 **Acceptance:** Supervisor tests can use a fake execution adapter; the real v1
 recorded pipeline still runs unchanged through the adapter.
+
+**Completion:** Complete — added a typed, one-use `EdgeSupervisor` with
+explicit `NEW` → `STARTING` → `RUNNING`/`STOPPING` → `STOPPED`/`FAILED`
+lifecycle state, first-request-wins shutdown identity, a configurable bounded
+shutdown deadline, and secret-safe terminal handling for adapter exceptions and
+shutdown-delivery failures. Execution runs behind a narrow adapter protocol so
+finite recorded work and a future continuous RTSP workload share process
+lifecycle controls without adding network calls to ingestion, inference,
+tracking, VPD evaluation, or evidence capture.
+
+The recorded-video adapter creates and closes the unchanged Layer 9 `SiteAgent`,
+preserves sequential upload processing, camera/profile rejection, recoverable
+source failure, fatal batch-stop, evidence-flushing interruption, aggregate
+counts, and CLI exit behavior. The CLI now routes `SIGINT` and `SIGTERM` through
+the supervisor. Tests cover fake finite and continuous-style adapters, normal
+completion, stop-before-run, repeated shutdown, startup and close failures,
+fatal and rejected jobs, shutdown during startup, non-cooperative timeout, and
+secret-bearing exception suppression. A real MPS sample run processed 91 frames
+and persisted one evidence event through the adapter. Future RTSP reconnects
+remain inside a long-running adapter and reset only stream-session tracker state;
+P1-013 does not enable live video. See
+[`PHASE_01_EDGE_SUPERVISOR.md`](../architecture/PHASE_01_EDGE_SUPERVISOR.md).
 
 #### P1-014 — Protect local identity and single-instance state
 
