@@ -151,6 +151,26 @@ class EdgeTransaction:
         cursor = self.__connection.executemany(sql, parameters)
         return EdgeQueryResult((), cursor.rowcount, cursor.lastrowid)
 
+    def prune_delivered_health_observations(self) -> int:
+        """Remove only health observations already durably marked delivered.
+
+        This deliberately exposes no general ``DELETE`` capability.  Event,
+        evidence, retry, and undelivered health rows remain outside this narrow
+        bounded-buffer housekeeping operation.
+        """
+
+        # The public transaction authorizer intentionally denies DELETE. This
+        # method is the sole audited exception, and restores that guard before
+        # returning to arbitrary caller-controlled transaction statements.
+        self.__connection.set_authorizer(None)
+        try:
+            cursor = self.__connection.execute(
+                "DELETE FROM health_buffer WHERE delivered_at IS NOT NULL"
+            )
+        finally:
+            self.__connection.set_authorizer(_authorize_public_transaction)
+        return cursor.rowcount
+
 
 class EdgeOperationalStore:
     """Own one controlled SQLite writer with bounded busy handling.

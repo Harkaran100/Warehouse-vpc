@@ -650,6 +650,17 @@ redaction hooks. Never discard retained work silently under pressure.
 **Acceptance:** Restart, low/full disk, corrupted database, interrupted write,
 and retained-outbox scenarios produce explicit recoverable or blocking states.
 
+**Completion:** Implemented a local-only startup assessment with stable
+`ready`/`recoverable`/`degraded`/`blocked` states. It validates SQLite's normal
+journal recovery and exact schema, blocks low-reserve/corrupt/legacy/newer or
+unavailable operational state without deleting it, and reports retained
+outbox work for P1-032 to resume under its original identities. It also adds a
+bounded undelivered-health primitive that refuses new lower-priority health
+rows rather than evicting them. Recorded-video startup invokes the assessment
+after P1-014 protected-installation bootstrap. Cloud delivery, RTSP, and
+heartbeat schema/publishing remain deferred. See
+[`PHASE_01_EDGE_RECOVERY.md`](../architecture/PHASE_01_EDGE_RECOVERY.md).
+
 ### Platform and runtime lane
 
 #### P1-017 — Add structured observability and redaction primitives

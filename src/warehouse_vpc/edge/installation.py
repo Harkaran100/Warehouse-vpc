@@ -16,7 +16,13 @@ from warehouse_vpc.edge.local_secrets import (
     LocalSecretRef,
     LocalSecretStore,
 )
-from warehouse_vpc.edge.migrations import EdgeMigrationError, utc_now_text
+from warehouse_vpc.edge.migrations import (
+    EdgeMigrationError,
+    InvalidEdgeSchemaError,
+    NewerEdgeSchemaError,
+    Phase0ImportRequiredError,
+    utc_now_text,
+)
 from warehouse_vpc.edge.store import EdgeOperationalStore
 
 _DATABASE_NAME = "edge-operational.db"
@@ -34,6 +40,10 @@ class UnsafeEdgeStatePathError(EdgeInstallationError):
 
 class FactoryResetRefusedError(EdgeInstallationError):
     """A local reset would be unsafe or belongs to a later trust-lifecycle flow."""
+
+
+class EdgeOperationalStateBlockedError(EdgeInstallationError):
+    """The protected operational database cannot safely be opened or recovered."""
 
 
 class InstallationPairingState(StrEnum):
@@ -178,6 +188,20 @@ def _bootstrap_record(paths: EdgeStatePaths) -> InstallationRecord:
             if len(rows) != 1:
                 raise EdgeInstallationError("edge state root must contain exactly one installation")
             return _record_from_row(rows[0])
+    except (InvalidEdgeSchemaError, Phase0ImportRequiredError) as exc:
+        raise EdgeOperationalStateBlockedError(
+            "edge operational database failed integrity or schema verification; startup is blocked"
+        ) from exc
+    except NewerEdgeSchemaError as exc:
+        raise EdgeOperationalStateBlockedError(
+            "edge operational database schema is newer than this agent; startup is blocked"
+        ) from exc
+    except sqlite3.DatabaseError as exc:
+        if not isinstance(exc, sqlite3.OperationalError):
+            raise EdgeOperationalStateBlockedError(
+                "edge operational database failed integrity or schema verification; startup is blocked"
+            ) from exc
+        raise EdgeInstallationError("protected edge operational state could not be opened") from exc
     except (EdgeMigrationError, sqlite3.Error, OSError) as exc:
         raise EdgeInstallationError("protected edge operational state could not be opened") from exc
 

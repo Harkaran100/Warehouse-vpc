@@ -25,6 +25,7 @@ from warehouse_vpc.edge.recorded_adapter import (
     RecordedJobStatus,
     RecordedVideoExecutionAdapter,
 )
+from warehouse_vpc.edge.recovery import assess_edge_startup
 from warehouse_vpc.evidence.model import EvidenceConfig
 
 CAMERA_CONFIG = "config/cameras/sample.json"
@@ -244,6 +245,14 @@ def main() -> int:
         # never continue without the single-instance protection it establishes.
         print(f"FATAL — protected edge installation startup failed: {exc}")
         return 2
+    recovery = assess_edge_startup(installation.paths.database_path)
+    if not recovery.may_start_execution:
+        codes = ", ".join(code.value for code in recovery.codes)
+        print(f"FATAL — edge recovery blocked startup [{codes}]")
+        return 2
+    if recovery.codes:
+        codes = ", ".join(code.value for code in recovery.codes)
+        print(f"  Edge recovery: {recovery.state.value} [{codes}]")
 
     def create_agent() -> SiteAgent:
         return SiteAgent.from_config(

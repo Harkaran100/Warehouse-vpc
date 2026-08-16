@@ -15,7 +15,9 @@ lifecycle from the recorded-video execution adapter. P1-014 now adds one
 protected local installation identity, process-level single-instance ownership,
 and a scoped factory-reset boundary for that supervisor. P1-015 now adapts
 recorded-video event/evidence records into transactional local Phase 1 outbox
-work without enabling cloud delivery.
+work without enabling cloud delivery. P1-016 now adds explicit local restart,
+disk-reserve, corruption, retained-outbox, and bounded-health-buffer diagnostics
+without deleting retained work.
 
 ---
 
@@ -139,3 +141,4 @@ All product and engineering documentation lives in [`docs/`](docs/):
 | [`docs/architecture/PHASE_01_AUTHORIZATION_AND_AUDIT.md`](docs/architecture/PHASE_01_AUTHORIZATION_AND_AUDIT.md) | Current-state RBAC, invitation lifecycle, and atomic append-only audit boundary |
 | [`docs/architecture/PHASE_01_EVIDENCE_STORAGE_AND_RETENTION.md`](docs/architecture/PHASE_01_EVIDENCE_STORAGE_AND_RETENTION.md) | Private versioned evidence storage, exact upload verification, playback, and fixed-retention state |
 | [`docs/architecture/PHASE_01_EDGE_SUPERVISOR.md`](docs/architecture/PHASE_01_EDGE_SUPERVISOR.md) | Edge service lifecycle, bounded shutdown, and recorded-video execution-adapter boundary |
+| [`docs/architecture/PHASE_01_EDGE_RECOVERY.md`](docs/architecture/PHASE_01_EDGE_RECOVERY.md) | Edge restart recovery, disk reserve, retained-work, and bounded health-buffer policy |

@@ -12,6 +12,7 @@ from warehouse_vpc.contracts.identity import IdentityKind, require_identity
 from warehouse_vpc.edge.installation import (
     EdgeInstallation,
     EdgeInstallationError,
+    EdgeOperationalStateBlockedError,
     EdgeStatePaths,
     FactoryResetRefusedError,
     InstallationPairingState,
@@ -72,6 +73,16 @@ def test_bootstrap_never_creates_two_installations_in_one_state_root(tmp_path: P
 
     with pytest.raises(EdgeInstallationError, match="exactly one installation"):
         EdgeInstallation.bootstrap(installation.paths.root)
+
+
+def test_bootstrap_blocks_corrupt_operational_database_without_replacing_it(tmp_path: Path) -> None:
+    paths = EdgeStatePaths.prepare(tmp_path / "edge-state")
+    paths.database_path.write_bytes(b"not a sqlite database")
+
+    with pytest.raises(EdgeOperationalStateBlockedError, match="integrity or schema"):
+        EdgeInstallation.bootstrap(paths.root)
+
+    assert paths.database_path.read_bytes() == b"not a sqlite database"
 
 
 def test_state_paths_reject_symlinks_and_insecure_parents(tmp_path: Path) -> None:

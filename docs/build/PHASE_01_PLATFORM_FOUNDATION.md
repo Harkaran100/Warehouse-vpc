@@ -3,7 +3,7 @@
 **Parent roadmap:** [`../ROADMAP.md`](../ROADMAP.md)
 **Version:** 1.0
 **Date:** 2026-08-13
-**Status:** Wave B active — P1-006–P1-015 and P1-017 complete
+**Status:** Wave B active — P1-006–P1-017 complete
 **Entry gate:** [`PHASE_00_V1_CLOSEOUT.md`](PHASE_00_V1_CLOSEOUT.md)
 **Governs:** Edge/cloud platform contracts and minimum administration foundation
 
@@ -824,7 +824,10 @@ execution core.
 - Preserve existing v1 records through a documented migration/import strategy;
   do not destructively reinterpret tracker-based event IDs.
 - Add bounded shutdown, restart recovery, single-instance protection, disk-space
-  checks, and corruption diagnostics.
+  checks, and corruption diagnostics. P1-013/P1-014 provide shutdown and
+  exclusive installation ownership; P1-016 adds the documented recovery and
+  reserve diagnostics in
+  [`PHASE_01_EDGE_RECOVERY.md`](../architecture/PHASE_01_EDGE_RECOVERY.md).
 
 **Acceptance:** Restart at every transaction boundary preserves either the old
 or new valid state, never a partially applied bundle or event without its

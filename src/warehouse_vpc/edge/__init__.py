@@ -48,6 +48,17 @@ def __getattr__(name: str) -> object:
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
+from warehouse_vpc.edge.recovery import (
+    BufferedHealthObservation,
+    EdgeRecoveryCode,
+    EdgeRecoveryError,
+    EdgeRecoveryReport,
+    EdgeRecoveryState,
+    EdgeStoragePolicy,
+    HealthBufferCapacityError,
+    assess_edge_startup,
+    enqueue_health_observation,
+)
 from warehouse_vpc.edge.supervisor import (
     AdapterResult,
     AdapterStatus,
@@ -65,12 +76,19 @@ __all__ = [
     "DEFAULT_BUSY_TIMEOUT_MS",
     "AdapterResult",
     "AdapterStatus",
+    "BufferedHealthObservation",
     "EdgeMigrationError",
     "EdgeOperationalStore",
     "EdgeQueryResult",
+    "EdgeRecoveryCode",
+    "EdgeRecoveryError",
+    "EdgeRecoveryReport",
+    "EdgeRecoveryState",
+    "EdgeStoragePolicy",
     "EdgeSupervisor",
     "EdgeTransaction",
     "ExecutionAdapter",
+    "HealthBufferCapacityError",
     "InvalidEdgeSchemaError",
     "NewerEdgeSchemaError",
     "Phase0ImportRequiredError",
@@ -85,4 +103,6 @@ __all__ = [
     "ShutdownRequest",
     "SupervisorControl",
     "SupervisorResult",
+    "assess_edge_startup",
+    "enqueue_health_observation",
 ]
