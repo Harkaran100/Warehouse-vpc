@@ -46,7 +46,8 @@ typecheck: typecheck-python typecheck-node
 
 typecheck-python:
 	$(MAKE) --no-print-directory repair-python-visibility
-	$(PYTHON) -m mypy
+	$(PYTHON) -m mypy --platform linux
+	$(PYTHON) -m mypy --platform darwin
 
 typecheck-node:
 	$(NPM) run typecheck

@@ -208,6 +208,7 @@ def _gitleaks_protocol_result(
     *,
     returncode: int,
     report: object | None,
+    stderr: bytes = b"withheld",
 ) -> int:
     (tmp_path / "input.txt").write_text("safe")
 
@@ -216,7 +217,7 @@ def _gitleaks_protocol_result(
             report_mount = command[command.index("--volume") + 3]
             report_directory = Path(report_mount.split(":", 1)[0])
             (report_directory / "findings.json").write_text(json.dumps(report))
-        return subprocess.CompletedProcess(command, returncode, b"withheld", b"withheld")
+        return subprocess.CompletedProcess(command, returncode, b"withheld", stderr)
 
     monkeypatch.setattr(subprocess, "run", fake_run)
     return run_gitleaks(tmp_path)
@@ -282,19 +283,30 @@ def test_gitleaks_exit_and_report_protocol_rejects_every_mismatch(
     assert "/scan/controlled.txt" not in str(captured.value)
 
 
-@pytest.mark.parametrize("returncode", [0, 1])
-def test_gitleaks_exit_and_report_protocol_rejects_a_missing_report(
+@pytest.mark.parametrize(
+    ("returncode", "stderr", "expected"),
+    [
+        (0, b"withheld", "exited without producing a report \\(exit status 0\\)"),
+        (1, b"ERR Failed to load config error=withheld", "configuration was invalid"),
+        (1, b"ERR failed to write report error=withheld", "could not write its report"),
+    ],
+)
+def test_gitleaks_exit_and_report_protocol_safely_classifies_a_missing_report(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     returncode: int,
+    stderr: bytes,
+    expected: str,
 ) -> None:
-    with pytest.raises(RuntimeError, match="report was unavailable"):
+    with pytest.raises(RuntimeError, match=expected) as captured:
         _gitleaks_protocol_result(
             tmp_path,
             monkeypatch,
             returncode=returncode,
             report=None,
+            stderr=stderr,
         )
+    assert "withheld" not in str(captured.value)
 
 
 def test_nonempty_finding_report_fails_cli_without_disclosing_details(

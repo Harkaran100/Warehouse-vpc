@@ -49,6 +49,20 @@ class GitleaksScanReport:
 GitleaksRunner = Callable[[Path], int]
 
 
+def _missing_gitleaks_report_error(result: subprocess.CompletedProcess[bytes]) -> RuntimeError:
+    """Classify a scanner failure without exposing its output or matched material."""
+
+    output = result.stdout.lower() + result.stderr.lower()
+    if b"failed to load config" in output or b"unable to load config" in output:
+        return RuntimeError("pinned Gitleaks configuration was invalid")
+    if b"failed to write report" in output or b"report path is not writable" in output:
+        return RuntimeError("pinned Gitleaks could not write its report")
+    return RuntimeError(
+        "pinned Gitleaks exited without producing a report "
+        f"(exit status {result.returncode})"
+    )
+
+
 def _git(root: Path, *arguments: str) -> bytes:
     result = subprocess.run(
         ["git", *arguments], cwd=root, check=False, capture_output=True, timeout=120
@@ -222,7 +236,7 @@ def run_gitleaks(scan_root: Path) -> int:
         if result.returncode not in {0, 1}:
             raise RuntimeError("pinned Gitleaks container failed")
         if not report_path.exists():
-            raise RuntimeError("pinned Gitleaks report was unavailable")
+            raise _missing_gitleaks_report_error(result)
         try:
             report = json.loads(report_path.read_text())
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:

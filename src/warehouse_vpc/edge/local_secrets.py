@@ -89,6 +89,28 @@ class _KeychainApi(Protocol):
 class _MacOSSecurityApi:
     """Small ctypes binding that keeps secret bytes out of subprocess argv."""
 
+    # Mypy evaluates platform guards statically. On Linux it correctly sees
+    # ``__init__`` exits before macOS framework setup, so it cannot infer these
+    # instance attributes from assignments below. Declare the macOS-only
+    # ctypes handles and opaque CoreFoundation values here so both Linux CI and
+    # Darwin development checks validate the same class shape. Runtime Linux
+    # use still fails before any framework is loaded.
+    _security: ctypes.CDLL
+    _core: ctypes.CDLL
+    _dictionary_key_callbacks: int
+    _dictionary_value_callbacks: int
+    _class: int
+    _generic_password: int
+    _service: int
+    _account: int
+    _value_data: int
+    _return_data: int
+    _match_limit: int
+    _match_limit_one: int
+    _accessible: int
+    _after_first_unlock: int
+    _true: int
+
     def __init__(self) -> None:
         if sys.platform != "darwin":
             raise LocalSecretStoreError("macOS Keychain is unavailable on this platform")

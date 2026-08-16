@@ -40,7 +40,9 @@ jobs:
       - name: Lint
         run: uv run ruff check src tests scripts
       - name: Type-check Phase 1 boundaries
-        run: uv run mypy
+        run: |
+          uv run mypy --platform linux
+          uv run mypy --platform darwin
       - name: Run Phase 0 unit and Phase 1 tests
         run: |
           mkdir -p build/reports
