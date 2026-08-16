@@ -55,10 +55,18 @@ files = [
 ]
 
 # The Phase 0 computer-vision pipeline predates the strict Phase 1 type gate.
-# P1-013 consumes only its typed adapter surface; do not recursively expand the
-# legacy implementation while checking the new supervisor modules.
+# P1-013/P1-015 consume its typed recorded-video/evidence surfaces; do not
+# recursively expand those legacy implementation modules while checking new
+# Phase 1 adapters. Phase 0's runtime suite continues to verify them directly.
 [[tool.mypy.overrides]]
-module = ["warehouse_vpc.agent", "warehouse_vpc.agent.*"]
+module = [
+    "warehouse_vpc.agent",
+    "warehouse_vpc.agent.*",
+    "warehouse_vpc.evidence",
+    "warehouse_vpc.evidence.*",
+    "warehouse_vpc.vpd",
+    "warehouse_vpc.vpd.*",
+]
 follow_imports = "skip"
 
 [build-system]

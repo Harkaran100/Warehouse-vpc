@@ -627,6 +627,16 @@ Independent reprocessing remains independent; exact retry retains one outbox ID.
 **Acceptance:** Failure at every transaction boundary yields neither an event
 without required outbox state nor an outbox reference to missing local state.
 
+**Completion:** Implemented the local-only Phase 0 review-snapshot adapter.
+It validates an explicitly provisioned paired installation/camera binding,
+preserves v1 event/run identities, creates canonical digested operational-event
+and finalized evidence-manifest records, and creates their pending outbox
+operations in the same transaction. Exact repeat reuses the original work;
+later lifecycle transitions create the required additional event operation;
+independent reprocessing remains distinct. Cloud transport, pairing, retries,
+and RTSP remain deferred. See
+[`PHASE_01_EDGE_OUTBOX_ADAPTATION.md`](../architecture/PHASE_01_EDGE_OUTBOX_ADAPTATION.md).
+
 #### P1-016 — Add edge recovery and resource diagnostics
 
 **Depends on:** P1-014, P1-015
@@ -1129,7 +1139,7 @@ merely difficult work.
 | P1-012 | B — edge schema | Complete | P1-004 |
 | P1-013 | B — edge supervisor | Complete | P1-002, P1-012 |
 | P1-014 | B — edge identity | Complete | P1-012, P1-013 |
-| P1-015 | B — edge adapter/outbox | Pending | P1-003, P1-012, P1-013 |
+| P1-015 | B — edge adapter/outbox | Complete | P1-003, P1-012, P1-013 |
 | P1-016 | B — edge recovery | Pending | P1-014, P1-015 |
 | P1-017 | B — observability | Complete | P1-002, P1-005 |
 | P1-018 | B — portable development runtime | Pending | P1-001, P1-002, P1-013 |

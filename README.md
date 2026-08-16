@@ -13,7 +13,9 @@ operational schema, P1-011 evidence storage/retention foundations, and P1-017
 observability foundations are complete. P1-013 now separates the edge supervisor
 lifecycle from the recorded-video execution adapter. P1-014 now adds one
 protected local installation identity, process-level single-instance ownership,
-and a scoped factory-reset boundary for that supervisor.
+and a scoped factory-reset boundary for that supervisor. P1-015 now adapts
+recorded-video event/evidence records into transactional local Phase 1 outbox
+work without enabling cloud delivery.
 
 ---
 
