@@ -52,7 +52,7 @@ GitleaksRunner = Callable[[Path], int]
 def _missing_gitleaks_report_error(result: subprocess.CompletedProcess[bytes]) -> RuntimeError:
     """Classify a scanner failure without exposing its output or matched material."""
 
-    output = result.stdout.lower() + result.stderr.lower()
+    output = (result.stderr or b"").lower()
     if b"failed to load config" in output or b"unable to load config" in output:
         return RuntimeError("pinned Gitleaks configuration was invalid")
     if b"failed to write report" in output or b"report path is not writable" in output:
@@ -194,9 +194,7 @@ def run_gitleaks(scan_root: Path) -> int:
 
     if GITLEAKS_CONFIG.is_symlink() or not GITLEAKS_CONFIG.is_file():
         raise RuntimeError("reviewed Gitleaks configuration was unavailable")
-    with tempfile.TemporaryDirectory(prefix="warehouse-vpc-gitleaks-report-") as raw_report:
-        report_directory = Path(raw_report)
-        report_path = report_directory / "findings.json"
+    with tempfile.TemporaryFile(prefix="warehouse-vpc-gitleaks-report-") as report_file:
         command = [
             "docker",
             "run",
@@ -210,15 +208,13 @@ def run_gitleaks(scan_root: Path) -> int:
             "--volume",
             f"{scan_root.resolve()}:/scan:ro",
             "--volume",
-            f"{report_directory.resolve()}:/report:rw",
-            "--volume",
             f"{GITLEAKS_CONFIG.resolve()}:/config/gitleaks.toml:ro",
             GITLEAKS_IMAGE,
             "dir",
             "--config=/config/gitleaks.toml",
             "--redact=100",
             "--report-format=json",
-            "--report-path=/report/findings.json",
+            "--report-path=-",
             "--no-banner",
             "--no-color",
             f"--max-target-megabytes={MAX_FILE_BYTES // (1024 * 1024)}",
@@ -228,18 +224,21 @@ def run_gitleaks(scan_root: Path) -> int:
             result = subprocess.run(
                 command,
                 check=False,
-                capture_output=True,
+                stdout=report_file,
+                stderr=subprocess.PIPE,
                 timeout=300,
             )
         except (OSError, subprocess.TimeoutExpired) as error:
             raise RuntimeError("pinned Gitleaks container was unavailable") from error
         if result.returncode not in {0, 1}:
             raise RuntimeError("pinned Gitleaks container failed")
-        if not report_path.exists():
+        report_file.seek(0)
+        raw_report = report_file.read()
+        if not raw_report:
             raise _missing_gitleaks_report_error(result)
         try:
-            report = json.loads(report_path.read_text())
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+            report = json.loads(raw_report)
+        except (UnicodeDecodeError, json.JSONDecodeError) as error:
             raise RuntimeError("pinned Gitleaks report was invalid") from error
         if not isinstance(report, list):
             raise RuntimeError("pinned Gitleaks report was invalid")  # noqa: TRY004
