@@ -20,6 +20,8 @@ The foundation contains:
 - an append-only audit-record base for P1-010;
 - server-owned, expiring user-invitation state added by P1-010; and
 - immutable evidence manifests and fixed-retention authority added by P1-011;
+- digested single-use pairing challenges and pending confirmation state added by
+  P1-019; and
 - tenant-scoped idempotency receipts for later retry-safe cloud effects.
 
 Configuration bundles, acknowledgements, events, health history, credentials,
@@ -116,6 +118,8 @@ The ordered cloud chain is:
 4. `p1_010_001` — scoped invitations and the invitation audit identity; and
 5. `p1_011_001` — evidence manifests, fixed policy, verification identity, and
    forward-only retention/deletion state.
+6. `p1_019_001` — digested pairing challenges, rate state, pending binding,
+   confirmation expiry, and durable public certificate result.
 
 Alembic is the sole cloud schema authority. The project runner:
 

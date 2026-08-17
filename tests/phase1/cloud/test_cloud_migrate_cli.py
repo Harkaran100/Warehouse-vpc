@@ -80,13 +80,14 @@ def test_cli_applies_real_migration_without_exposing_connection_url(
     assert "p1_007_002 -> p1_007_003" in output.err
     assert "p1_007_003 -> p1_010_001" in output.err
     assert "p1_010_001 -> p1_011_001" in output.err
+    assert "p1_011_001 -> p1_019_001" in output.err
     assert isolated_cloud_database_url not in output.out + output.err
 
     engine = sa.create_engine(isolated_cloud_database_url)
     try:
         with engine.connect() as connection:
             assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == (
-                "p1_011_001"
+                "p1_019_001"
             )
     finally:
         engine.dispose()

@@ -161,6 +161,14 @@ site agent from a particular installation. Reinstall, revocation, certificate
 rotation, expiration, reuse, races, and interruption between cloud commit and
 agent receipt require explicit behavior.
 
+**P1-019 implementation policy:** Challenges and pending confirmations each
+last 15 minutes. Five invalid CSR submissions lock only that challenge; locked,
+expired, and consumed challenges are never reopened. An authorized
+administrator creates a fresh challenge when another attempt is warranted.
+There is no permanent account, facility, or installation ban and no developer
+unlock path. The cloud derives facility authority from the stored challenge;
+the unpaired installation supplies neither tenant scope nor camera authority.
+
 **Reversal:** Low at the workflow layer; weakening the confirmation requirement
 would require a security ADR.
 

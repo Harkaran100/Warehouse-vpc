@@ -773,6 +773,32 @@ class CloudRepositoryStore:
         if failure is not None:
             raise failure from None
 
+    @contextmanager
+    def pairing_transaction(self) -> Iterator[Connection]:
+        """Open the narrow unscoped transaction needed to consume a challenge.
+
+        An installation has no tenant scope before the cloud validates its
+        challenge.  This is deliberately not a general unscoped repository:
+        P1-019's pairing service uses it only to lock a challenge by its
+        digest, derive scope from that record, and create the pending
+        installation binding.
+        """
+
+        self._require_open()
+        connection = acquire_connection(self._engine, self._database)
+        failure: RepositoryError | None = None
+        try:
+            with connection.begin():
+                yield connection
+        except IntegrityError:
+            failure = RepositoryConflictError(_CONFLICT_MESSAGE)
+        except DBAPIError:
+            failure = RepositoryPersistenceError(_PERSISTENCE_MESSAGE)
+        finally:
+            connection.close()
+        if failure is not None:
+            raise failure from None
+
     def close(self) -> None:
         if self._closed:
             return

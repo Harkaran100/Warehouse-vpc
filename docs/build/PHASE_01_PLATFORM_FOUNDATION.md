@@ -3,7 +3,7 @@
 **Parent roadmap:** [`../ROADMAP.md`](../ROADMAP.md)
 **Version:** 1.0
 **Date:** 2026-08-13
-**Status:** Wave B active — P1-006–P1-018 complete
+**Status:** Wave C active — P1-006–P1-019 complete
 **Entry gate:** [`PHASE_00_V1_CLOSEOUT.md`](PHASE_00_V1_CLOSEOUT.md)
 **Governs:** Edge/cloud platform contracts and minimum administration foundation
 
@@ -26,6 +26,9 @@ and
 
 **Implemented tenant-scoped cloud repositories:**
 [`../architecture/PHASE_01_TENANT_REPOSITORIES.md`](../architecture/PHASE_01_TENANT_REPOSITORIES.md)
+
+**Implemented cloud pairing challenges:**
+[`../architecture/PHASE_01_PAIRING_CHALLENGES.md`](../architecture/PHASE_01_PAIRING_CHALLENGES.md)
 
 **Implemented local edge installation boundary:**
 [`../architecture/PHASE_01_EDGE_INSTALLATION.md`](../architecture/PHASE_01_EDGE_INSTALLATION.md)

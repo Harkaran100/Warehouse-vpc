@@ -3,7 +3,7 @@
 **Parent plan:** [`PHASE_01_PLATFORM_FOUNDATION.md`](PHASE_01_PLATFORM_FOUNDATION.md)
 **Version:** 1.0
 **Date:** 2026-08-13
-**Status:** Wave B active — P1-006–P1-017 complete
+**Status:** Wave C active — P1-006–P1-019 complete
 **Scope:** Phase 1 production platform foundation only
 
 ## 1. Purpose
@@ -746,6 +746,8 @@ configuration, health, or uploads use the trust channel.
 **Depends on:** P1-007–P1-010, P1-017
 **Commit:** `feat: add single use agent pairing challenges`
 **References:** NFR-023–NFR-026; Phase 1 Sections 8.1, 9.1, and P1-04
+**Status:** Implemented and verified — see
+[`PHASE_01_PAIRING_CHALLENGES.md`](../architecture/PHASE_01_PAIRING_CHALLENGES.md).
 
 Add authenticated facility-scoped challenge creation, expiry, atomic consume,
 rate limits, non-disclosing errors, and audit events. Bind successful consume to
@@ -753,6 +755,23 @@ one installation public identity.
 
 **Acceptance:** Normal, expired, reused, concurrently consumed, brute-force,
 wrong-facility, and timeout-after-commit tests preserve single-use semantics.
+
+**Completion note (2026-08-17):** Added the forward-only `p1_019_001` cloud
+pairing-challenge migration and a digest-only, row-locked pairing service. An
+authorized facility administrator creates the high-entropy, 15-minute
+challenge; successful consume cryptographically validates the public CSR and
+derives scope only from the stored challenge. Five invalid CSR attempts lock
+only that challenge, while expiry returns the unscoped installation to a safe
+reusable state for a fresh administrator-created challenge. Confirmation is
+authorized and audited at facility scope, issues only provider-returned public
+certificate material through the AWS IoT Core boundary, and preserves one
+pending/confirmed result across same-installation retry, response loss, and
+concurrent confirmation. Docker-backed PostgreSQL tests cover every ticket
+acceptance case plus exact expiry, sequential reuse, provider failure, and
+database state invariants. No edge enrollment execution, private-key receipt,
+IoT authentication/policy, camera/RTSP authority, revocation, or re-enrollment
+UX was introduced. See
+[`PHASE_01_PAIRING_CHALLENGES.md`](../architecture/PHASE_01_PAIRING_CHALLENGES.md).
 
 ### P1-020 — Implement edge enrollment and pairing completion
 
@@ -1164,7 +1183,7 @@ merely difficult work.
 | P1-016 | B — edge recovery | Complete | P1-014, P1-015 |
 | P1-017 | B — observability | Complete | P1-002, P1-005 |
 | P1-018 | B — portable development runtime | Complete | P1-001, P1-002, P1-013 |
-| P1-019 | C — serial cloud pairing | Pending | P1-007–P1-010, P1-017 |
+| P1-019 | C — serial cloud pairing | Complete | P1-007–P1-010, P1-017 |
 | P1-020 | C — serial edge pairing | Pending | P1-014, P1-019 |
 | P1-021 | C — serial agent auth | Pending | P1-020 |
 | P1-022 | C — serial trust lifecycle | Pending | P1-021 |
