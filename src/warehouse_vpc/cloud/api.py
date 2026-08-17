@@ -1,7 +1,8 @@
-"""Versioned human API boundary for authenticated cloud sessions."""
+"""Versioned cloud HTTP boundaries for human sessions and edge enrollment."""
 
 from collections.abc import Awaitable, Callable
-from typing import Annotated, Any
+from datetime import UTC, datetime
+from typing import Annotated, Any, Protocol
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -17,10 +18,28 @@ from warehouse_vpc.cloud.auth import (
     SessionAuthenticationError,
 )
 from warehouse_vpc.cloud.authorization import AuthorizationDeniedError
+from warehouse_vpc.cloud.pairing import (
+    ConfirmedPairing,
+    PairingError,
+    PendingPairing,
+)
+from warehouse_vpc.contracts.catalogue import ContractDirection
+from warehouse_vpc.contracts.envelope import ContractEnvelope, OperationReference
 from warehouse_vpc.contracts.errors import ErrorCode, SafeContractError
-from warehouse_vpc.contracts.identity import UserId
+from warehouse_vpc.contracts.identity import IdentityKind, UserId, new_identity
 from warehouse_vpc.contracts.model import ContractModel
+from warehouse_vpc.contracts.scope import EnrollmentScope
 from warehouse_vpc.contracts.timestamps import UtcDateTime
+from warehouse_vpc.contracts.trust import (
+    TRUST_CONTRACT_CATALOGUE,
+    EnrollmentClaim,
+    EnrollmentConfirmed,
+    EnrollmentPending,
+    EnrollmentRejected,
+    EnrollmentResponse,
+    validate_enrollment_result_envelope,
+    validate_envelope_policy,
+)
 from warehouse_vpc.observability import Correlation, bind_correlation, safe_error
 
 API_TITLE = "Warehouse VPC Human API"
@@ -35,6 +54,18 @@ class HumanSessionResponse(ContractModel):
     issued_at: UtcDateTime
     expires_at: UtcDateTime
     authenticated_at: UtcDateTime
+
+
+class EnrollmentPairingService(Protocol):
+    """Narrow cloud service dependency exposed by the enrollment HTTP adapter."""
+
+    def consume(
+        self,
+        *,
+        challenge: str,
+        agent_installation_id: str,
+        certificate_signing_request: str,
+    ) -> PendingPairing | ConfirmedPairing: ...
 
 
 _bearer = HTTPBearer(
@@ -67,8 +98,18 @@ def _safe_response(
     )
 
 
-def create_human_api(authenticator: HumanSessionAuthenticator) -> FastAPI:
-    """Create the human API with an injected identity boundary."""
+def create_cloud_api(
+    authenticator: HumanSessionAuthenticator,
+    *,
+    pairing_service: EnrollmentPairingService | None = None,
+) -> FastAPI:
+    """Create one modular cloud API, optionally including unauthenticated enrollment.
+
+    Enrollment deliberately has no bearer dependency: before the challenge is
+    consumed the installation has no tenant authority. The challenge itself is
+    the one short-lived authority, and the pairing service derives scope from
+    its digest-only cloud record.
+    """
 
     app = FastAPI(
         title=API_TITLE,
@@ -158,20 +199,108 @@ def create_human_api(authenticator: HumanSessionAuthenticator) -> FastAPI:
             authenticated_at=session.authenticated_at,
         )
 
+    if pairing_service is not None:
+
+        @app.post(
+            "/api/v1/agent/enrollment",
+            operation_id="submitAgentEnrollment",
+            response_model=None,
+            responses={
+                422: {"model": SafeContractError, "description": "Invalid enrollment envelope"},
+                500: {"model": SafeContractError, "description": "Internal service failure"},
+            },
+            summary="Submit or recover one unpaired edge installation enrollment",
+        )
+        async def submit_agent_enrollment(request: Request) -> Response:
+            """Adapt the typed enrollment contract to the P1-019 service."""
+
+            try:
+                envelope = ContractEnvelope[EnrollmentClaim].from_json(await request.body())
+                definition = TRUST_CONTRACT_CATALOGUE.definition("trust.enrollment_claim")
+                if definition is None:
+                    raise ValueError("enrollment contract is not registered")
+                validate_envelope_policy(
+                    envelope,
+                    definition,
+                    expected_direction=ContractDirection.EDGE_TO_CLOUD,
+                    expected_payload_type=EnrollmentClaim,
+                )
+                if not isinstance(envelope.scope, EnrollmentScope):
+                    raise TypeError("enrollment requires enrollment scope")
+            except Exception:  # noqa: BLE001 - parser details can contain secret challenge material
+                return _safe_response(request, ErrorCode.INVALID_REQUEST, 422)
+
+            try:
+                pairing = pairing_service.consume(
+                    challenge=envelope.payload.enrollment_challenge,
+                    agent_installation_id=envelope.scope.agent_installation_id,
+                    certificate_signing_request=envelope.payload.certificate_signing_request,
+                )
+                result: EnrollmentPending | EnrollmentConfirmed | EnrollmentRejected = (
+                    _enrollment_result(pairing)
+                )
+            except PairingError:
+                result = EnrollmentRejected(
+                    error=safe_error(ErrorCode.FORBIDDEN, _request_correlation(request))
+                )
+            except Exception:  # noqa: BLE001 - provider/storage detail is never an enrollment response
+                return _safe_response(request, ErrorCode.INTERNAL_ERROR, 500)
+
+            response_envelope = ContractEnvelope[EnrollmentResponse].create(
+                contract_name="trust.enrollment_result",
+                schema_version=1,
+                operation=OperationReference(
+                    kind="enrollment_result",
+                    identity=new_identity(IdentityKind.OPERATION),
+                ),
+                scope=envelope.scope,
+                payload=EnrollmentResponse(result=result),
+                produced_at=datetime.now(UTC),
+            )
+            validate_enrollment_result_envelope(response_envelope)
+            return Response(
+                content=response_envelope.canonical_bytes(),
+                media_type="application/json",
+            )
+
     return app
 
 
-def create_lambda_handler(authenticator: HumanSessionAuthenticator) -> Any:
-    """Create the thin API Gateway/Lambda adapter around the same FastAPI app."""
+def _enrollment_result(
+    pairing: PendingPairing | ConfirmedPairing,
+) -> EnrollmentPending | EnrollmentConfirmed:
+    if isinstance(pairing, PendingPairing):
+        return EnrollmentPending(confirmation_expires_at=pairing.confirmation_expires_at)
+    return EnrollmentConfirmed(
+        assigned_scope=pairing.assigned_scope,
+        device_certificate=pairing.device_certificate,
+        control_endpoint=pairing.control_endpoint,
+    )
 
-    return Mangum(create_human_api(authenticator), lifespan="off")
+
+def create_human_api(authenticator: HumanSessionAuthenticator) -> FastAPI:
+    """Create the current human-only API surface with an injected authenticator."""
+
+    return create_cloud_api(authenticator)
+
+
+def create_lambda_handler(
+    authenticator: HumanSessionAuthenticator,
+    *,
+    pairing_service: EnrollmentPairingService | None = None,
+) -> Any:
+    """Create the thin API Gateway/Lambda adapter around the modular cloud app."""
+
+    return Mangum(create_cloud_api(authenticator, pairing_service=pairing_service), lifespan="off")
 
 
 __all__ = [
     "API_TITLE",
     "API_VERSION",
     "CORRELATION_HEADER",
+    "EnrollmentPairingService",
     "HumanSessionResponse",
+    "create_cloud_api",
     "create_human_api",
     "create_lambda_handler",
 ]

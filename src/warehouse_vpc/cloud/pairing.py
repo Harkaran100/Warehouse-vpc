@@ -24,7 +24,7 @@ from warehouse_vpc.cloud.authorization import HumanAction
 from warehouse_vpc.cloud.repositories import CloudRepositoryStore, CloudRepositoryTransaction
 from warehouse_vpc.cloud.schema import agent_installations, pairing_challenges, site_agents
 from warehouse_vpc.contracts.identity import IdentityKind, require_identity
-from warehouse_vpc.contracts.scope import FacilityScope
+from warehouse_vpc.contracts.scope import AgentInstallationScope, FacilityScope
 from warehouse_vpc.contracts.trust import ControlEndpoint, DeviceCertificate
 
 CHALLENGE_LIFETIME = timedelta(minutes=15)
@@ -62,9 +62,14 @@ class PendingPairing:
 
 @dataclass(frozen=True, slots=True)
 class ConfirmedPairing:
-    agent_installation_id: str
+    assigned_scope: AgentInstallationScope
     device_certificate: str
     control_endpoint: str
+
+    @property
+    def agent_installation_id(self) -> str:
+        """Keep the installation coordinate explicit for service consumers."""
+        return self.assigned_scope.agent_installation_id
 
 
 class DeviceCertificateIssuer(Protocol):
@@ -276,11 +281,7 @@ class PairingChallengeService:
                         rejected = True
                 elif row["status"] == PairingChallengeStatus.CONFIRMED.value:
                     if row["agent_installation_id"] == installation_id:
-                        outcome = ConfirmedPairing(
-                            installation_id,
-                            str(row["device_certificate"]),
-                            str(row["control_endpoint"]),
-                        )
+                        outcome = self._confirmed_from_row(row)
                     else:
                         rejected = True
                 else:
@@ -318,7 +319,7 @@ class PairingChallengeService:
             if row is None:
                 raise PairingError("The pairing operation could not be completed.")
             if row["status"] == PairingChallengeStatus.CONFIRMED.value:
-                return ConfirmedPairing(installation_id, str(row["device_certificate"]), str(row["control_endpoint"]))
+                return self._confirmed_from_row(row)
             if row["status"] != PairingChallengeStatus.PENDING.value or row["confirmation_expires_at"] <= now:
                 if row["status"] == PairingChallengeStatus.PENDING.value:
                     self._expire_pending(transaction, row, now)
@@ -349,7 +350,16 @@ class PairingChallengeService:
                     updated_at=sa.func.clock_timestamp(),
                 )
             )
-            return ConfirmedPairing(installation_id, certificate, endpoint)
+            return ConfirmedPairing(
+                assigned_scope=AgentInstallationScope(
+                    organization_id=scope.organization_id,
+                    facility_id=scope.facility_id,
+                    site_agent_id=str(row["site_agent_id"]),
+                    agent_installation_id=installation_id,
+                ),
+                device_certificate=certificate,
+                control_endpoint=endpoint,
+            )
 
         confirmed = self._executor.execute(
             session=session, scope=scope, action=HumanAction.PAIRING_CONFIRM,
@@ -360,6 +370,20 @@ class PairingChallengeService:
         if confirmed is None:
             raise PairingError("The pairing operation could not be completed.")
         return confirmed
+
+    @staticmethod
+    def _confirmed_from_row(row: sa.RowMapping) -> ConfirmedPairing:
+        """Materialize the complete cloud-derived scope for edge receipt."""
+        return ConfirmedPairing(
+            assigned_scope=AgentInstallationScope(
+                organization_id=str(row["organization_id"]),
+                facility_id=str(row["facility_id"]),
+                site_agent_id=str(row["site_agent_id"]),
+                agent_installation_id=str(row["agent_installation_id"]),
+            ),
+            device_certificate=str(row["device_certificate"]),
+            control_endpoint=str(row["control_endpoint"]),
+        )
 
     @staticmethod
     def _expire_pending(

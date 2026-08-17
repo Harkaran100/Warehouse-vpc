@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-CURRENT_SCHEMA_VERSION = 3
+CURRENT_SCHEMA_VERSION = 4
 
 
 class EdgeMigrationError(RuntimeError):
@@ -704,6 +704,39 @@ def _migrate_2_to_3(connection: MigrationSession) -> None:
     )
 
 
+def _migrate_3_to_4(connection: MigrationSession) -> None:
+    """Retain only non-secret proof that protected pairing receipt completed."""
+    _execute_statements(
+        connection,
+        (
+            f"""CREATE TABLE pairing_receipts (
+                agent_installation_id  TEXT PRIMARY KEY
+                    REFERENCES agent_installations(agent_installation_id),
+                control_endpoint       TEXT NOT NULL CHECK (
+                    length(control_endpoint) BETWEEN 1 AND 253
+                ),
+                certificate_sha256     TEXT NOT NULL CHECK (
+                    length(certificate_sha256) = 64
+                    AND certificate_sha256 NOT GLOB '*[^0-9a-f]*'
+                ),
+                received_at            TEXT NOT NULL,
+                schema_version         INTEGER NOT NULL CHECK (schema_version > 0),
+                CHECK ({_opaque_id_check("agent_installation_id", "inst_")})
+            )""",
+            """CREATE TRIGGER immutable_pairing_receipt
+                BEFORE UPDATE ON pairing_receipts
+                BEGIN
+                    SELECT RAISE(ABORT, 'pairing receipt is immutable');
+                END""",
+            """CREATE TRIGGER undeletable_pairing_receipt
+                BEFORE DELETE ON pairing_receipts
+                BEGIN
+                    SELECT RAISE(ABORT, 'pairing receipt cannot be deleted');
+                END""",
+        ),
+    )
+
+
 _CANONICAL_MIGRATIONS: tuple[Migration, ...] = (
     Migration(0, 1, "001_edge_identity_and_configuration", _migrate_0_to_1),
     Migration(1, 2, "002_edge_events_evidence_and_outbox", _migrate_1_to_2),
@@ -714,6 +747,7 @@ _CANONICAL_MIGRATIONS: tuple[Migration, ...] = (
         _migrate_2_to_3,
         requires_recovery_backup=True,
     ),
+    Migration(3, 4, "004_edge_pairing_receipt", _migrate_3_to_4),
 )
 MIGRATIONS = _CANONICAL_MIGRATIONS
 

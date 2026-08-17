@@ -230,10 +230,14 @@ consumes it, and CI drift failure. P1-004 does not create an empty human API or
 generated client merely to claim that boundary exists.
 
 The first cloud HTTP API ticket owns `/api/v1` and deterministic OpenAPI
-generation. P1-009 creates that API and artifact; generated-client drift becomes
-a required gate when P1-036 introduces the first administration UI consumer.
-This sequencing preserves the approved
-architecture while avoiding speculative empty schemas.
+generation. P1-009 creates that API and artifact; P1-020 adds the challenge-
+authorized, agent-initiated `POST /api/v1/agent/enrollment` adapter around the
+already-approved enrollment contracts. It intentionally does not use the human
+bearer dependency: the challenge is the temporary pre-pairing authority and
+tenant scope still comes only from P1-019. Generated-client drift becomes a
+required gate when P1-036 introduces the first administration UI consumer.
+This sequencing preserves the approved architecture while avoiding speculative
+empty schemas.
 
 ## 10. Change policy and later owners
 

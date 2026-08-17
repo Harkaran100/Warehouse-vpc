@@ -24,7 +24,7 @@ from warehouse_vpc.cloud.pairing import (
 )
 from warehouse_vpc.cloud.repositories import CloudRepositoryStore
 from warehouse_vpc.cloud.schema import agent_installations, metadata, pairing_challenges
-from warehouse_vpc.contracts.scope import FacilityScope
+from warehouse_vpc.contracts.scope import AgentInstallationScope, FacilityScope
 
 ORG_A = "org_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 ORG_B = "org_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
@@ -216,17 +216,32 @@ def test_confirmed_pairing_is_single_use_idempotent_and_audited(
                 )
             )
         confirmed = confirmations[0]
-        assert confirmed == ConfirmedPairing(INST_A, CERTIFICATE, "control.example.test")
+        assert confirmed == ConfirmedPairing(
+            assigned_scope=AgentInstallationScope(
+                organization_id=ORG_A,
+                facility_id=FAC_A,
+                site_agent_id=AGENT_A,
+                agent_installation_id=INST_A,
+            ),
+            device_certificate=CERTIFICATE,
+            control_endpoint="control.example.test",
+        )
         assert confirmations == [confirmed, confirmed]
         assert issuer.calls == 1
-        assert service.confirm(
-            session=_session(), scope=_scope(), agent_installation_id=INST_A, issuer=issuer
-        ) == confirmed
-        assert service.consume(
-            challenge=challenge.challenge,
-            agent_installation_id=INST_A,
-            certificate_signing_request=valid_csr,
-        ) == confirmed
+        assert (
+            service.confirm(
+                session=_session(), scope=_scope(), agent_installation_id=INST_A, issuer=issuer
+            )
+            == confirmed
+        )
+        assert (
+            service.consume(
+                challenge=challenge.challenge,
+                agent_installation_id=INST_A,
+                certificate_signing_request=valid_csr,
+            )
+            == confirmed
+        )
         assert issuer.calls == 1
 
     row = _row(isolated_cloud_database_url)
@@ -253,11 +268,14 @@ def test_expired_challenge_and_pending_confirmation_are_irrevocable(
         engine = create_cloud_engine(CloudDatabaseConfig(database_url=isolated_cloud_database_url))
         try:
             with engine.connect() as connection:
-                assert connection.execute(
-                    sa.select(pairing_challenges.c.status).where(
-                        pairing_challenges.c.challenge_digest != ""
-                    )
-                ).scalar_one() == PairingChallengeStatus.EXPIRED.value
+                assert (
+                    connection.execute(
+                        sa.select(pairing_challenges.c.status).where(
+                            pairing_challenges.c.challenge_digest != ""
+                        )
+                    ).scalar_one()
+                    == PairingChallengeStatus.EXPIRED.value
+                )
         finally:
             engine.dispose()
 
@@ -281,16 +299,17 @@ def test_expired_challenge_and_pending_confirmation_are_irrevocable(
         engine = create_cloud_engine(CloudDatabaseConfig(database_url=isolated_cloud_database_url))
         try:
             with engine.connect() as connection:
-                assert connection.execute(
-                    sa.select(agent_installations.c.pairing_state).where(
-                        agent_installations.c.agent_installation_id == INST_A
-                    )
-                ).scalar_one() == "UNPAIRED"
+                assert (
+                    connection.execute(
+                        sa.select(agent_installations.c.pairing_state).where(
+                            agent_installations.c.agent_installation_id == INST_A
+                        )
+                    ).scalar_one()
+                    == "UNPAIRED"
+                )
         finally:
             engine.dispose()
-        retry_challenge = service.create(
-            session=_session(), scope=_scope(), site_agent_id=AGENT_A
-        )
+        retry_challenge = service.create(session=_session(), scope=_scope(), site_agent_id=AGENT_A)
         assert isinstance(
             service.consume(
                 challenge=retry_challenge.challenge,
@@ -299,6 +318,7 @@ def test_expired_challenge_and_pending_confirmation_are_irrevocable(
             ),
             PendingPairing,
         )
+
 
 def test_brute_force_locks_only_the_specific_challenge(
     isolated_cloud_database_url: str,
@@ -354,12 +374,15 @@ def test_issuer_failure_is_generic_and_leaves_pairing_pending_for_retry(
                 issuer=_FailingIssuer(),
             )
         assert _row(isolated_cloud_database_url)["status"] == PairingChallengeStatus.PENDING.value
-        assert service.confirm(
-            session=_session(),
-            scope=_scope(),
-            agent_installation_id=INST_A,
-            issuer=_Issuer(valid_csr),
-        ).agent_installation_id == INST_A
+        assert (
+            service.confirm(
+                session=_session(),
+                scope=_scope(),
+                agent_installation_id=INST_A,
+                issuer=_Issuer(valid_csr),
+            ).agent_installation_id
+            == INST_A
+        )
 
 
 def test_aws_iot_issuer_accepts_only_its_public_response(
@@ -428,9 +451,12 @@ def test_concurrent_consume_and_wrong_facility_preserve_one_binding(
                 agent_installation_id=winning_installation,
                 issuer=_Issuer(valid_csr),
             )
-        assert service.confirm(
-            session=_session(),
-            scope=_scope(),
-            agent_installation_id=winning_installation,
-            issuer=_Issuer(valid_csr),
-        ).agent_installation_id == winning_installation
+        assert (
+            service.confirm(
+                session=_session(),
+                scope=_scope(),
+                agent_installation_id=winning_installation,
+                issuer=_Issuer(valid_csr),
+            ).agent_installation_id
+            == winning_installation
+        )

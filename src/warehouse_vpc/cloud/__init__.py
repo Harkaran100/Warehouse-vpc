@@ -8,7 +8,13 @@ from warehouse_vpc.cloud.access import (
     InvitationStatus,
     ProtectedActionExecutor,
 )
-from warehouse_vpc.cloud.api import HumanSessionResponse, create_human_api, create_lambda_handler
+from warehouse_vpc.cloud.api import (
+    EnrollmentPairingService,
+    HumanSessionResponse,
+    create_cloud_api,
+    create_human_api,
+    create_lambda_handler,
+)
 from warehouse_vpc.cloud.audit import (
     AuditCursor,
     AuditPayload,
@@ -92,6 +98,7 @@ __all__ = [
     "CognitoAccessTokenVerifier",
     "CognitoAuthConfig",
     "CognitoHumanSessionAuthenticator",
+    "EnrollmentPairingService",
     "EvidenceDeletionState",
     "EvidenceManifestRecord",
     "EvidenceObjectKind",
@@ -124,6 +131,7 @@ __all__ = [
     "S3EvidenceObjectStore",
     "SessionAuthenticationError",
     "cloud_connection",
+    "create_cloud_api",
     "create_cloud_engine",
     "create_cognito_status_client",
     "create_human_api",

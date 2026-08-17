@@ -48,6 +48,7 @@ _EXPECTED_TABLES = {
     "outbox_retry_attempts",
     "quarantine_entries",
     "health_buffer",
+    "pairing_receipts",
 }
 
 
@@ -174,18 +175,27 @@ def test_runtime_accepts_only_the_canonical_migration_registry(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    final = MIGRATIONS[-1]
+    complex_migration = MIGRATIONS[2]
 
     def noncanonical_action(_session: MigrationSession) -> None:
         return
 
     altered_registries = (
-        (*MIGRATIONS[:-1], dataclasses.replace(final, name="003_unregistered_name")),
         (
-            *MIGRATIONS[:-1],
-            dataclasses.replace(final, requires_recovery_backup=False),
+            *MIGRATIONS[:2],
+            dataclasses.replace(complex_migration, name="003_unregistered_name"),
+            *MIGRATIONS[3:],
         ),
-        (*MIGRATIONS[:-1], dataclasses.replace(final, apply=noncanonical_action)),
+        (
+            *MIGRATIONS[:2],
+            dataclasses.replace(complex_migration, requires_recovery_backup=False),
+            *MIGRATIONS[3:],
+        ),
+        (
+            *MIGRATIONS[:2],
+            dataclasses.replace(complex_migration, apply=noncanonical_action),
+            *MIGRATIONS[3:],
+        ),
     )
     for registry in altered_registries:
         with pytest.raises(InvalidEdgeSchemaError, match="not canonical"):
@@ -225,7 +235,7 @@ def test_private_migration_fault_seam_is_fail_only(tmp_path: Path) -> None:
         )
 
 
-@pytest.mark.parametrize("starting_version", [0, 1, 2])
+@pytest.mark.parametrize("starting_version", [0, 1, 2, 3])
 def test_every_supported_upgrade_preserves_existing_rows(
     tmp_path: Path,
     starting_version: int,
@@ -265,13 +275,13 @@ def test_failed_complex_migration_keeps_prior_state_and_recovery_artifact(
     connection.commit()
     connection.close()
 
-    final = MIGRATIONS[-1]
+    complex_migration = MIGRATIONS[2]
 
     def fail_after_partial_ddl(connection: MigrationSession) -> None:
         connection.execute("CREATE TABLE migration_must_rollback(value TEXT)")
         raise RuntimeError("simulated complex migration failure")
 
-    backup = migration_backup_path(database, final)
+    backup = migration_backup_path(database, complex_migration)
     metadata = migration_backup_metadata_path(backup)
 
     with pytest.raises(RuntimeError, match="simulated complex migration failure"):
@@ -314,7 +324,7 @@ def test_migration_session_blocks_commit_and_preserves_data_and_first_good_backu
     _insert_outbox(connection)
     connection.commit()
     connection.close()
-    final = MIGRATIONS[-1]
+    complex_migration = MIGRATIONS[2]
 
     def delete_then_try_commit(connection: MigrationSession) -> None:
         connection.execute("DELETE FROM outbox_operations")
@@ -332,7 +342,7 @@ def test_migration_session_blocks_commit_and_preserves_data_and_first_good_backu
             fault=delete_then_try_commit,
         )
 
-    backup = migration_backup_path(database, final)
+    backup = migration_backup_path(database, complex_migration)
     assert backup.is_file()
     metadata = migration_backup_metadata_path(backup)
     assert metadata.is_file()
@@ -623,7 +633,7 @@ def test_backup_is_bound_to_source_database_identity(tmp_path: Path) -> None:
     second = tmp_path / "second.db"
     _create_schema_at_version(first, 2)
     _create_schema_at_version(second, 2)
-    final = MIGRATIONS[-1]
+    complex_migration = MIGRATIONS[2]
 
     def fail(connection: MigrationSession) -> None:
         connection.execute("CREATE TABLE rolled_back(value TEXT)")
@@ -636,8 +646,8 @@ def test_backup_is_bound_to_source_database_identity(tmp_path: Path) -> None:
             fault=fail,
         )
 
-    first_backup = migration_backup_path(first, final)
-    second_backup = migration_backup_path(second, final)
+    first_backup = migration_backup_path(first, complex_migration)
+    second_backup = migration_backup_path(second, complex_migration)
     shutil.copyfile(first_backup, second_backup)
     shutil.copyfile(
         migration_backup_metadata_path(first_backup),

@@ -3,7 +3,7 @@
 **Parent plan:** [`PHASE_01_PLATFORM_FOUNDATION.md`](PHASE_01_PLATFORM_FOUNDATION.md)
 **Version:** 1.0
 **Date:** 2026-08-13
-**Status:** Wave C active — P1-006–P1-019 complete
+**Status:** Wave C active — P1-006–P1-020 complete
 **Scope:** Phase 1 production platform foundation only
 
 ## 1. Purpose
@@ -778,6 +778,8 @@ UX was introduced. See
 **Depends on:** P1-014, P1-019
 **Commit:** `feat: pair edge installations to facilities`
 **References:** NFR-040–NFR-043; Phase 1 Sections 8.1 and 9.1
+**Status:** Implemented and verified — see
+[`PHASE_01_EDGE_PAIRING.md`](../architecture/PHASE_01_EDGE_PAIRING.md).
 
 Implement local key proof, outbound enrollment, protected receipt of assigned
 identity/trust material, retry after ambiguous response, and the explicit
@@ -785,6 +787,18 @@ identity/trust material, retry after ambiguous response, and the explicit
 
 **Acceptance:** Network interruption at every boundary converges to one pairing
 or an explicit retryable state without creating a second installation identity.
+
+**Completion note (2026-08-17):** Added the HTTPS-only agent enrollment route
+around the existing canonical enrollment envelopes, with challenge-only
+pre-pairing authority and cloud-derived assigned scope. The edge now creates a
+stable local P-256 proof key in `LocalSecretStore`, validates every returned
+certificate against that key, and commits `PAIRED` plus a non-secret receipt
+only after protected certificate write. The forward-only edge migration stores
+only endpoint, certificate digest, and receipt time; no challenge, certificate,
+or private key enters SQLite. Network loss, Keychain failure, and interruption
+between Keychain and SQLite converge via same-challenge retry to one local
+installation identity and one cloud pairing. See
+[`PHASE_01_EDGE_PAIRING.md`](../architecture/PHASE_01_EDGE_PAIRING.md).
 
 ### P1-021 — Authenticate agent requests and reject replay
 
@@ -1184,7 +1198,7 @@ merely difficult work.
 | P1-017 | B — observability | Complete | P1-002, P1-005 |
 | P1-018 | B — portable development runtime | Complete | P1-001, P1-002, P1-013 |
 | P1-019 | C — serial cloud pairing | Complete | P1-007–P1-010, P1-017 |
-| P1-020 | C — serial edge pairing | Pending | P1-014, P1-019 |
+| P1-020 | C — serial edge pairing | Complete | P1-014, P1-019 |
 | P1-021 | C — serial agent auth | Pending | P1-020 |
 | P1-022 | C — serial trust lifecycle | Pending | P1-021 |
 | P1-023 | D — configuration | Pending | P1-004, P1-007–P1-010, P1-022 |
