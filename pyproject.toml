@@ -73,6 +73,9 @@ follow_imports = "skip"
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
+[project.scripts]
+warehouse-vpc-edge = "warehouse_vpc.edge.runtime:main"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/warehouse_vpc"]
 

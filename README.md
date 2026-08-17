@@ -18,6 +18,9 @@ recorded-video event/evidence records into transactional local Phase 1 outbox
 work without enabling cloud delivery. P1-016 now adds explicit local restart,
 disk-reserve, corruption, retained-outbox, and bounded-health-buffer diagnostics
 without deleting retained work.
+P1-018 now packages those edge boundaries as a manually operated, MPS-only
+development-host runtime with explicit host/device reporting, bounded local
+logs and diagnostics, and safe uninstall separation from future re-enrollment.
 
 ---
 
@@ -80,6 +83,26 @@ make security-scan
 `make security-scan` audits the locked Python and Node dependency graphs and
 scans committed plus candidate repository content for secrets. It reports an
 unavailable advisory service as a failure and never applies automatic fixes.
+
+Use the Phase 1 development-host runtime only on the approved Apple Silicon
+macOS/MPS machine:
+
+```sh
+make edge-runtime-capabilities
+make edge-runtime-install
+make edge-runtime-start
+make edge-runtime-status
+make edge-runtime-diagnostics
+make edge-runtime-stop
+make edge-runtime-uninstall
+```
+
+The commands run an unpaired, no-network/no-video supervisor. They require the
+tracked detector configuration to remain `mps` and fail explicitly rather than
+fall back to CPU. See
+[`PHASE_01_DEVELOPMENT_HOST_RUNTIME.md`](docs/architecture/PHASE_01_DEVELOPMENT_HOST_RUNTIME.md)
+for the lifecycle, safe removal/re-enrollment boundary, and deferred Linux/CUDA
+qualification checklist.
 
 Verify the environment is working:
 

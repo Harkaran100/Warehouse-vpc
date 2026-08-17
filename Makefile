@@ -3,13 +3,18 @@ NPM := npm
 PYTHON := .venv/bin/python
 SITE_PACKAGES := .venv/lib/python3.12/site-packages
 EDITABLE_PTH := $(SITE_PACKAGES)/_editable_impl_warehouse_vpc.pth
+EDGE_RUNTIME_ROOT ?= $(CURDIR)/data/phase1-edge-runtime
+EDGE_RUNTIME_DETECTOR_CONFIG ?= $(CURDIR)/config/detector.json
 
 .PHONY: bootstrap python-sync node-sync repair-python-visibility cloud-migrate \
 	lint lint-python lint-node typecheck typecheck-python typecheck-node \
 	test test-phase0 test-phase1 test-cloud test-edge test-contracts test-shared \
 	test-web test-infra phase1-env phase1-env-verify phase1-env-clean build synth \
 	audit-python audit-node scan-secrets gitleaks-self-test scan-generated-artifacts \
-	check-ci-security openapi-check openapi-write security-scan check
+	check-ci-security openapi-check openapi-write security-scan check \
+	edge-runtime-install edge-runtime-capabilities edge-runtime-status \
+	edge-runtime-start edge-runtime-stop edge-runtime-restart \
+	edge-runtime-diagnostics edge-runtime-uninstall
 
 # Command-line RUN_ID values are exported directly to the Python process. Never
 # expand them into recipe text, where shell metacharacters would be re-parsed.
@@ -32,6 +37,38 @@ repair-python-visibility:
 	@if [ "$$(uname -s)" = "Darwin" ]; then \
 		chflags nohidden .venv .venv/lib .venv/lib/python3.12 $(SITE_PACKAGES) $(EDITABLE_PTH); \
 	fi
+
+edge-runtime-install:
+	$(MAKE) --no-print-directory repair-python-visibility
+	$(PYTHON) -m warehouse_vpc.edge.runtime --root "$(EDGE_RUNTIME_ROOT)" --detector-config "$(EDGE_RUNTIME_DETECTOR_CONFIG)" install
+
+edge-runtime-capabilities:
+	$(MAKE) --no-print-directory repair-python-visibility
+	$(PYTHON) -m warehouse_vpc.edge.runtime --root "$(EDGE_RUNTIME_ROOT)" --detector-config "$(EDGE_RUNTIME_DETECTOR_CONFIG)" capabilities
+
+edge-runtime-status:
+	$(MAKE) --no-print-directory repair-python-visibility
+	$(PYTHON) -m warehouse_vpc.edge.runtime --root "$(EDGE_RUNTIME_ROOT)" --detector-config "$(EDGE_RUNTIME_DETECTOR_CONFIG)" status
+
+edge-runtime-start:
+	$(MAKE) --no-print-directory repair-python-visibility
+	$(PYTHON) -m warehouse_vpc.edge.runtime --root "$(EDGE_RUNTIME_ROOT)" --detector-config "$(EDGE_RUNTIME_DETECTOR_CONFIG)" start
+
+edge-runtime-stop:
+	$(MAKE) --no-print-directory repair-python-visibility
+	$(PYTHON) -m warehouse_vpc.edge.runtime --root "$(EDGE_RUNTIME_ROOT)" --detector-config "$(EDGE_RUNTIME_DETECTOR_CONFIG)" stop
+
+edge-runtime-restart:
+	$(MAKE) --no-print-directory repair-python-visibility
+	$(PYTHON) -m warehouse_vpc.edge.runtime --root "$(EDGE_RUNTIME_ROOT)" --detector-config "$(EDGE_RUNTIME_DETECTOR_CONFIG)" restart
+
+edge-runtime-diagnostics:
+	$(MAKE) --no-print-directory repair-python-visibility
+	$(PYTHON) -m warehouse_vpc.edge.runtime --root "$(EDGE_RUNTIME_ROOT)" --detector-config "$(EDGE_RUNTIME_DETECTOR_CONFIG)" diagnostics
+
+edge-runtime-uninstall:
+	$(MAKE) --no-print-directory repair-python-visibility
+	$(PYTHON) -m warehouse_vpc.edge.runtime --root "$(EDGE_RUNTIME_ROOT)" --detector-config "$(EDGE_RUNTIME_DETECTOR_CONFIG)" uninstall --confirm
 
 lint: lint-python lint-node
 

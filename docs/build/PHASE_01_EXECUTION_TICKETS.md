@@ -726,6 +726,16 @@ installs, starts, stops, restarts, and removes the unpaired runtime from
 documented commands without source edits or silent device fallback; no server
 purchase, production daemon, OTA update, or backup system is introduced.
 
+**Completion note (2026-08-16):** Added the manual `warehouse-vpc-edge` runtime
+and documented Make lifecycle. It validates the configured `mps` device and an
+actual MPS tensor operation before starting, reuses the P1-014 installation
+lease and P1-016 recovery gate, and uses P1-017 bounded logs/diagnostics. The
+started supervisor is intentionally unpaired and idle: it has no camera, RTSP,
+network, cloud credential, or live-inference behavior. Safe removal refuses
+active or paired state; Linux/CUDA qualification is recorded but deferred.
+See
+[`PHASE_01_DEVELOPMENT_HOST_RUNTIME.md`](../architecture/PHASE_01_DEVELOPMENT_HOST_RUNTIME.md).
+
 ## 8. Serial Trust Spine C — pairing and agent authorization
 
 These tickets intentionally reunify cloud and edge before credentials,
@@ -1153,7 +1163,7 @@ merely difficult work.
 | P1-015 | B — edge adapter/outbox | Complete | P1-003, P1-012, P1-013 |
 | P1-016 | B — edge recovery | Complete | P1-014, P1-015 |
 | P1-017 | B — observability | Complete | P1-002, P1-005 |
-| P1-018 | B — portable development runtime | Pending | P1-001, P1-002, P1-013 |
+| P1-018 | B — portable development runtime | Complete | P1-001, P1-002, P1-013 |
 | P1-019 | C — serial cloud pairing | Pending | P1-007–P1-010, P1-017 |
 | P1-020 | C — serial edge pairing | Pending | P1-014, P1-019 |
 | P1-021 | C — serial agent auth | Pending | P1-020 |

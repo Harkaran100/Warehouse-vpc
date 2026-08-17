@@ -29,6 +29,7 @@ data/clips/*
 !data/models/.gitkeep
 !data/events/.gitkeep
 !data/clips/.gitkeep
+data/phase1-edge-runtime/
 data/*.db
 *.pt
 *.onnx

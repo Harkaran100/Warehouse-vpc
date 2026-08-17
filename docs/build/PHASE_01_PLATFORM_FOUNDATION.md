@@ -3,7 +3,7 @@
 **Parent roadmap:** [`../ROADMAP.md`](../ROADMAP.md)
 **Version:** 1.0
 **Date:** 2026-08-13
-**Status:** Wave B active — P1-006–P1-017 complete
+**Status:** Wave B active — P1-006–P1-018 complete
 **Entry gate:** [`PHASE_00_V1_CLOSEOUT.md`](PHASE_00_V1_CLOSEOUT.md)
 **Governs:** Edge/cloud platform contracts and minimum administration foundation
 
@@ -32,6 +32,9 @@ and
 
 **Implemented local edge outbox adaptation:**
 [`../architecture/PHASE_01_EDGE_OUTBOX_ADAPTATION.md`](../architecture/PHASE_01_EDGE_OUTBOX_ADAPTATION.md)
+
+**Implemented development-host runtime:**
+[`../architecture/PHASE_01_DEVELOPMENT_HOST_RUNTIME.md`](../architecture/PHASE_01_DEVELOPMENT_HOST_RUNTIME.md)
 
 ## 1. Purpose
 

@@ -127,6 +127,18 @@ class EdgeInstallation:
         with EdgeLease(paths.lock_path):
             return cls(paths, _bootstrap_record(paths))
 
+    @classmethod
+    def inspect(cls, root: str | Path) -> EdgeInstallation:
+        """Read one existing installation without acquiring its runtime lease.
+
+        Status and diagnostic callers need a safe, non-mutating view while a
+        supervisor owns the exclusive execution lease. This never creates a
+        record, changes local state, or permits execution.
+        """
+
+        paths = EdgeStatePaths.prepare(root)
+        return cls(paths, _bootstrap_record(paths, create_if_missing=False))
+
     def new_lease(self) -> EdgeLease:
         return EdgeLease(self.paths.lock_path)
 
@@ -159,7 +171,11 @@ class EdgeInstallation:
         return replacement
 
 
-def _bootstrap_record(paths: EdgeStatePaths) -> InstallationRecord:
+def _bootstrap_record(
+    paths: EdgeStatePaths,
+    *,
+    create_if_missing: bool = True,
+) -> InstallationRecord:
     _validate_known_file(paths.database_path, "edge operational database")
     try:
         with EdgeOperationalStore(paths.database_path) as store:
@@ -170,6 +186,8 @@ def _bootstrap_record(paths: EdgeStatePaths) -> InstallationRecord:
                    FROM agent_installations"""
             )
             if not rows:
+                if not create_if_missing:
+                    raise EdgeInstallationError("edge installation has not been initialized")
                 now = utc_now_text()
                 installation_id = new_identity(IdentityKind.AGENT_INSTALLATION)
                 with store.transaction() as transaction:

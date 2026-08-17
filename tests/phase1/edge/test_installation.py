@@ -117,6 +117,18 @@ def test_lease_rejects_competing_owner_then_releases_cleanly(tmp_path: Path) -> 
     assert stat.S_IMODE(os.lstat(lock_path).st_mode) == 0o600
 
 
+def test_inspect_reads_existing_installation_without_acquiring_runtime_lease(tmp_path: Path) -> None:
+    installation = EdgeInstallation.bootstrap(tmp_path / "edge-state")
+    lease = installation.new_lease()
+    lease.acquire()
+    try:
+        inspected = EdgeInstallation.inspect(installation.paths.root)
+    finally:
+        lease.release()
+
+    assert inspected.record == installation.record
+
+
 def test_lease_is_enforced_across_an_independent_process(tmp_path: Path) -> None:
     lock_path = EdgeStatePaths.prepare(tmp_path / "edge-state").lock_path
     holder = EdgeLease(lock_path)
