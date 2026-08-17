@@ -1,0 +1,80 @@
+"""AWS IoT Rule ingress for the authenticated Phase 1 agent transport."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from warehouse_vpc.cloud.agent_auth import (
+    AgentRequestAuthenticationError,
+    AgentRequestAuthenticator,
+    AuthenticatedAgentRequestDecision,
+)
+from warehouse_vpc.contracts.envelope import ContractEnvelope
+from warehouse_vpc.contracts.errors import ErrorCode, SafeContractError
+from warehouse_vpc.contracts.trust import AuthenticatedAgentRequest
+
+_REQUEST_TOPIC_FILTER = "warehouse-vpc/v1/+/requests"
+_RULE_SQL = (
+    "SELECT principal() AS certificate_principal, topic() AS mqtt_topic, * "
+    "FROM 'warehouse-vpc/v1/+/requests'"
+)
+_BROKER_FIELDS = frozenset({"certificate_principal", "mqtt_topic"})
+
+
+def agent_request_rule_sql() -> str:
+    """Return the only AWS IoT Rule SQL allowed to invoke this ingress."""
+
+    return _RULE_SQL
+
+
+@dataclass(frozen=True, slots=True)
+class AgentIngressResult:
+    """Safe Lambda result; future feature tickets may turn it into an MQTT reply."""
+
+    accepted: bool
+    should_execute: bool
+    error: SafeContractError | None
+
+
+class AwsIotRuleAgentIngress:
+    """Accept a broker-enriched AWS IoT Rule event, never an HTTP request.
+
+    The deployment rule itself evaluates ``principal()`` and ``topic()``. This
+    adapter rejects any event which does not contain both broker fields and
+    passes the topic through to the database gate before a receipt is written.
+    """
+
+    def __init__(self, authenticator: AgentRequestAuthenticator) -> None:
+        self._authenticator = authenticator
+
+    def handle(self, event: Mapping[str, Any]) -> AgentIngressResult:
+        try:
+            principal = event["certificate_principal"]
+            topic = event["mqtt_topic"]
+            if type(principal) is not str or type(topic) is not str:
+                raise ValueError("broker fields are invalid")
+            payload = {key: value for key, value in event.items() if key not in _BROKER_FIELDS}
+            envelope = ContractEnvelope[AuthenticatedAgentRequest].model_validate(payload)
+            decision = self._authenticator.authenticate(
+                certificate_principal=principal,
+                mqtt_topic=topic,
+                envelope=envelope,
+            )
+        except AgentRequestAuthenticationError as error:
+            return AgentIngressResult(accepted=False, should_execute=False, error=error.error)
+        except Exception:  # noqa: BLE001 - a malformed broker event gets no internal detail
+            return AgentIngressResult(
+                accepted=False,
+                should_execute=False,
+                error=SafeContractError.create(ErrorCode.INVALID_REQUEST, "corr_00000000000000000000000000000000"),
+            )
+        return _accepted(decision)
+
+
+def _accepted(decision: AuthenticatedAgentRequestDecision) -> AgentIngressResult:
+    return AgentIngressResult(accepted=True, should_execute=decision.should_execute, error=None)
+
+
+__all__ = ["AgentIngressResult", "AwsIotRuleAgentIngress", "agent_request_rule_sql"]

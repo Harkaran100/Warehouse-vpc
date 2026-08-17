@@ -313,6 +313,9 @@ pairing_challenges = sa.Table(
     sa.Column("confirmation_expires_at", sa.DateTime(timezone=True), nullable=True),
     sa.Column("device_certificate", sa.Text(), nullable=True),
     sa.Column("control_endpoint", sa.String(253), nullable=True),
+    sa.Column("certificate_principal", sa.String(64), nullable=True),
+    sa.Column("certificate_arn", sa.String(512), nullable=True),
+    sa.Column("transport_state", sa.String(24), nullable=True),
     *_record_columns(),
     sa.CheckConstraint("challenge_digest ~ '^[0-9a-f]{64}$'", name="challenge_digest"),
     sa.CheckConstraint("status IN ('ACTIVE', 'PENDING', 'LOCKED', 'EXPIRED', 'CONFIRMED')", name="status"),
@@ -326,19 +329,33 @@ pairing_challenges = sa.Table(
     sa.CheckConstraint("expires_at > created_at", name="expiry_after_creation"),
     sa.CheckConstraint(
         "((status IN ('ACTIVE', 'LOCKED', 'EXPIRED') AND agent_installation_id IS NULL "
-        "AND certificate_signing_request IS NULL AND confirmation_expires_at IS NULL) OR "
+        "AND certificate_signing_request IS NULL AND confirmation_expires_at IS NULL "
+        "AND device_certificate IS NULL AND control_endpoint IS NULL "
+        "AND certificate_principal IS NULL AND certificate_arn IS NULL AND transport_state IS NULL) OR "
         "(status = 'PENDING' AND agent_installation_id IS NOT NULL "
         "AND certificate_signing_request IS NOT NULL AND confirmation_expires_at IS NOT NULL "
-        "AND device_certificate IS NULL AND control_endpoint IS NULL) OR "
+        "AND ((transport_state IN ('READY_TO_ISSUE', 'ISSUING') "
+        "AND device_certificate IS NULL AND control_endpoint IS NULL "
+        "AND certificate_principal IS NULL AND certificate_arn IS NULL) OR "
+        "(transport_state = 'ISSUED' AND device_certificate IS NOT NULL "
+        "AND control_endpoint IS NOT NULL AND certificate_principal ~ '^[0-9a-f]{64}$' "
+        "AND certificate_arn IS NOT NULL))) OR "
         "(status = 'CONFIRMED' AND agent_installation_id IS NOT NULL "
         "AND certificate_signing_request IS NOT NULL AND confirmation_expires_at IS NOT NULL "
-        "AND device_certificate IS NOT NULL AND control_endpoint IS NOT NULL))",
+        "AND device_certificate IS NOT NULL AND control_endpoint IS NOT NULL "
+        "AND ((certificate_principal IS NULL AND certificate_arn IS NULL AND transport_state IS NULL) "
+        "OR (certificate_principal ~ '^[0-9a-f]{64}$' AND certificate_arn IS NOT NULL "
+        "AND transport_state = 'ISSUED'))))",
         name="state_fields",
     ),
     sa.ForeignKeyConstraint(["organization_id", "facility_id"], ["facilities.organization_id", "facilities.facility_id"], ondelete="RESTRICT"),
     sa.ForeignKeyConstraint(["site_agent_id", "organization_id", "facility_id"], ["site_agents.site_agent_id", "site_agents.organization_id", "site_agents.facility_id"], ondelete="RESTRICT"),
     sa.ForeignKeyConstraint(["created_by_user_id"], ["users.user_id"], ondelete="RESTRICT"),
     sa.ForeignKeyConstraint(["agent_installation_id"], ["agent_installations.agent_installation_id"], ondelete="RESTRICT"),
+    sa.UniqueConstraint(
+        "certificate_principal",
+        name="uq_pairing_challenges_certificate_principal",
+    ),
 )
 
 cameras = sa.Table(
@@ -619,12 +636,82 @@ idempotency_receipts = sa.Table(
     ),
 )
 
+agent_request_receipts = sa.Table(
+    "agent_request_receipts",
+    metadata,
+    sa.Column("message_id", sa.String(36), primary_key=True),
+    sa.Column("operation_identity", sa.String(39), nullable=False),
+    sa.Column("agent_installation_id", sa.String(37), nullable=False),
+    sa.Column("contract_name", sa.String(96), nullable=False),
+    sa.Column("contract_schema_version", sa.Integer(), nullable=False),
+    sa.Column("operation_kind", sa.String(64), nullable=False),
+    sa.Column("payload_digest", sa.String(64), nullable=False),
+    sa.Column("envelope_digest", sa.String(64), nullable=False),
+    sa.Column("produced_at", sa.DateTime(timezone=True), nullable=False),
+    sa.Column("accepted_at", sa.DateTime(timezone=True), nullable=False),
+    *_record_columns(mutable=False),
+    sa.CheckConstraint(_opaque_id("message_id", "msg_"), name="message_id"),
+    sa.CheckConstraint(
+        "operation_identity ~ '^((op|outbox)_[0-9a-f]{32})$'",
+        name="operation_identity",
+    ),
+    sa.CheckConstraint(
+        "contract_name ~ '^[a-z][a-z0-9]*([._-][a-z0-9]+)*$'",
+        name="contract_name",
+    ),
+    sa.CheckConstraint("contract_schema_version > 0", name="contract_schema_version"),
+    sa.CheckConstraint(
+        "operation_kind ~ '^[a-z][a-z0-9]*([._-][a-z0-9]+)*$'",
+        name="operation_kind",
+    ),
+    sa.CheckConstraint("payload_digest ~ '^[0-9a-f]{64}$'", name="payload_digest"),
+    sa.CheckConstraint("envelope_digest ~ '^[0-9a-f]{64}$'", name="envelope_digest"),
+    sa.CheckConstraint("schema_version > 0", name="schema_version"),
+    sa.ForeignKeyConstraint(
+        ["agent_installation_id"],
+        ["agent_installations.agent_installation_id"],
+        ondelete="RESTRICT",
+    ),
+    sa.UniqueConstraint("operation_identity", name="uq_agent_request_receipts_operation_identity"),
+)
+
+agent_request_denials = sa.Table(
+    "agent_request_denials",
+    metadata,
+    sa.Column("denial_id", sa.String(35), primary_key=True),
+    sa.Column("certificate_principal", sa.String(64), nullable=False),
+    sa.Column("agent_installation_id", sa.String(37), nullable=True),
+    sa.Column("error_code", sa.String(32), nullable=False),
+    sa.Column("occurred_at", sa.DateTime(timezone=True), nullable=False),
+    *_record_columns(mutable=False),
+    sa.CheckConstraint(_opaque_id("denial_id", "op_"), name="denial_id"),
+    sa.CheckConstraint(
+        "certificate_principal ~ '^[0-9a-f]{64}$'", name="certificate_principal"
+    ),
+    sa.CheckConstraint(
+        "error_code IN ('INVALID_REQUEST', 'UNAUTHORIZED', 'FORBIDDEN', "
+        "'REPLAY_DETECTED', 'REQUEST_EXPIRED')",
+        name="error_code",
+    ),
+    sa.CheckConstraint("schema_version > 0", name="schema_version"),
+    sa.ForeignKeyConstraint(
+        ["agent_installation_id"],
+        ["agent_installations.agent_installation_id"],
+        ondelete="RESTRICT",
+    ),
+)
+
 FOUNDATION_TABLE_NAMES = frozenset(metadata.tables)
 
 sa.Index(
     "ix_audit_records_organization_id_occurred_at",
     audit_records.c.organization_id,
     audit_records.c.occurred_at,
+)
+sa.Index(
+    "ix_agent_request_denials_certificate_principal_occurred_at",
+    agent_request_denials.c.certificate_principal,
+    agent_request_denials.c.occurred_at,
 )
 sa.Index(
     "ix_idempotency_receipts_organization_id_created_at",
@@ -659,6 +746,8 @@ sa.Index(
 __all__ = [
     "FOUNDATION_TABLE_NAMES",
     "agent_installations",
+    "agent_request_denials",
+    "agent_request_receipts",
     "audit_records",
     "cameras",
     "evidence_manifests",

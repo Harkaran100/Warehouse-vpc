@@ -799,6 +799,32 @@ class CloudRepositoryStore:
         if failure is not None:
             raise failure from None
 
+    @contextmanager
+    def pairing_provisioning_lock(self, installation_id: str) -> Iterator[None]:
+        """Serialize external certificate provisioning for one opaque installation.
+
+        This is a session advisory lock, deliberately separate from application
+        transactions: AWS calls must never be inside a database write
+        transaction, but two Lambda invocations must not issue two certificates
+        for the same stable CSR at once.
+        """
+
+        self._require_open()
+        connection = acquire_connection(self._engine, self._database)
+        try:
+            connection.execute(sa.text("SELECT pg_advisory_lock(hashtext(:installation_id))"), {
+                "installation_id": installation_id,
+            })
+            yield
+        finally:
+            try:
+                connection.execute(sa.text("SELECT pg_advisory_unlock(hashtext(:installation_id))"), {
+                    "installation_id": installation_id,
+                })
+                connection.commit()
+            finally:
+                connection.close()
+
     def close(self) -> None:
         if self._closed:
             return

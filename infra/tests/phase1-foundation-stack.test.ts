@@ -27,6 +27,31 @@ test("the foundation provisions bounded observability without unrelated resource
   template.resourceCountIs("AWS::RDS::DBCluster", 0);
 });
 
+test("agent ingress is invoked only by its broker-enriched AWS IoT rule", () => {
+  const app = new App();
+  const stack = new Phase1FoundationStack(app, "AgentRequestTransportTest", {
+    agentRequestIngressFunctionArn:
+      "arn:aws:lambda:us-east-1:123456789012:function:agent-request-ingress",
+  });
+  const template = Template.fromStack(stack);
+
+  template.hasResourceProperties("AWS::IoT::TopicRule", {
+    TopicRulePayload: {
+      Actions: [{ Lambda: { FunctionArn: "arn:aws:lambda:us-east-1:123456789012:function:agent-request-ingress" } }],
+      AwsIotSqlVersion: "2016-03-23",
+      RuleDisabled: false,
+      Sql: "SELECT principal() AS certificate_principal, topic() AS mqtt_topic, * FROM 'warehouse-vpc/v1/+/requests'",
+    },
+  });
+  template.hasResourceProperties("AWS::Lambda::Permission", {
+    Action: "lambda:InvokeFunction",
+    FunctionName: "arn:aws:lambda:us-east-1:123456789012:function:agent-request-ingress",
+    Principal: "iot.amazonaws.com",
+    SourceAccount: { Ref: "AWS::AccountId" },
+    SourceArn: Match.anyValue(),
+  });
+});
+
 test("evidence storage is private, versioned, encrypted, and lifecycle bounded", () => {
   const app = new App();
   const template = Template.fromStack(

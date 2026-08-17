@@ -138,6 +138,7 @@ def test_enrollment_endpoint_returns_confirmed_scope_only_from_pairing_service()
             assigned_scope=scope,
             device_certificate=certificate,
             control_endpoint="edge.iot.example.com",
+            certificate_principal="a" * 64,
         )
     )
 

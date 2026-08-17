@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
@@ -17,6 +18,7 @@ from warehouse_vpc.cloud.pairing import (
     MAX_FAILED_ATTEMPTS,
     AwsIotCertificateIssuer,
     ConfirmedPairing,
+    IssuedDeviceCertificate,
     PairingChallengeService,
     PairingChallengeStatus,
     PairingError,
@@ -48,16 +50,54 @@ class _Issuer:
         self._expected_csr = expected_csr
         self.calls = 0
 
-    def issue(self, certificate_signing_request: str) -> tuple[str, str]:
+    def issue(
+        self,
+        certificate_signing_request: str,
+        scope: AgentInstallationScope,
+    ) -> IssuedDeviceCertificate:
         assert certificate_signing_request == self._expected_csr
+        assert scope.agent_installation_id in {INST_A, INST_B}
         self.calls += 1
-        return CERTIFICATE, "control.example.test"
+        return IssuedDeviceCertificate(
+            CERTIFICATE,
+            "control.example.test",
+            "a" * 64,
+            "arn:aws:iot:ca-central-1:123456789012:cert/" + "a" * 64,
+        )
+
+    def activate(self, issued: IssuedDeviceCertificate, scope: AgentInstallationScope) -> None:
+        del issued, scope
+
+    def discard(self, issued: IssuedDeviceCertificate) -> None:
+        del issued
 
 
 class _FailingIssuer:
-    def issue(self, certificate_signing_request: str) -> tuple[str, str]:
-        del certificate_signing_request
+    def issue(
+        self,
+        certificate_signing_request: str,
+        scope: AgentInstallationScope,
+    ) -> IssuedDeviceCertificate:
+        del certificate_signing_request, scope
         raise RuntimeError("provider request failed with sensitive detail")
+
+    def activate(self, issued: IssuedDeviceCertificate, scope: AgentInstallationScope) -> None:
+        del issued, scope
+
+    def discard(self, issued: IssuedDeviceCertificate) -> None:
+        del issued
+
+
+class _InterruptedActivationIssuer(_Issuer):
+    def __init__(self, expected_csr: str) -> None:
+        super().__init__(expected_csr)
+        self.activation_attempts = 0
+
+    def activate(self, issued: IssuedDeviceCertificate, scope: AgentInstallationScope) -> None:
+        del issued, scope
+        self.activation_attempts += 1
+        if self.activation_attempts == 1:
+            raise RuntimeError("synthetic provider interruption")
 
 
 class _AwsIotClient:
@@ -66,7 +106,27 @@ class _AwsIotClient:
 
     def create_certificate_from_csr(self, **request: object) -> dict[str, str]:
         self.request = request
-        return {"certificatePem": CERTIFICATE}
+        return {
+            "certificatePem": CERTIFICATE,
+            "certificateId": "b" * 64,
+            "certificateArn": "arn:aws:iot:ca-central-1:123456789012:cert/" + "b" * 64,
+        }
+
+    def list_certificates(self, **request: object) -> dict[str, object]:
+        del request
+        return {"certificates": []}
+
+    def create_policy(self, **request: object) -> None:
+        self.policy_request = request
+
+    def attach_policy(self, **request: object) -> None:
+        self.attach_request = request
+
+    def update_certificate(self, **request: object) -> None:
+        self.update_request = request
+
+    def delete_certificate(self, **request: object) -> None:
+        self.delete_request = request
 
 
 def _csr() -> str:
@@ -225,6 +285,7 @@ def test_confirmed_pairing_is_single_use_idempotent_and_audited(
             ),
             device_certificate=CERTIFICATE,
             control_endpoint="control.example.test",
+            certificate_principal="a" * 64,
         )
         assert confirmations == [confirmed, confirmed]
         assert issuer.calls == 1
@@ -320,6 +381,32 @@ def test_expired_challenge_and_pending_confirmation_are_irrevocable(
         )
 
 
+def test_interrupted_activation_resumes_the_one_durable_issued_certificate(
+    isolated_cloud_database_url: str,
+    valid_csr: str,
+) -> None:
+    with _seed(isolated_cloud_database_url) as store:
+        service = PairingChallengeService(store, now=lambda: NOW)
+        challenge = service.create(session=_session(), scope=_scope(), site_agent_id=AGENT_A)
+        service.consume(
+            challenge=challenge.challenge,
+            agent_installation_id=INST_A,
+            certificate_signing_request=valid_csr,
+        )
+        issuer = _InterruptedActivationIssuer(valid_csr)
+        with pytest.raises(PairingError, match="pairing operation could not be completed"):
+            service.confirm(
+                session=_session(), scope=_scope(), agent_installation_id=INST_A, issuer=issuer
+            )
+        assert _row(isolated_cloud_database_url)["transport_state"] == "ISSUED"
+        recovered = service.confirm(
+            session=_session(), scope=_scope(), agent_installation_id=INST_A, issuer=issuer
+        )
+        assert recovered.agent_installation_id == INST_A
+        assert issuer.calls == 1
+        assert issuer.activation_attempts == 2
+
+
 def test_brute_force_locks_only_the_specific_challenge(
     isolated_cloud_database_url: str,
     valid_csr: str,
@@ -391,11 +478,33 @@ def test_aws_iot_issuer_accepts_only_its_public_response(
     client = _AwsIotClient()
     issuer = AwsIotCertificateIssuer(client, control_endpoint="control.example.test")
 
-    assert issuer.issue(valid_csr) == (CERTIFICATE, "control.example.test")
-    assert client.request == {
-        "certificateSigningRequest": valid_csr,
-        "setAsActive": True,
+    scope = AgentInstallationScope(
+        organization_id=ORG_A,
+        facility_id=FAC_A,
+        site_agent_id=AGENT_A,
+        agent_installation_id=INST_A,
+    )
+    issued = issuer.issue(valid_csr, scope)
+    assert issued == IssuedDeviceCertificate(
+        CERTIFICATE,
+        "control.example.test",
+        "b" * 64,
+        "arn:aws:iot:ca-central-1:123456789012:cert/" + "b" * 64,
+    )
+    assert client.request is not None
+    assert client.request["setAsActive"] is False
+    assert str(client.request["certificateSigningRequest"]).startswith("-----BEGIN CERTIFICATE REQUEST-----")
+    issuer.activate(issued, scope)
+    assert client.attach_request["policyName"] == f"warehouse-vpc-agent-{INST_A}"
+    assert client.update_request == {"certificateId": "b" * 64, "newStatus": "ACTIVE"}
+    policy = json.loads(str(client.policy_request["policyDocument"]))
+    resources = {
+        statement["Resource"]
+        for statement in policy["Statement"]
     }
+    assert all("*" not in resource for resource in resources)
+    assert all(INST_A in resource for resource in resources)
+    assert all("${AWS::" not in resource for resource in resources)
 
 
 def test_database_rejects_locked_status_before_the_fifth_failure(

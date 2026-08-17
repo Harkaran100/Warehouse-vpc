@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -42,6 +43,12 @@ class PairingChallengeStatus(StrEnum):
     CONFIRMED = "CONFIRMED"
 
 
+class PairingTransportState(StrEnum):
+    READY_TO_ISSUE = "READY_TO_ISSUE"
+    ISSUING = "ISSUING"
+    ISSUED = "ISSUED"
+
+
 class PairingError(RuntimeError):
     """A bounded, non-disclosing pairing failure."""
 
@@ -65,6 +72,7 @@ class ConfirmedPairing:
     assigned_scope: AgentInstallationScope
     device_certificate: str
     control_endpoint: str
+    certificate_principal: str | None
 
     @property
     def agent_installation_id(self) -> str:
@@ -72,10 +80,41 @@ class ConfirmedPairing:
         return self.assigned_scope.agent_installation_id
 
 
+@dataclass(frozen=True, slots=True)
+class IssuedDeviceCertificate:
+    """An inactive provider certificate retained before it can authorize MQTT."""
+
+    device_certificate: str
+    control_endpoint: str
+    certificate_principal: str
+    certificate_arn: str
+
+
+@dataclass(frozen=True, slots=True)
+class _IotArnCoordinates:
+    partition: str
+    region: str
+    account_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class _ProvisioningPlan:
+    scope: AgentInstallationScope
+    certificate_signing_request: str
+
+
 class DeviceCertificateIssuer(Protocol):
     """Provider boundary: the caller never supplies a certificate or endpoint."""
 
-    def issue(self, certificate_signing_request: str) -> tuple[str, str]: ...
+    def issue(
+        self,
+        certificate_signing_request: str,
+        scope: AgentInstallationScope,
+    ) -> IssuedDeviceCertificate: ...
+
+    def activate(self, issued: IssuedDeviceCertificate, scope: AgentInstallationScope) -> None: ...
+
+    def discard(self, issued: IssuedDeviceCertificate) -> None: ...
 
 
 class AwsIotCertificateIssuer:
@@ -85,13 +124,181 @@ class AwsIotCertificateIssuer:
         self._client = client
         self._control_endpoint = _ENDPOINT.validate_python(control_endpoint)
 
-    def issue(self, certificate_signing_request: str) -> tuple[str, str]:
+    def issue(
+        self,
+        certificate_signing_request: str,
+        scope: AgentInstallationScope,
+    ) -> IssuedDeviceCertificate:
+        existing = self._find_existing_certificate(certificate_signing_request)
+        if existing is not None:
+            return existing
+        csr = x509.load_der_x509_csr(base64.b64decode(certificate_signing_request, validate=True))
         response = self._client.create_certificate_from_csr(
-            certificateSigningRequest=certificate_signing_request,
-            setAsActive=True,
+            certificateSigningRequest=csr.public_bytes(serialization.Encoding.PEM).decode("ascii"),
+            setAsActive=False,
         )
         certificate = _CERTIFICATE.validate_python(str(response["certificatePem"]))
-        return certificate, self._control_endpoint
+        certificate_id = _certificate_principal(str(response["certificateId"]))
+        certificate_arn = _certificate_arn(str(response["certificateArn"]), certificate_id)
+        return IssuedDeviceCertificate(
+            device_certificate=certificate,
+            control_endpoint=self._control_endpoint,
+            certificate_principal=certificate_id,
+            certificate_arn=certificate_arn,
+        )
+
+    def activate(self, issued: IssuedDeviceCertificate, scope: AgentInstallationScope) -> None:
+        coordinates = _iot_arn_coordinates(issued.certificate_arn, issued.certificate_principal)
+        policy_name = f"warehouse-vpc-agent-{scope.agent_installation_id}"
+        policy_document = json.dumps(
+            _installation_policy_document(scope.agent_installation_id, coordinates),
+            separators=(",", ":"),
+            sort_keys=True,
+        )
+        try:
+            self._client.create_policy(
+                policyName=policy_name,
+                policyDocument=policy_document,
+            )
+        except Exception as error:
+            if type(error).__name__ not in {"ResourceAlreadyExistsException", "ConflictException"}:
+                raise
+        try:
+            self._client.attach_policy(policyName=policy_name, target=issued.certificate_arn)
+        except Exception as error:
+            if type(error).__name__ not in {"ResourceAlreadyExistsException", "ConflictException"}:
+                raise
+        self._client.update_certificate(
+            certificateId=issued.certificate_principal,
+            newStatus="ACTIVE",
+        )
+
+    def discard(self, issued: IssuedDeviceCertificate) -> None:
+        """Compensate a normal persistence failure without activating a credential."""
+
+        try:
+            self._client.update_certificate(
+                certificateId=issued.certificate_principal,
+                newStatus="INACTIVE",
+            )
+            self._client.delete_certificate(certificateId=issued.certificate_principal)
+        except Exception:  # noqa: BLE001, S110 - best-effort compensation must not mask failure
+            # A process crash is reconciled by the stable CSR public key on retry.
+            pass
+
+    def _find_existing_certificate(
+        self,
+        certificate_signing_request: str,
+    ) -> IssuedDeviceCertificate | None:
+        """Recover an interrupted issuance by the stable public key in the CSR.
+
+        AWS IoT certificate creation has no caller idempotency key.  The edge's
+        CSR is stable across retries and includes that key, so inspecting the
+        bounded provisioning retry path is the provider-safe recovery key.
+        """
+
+        csr = x509.load_der_x509_csr(base64.b64decode(certificate_signing_request, validate=True))
+        expected_key = csr.public_key().public_bytes(
+            serialization.Encoding.DER,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        marker: str | None = None
+        while True:
+            request: dict[str, str] = {} if marker is None else {"marker": marker}
+            response = self._client.list_certificates(**request)
+            for summary in response.get("certificates", []):
+                certificate_id = _certificate_principal(str(summary["certificateId"]))
+                description = self._client.describe_certificate(certificateId=certificate_id)
+                certificate = _CERTIFICATE.validate_python(
+                    str(description["certificateDescription"]["certificatePem"])
+                )
+                parsed = x509.load_pem_x509_certificate(certificate.encode("ascii"))
+                actual_key = parsed.public_key().public_bytes(
+                    serialization.Encoding.DER,
+                    serialization.PublicFormat.SubjectPublicKeyInfo,
+                )
+                if actual_key != expected_key:
+                    continue
+                certificate_arn = _certificate_arn(
+                    str(description["certificateDescription"]["certificateArn"]), certificate_id
+                )
+                return IssuedDeviceCertificate(
+                    device_certificate=certificate,
+                    control_endpoint=self._control_endpoint,
+                    certificate_principal=certificate_id,
+                    certificate_arn=certificate_arn,
+                )
+            marker_value = response.get("nextMarker")
+            if not marker_value:
+                return None
+            marker = str(marker_value)
+
+
+def _certificate_principal(value: str) -> str:
+    """Validate the AWS IoT X.509 principal/certificate identifier."""
+
+    normalized = value.lower()
+    if len(normalized) != 64 or any(character not in "0123456789abcdef" for character in normalized):
+        raise ValueError("AWS IoT certificate principal must be a 64-character hexadecimal value")
+    return normalized
+
+
+def _certificate_arn(value: str, certificate_id: str) -> str:
+    """Accept only the AWS IoT certificate ARN returned for this certificate."""
+
+    _iot_arn_coordinates(value, certificate_id)
+    return value
+
+
+def _iot_arn_coordinates(certificate_arn: str, certificate_id: str) -> _IotArnCoordinates:
+    parts = certificate_arn.split(":", 5)
+    if (
+        len(parts) != 6
+        or parts[0] != "arn"
+        or not parts[1].startswith("aws")
+        or parts[2] != "iot"
+        or not parts[3]
+        or len(parts[4]) != 12
+        or not parts[4].isdigit()
+        or parts[5] != f"cert/{certificate_id}"
+    ):
+        raise ValueError("AWS IoT certificate ARN is invalid")
+    return _IotArnCoordinates(partition=parts[1], region=parts[3], account_id=parts[4])
+
+
+def _installation_policy_document(
+    agent_installation_id: str,
+    coordinates: _IotArnCoordinates,
+) -> dict[str, object]:
+    """Return the per-installation AWS IoT policy, with no tenant wildcard."""
+
+    prefix = f"warehouse-vpc/v1/{agent_installation_id}"
+    resource_prefix = f"arn:{coordinates.partition}:iot:{coordinates.region}:{coordinates.account_id}"
+    return {
+        "Version": "2012-10-17",
+        "Statement": [
+            {
+                "Effect": "Allow",
+                "Action": "iot:Connect",
+                "Resource": f"{resource_prefix}:client/{agent_installation_id}",
+            },
+            {
+                "Effect": "Allow",
+                "Action": "iot:Publish",
+                "Resource": f"{resource_prefix}:topic/{prefix}/requests",
+            },
+            {
+                "Effect": "Allow",
+                "Action": "iot:Subscribe",
+                "Resource": f"{resource_prefix}:topicfilter/{prefix}/responses",
+            },
+            {
+                "Effect": "Allow",
+                "Action": "iot:Receive",
+                "Resource": f"{resource_prefix}:topic/{prefix}/responses",
+            },
+        ],
+    }
 
 
 def _digest(value: str) -> str:
@@ -267,6 +474,7 @@ class PairingChallengeService:
                                         agent_installation_id=installation_id,
                                         certificate_signing_request=csr,
                                         confirmation_expires_at=pending_until,
+                                        transport_state=PairingTransportState.READY_TO_ISSUE.value,
                                         updated_at=sa.func.clock_timestamp(),
                                     )
                                 )
@@ -306,7 +514,9 @@ class PairingChallengeService:
             raise PairingError("The pairing operation could not be completed.") from None
         now = self._now()
 
-        def mutation(transaction: CloudRepositoryTransaction) -> ConfirmedPairing | None:
+        def reserve(
+            transaction: CloudRepositoryTransaction,
+        ) -> ConfirmedPairing | IssuedDeviceCertificate | _ProvisioningPlan | None:
             row = transaction._execute(
                 sa.select(pairing_challenges)
                 .where(
@@ -324,17 +534,188 @@ class PairingChallengeService:
                 if row["status"] == PairingChallengeStatus.PENDING.value:
                     self._expire_pending(transaction, row, now)
                 return None
-            try:
-                certificate, endpoint = issuer.issue(str(row["certificate_signing_request"]))
-                certificate = _CERTIFICATE.validate_python(certificate)
-                endpoint = _ENDPOINT.validate_python(endpoint)
-            except Exception:  # noqa: BLE001 - provider exceptions must remain non-disclosing
-                raise PairingError("The pairing operation could not be completed.") from None
+            issued = self._issued_from_row(row)
+            if issued is not None:
+                return issued
+            transport_state = row["transport_state"] or PairingTransportState.READY_TO_ISSUE.value
+            if transport_state not in {
+                PairingTransportState.READY_TO_ISSUE.value,
+                PairingTransportState.ISSUING.value,
+            }:
+                raise PairingError("The pairing operation could not be completed.")
+            transaction._execute(
+                sa.update(pairing_challenges)
+                .where(pairing_challenges.c.challenge_digest == row["challenge_digest"])
+                .values(
+                    transport_state=PairingTransportState.ISSUING.value,
+                    updated_at=sa.func.clock_timestamp(),
+                )
+            )
+            return _ProvisioningPlan(
+                scope=AgentInstallationScope(
+                    organization_id=scope.organization_id,
+                    facility_id=scope.facility_id,
+                    site_agent_id=str(row["site_agent_id"]),
+                    agent_installation_id=installation_id,
+                ),
+                certificate_signing_request=str(row["certificate_signing_request"]),
+            )
+
+        reserved = self._executor.execute(
+            session=session, scope=scope, action=HumanAction.PAIRING_CONFIRM,
+            target=AuditTarget("facility", scope.facility_id),
+            payload=AuditPayload.create(),
+            mutation=reserve,
+        )
+        if reserved is None:
+            raise PairingError("The pairing operation could not be completed.")
+        if isinstance(reserved, ConfirmedPairing):
+            return reserved
+        if isinstance(reserved, _ProvisioningPlan):
+            with self._store.pairing_provisioning_lock(installation_id):
+                latest = self._provisioned_or_confirmed(scope, installation_id)
+                if isinstance(latest, ConfirmedPairing):
+                    return latest
+                try:
+                    issued = latest or self._validate_issued(
+                        issuer.issue(reserved.certificate_signing_request, reserved.scope)
+                    )
+                    if latest is None:
+                        self._persist_issued(
+                            session=session,
+                            scope=scope,
+                            installation_id=installation_id,
+                            issued=issued,
+                        )
+                    issuer.activate(issued, reserved.scope)
+                except Exception:  # noqa: BLE001 - provider/storage details stay non-disclosing
+                    # If persistence failed in the normal process, remove the inactive
+                    # certificate. A crash is recovered on retry by the stable CSR key.
+                    if latest is None and "issued" in locals():
+                        issuer.discard(issued)
+                    raise PairingError("The pairing operation could not be completed.") from None
+                return self._finalize_issued(
+                    session=session,
+                    scope=scope,
+                    installation_id=installation_id,
+                )
+        else:
+            issued = reserved
+            provisioning_scope = AgentInstallationScope(
+                organization_id=scope.organization_id,
+                facility_id=scope.facility_id,
+                site_agent_id=self._site_agent_id(scope, installation_id),
+                agent_installation_id=installation_id,
+            )
+        try:
+            issuer.activate(issued, provisioning_scope)
+        except Exception:  # noqa: BLE001 - durable ISSUED state is retried safely
+            raise PairingError("The pairing operation could not be completed.") from None
+        return self._finalize_issued(
+            session=session,
+            scope=scope,
+            installation_id=installation_id,
+        )
+
+    def _provisioned_or_confirmed(
+        self,
+        scope: FacilityScope,
+        installation_id: str,
+    ) -> ConfirmedPairing | IssuedDeviceCertificate | None:
+        with self._store.pairing_transaction() as connection:
+            row = connection.execute(
+                sa.select(pairing_challenges)
+                .where(
+                    pairing_challenges.c.organization_id == scope.organization_id,
+                    pairing_challenges.c.facility_id == scope.facility_id,
+                    pairing_challenges.c.agent_installation_id == installation_id,
+                )
+            ).mappings().one_or_none()
+        if row is None:
+            raise PairingError("The pairing operation could not be completed.")
+        if row["status"] == PairingChallengeStatus.CONFIRMED.value:
+            return self._confirmed_from_row(row)
+        return self._issued_from_row(row)
+
+    @staticmethod
+    def _validate_issued(value: IssuedDeviceCertificate) -> IssuedDeviceCertificate:
+        principal = _certificate_principal(value.certificate_principal)
+        return IssuedDeviceCertificate(
+            device_certificate=_CERTIFICATE.validate_python(value.device_certificate),
+            control_endpoint=_ENDPOINT.validate_python(value.control_endpoint),
+            certificate_principal=principal,
+            certificate_arn=_certificate_arn(value.certificate_arn, principal),
+        )
+
+    def _persist_issued(
+        self,
+        *,
+        session: AuthenticatedHumanSession,
+        scope: FacilityScope,
+        installation_id: str,
+        issued: IssuedDeviceCertificate,
+    ) -> None:
+        def mutation(transaction: CloudRepositoryTransaction) -> None:
+            row = transaction._execute(
+                sa.select(pairing_challenges)
+                .where(
+                    pairing_challenges.c.organization_id == scope.organization_id,
+                    pairing_challenges.c.facility_id == scope.facility_id,
+                    pairing_challenges.c.agent_installation_id == installation_id,
+                    pairing_challenges.c.status == PairingChallengeStatus.PENDING.value,
+                )
+                .with_for_update()
+            ).mappings().one_or_none()
+            if row is None or row["transport_state"] != PairingTransportState.ISSUING.value:
+                raise PairingError("The pairing operation could not be completed.")
+            transaction._execute(
+                sa.update(pairing_challenges)
+                .where(pairing_challenges.c.challenge_digest == row["challenge_digest"])
+                .values(
+                    transport_state=PairingTransportState.ISSUED.value,
+                    device_certificate=issued.device_certificate,
+                    control_endpoint=issued.control_endpoint,
+                    certificate_principal=issued.certificate_principal,
+                    certificate_arn=issued.certificate_arn,
+                    updated_at=sa.func.clock_timestamp(),
+                )
+            )
+
+        self._executor.execute(
+            session=session, scope=scope, action=HumanAction.PAIRING_CONFIRM,
+            target=AuditTarget("facility", scope.facility_id), payload=AuditPayload.create(), mutation=mutation,
+        )
+
+    def _finalize_issued(
+        self,
+        *,
+        session: AuthenticatedHumanSession,
+        scope: FacilityScope,
+        installation_id: str,
+    ) -> ConfirmedPairing:
+        def mutation(transaction: CloudRepositoryTransaction) -> ConfirmedPairing:
+            row = transaction._execute(
+                sa.select(pairing_challenges)
+                .where(
+                    pairing_challenges.c.organization_id == scope.organization_id,
+                    pairing_challenges.c.facility_id == scope.facility_id,
+                    pairing_challenges.c.agent_installation_id == installation_id,
+                )
+                .with_for_update()
+            ).mappings().one_or_none()
+            if row is None:
+                raise PairingError("The pairing operation could not be completed.")
+            if row["status"] == PairingChallengeStatus.CONFIRMED.value:
+                return self._confirmed_from_row(row)
+            issued = self._issued_from_row(row)
+            if issued is None:
+                raise PairingError("The pairing operation could not be completed.")
             transaction._execute(
                 sa.update(agent_installations)
                 .where(agent_installations.c.agent_installation_id == installation_id)
                 .values(
-                    organization_id=scope.organization_id, facility_id=scope.facility_id,
+                    organization_id=scope.organization_id,
+                    facility_id=scope.facility_id,
                     site_agent_id=row["site_agent_id"],
                     pairing_state="PAIRED",
                     updated_at=sa.func.clock_timestamp(),
@@ -343,12 +724,7 @@ class PairingChallengeService:
             transaction._execute(
                 sa.update(pairing_challenges)
                 .where(pairing_challenges.c.challenge_digest == row["challenge_digest"])
-                .values(
-                    status="CONFIRMED",
-                    device_certificate=certificate,
-                    control_endpoint=endpoint,
-                    updated_at=sa.func.clock_timestamp(),
-                )
+                .values(status=PairingChallengeStatus.CONFIRMED.value, updated_at=sa.func.clock_timestamp())
             )
             return ConfirmedPairing(
                 assigned_scope=AgentInstallationScope(
@@ -357,19 +733,42 @@ class PairingChallengeService:
                     site_agent_id=str(row["site_agent_id"]),
                     agent_installation_id=installation_id,
                 ),
-                device_certificate=certificate,
-                control_endpoint=endpoint,
+                device_certificate=issued.device_certificate,
+                control_endpoint=issued.control_endpoint,
+                certificate_principal=issued.certificate_principal,
             )
 
-        confirmed = self._executor.execute(
+        return self._executor.execute(
             session=session, scope=scope, action=HumanAction.PAIRING_CONFIRM,
-            target=AuditTarget("facility", scope.facility_id),
-            payload=AuditPayload.create(),
-            mutation=mutation,
+            target=AuditTarget("facility", scope.facility_id), payload=AuditPayload.create(), mutation=mutation,
         )
-        if confirmed is None:
+
+    def _site_agent_id(self, scope: FacilityScope, installation_id: str) -> str:
+        with self._store.pairing_transaction() as connection:
+            value = connection.execute(
+                sa.select(pairing_challenges.c.site_agent_id).where(
+                    pairing_challenges.c.organization_id == scope.organization_id,
+                    pairing_challenges.c.facility_id == scope.facility_id,
+                    pairing_challenges.c.agent_installation_id == installation_id,
+                )
+            ).scalar_one_or_none()
+        if value is None:
             raise PairingError("The pairing operation could not be completed.")
-        return confirmed
+        return str(value)
+
+    @staticmethod
+    def _issued_from_row(row: sa.RowMapping) -> IssuedDeviceCertificate | None:
+        if row["transport_state"] != PairingTransportState.ISSUED.value:
+            return None
+        fields = ("device_certificate", "control_endpoint", "certificate_principal", "certificate_arn")
+        if any(row[field] is None for field in fields):
+            raise PairingError("The pairing operation could not be completed.")
+        return IssuedDeviceCertificate(
+            device_certificate=str(row["device_certificate"]),
+            control_endpoint=str(row["control_endpoint"]),
+            certificate_principal=str(row["certificate_principal"]),
+            certificate_arn=str(row["certificate_arn"]),
+        )
 
     @staticmethod
     def _confirmed_from_row(row: sa.RowMapping) -> ConfirmedPairing:
@@ -383,6 +782,11 @@ class PairingChallengeService:
             ),
             device_certificate=str(row["device_certificate"]),
             control_endpoint=str(row["control_endpoint"]),
+            certificate_principal=(
+                str(row["certificate_principal"])
+                if row["certificate_principal"] is not None
+                else None
+            ),
         )
 
     @staticmethod
@@ -404,6 +808,9 @@ class PairingChallengeService:
                 confirmation_expires_at=None,
                 device_certificate=None,
                 control_endpoint=None,
+                certificate_principal=None,
+                certificate_arn=None,
+                transport_state=None,
                 updated_at=sa.func.clock_timestamp(),
             )
         )
@@ -430,8 +837,10 @@ __all__ = [
     "ConfirmedPairing",
     "CreatedPairingChallenge",
     "DeviceCertificateIssuer",
+    "IssuedDeviceCertificate",
     "PairingChallengeService",
     "PairingChallengeStatus",
     "PairingError",
+    "PairingTransportState",
     "PendingPairing",
 ]

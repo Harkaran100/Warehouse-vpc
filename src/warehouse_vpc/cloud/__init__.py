@@ -8,6 +8,17 @@ from warehouse_vpc.cloud.access import (
     InvitationStatus,
     ProtectedActionExecutor,
 )
+from warehouse_vpc.cloud.agent_auth import (
+    AgentRequestAuthenticationError,
+    AgentRequestAuthenticator,
+    AgentRequestPolicy,
+    AuthenticatedAgentRequestDecision,
+)
+from warehouse_vpc.cloud.agent_ingress import (
+    AgentIngressResult,
+    AwsIotRuleAgentIngress,
+    agent_request_rule_sql,
+)
 from warehouse_vpc.cloud.api import (
     EnrollmentPairingService,
     HumanSessionResponse,
@@ -80,15 +91,21 @@ from warehouse_vpc.cloud.repositories import (
 __all__ = [
     "AccessAdministrationError",
     "AccessAdministrationService",
+    "AgentIngressResult",
+    "AgentRequestAuthenticationError",
+    "AgentRequestAuthenticator",
+    "AgentRequestPolicy",
     "AuditCursor",
     "AuditPayload",
     "AuditRecord",
     "AuditResult",
     "AuditTarget",
+    "AuthenticatedAgentRequestDecision",
     "AuthenticatedHumanSession",
     "AuthenticationServiceUnavailable",
     "AuthorizationDeniedError",
     "AuthorizationPolicy",
+    "AwsIotRuleAgentIngress",
     "CameraStatus",
     "CloudDatabaseConfig",
     "CloudDatabaseConfigurationError",
@@ -130,6 +147,7 @@ __all__ = [
     "RetentionPolicyRecord",
     "S3EvidenceObjectStore",
     "SessionAuthenticationError",
+    "agent_request_rule_sql",
     "cloud_connection",
     "create_cloud_api",
     "create_cloud_engine",

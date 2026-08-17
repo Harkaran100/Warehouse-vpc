@@ -3,6 +3,7 @@ import type { Construct } from "constructs";
 
 import { EvidenceStorage } from "./evidence-storage.js";
 import { HumanIdentity } from "./human-identity.js";
+import { AgentRequestTransport } from "./agent-request-transport.js";
 import {
   PlatformObservability,
   type PlatformEnvironment,
@@ -11,6 +12,8 @@ import {
 export interface Phase1FoundationStackProps extends StackProps {
   readonly environmentMode?: PlatformEnvironment;
   readonly operationalEmail?: string;
+  /** ARN of the deployment-packaged P1-021 Python ingress Lambda. */
+  readonly agentRequestIngressFunctionArn?: string;
 }
 
 /** Phase 1 foundation composed from ticket-owned infrastructure constructs. */
@@ -27,5 +30,10 @@ export class Phase1FoundationStack extends Stack {
     });
     new HumanIdentity(this, "HumanIdentity", { environment });
     this.evidenceStorage = new EvidenceStorage(this, "EvidenceStorage", { environment });
+    if (props.agentRequestIngressFunctionArn !== undefined) {
+      new AgentRequestTransport(this, "AgentRequestTransport", {
+        ingressFunctionArn: props.agentRequestIngressFunctionArn,
+      });
+    }
   }
 }

@@ -3,7 +3,7 @@
 **Parent plan:** [`PHASE_01_PLATFORM_FOUNDATION.md`](PHASE_01_PLATFORM_FOUNDATION.md)
 **Version:** 1.0
 **Date:** 2026-08-13
-**Status:** Wave C active — P1-006–P1-020 complete
+**Status:** Wave C active — P1-006–P1-021 complete
 **Scope:** Phase 1 production platform foundation only
 
 ## 1. Purpose
@@ -813,6 +813,16 @@ denials to control, secret, upload, and heartbeat endpoints.
 **Acceptance:** Forged, replayed, cross-facility, expired, and revoked requests
 are denied and audited without revealing another tenant's resources.
 
+**Implemented and verified:** Confirmed pairing durably records the AWS IoT
+certificate principal and ARN, recovers interrupted inactive issuance before
+activation, and grants concrete account/Region-scoped per-installation MQTT
+policy only. A source-restricted AWS IoT Rule invokes the packaged ingress
+Lambda with broker-derived principal and topic; the cloud gate derives scope,
+requires current `PAIRED` state, rejects topic mismatch, persists atomic
+message/operation receipts under a deployment-owned freshness window, and
+writes trigger-protected secret-free append-only denials. See
+[`PHASE_01_AGENT_REQUEST_AUTHENTICATION.md`](../architecture/PHASE_01_AGENT_REQUEST_AUTHENTICATION.md).
+
 ### P1-022 — Add agent rotation, revocation, and re-enrollment
 
 **Depends on:** P1-021
@@ -1199,7 +1209,7 @@ merely difficult work.
 | P1-018 | B — portable development runtime | Complete | P1-001, P1-002, P1-013 |
 | P1-019 | C — serial cloud pairing | Complete | P1-007–P1-010, P1-017 |
 | P1-020 | C — serial edge pairing | Complete | P1-014, P1-019 |
-| P1-021 | C — serial agent auth | Pending | P1-020 |
+| P1-021 | C — serial agent auth | Complete | P1-020 |
 | P1-022 | C — serial trust lifecycle | Pending | P1-021 |
 | P1-023 | D — configuration | Pending | P1-004, P1-007–P1-010, P1-022 |
 | P1-024 | D — configuration | Pending | P1-014, P1-022, P1-023 |

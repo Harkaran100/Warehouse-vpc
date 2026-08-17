@@ -112,7 +112,7 @@ def test_fresh_migration_creates_only_ratified_foundation_tables(
         revision = connection.scalar(sa.text("SELECT version_num FROM alembic_version"))
 
     assert tables == set(FOUNDATION_TABLE_NAMES) | {"alembic_version"}
-    assert revision == "p1_019_001"
+    assert revision == "p1_021_001"
     assert not tables & {"events", "evidence", "health", "bundles", "acknowledgements"}
 
 
@@ -133,6 +133,7 @@ def test_every_supported_forward_revision_upgrades_cleanly(
         "p1_010_001": {"user_invitations"},
         "p1_011_001": {"retention_policies", "evidence_manifests"},
         "p1_019_001": {"pairing_challenges"},
+        "p1_021_001": {"agent_request_receipts", "agent_request_denials"},
     }
     accumulated = {"alembic_version"}
     for revision, added_tables in expected_by_revision.items():
@@ -161,6 +162,48 @@ def test_migration_head_matches_canonical_sqlalchemy_metadata(
     assert differences == []
 
 
+def test_p1_021_preserves_confirmed_pairings_created_before_certificate_binding(
+    isolated_cloud_database_url: str,
+) -> None:
+    config = CloudDatabaseConfig(database_url=isolated_cloud_database_url)
+    upgrade_database(config, revision="p1_019_001")
+    with _database_connection(isolated_cloud_database_url) as connection, connection.begin():
+        _seed_complete_scope(connection)
+        connection.execute(
+            sa.insert(metadata.tables["users"]).values(
+                user_id=USER_A,
+                identity_provider_issuer="https://identity.example.test",
+                identity_provider_subject="legacy-admin",
+            )
+        )
+        connection.execute(
+            sa.insert(metadata.tables["pairing_challenges"]).values(
+                challenge_digest="a" * 64,
+                organization_id=ORG_A,
+                facility_id=FAC_A,
+                site_agent_id=AGENT_A,
+                created_by_user_id=USER_A,
+                status="CONFIRMED",
+                expires_at=datetime(2026, 8, 18, tzinfo=UTC),
+                agent_installation_id=INST_A,
+                certificate_signing_request="legacy-csr",
+                confirmation_expires_at=datetime(2026, 8, 17, tzinfo=UTC),
+                device_certificate="legacy-certificate",
+                control_endpoint="edge.iot.example.test",
+            )
+        )
+    upgrade_database(config)
+    with _database_connection(isolated_cloud_database_url) as connection:
+        row = connection.execute(
+            sa.select(
+                metadata.tables["pairing_challenges"].c.certificate_principal,
+                metadata.tables["pairing_challenges"].c.certificate_arn,
+                metadata.tables["pairing_challenges"].c.transport_state,
+            )
+        ).one()
+    assert row == (None, None, None)
+
+
 def test_concurrent_migration_attempts_are_serialized(
     isolated_cloud_database_url: str,
 ) -> None:
@@ -171,7 +214,7 @@ def test_concurrent_migration_attempts_are_serialized(
     assert results == [None, None]
     with _database_connection(isolated_cloud_database_url) as connection:
         assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == (
-            "p1_019_001"
+            "p1_021_001"
         )
 
 
@@ -180,7 +223,7 @@ def test_failed_migration_rolls_back_partial_ddl(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def interrupted_upgrade(config: Config, revision: str) -> None:
-        assert revision == "p1_019_001"
+        assert revision == "p1_021_001"
         connection = cast(Connection, config.attributes["connection"])
         connection.exec_driver_sql("CREATE TABLE migration_partial_state (id integer)")
         raise RuntimeError("synthetic interrupted migration")
@@ -208,7 +251,7 @@ def test_unknown_revision_and_downgrade_fail_without_schema_damage(
 
     with _database_connection(isolated_cloud_database_url) as connection:
         assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == (
-            "p1_019_001"
+            "p1_021_001"
         )
         assert set(FOUNDATION_TABLE_NAMES) <= set(sa.inspect(connection).get_table_names())
 
