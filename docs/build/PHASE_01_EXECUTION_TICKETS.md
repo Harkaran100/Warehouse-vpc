@@ -3,7 +3,7 @@
 **Parent plan:** [`PHASE_01_PLATFORM_FOUNDATION.md`](PHASE_01_PLATFORM_FOUNDATION.md)
 **Version:** 1.0
 **Date:** 2026-08-13
-**Status:** Wave B active — P1-006–P1-013 and P1-017 complete
+**Status:** Wave B active — P1-006–P1-017 complete
 **Scope:** Phase 1 production platform foundation only
 
 ## 1. Purpose
@@ -1151,7 +1151,7 @@ merely difficult work.
 | P1-013 | B — edge supervisor | Complete | P1-002, P1-012 |
 | P1-014 | B — edge identity | Complete | P1-012, P1-013 |
 | P1-015 | B — edge adapter/outbox | Complete | P1-003, P1-012, P1-013 |
-| P1-016 | B — edge recovery | Pending | P1-014, P1-015 |
+| P1-016 | B — edge recovery | Complete | P1-014, P1-015 |
 | P1-017 | B — observability | Complete | P1-002, P1-005 |
 | P1-018 | B — portable development runtime | Pending | P1-001, P1-002, P1-013 |
 | P1-019 | C — serial cloud pairing | Pending | P1-007–P1-010, P1-017 |
