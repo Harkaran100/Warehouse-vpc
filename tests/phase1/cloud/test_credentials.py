@@ -1,0 +1,302 @@
+from __future__ import annotations
+
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import boto3  # type: ignore[import-untyped]
+import pytest
+import sqlalchemy as sa
+from botocore.config import Config  # type: ignore[import-untyped]
+
+from warehouse_vpc.cloud.auth import AuthenticatedHumanSession
+from warehouse_vpc.cloud.authorization import AuthorizationDeniedError
+from warehouse_vpc.cloud.credentials import (
+    AwsSecretsManagerCredentialStore,
+    CameraCredentialService,
+    CredentialError,
+    RtspCredentialSubmission,
+    StoredCredentialSecret,
+)
+from warehouse_vpc.cloud.database import CloudDatabaseConfig, create_cloud_engine
+from warehouse_vpc.cloud.migrations import upgrade_database
+from warehouse_vpc.cloud.repositories import CloudRepositoryStore
+from warehouse_vpc.cloud.schema import camera_credentials, metadata
+from warehouse_vpc.contracts.identity import IdentityKind, new_identity
+from warehouse_vpc.contracts.scope import FacilityScope
+
+ORG = "org_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+FAC = "fac_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+OTHER_ORG = "org_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+OTHER_FAC = "fac_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+CAM = "cam_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+ADMIN = "usr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+OUTSIDER = "usr_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+NOW = datetime(2026, 8, 19, 12, 0, tzinfo=UTC)
+CANARY = "rtsp://canary-user:phase1-canary-secret@camera.example.test/live"
+
+
+class _SecretStore:
+    def __init__(self) -> None:
+        self.values: dict[str, bytes] = {}
+        self.version = 0
+        self.deleted: list[str] = []
+        self.restored: list[tuple[str, str, str]] = []
+        self.cleanup_fails = False
+
+    def create(self, *, secret_name: str, value: bytes) -> StoredCredentialSecret:
+        self.version += 1
+        reference = f"arn:aws:secretsmanager:us-east-1:123456789012:secret:{secret_name}"
+        self.values[reference] = value
+        return StoredCredentialSecret(reference, f"v{self.version}")
+
+    def replace(self, *, secret_reference: str, value: bytes) -> StoredCredentialSecret:
+        self.version += 1
+        self.values[secret_reference] = value
+        return StoredCredentialSecret(secret_reference, f"v{self.version}")
+
+    def delete(self, *, secret_reference: str) -> None:
+        self.deleted.append(secret_reference)
+        if self.cleanup_fails:
+            raise CredentialError("simulated cleanup failure")
+        self.values.pop(secret_reference, None)
+
+    def restore(
+        self, *, secret_reference: str, current_version: str, previous_version: str
+    ) -> None:
+        self.restored.append((secret_reference, current_version, previous_version))
+        if self.cleanup_fails:
+            raise CredentialError("simulated cleanup failure")
+
+
+def _scope() -> FacilityScope:
+    return FacilityScope(organization_id=ORG, facility_id=FAC)
+
+
+def _session(user_id: str = ADMIN) -> AuthenticatedHumanSession:
+    return AuthenticatedHumanSession(
+        user_id=user_id,
+        issued_at=NOW - timedelta(minutes=1),
+        expires_at=NOW + timedelta(minutes=14),
+        authenticated_at=NOW - timedelta(hours=1),
+    )
+
+
+@pytest.fixture()
+def store(isolated_cloud_database_url: str) -> Iterator[CloudRepositoryStore]:
+    database = CloudDatabaseConfig(database_url=isolated_cloud_database_url)
+    upgrade_database(database)
+    engine = create_cloud_engine(database)
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                sa.insert(metadata.tables["organizations"]),
+                [
+                    {"organization_id": ORG, "display_name": "Tenant"},
+                    {"organization_id": OTHER_ORG, "display_name": "Other"},
+                ],
+            )
+            connection.execute(
+                sa.insert(metadata.tables["users"]),
+                [
+                    {
+                        "user_id": ADMIN,
+                        "identity_provider_issuer": "https://id.test",
+                        "identity_provider_subject": "admin",
+                    },
+                    {
+                        "user_id": OUTSIDER,
+                        "identity_provider_issuer": "https://id.test",
+                        "identity_provider_subject": "outsider",
+                    },
+                ],
+            )
+            connection.execute(
+                sa.insert(metadata.tables["facilities"]),
+                [
+                    {
+                        "organization_id": ORG,
+                        "facility_id": FAC,
+                        "display_name": "Facility",
+                        "time_zone": "America/Toronto",
+                    },
+                    {
+                        "organization_id": OTHER_ORG,
+                        "facility_id": OTHER_FAC,
+                        "display_name": "Other",
+                        "time_zone": "America/Toronto",
+                    },
+                ],
+            )
+            connection.execute(
+                sa.insert(metadata.tables["organization_memberships"]).values(
+                    organization_id=ORG, user_id=ADMIN
+                )
+            )
+            connection.execute(
+                sa.insert(metadata.tables["organization_role_assignments"]).values(
+                    organization_id=ORG, user_id=ADMIN
+                )
+            )
+            connection.execute(
+                sa.insert(metadata.tables["cameras"]).values(
+                    camera_id=CAM,
+                    organization_id=ORG,
+                    facility_id=FAC,
+                    display_name="Camera",
+                    time_zone="America/Toronto",
+                )
+            )
+        yield CloudRepositoryStore(database)
+    finally:
+        engine.dispose()
+
+
+def test_create_replace_is_authorized_masked_and_never_persists_plaintext(
+    store: CloudRepositoryStore,
+) -> None:
+    secrets = _SecretStore()
+    service = CameraCredentialService(store, secrets, now=lambda: NOW)
+    created = service.create(
+        session=_session(),
+        scope=_scope(),
+        camera_id=CAM,
+        submission=RtspCredentialSubmission(CANARY, "canary-user"),
+    )
+    replaced = service.replace(
+        session=_session(),
+        scope=_scope(),
+        camera_id=CAM,
+        submission=RtspCredentialSubmission(
+            "rtsps://replacement:another-canary@camera.example.test/live", "replacement"
+        ),
+    )
+
+    assert created.credential_id == replaced.credential_id
+    assert created.credential_version == 1
+    assert replaced.credential_version == 2
+    assert service.get_metadata(session=_session(), scope=_scope(), camera_id=CAM) == replaced
+    with store.transaction(_scope()) as transaction:
+        row = transaction._execute(sa.select(camera_credentials)).mappings().one()
+        assert CANARY not in str(dict(row))
+        assert row["secret_reference"].startswith("arn:")
+    assert CANARY.encode() not in repr(created).encode()
+    assert CANARY.encode() not in repr(replaced).encode()
+
+
+def test_wrong_authority_and_invalid_input_cannot_write_a_secret(
+    store: CloudRepositoryStore,
+) -> None:
+    secrets = _SecretStore()
+    service = CameraCredentialService(store, secrets, now=lambda: NOW)
+    with pytest.raises(AuthorizationDeniedError):
+        service.create(
+            session=_session(OUTSIDER),
+            scope=_scope(),
+            camera_id=CAM,
+            submission=RtspCredentialSubmission(CANARY, "canary-user"),
+        )
+    with pytest.raises(AuthorizationDeniedError):
+        service.get_metadata(session=_session(OUTSIDER), scope=_scope(), camera_id=CAM)
+    with pytest.raises(CredentialError):
+        RtspCredentialSubmission("https://camera.example.test", "camera")
+    assert secrets.values == {}
+
+
+def test_failed_transaction_with_failed_compensation_is_visible_and_secret_safe(
+    store: CloudRepositoryStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    secrets = _SecretStore()
+    secrets.cleanup_fails = True
+    service = CameraCredentialService(store, secrets, now=lambda: NOW)
+
+    def fail_after_secret_write(*, scope: FacilityScope, mutation: Any, **_: Any) -> Any:
+        with store.transaction(scope) as transaction:
+            mutation(transaction)
+            raise RuntimeError("simulated database failure")
+
+    monkeypatch.setattr(service._executor, "execute", fail_after_secret_write)
+
+    with pytest.raises(CredentialError, match="compensation is unavailable") as exc_info:
+        service.create(
+            session=_session(),
+            scope=_scope(),
+            camera_id=CAM,
+            submission=RtspCredentialSubmission(CANARY, "canary-user"),
+        )
+
+    assert CANARY not in str(exc_info.value)
+    with store.transaction(_scope()) as transaction:
+        assert transaction._execute(sa.select(camera_credentials)).mappings().all() == []
+
+
+def test_failed_transaction_compensates_created_and_replaced_secret_versions(
+    store: CloudRepositoryStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    secrets = _SecretStore()
+    failing_service = CameraCredentialService(store, secrets, now=lambda: NOW)
+
+    def fail_after_secret_write(*, scope: FacilityScope, mutation: Any, **_: Any) -> Any:
+        with store.transaction(scope) as transaction:
+            mutation(transaction)
+            raise RuntimeError("simulated database failure")
+
+    monkeypatch.setattr(failing_service._executor, "execute", fail_after_secret_write)
+    with pytest.raises(RuntimeError, match="database failure"):
+        failing_service.create(
+            session=_session(),
+            scope=_scope(),
+            camera_id=CAM,
+            submission=RtspCredentialSubmission(CANARY, "canary-user"),
+        )
+    assert len(secrets.deleted) == 1
+    assert secrets.values == {}
+
+    healthy_service = CameraCredentialService(store, secrets, now=lambda: NOW)
+    created = healthy_service.create(
+        session=_session(),
+        scope=_scope(),
+        camera_id=CAM,
+        submission=RtspCredentialSubmission(CANARY, "canary-user"),
+    )
+    healthy_secret_reference = next(iter(secrets.values))
+    with pytest.raises(RuntimeError, match="database failure"):
+        failing_service.replace(
+            session=_session(),
+            scope=_scope(),
+            camera_id=CAM,
+            submission=RtspCredentialSubmission(
+                "rtsps://other:replacement@camera.example.test/live", "other"
+            ),
+        )
+
+    assert secrets.restored == [(healthy_secret_reference, "v3", "v2")]
+    assert (
+        healthy_service.get_metadata(session=_session(), scope=_scope(), camera_id=CAM) == created
+    )
+
+
+def test_aws_secret_manager_adapter_keeps_the_canary_only_in_the_secret_store(
+    phase1_aws_environment: Any,
+) -> None:
+    environment = phase1_aws_environment
+    client = boto3.client(
+        "secretsmanager",
+        region_name=environment.region,
+        endpoint_url=environment.endpoint_url,
+        aws_access_key_id=environment.access_key_id,
+        aws_secret_access_key=environment.secret_access_key,
+        config=Config(retries={"max_attempts": 1}),
+    )
+    adapter = AwsSecretsManagerCredentialStore(client)
+    secret = adapter.create(
+        secret_name=f"warehouse-vpc/credentials/test/{new_identity(IdentityKind.CREDENTIAL)}",
+        value=CANARY.encode(),
+    )
+    stored = client.get_secret_value(SecretId=secret.secret_reference)
+    assert stored["SecretBinary"] == CANARY.encode()
+    replacement = adapter.replace(secret_reference=secret.secret_reference, value=b"replacement")
+    assert replacement.secret_reference == secret.secret_reference
+    adapter.delete(secret_reference=secret.secret_reference)

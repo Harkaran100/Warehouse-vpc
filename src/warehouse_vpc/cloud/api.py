@@ -9,6 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from mangum import Mangum
+from pydantic import BaseModel, ConfigDict, SecretStr
 from starlette.responses import Response
 
 from warehouse_vpc.cloud.auth import (
@@ -18,17 +19,30 @@ from warehouse_vpc.cloud.auth import (
     SessionAuthenticationError,
 )
 from warehouse_vpc.cloud.authorization import AuthorizationDeniedError
+from warehouse_vpc.cloud.credentials import (
+    CameraCredentialService,
+    CredentialError,
+    RtspCredentialSubmission,
+)
 from warehouse_vpc.cloud.pairing import (
     ConfirmedPairing,
     PairingError,
     PendingPairing,
 )
 from warehouse_vpc.contracts.catalogue import ContractDirection
+from warehouse_vpc.contracts.credentials import CameraCredentialMetadata
 from warehouse_vpc.contracts.envelope import ContractEnvelope, OperationReference
 from warehouse_vpc.contracts.errors import ErrorCode, SafeContractError
-from warehouse_vpc.contracts.identity import IdentityKind, UserId, new_identity
+from warehouse_vpc.contracts.identity import (
+    CameraId,
+    FacilityId,
+    IdentityKind,
+    OrganizationId,
+    UserId,
+    new_identity,
+)
 from warehouse_vpc.contracts.model import ContractModel
-from warehouse_vpc.contracts.scope import EnrollmentScope
+from warehouse_vpc.contracts.scope import EnrollmentScope, FacilityScope
 from warehouse_vpc.contracts.timestamps import UtcDateTime
 from warehouse_vpc.contracts.trust import (
     TRUST_CONTRACT_CATALOGUE,
@@ -68,6 +82,16 @@ class EnrollmentPairingService(Protocol):
     ) -> PendingPairing | ConfirmedPairing: ...
 
 
+class CredentialWriteRequest(BaseModel):
+    """Write-only request; `SecretStr` prevents accidental model representation."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    organization_id: OrganizationId
+    username_hint: str
+    rtsp_uri: SecretStr
+
+
 _bearer = HTTPBearer(
     auto_error=False,
     bearerFormat="Cognito access token",
@@ -102,6 +126,7 @@ def create_cloud_api(
     authenticator: HumanSessionAuthenticator,
     *,
     pairing_service: EnrollmentPairingService | None = None,
+    credential_service: CameraCredentialService | None = None,
 ) -> FastAPI:
     """Create one modular cloud API, optionally including unauthenticated enrollment.
 
@@ -158,6 +183,11 @@ def create_cloud_api(
     ) -> JSONResponse:
         del error
         return _safe_response(request, ErrorCode.FORBIDDEN, 403)
+
+    @app.exception_handler(CredentialError)
+    async def credential_error_handler(request: Request, error: CredentialError) -> JSONResponse:
+        del error
+        return _safe_response(request, ErrorCode.INVALID_REQUEST, 422)
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request_handler(
@@ -263,6 +293,66 @@ def create_cloud_api(
                 media_type="application/json",
             )
 
+    if credential_service is not None:
+
+        def write_credential(
+            *,
+            session: AuthenticatedHumanSession,
+            facility_id: FacilityId,
+            camera_id: CameraId,
+            request: CredentialWriteRequest,
+            replace: bool,
+        ) -> CameraCredentialMetadata:
+            scope = FacilityScope(
+                organization_id=request.organization_id,
+                facility_id=facility_id,
+            )
+            submission = RtspCredentialSubmission(
+                rtsp_uri=request.rtsp_uri.get_secret_value(),
+                username_hint=request.username_hint,
+            )
+            if replace:
+                return credential_service.replace(
+                    session=session, scope=scope, camera_id=camera_id, submission=submission
+                )
+            return credential_service.create(
+                session=session, scope=scope, camera_id=camera_id, submission=submission
+            )
+
+        @app.post(
+            "/api/v1/facilities/{facility_id}/cameras/{camera_id}/credential",
+            operation_id="createCameraCredential",
+            response_model=CameraCredentialMetadata,
+            responses={422: {"model": SafeContractError}},
+            summary="Create a write-only masked RTSP credential",
+        )
+        def create_camera_credential(
+            facility_id: FacilityId,
+            camera_id: CameraId,
+            request: CredentialWriteRequest,
+            session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+        ) -> CameraCredentialMetadata:
+            return write_credential(
+                session=session, facility_id=facility_id, camera_id=camera_id, request=request, replace=False
+            )
+
+        @app.put(
+            "/api/v1/facilities/{facility_id}/cameras/{camera_id}/credential",
+            operation_id="replaceCameraCredential",
+            response_model=CameraCredentialMetadata,
+            responses={422: {"model": SafeContractError}},
+            summary="Replace a write-only masked RTSP credential",
+        )
+        def replace_camera_credential(
+            facility_id: FacilityId,
+            camera_id: CameraId,
+            request: CredentialWriteRequest,
+            session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+        ) -> CameraCredentialMetadata:
+            return write_credential(
+                session=session, facility_id=facility_id, camera_id=camera_id, request=request, replace=True
+            )
+
     return app
 
 
@@ -288,16 +378,25 @@ def create_lambda_handler(
     authenticator: HumanSessionAuthenticator,
     *,
     pairing_service: EnrollmentPairingService | None = None,
+    credential_service: CameraCredentialService | None = None,
 ) -> Any:
     """Create the thin API Gateway/Lambda adapter around the modular cloud app."""
 
-    return Mangum(create_cloud_api(authenticator, pairing_service=pairing_service), lifespan="off")
+    return Mangum(
+        create_cloud_api(
+            authenticator,
+            pairing_service=pairing_service,
+            credential_service=credential_service,
+        ),
+        lifespan="off",
+    )
 
 
 __all__ = [
     "API_TITLE",
     "API_VERSION",
     "CORRELATION_HEADER",
+    "CredentialWriteRequest",
     "EnrollmentPairingService",
     "HumanSessionResponse",
     "create_cloud_api",

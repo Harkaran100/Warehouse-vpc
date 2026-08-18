@@ -63,11 +63,11 @@ facility. A camera reference must resolve to that same facility; another
 tenant's camera cannot satisfy it. The operation receives an append-only,
 secret-safe audit record.
 
-Credential IDs are a safe reference shape, not secret material. P1-026 owns
-credential records and delivery, so a nonempty credential list is currently
-rejected as unresolved. An empty credential list is valid for the approved
-non-live Phase 1 bundle. When P1-026 exists it can resolve credential IDs
-without changing the bundle's identity, integrity, or immutable-history rules.
+Credential IDs are a safe reference shape, not secret material. P1-026 resolves
+each nonempty reference only to an active credential in the same facility;
+plaintext is neither read nor included in the bundle. P1-027 owns protected
+delivery. An empty credential list remains valid for the approved non-live
+Phase 1 bundle.
 
 ## Failure behavior
 

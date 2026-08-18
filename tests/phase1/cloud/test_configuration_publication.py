@@ -16,7 +16,7 @@ from warehouse_vpc.cloud.configuration import (
 from warehouse_vpc.cloud.database import CloudDatabaseConfig, create_cloud_engine
 from warehouse_vpc.cloud.migrations import upgrade_database
 from warehouse_vpc.cloud.repositories import CloudRepositoryStore
-from warehouse_vpc.cloud.schema import configuration_bundles, metadata
+from warehouse_vpc.cloud.schema import camera_credentials, configuration_bundles, metadata
 from warehouse_vpc.contracts.configuration import ConfigurationCompatibility, ConfigurationDraft
 from warehouse_vpc.contracts.scope import AgentInstallationScope, FacilityScope
 
@@ -209,6 +209,30 @@ def test_versions_are_monotonic_per_installation(store: CloudRepositoryStore) ->
     second = service.publish(session=_session(), scope=_scope(), draft=_draft(camera_ids=(CAM_A,)))
 
     assert (first.bundle.configuration_version, second.bundle.configuration_version) == (1, 2)
+
+
+def test_active_same_facility_credential_reference_can_publish(store: CloudRepositoryStore) -> None:
+    credential_id = "cred_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    with store.transaction(_scope()) as transaction:
+        transaction._execute(
+            sa.insert(camera_credentials).values(
+                credential_id=credential_id,
+                organization_id=ORG_A,
+                facility_id=FAC_A,
+                camera_id=CAM_A,
+                credential_version=1,
+                status="ACTIVE",
+                secret_reference="arn:aws:secretsmanager:us-east-1:123456789012:secret:synthetic",  # noqa: S106 - opaque synthetic reference
+                secret_version_reference="synthetic-version",  # noqa: S106 - opaque synthetic reference
+                username_hint="synthetic",
+                rotated_at=NOW,
+                rotated_by_user_id=ADMIN_A,
+            )
+        )
+    published = _service(store).publish(
+        session=_session(), scope=_scope(), draft=_draft(credential_ids=(credential_id,))
+    )
+    assert published.bundle.draft.credential_ids == (credential_id,)
 
 
 def test_concurrent_distinct_publications_serialize_to_distinct_versions(

@@ -639,6 +639,40 @@ cameras = sa.Table(
     sa.UniqueConstraint("camera_id", "organization_id", "facility_id"),
 )
 
+# P1-026 stores only safe credential metadata here.  The RTSP URI (including
+# any username/password) lives exclusively in the external SecretStore.
+camera_credentials = sa.Table(
+    "camera_credentials",
+    metadata,
+    sa.Column("credential_id", sa.String(37), primary_key=True),
+    sa.Column("organization_id", sa.String(36), nullable=False),
+    sa.Column("facility_id", sa.String(36), nullable=False),
+    sa.Column("camera_id", sa.String(36), nullable=False),
+    sa.Column("credential_version", sa.Integer(), nullable=False),
+    sa.Column("status", sa.String(16), nullable=False, server_default="ACTIVE"),
+    sa.Column("secret_reference", sa.String(2048), nullable=False),
+    sa.Column("secret_version_reference", sa.String(256), nullable=False),
+    sa.Column("username_hint", sa.String(64), nullable=False),
+    sa.Column("rotated_at", sa.DateTime(timezone=True), nullable=False),
+    sa.Column("rotated_by_user_id", sa.String(36), nullable=False),
+    *_record_columns(),
+    sa.CheckConstraint(_opaque_id("credential_id", "cred_"), name="credential_id"),
+    sa.CheckConstraint("credential_version > 0", name="credential_version"),
+    sa.CheckConstraint("status = 'ACTIVE'", name="status"),
+    sa.CheckConstraint("length(btrim(secret_reference)) BETWEEN 1 AND 2048", name="secret_reference"),
+    sa.CheckConstraint("length(btrim(secret_version_reference)) BETWEEN 1 AND 256", name="secret_version_reference"),
+    sa.CheckConstraint("length(btrim(username_hint)) BETWEEN 1 AND 64", name="username_hint"),
+    sa.CheckConstraint("updated_at >= created_at", name="timestamp_order"),
+    sa.ForeignKeyConstraint(
+        ["camera_id", "organization_id", "facility_id"],
+        ["cameras.camera_id", "cameras.organization_id", "cameras.facility_id"],
+        ondelete="RESTRICT",
+    ),
+    sa.ForeignKeyConstraint(["rotated_by_user_id"], ["users.user_id"], ondelete="RESTRICT"),
+    sa.UniqueConstraint("camera_id", "organization_id", "facility_id", name="uq_camera_credentials_camera_scope"),
+    sa.UniqueConstraint("credential_id", "organization_id", "facility_id", name="uq_camera_credentials_scope"),
+)
+
 retention_policies = sa.Table(
     "retention_policies",
     metadata,
@@ -1009,6 +1043,7 @@ __all__ = [
     "agent_request_receipts",
     "agent_trust_operations",
     "audit_records",
+    "camera_credentials",
     "cameras",
     "configuration_acknowledgements",
     "configuration_bundles",

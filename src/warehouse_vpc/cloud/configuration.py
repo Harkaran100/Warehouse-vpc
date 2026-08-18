@@ -16,6 +16,7 @@ from warehouse_vpc.cloud.authorization import HumanAction
 from warehouse_vpc.cloud.repositories import CloudRepositoryStore, CloudRepositoryTransaction
 from warehouse_vpc.cloud.schema import (
     agent_installations,
+    camera_credentials,
     cameras,
     configuration_acknowledgements,
     configuration_bundles,
@@ -264,10 +265,18 @@ class ConfigurationPublicationService:
         draft: ConfigurationDraft,
     ) -> None:
         if draft.credential_ids:
-            # P1-026 owns credential rows and protected delivery.  Treat a
-            # pre-P1-026 reference as unresolved rather than allowing a bundle
-            # that can never be applied.
-            raise ConfigurationPublicationError("The configuration bundle could not be published.")
+            count = transaction._execute(
+                sa.select(sa.func.count())
+                .select_from(camera_credentials)
+                .where(
+                    camera_credentials.c.organization_id == scope.organization_id,
+                    camera_credentials.c.facility_id == scope.facility_id,
+                    camera_credentials.c.credential_id.in_(draft.credential_ids),
+                    camera_credentials.c.status == "ACTIVE",
+                )
+            ).scalar_one()
+            if int(count) != len(draft.credential_ids):
+                raise ConfigurationPublicationError("The configuration bundle could not be published.")
         if not draft.camera_ids:
             return
         count = transaction._execute(

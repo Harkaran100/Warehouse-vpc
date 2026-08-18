@@ -946,6 +946,8 @@ append-only. See
 **Depends on:** P1-010, P1-011, P1-017, P1-022
 **Commit:** `feat: manage masked RTSP credentials`
 **References:** FR-002–FR-004, FR-003a, NFR-025–NFR-026, NFR-031a
+**Status:** Implemented and verified — see
+[`PHASE_01_CREDENTIAL_MANAGEMENT.md`](../architecture/PHASE_01_CREDENTIAL_MANAGEMENT.md).
 
 Implement camera metadata plus authorized credential create/replace APIs,
 the versioned credential metadata/delivery schemas and redacted fixtures,
@@ -955,6 +957,15 @@ atomic audit behavior. Do not test RTSP reachability.
 
 **Acceptance:** Only authorized administrators can submit or replace a canary;
 no API, database export, audit payload, or error can return plaintext.
+
+**Completion note (2026-08-19):** Added reference-only `camera_credentials`
+metadata and forward-only `p1_026_001` migration; authenticated write-only
+credential create/replace API routes; AWS Secrets Manager storage behind a
+narrow adapter; versioned safe metadata contracts; authorization/audit; and
+synthetic-canary coverage. RTSP URI material never enters PostgreSQL,
+configuration, normal API responses, audits, errors, or logs, and no RTSP
+network connection is opened. P1-027 owns paired-agent plaintext delivery. See
+[`PHASE_01_CREDENTIAL_MANAGEMENT.md`](../architecture/PHASE_01_CREDENTIAL_MANAGEMENT.md).
 
 #### P1-027 — Deliver credentials only to the paired agent
 
@@ -1267,7 +1278,7 @@ merely difficult work.
 | P1-023 | D — configuration | Complete | P1-004, P1-007–P1-010, P1-022 |
 | P1-024 | D — configuration | Complete | P1-014, P1-022, P1-023 |
 | P1-025 | D — configuration | Complete | P1-023, P1-024 |
-| P1-026 | D — credentials | Pending | P1-010, P1-011, P1-017, P1-022 |
+| P1-026 | D — credentials | Complete | P1-010, P1-011, P1-017, P1-022 |
 | P1-027 | D — credentials | Pending | P1-014, P1-021, P1-026 |
 | P1-028 | D — credentials | Pending | P1-017, P1-022, P1-027 |
 | P1-029 | D — synchronization | Pending | P1-003, P1-004, P1-011, P1-015, P1-022 |

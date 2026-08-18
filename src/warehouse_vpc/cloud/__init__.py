@@ -59,6 +59,14 @@ from warehouse_vpc.cloud.configuration import (
     ConfigurationStatus,
     PublishedConfigurationBundle,
 )
+from warehouse_vpc.cloud.credentials import (
+    AwsSecretsManagerCredentialStore,
+    CameraCredentialService,
+    CredentialError,
+    CredentialSecretStore,
+    RtspCredentialSubmission,
+    StoredCredentialSecret,
+)
 from warehouse_vpc.cloud.database import (
     CloudDatabaseConfig,
     CloudDatabaseConfigurationError,
@@ -116,6 +124,8 @@ __all__ = [
     "AuthorizationDeniedError",
     "AuthorizationPolicy",
     "AwsIotRuleAgentIngress",
+    "AwsSecretsManagerCredentialStore",
+    "CameraCredentialService",
     "CameraStatus",
     "CloudDatabaseConfig",
     "CloudDatabaseConfigurationError",
@@ -132,6 +142,8 @@ __all__ = [
     "ConfigurationPublicationError",
     "ConfigurationPublicationService",
     "ConfigurationStatus",
+    "CredentialError",
+    "CredentialSecretStore",
     "EnrollmentPairingService",
     "EvidenceDeletionState",
     "EvidenceManifestRecord",
@@ -163,8 +175,10 @@ __all__ = [
     "RepositoryPersistenceError",
     "RepositoryScopeError",
     "RetentionPolicyRecord",
+    "RtspCredentialSubmission",
     "S3EvidenceObjectStore",
     "SessionAuthenticationError",
+    "StoredCredentialSecret",
     "agent_request_rule_sql",
     "cloud_connection",
     "create_cloud_api",

@@ -32,6 +32,7 @@ from warehouse_vpc.contracts.configuration import (
     ConfigurationPollResponse,
     ConfigurationUpgradeRequired,
 )
+from warehouse_vpc.contracts.credentials import CameraCredentialMetadata
 from warehouse_vpc.contracts.envelope import ContractEnvelope, OperationReference
 from warehouse_vpc.contracts.errors import ErrorCode, FieldIssue, SafeContractError
 from warehouse_vpc.contracts.identity import IdentityKind, new_identity, require_identity
@@ -65,6 +66,7 @@ __all__ = [
     "AgentCapabilityAdvertisement",
     "AuthenticatedAgentRequest",
     "AuthenticatedAgentResponse",
+    "CameraCredentialMetadata",
     "CompatibleRepresentation",
     "ConfigurationAcknowledgement",
     "ConfigurationAcknowledgementResponse",

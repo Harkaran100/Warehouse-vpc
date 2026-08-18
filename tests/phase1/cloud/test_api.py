@@ -6,18 +6,29 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from warehouse_vpc.cloud.api import CORRELATION_HEADER, create_human_api, create_lambda_handler
+from warehouse_vpc.cloud.api import (
+    CORRELATION_HEADER,
+    create_cloud_api,
+    create_human_api,
+    create_lambda_handler,
+)
 from warehouse_vpc.cloud.auth import (
     AuthenticatedHumanSession,
     AuthenticationServiceUnavailable,
     SessionAuthenticationError,
 )
 from warehouse_vpc.cloud.authorization import AuthorizationDeniedError
+from warehouse_vpc.contracts.credentials import CameraCredentialMetadata
 from warehouse_vpc.contracts.errors import ErrorCode
 from warehouse_vpc.contracts.identity import IdentityKind, new_identity
+from warehouse_vpc.contracts.scope import FacilityScope
 
 USER_ID = "usr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 TEST_ACCESS_TOKEN = "synthetic.access.token"  # noqa: S105 - deliberately non-secret test value
+ORG = "org_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+FAC = "fac_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+CAM = "cam_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+CANARY = "rtsp://canary:phase1-api-canary@camera.example.test/live"
 
 
 class _Authenticator:
@@ -30,6 +41,30 @@ class _Authenticator:
         if isinstance(self.result, BaseException):
             raise self.result
         return self.result
+
+
+class _CredentialService:
+    def __init__(self) -> None:
+        self.received: list[object] = []
+
+    def create(self, **kwargs: object) -> CameraCredentialMetadata:
+        self.received.append(kwargs)
+        return _credential_metadata()
+
+    def replace(self, **kwargs: object) -> CameraCredentialMetadata:
+        self.received.append(kwargs)
+        return _credential_metadata()
+
+
+def _credential_metadata() -> CameraCredentialMetadata:
+    return CameraCredentialMetadata(
+        credential_id="cred_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        scope=FacilityScope(organization_id=ORG, facility_id=FAC),
+        camera_id=CAM,
+        credential_version=1,
+        username_hint="canary",
+        rotated_at=datetime(2026, 8, 19, 12, 0, tzinfo=UTC),
+    )
 
 
 def _session() -> AuthenticatedHumanSession:
@@ -176,6 +211,21 @@ def test_authorization_denial_uses_one_secret_safe_forbidden_response() -> None:
     assert response.json()["message"] == "The operation is not permitted."
     assert "cross-tenant" not in response.text
     assert response.headers[CORRELATION_HEADER] == response.json()["correlation_id"]
+
+
+def test_credential_api_is_write_only_and_never_returns_the_submitted_secret() -> None:
+    service = _CredentialService()
+    client = TestClient(create_cloud_api(_Authenticator(_session()), credential_service=service))  # type: ignore[arg-type]
+    response = client.post(
+        f"/api/v1/facilities/{FAC}/cameras/{CAM}/credential",
+        headers={"Authorization": f"Bearer {TEST_ACCESS_TOKEN}"},
+        json={"organization_id": ORG, "username_hint": "canary", "rtsp_uri": CANARY},
+    )
+    assert response.status_code == 200
+    assert response.json()["credential_id"] == "cred_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    assert CANARY not in response.text
+    assert len(service.received) == 1
+    assert client.get(f"/api/v1/facilities/{FAC}/cameras/{CAM}/credential").status_code == 405
 
 
 def test_lambda_adapter_preserves_the_same_authenticated_api_contract() -> None:
