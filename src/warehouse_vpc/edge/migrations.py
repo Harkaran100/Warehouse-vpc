@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-CURRENT_SCHEMA_VERSION = 4
+CURRENT_SCHEMA_VERSION = 5
 
 
 class EdgeMigrationError(RuntimeError):
@@ -737,6 +737,43 @@ def _migrate_3_to_4(connection: MigrationSession) -> None:
     )
 
 
+def _migrate_4_to_5(connection: MigrationSession) -> None:
+    """Append non-secret proof of each completed local certificate cutover."""
+    _execute_statements(
+        connection,
+        (
+            f"""CREATE TABLE agent_rotation_receipts (
+                operation_id           TEXT PRIMARY KEY CHECK ({_opaque_id_check("operation_id", "op_")} ),
+                agent_installation_id  TEXT NOT NULL
+                    REFERENCES agent_installations(agent_installation_id),
+                certificate_principal  TEXT NOT NULL CHECK (
+                    length(certificate_principal) = 64
+                    AND certificate_principal NOT GLOB '*[^0-9a-f]*'
+                ),
+                certificate_sha256     TEXT NOT NULL CHECK (
+                    length(certificate_sha256) = 64
+                    AND certificate_sha256 NOT GLOB '*[^0-9a-f]*'
+                ),
+                cutover_expires_at     TEXT NOT NULL,
+                received_at            TEXT NOT NULL,
+                schema_version         INTEGER NOT NULL CHECK (schema_version > 0)
+            )""",
+            """CREATE TRIGGER immutable_agent_rotation_receipt_update
+                BEFORE UPDATE ON agent_rotation_receipts
+                BEGIN
+                    SELECT RAISE(ABORT, 'agent rotation receipt is immutable');
+                END""",
+            """CREATE TRIGGER immutable_agent_rotation_receipt_delete
+                BEFORE DELETE ON agent_rotation_receipts
+                BEGIN
+                    SELECT RAISE(ABORT, 'agent rotation receipt is immutable');
+                END""",
+            """CREATE INDEX idx_agent_rotation_receipts_installation
+                ON agent_rotation_receipts(agent_installation_id, received_at)""",
+        ),
+    )
+
+
 _CANONICAL_MIGRATIONS: tuple[Migration, ...] = (
     Migration(0, 1, "001_edge_identity_and_configuration", _migrate_0_to_1),
     Migration(1, 2, "002_edge_events_evidence_and_outbox", _migrate_1_to_2),
@@ -748,6 +785,7 @@ _CANONICAL_MIGRATIONS: tuple[Migration, ...] = (
         requires_recovery_backup=True,
     ),
     Migration(3, 4, "004_edge_pairing_receipt", _migrate_3_to_4),
+    Migration(4, 5, "005_edge_agent_rotation_receipts", _migrate_4_to_5),
 )
 MIGRATIONS = _CANONICAL_MIGRATIONS
 

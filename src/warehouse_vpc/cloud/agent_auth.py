@@ -11,9 +11,11 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from warehouse_vpc.cloud.repositories import CloudRepositoryStore, InstallationPairingState
 from warehouse_vpc.cloud.schema import (
+    agent_device_certificates,
     agent_installations,
     agent_request_denials,
     agent_request_receipts,
+    agent_trust_operations,
     pairing_challenges,
 )
 from warehouse_vpc.contracts.catalogue import ContractDirection
@@ -168,11 +170,30 @@ class AgentRequestAuthenticator:
                         agent_installations,
                         pairing_challenges.c.agent_installation_id
                         == agent_installations.c.agent_installation_id,
+                    ).join(
+                        agent_device_certificates,
+                        agent_device_certificates.c.agent_installation_id
+                        == agent_installations.c.agent_installation_id,
                     )
                 )
                 .where(
                     pairing_challenges.c.status == "CONFIRMED",
-                    pairing_challenges.c.certificate_principal == principal,
+                    agent_device_certificates.c.certificate_principal == principal,
+                    sa.or_(
+                        agent_device_certificates.c.status == "ACTIVE",
+                        sa.and_(
+                            agent_device_certificates.c.status == "CUTOVER",
+                            sa.exists(
+                                sa.select(sa.literal(1)).where(
+                                    agent_trust_operations.c.new_certificate_principal
+                                    == agent_device_certificates.c.certificate_principal,
+                                    agent_trust_operations.c.operation_kind == "ROTATION",
+                                    agent_trust_operations.c.status == "CUTOVER",
+                                    agent_trust_operations.c.expires_at > now,
+                                )
+                            ),
+                        ),
+                    ),
                 )
                 .with_for_update()
             ).mappings().one_or_none()

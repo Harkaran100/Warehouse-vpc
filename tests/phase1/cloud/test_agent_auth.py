@@ -16,9 +16,11 @@ from warehouse_vpc.cloud.database import CloudDatabaseConfig, create_cloud_engin
 from warehouse_vpc.cloud.migrations import upgrade_database
 from warehouse_vpc.cloud.repositories import CloudRepositoryStore
 from warehouse_vpc.cloud.schema import (
+    agent_device_certificates,
     agent_installations,
     agent_request_denials,
     agent_request_receipts,
+    agent_trust_operations,
     metadata,
     pairing_challenges,
 )
@@ -115,6 +117,10 @@ def _seed(database_url: str) -> CloudRepositoryStore:
             connection.execute(sa.insert(pairing_challenges), [
                 {"challenge_digest": "1" * 64, "organization_id": ORG, "facility_id": FAC_A, "site_agent_id": AGENT_A, "created_by_user_id": ADMIN, "status": "CONFIRMED", "expires_at": NOW + timedelta(minutes=15), "agent_installation_id": INST_A, "certificate_signing_request": "csr", "confirmation_expires_at": NOW + timedelta(minutes=15), "device_certificate": "certificate", "control_endpoint": "edge.iot.example.test", "certificate_principal": PRINCIPAL_A, "certificate_arn": "arn:aws:iot:us-east-1:123456789012:cert/" + PRINCIPAL_A, "transport_state": "ISSUED", "created_at": NOW - timedelta(minutes=1), "updated_at": NOW - timedelta(minutes=1)},
                 {"challenge_digest": "2" * 64, "organization_id": ORG, "facility_id": FAC_B, "site_agent_id": AGENT_B, "created_by_user_id": ADMIN, "status": "CONFIRMED", "expires_at": NOW + timedelta(minutes=15), "agent_installation_id": INST_B, "certificate_signing_request": "csr", "confirmation_expires_at": NOW + timedelta(minutes=15), "device_certificate": "certificate", "control_endpoint": "edge.iot.example.test", "certificate_principal": PRINCIPAL_B, "certificate_arn": "arn:aws:iot:us-east-1:123456789012:cert/" + PRINCIPAL_B, "transport_state": "ISSUED", "created_at": NOW - timedelta(minutes=1), "updated_at": NOW - timedelta(minutes=1)},
+            ])
+            connection.execute(sa.insert(agent_device_certificates), [
+                {"certificate_principal": PRINCIPAL_A, "certificate_arn": "arn:aws:iot:us-east-1:123456789012:cert/" + PRINCIPAL_A, "agent_installation_id": INST_A, "status": "ACTIVE"},
+                {"certificate_principal": PRINCIPAL_B, "certificate_arn": "arn:aws:iot:us-east-1:123456789012:cert/" + PRINCIPAL_B, "agent_installation_id": INST_B, "status": "ACTIVE"},
             ])
     finally:
         engine.dispose()
@@ -215,6 +221,60 @@ def test_forged_revoked_and_cross_facility_requests_are_safe_and_audited(isolate
                 auth.authenticate(certificate_principal=principal, envelope=request)
             assert raised.value.error.code is expected
         assert _denial_codes(isolated_cloud_database_url) == ["UNAUTHORIZED", "UNAUTHORIZED", "FORBIDDEN"]
+
+
+def test_replacement_certificate_is_accepted_only_during_its_cutover_window(
+    isolated_cloud_database_url: str,
+) -> None:
+    replacement = "d" * 64
+    operation = "op_" + "d" * 32
+    with _seed(isolated_cloud_database_url) as store:
+        engine = create_cloud_engine(CloudDatabaseConfig(database_url=isolated_cloud_database_url))
+        try:
+            with engine.begin() as connection:
+                arn = "arn:aws:iot:us-east-1:123456789012:cert/" + replacement
+                connection.execute(
+                    sa.insert(agent_device_certificates).values(
+                        certificate_principal=replacement,
+                        certificate_arn=arn,
+                        agent_installation_id=INST_A,
+                        status="CUTOVER",
+                    )
+                )
+                connection.execute(
+                    sa.insert(agent_trust_operations).values(
+                        operation_id=operation,
+                        agent_installation_id=INST_A,
+                        operation_kind="ROTATION",
+                        status="CUTOVER",
+                        certificate_signing_request="csr",
+                        old_certificate_principal=PRINCIPAL_A,
+                        new_certificate_principal=replacement,
+                        new_certificate_arn=arn,
+                        new_device_certificate="certificate",
+                        expires_at=NOW + timedelta(minutes=15),
+                    )
+                )
+        finally:
+            engine.dispose()
+        assert _authenticator(store).authenticate(
+            certificate_principal=replacement, envelope=_request()
+        ).should_execute
+        engine = create_cloud_engine(CloudDatabaseConfig(database_url=isolated_cloud_database_url))
+        try:
+            with engine.begin() as connection:
+                connection.execute(
+                    sa.update(agent_trust_operations)
+                    .where(agent_trust_operations.c.operation_id == operation)
+                    .values(expires_at=NOW - timedelta(seconds=1))
+                )
+        finally:
+            engine.dispose()
+        with pytest.raises(AgentRequestAuthenticationError) as raised:
+            _authenticator(store).authenticate(
+                certificate_principal=replacement, envelope=_request()
+            )
+        assert raised.value.error.code is ErrorCode.UNAUTHORIZED
 
 
 def test_changed_message_or_operation_bytes_are_denied_and_audited(isolated_cloud_database_url: str) -> None:

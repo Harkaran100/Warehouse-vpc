@@ -3,7 +3,7 @@
 **Parent plan:** [`PHASE_01_PLATFORM_FOUNDATION.md`](PHASE_01_PLATFORM_FOUNDATION.md)
 **Version:** 1.0
 **Date:** 2026-08-13
-**Status:** Wave C active — P1-006–P1-021 complete
+**Status:** Wave D ready — P1-006–P1-022 complete
 **Scope:** Phase 1 production platform foundation only
 
 ## 1. Purpose
@@ -837,6 +837,18 @@ and changing installation identity when required.
 heartbeat access; rotation does not change logical `site_agent_id`; reset does
 not retain former tenant authority.
 
+**Implemented and verified (2026-08-17):** An authorized administrator starts
+a fixed 15-minute certificate cutover only after AWS activates the replacement.
+The edge preserves the former protected key/certificate until cloud retirement
+succeeds. If cloud expires an unconfirmed replacement, the edge restores its
+former credential, the cloud fail-closes and records the failed replacement,
+and a fresh administrator-authorized rotation can proceed. PostgreSQL fails
+revocation closed before durable AWS disable reconciliation; local reset is
+permitted only after that revoked state, and a fresh pairing receives a new
+installation identity under the durable logical site agent. The required AWS
+integration validation is recorded in the lifecycle document. See
+[`PHASE_01_AGENT_TRUST_LIFECYCLE.md`](../architecture/PHASE_01_AGENT_TRUST_LIFECYCLE.md).
+
 ## 9. Parallel Feature Wave D
 
 The following are four logical lanes. Schedule no more than three at once. Each
@@ -1210,7 +1222,7 @@ merely difficult work.
 | P1-019 | C — serial cloud pairing | Complete | P1-007–P1-010, P1-017 |
 | P1-020 | C — serial edge pairing | Complete | P1-014, P1-019 |
 | P1-021 | C — serial agent auth | Complete | P1-020 |
-| P1-022 | C — serial trust lifecycle | Pending | P1-021 |
+| P1-022 | C — serial trust lifecycle | Complete | P1-021 |
 | P1-023 | D — configuration | Pending | P1-004, P1-007–P1-010, P1-022 |
 | P1-024 | D — configuration | Pending | P1-014, P1-022, P1-023 |
 | P1-025 | D — configuration | Pending | P1-023, P1-024 |

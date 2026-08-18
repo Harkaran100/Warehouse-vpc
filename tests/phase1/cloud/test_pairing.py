@@ -25,7 +25,17 @@ from warehouse_vpc.cloud.pairing import (
     PendingPairing,
 )
 from warehouse_vpc.cloud.repositories import CloudRepositoryStore
-from warehouse_vpc.cloud.schema import agent_installations, metadata, pairing_challenges
+from warehouse_vpc.cloud.schema import (
+    agent_device_certificates,
+    agent_installations,
+    agent_trust_operations,
+    metadata,
+    pairing_challenges,
+)
+from warehouse_vpc.cloud.trust_lifecycle import (
+    AgentTrustLifecycleService,
+    RotationCutoverExpiredError,
+)
 from warehouse_vpc.contracts.scope import AgentInstallationScope, FacilityScope
 
 ORG_A = "org_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -98,6 +108,30 @@ class _InterruptedActivationIssuer(_Issuer):
         self.activation_attempts += 1
         if self.activation_attempts == 1:
             raise RuntimeError("synthetic provider interruption")
+
+
+class _RotationIssuer(_Issuer):
+    def __init__(self, expected_csr: str) -> None:
+        super().__init__(expected_csr)
+        self.deactivated: list[tuple[str, str]] = []
+
+    def issue(
+        self,
+        certificate_signing_request: str,
+        scope: AgentInstallationScope,
+    ) -> IssuedDeviceCertificate:
+        assert certificate_signing_request == self._expected_csr
+        assert scope.agent_installation_id == INST_A
+        self.calls += 1
+        return IssuedDeviceCertificate(
+            CERTIFICATE,
+            "control.example.test",
+            "b" * 64,
+            "arn:aws:iot:ca-central-1:123456789012:cert/" + "b" * 64,
+        )
+
+    def deactivate(self, *, certificate_principal: str, certificate_arn: str) -> None:
+        self.deactivated.append((certificate_principal, certificate_arn))
 
 
 class _AwsIotClient:
@@ -569,3 +603,227 @@ def test_concurrent_consume_and_wrong_facility_preserve_one_binding(
             ).agent_installation_id
             == winning_installation
         )
+
+
+def test_rotation_keeps_short_cutover_then_retires_only_the_old_certificate(
+    isolated_cloud_database_url: str,
+    valid_csr: str,
+) -> None:
+    rotation_csr = _csr()
+    with _seed(isolated_cloud_database_url) as store:
+        pairing = PairingChallengeService(store, now=lambda: NOW)
+        challenge = pairing.create(session=_session(), scope=_scope(), site_agent_id=AGENT_A)
+        pairing.consume(
+            challenge=challenge.challenge,
+            agent_installation_id=INST_A,
+            certificate_signing_request=valid_csr,
+        )
+        pairing.confirm(
+            session=_session(), scope=_scope(), agent_installation_id=INST_A, issuer=_Issuer(valid_csr)
+        )
+        issuer = _RotationIssuer(rotation_csr)
+        lifecycle = AgentTrustLifecycleService(store, now=lambda: NOW)
+        offer = lifecycle.rotate(
+            session=_session(), scope=_scope(), agent_installation_id=INST_A,
+            certificate_signing_request=rotation_csr, issuer=issuer,
+        )
+        assert offer.certificate_principal == "b" * 64
+        assert offer.control_endpoint == "control.example.test"
+        # Reconciliation may only retire a replacement that has proved its
+        # private key over mTLS; it must never shorten an unconfirmed cutover.
+        assert not lifecycle.reconcile(operation_id=offer.operation_id, issuer=issuer)
+        assert issuer.deactivated == []
+        assert lifecycle.confirm_rotation(
+            operation_id=offer.operation_id, certificate_principal="b" * 64, issuer=issuer
+        )
+        assert issuer.deactivated == [
+            ("a" * 64, "arn:aws:iot:ca-central-1:123456789012:cert/" + "a" * 64)
+        ]
+        with store.pairing_transaction() as connection:
+            rows = connection.execute(
+                sa.select(
+                    agent_device_certificates.c.certificate_principal,
+                    agent_device_certificates.c.status,
+                ).order_by(agent_device_certificates.c.certificate_principal)
+            ).all()
+            operation = connection.execute(
+                sa.select(agent_trust_operations.c.status).where(
+                    agent_trust_operations.c.operation_id == offer.operation_id
+                )
+            ).scalar_one()
+        assert [(str(row[0]), str(row[1])) for row in rows] == [
+            ("a" * 64, "RETIRED"),
+            ("b" * 64, "ACTIVE"),
+        ]
+        assert operation == "COMPLETED"
+
+
+def test_retirement_confirmation_retries_one_durable_rotation_operation(
+    isolated_cloud_database_url: str,
+    valid_csr: str,
+) -> None:
+    class _InterruptedRetirementIssuer(_RotationIssuer):
+        def __init__(self, expected_csr: str) -> None:
+            super().__init__(expected_csr)
+            self.fail_once = True
+
+        def deactivate(self, *, certificate_principal: str, certificate_arn: str) -> None:
+            if self.fail_once:
+                self.fail_once = False
+                raise RuntimeError("synthetic provider interruption")
+            super().deactivate(
+                certificate_principal=certificate_principal,
+                certificate_arn=certificate_arn,
+            )
+
+    rotation_csr = _csr()
+    with _seed(isolated_cloud_database_url) as store:
+        pairing = PairingChallengeService(store, now=lambda: NOW)
+        challenge = pairing.create(session=_session(), scope=_scope(), site_agent_id=AGENT_A)
+        pairing.consume(
+            challenge=challenge.challenge,
+            agent_installation_id=INST_A,
+            certificate_signing_request=valid_csr,
+        )
+        pairing.confirm(
+            session=_session(), scope=_scope(), agent_installation_id=INST_A, issuer=_Issuer(valid_csr)
+        )
+        issuer = _InterruptedRetirementIssuer(rotation_csr)
+        lifecycle = AgentTrustLifecycleService(store, now=lambda: NOW)
+        offer = lifecycle.rotate(
+            session=_session(), scope=_scope(), agent_installation_id=INST_A,
+            certificate_signing_request=rotation_csr, issuer=issuer,
+        )
+        assert not lifecycle.confirm_rotation(
+            operation_id=offer.operation_id, certificate_principal=offer.certificate_principal, issuer=issuer
+        )
+        assert lifecycle.confirm_rotation(
+            operation_id=offer.operation_id, certificate_principal=offer.certificate_principal, issuer=issuer
+        )
+        assert issuer.deactivated == [
+            ("a" * 64, "arn:aws:iot:ca-central-1:123456789012:cert/" + "a" * 64)
+        ]
+
+
+def test_expired_cutover_is_fail_closed_then_allows_a_fresh_rotation(
+    isolated_cloud_database_url: str,
+    valid_csr: str,
+) -> None:
+    class _FreshRotationIssuer(_RotationIssuer):
+        def issue(
+            self,
+            certificate_signing_request: str,
+            scope: AgentInstallationScope,
+        ) -> IssuedDeviceCertificate:
+            assert certificate_signing_request == self._expected_csr
+            assert scope.agent_installation_id == INST_A
+            self.calls += 1
+            return IssuedDeviceCertificate(
+                CERTIFICATE,
+                "control.example.test",
+                "c" * 64,
+                "arn:aws:iot:ca-central-1:123456789012:cert/" + "c" * 64,
+            )
+
+    first_csr = _csr()
+    second_csr = _csr()
+    clock = [NOW]
+    class _UnavailableRetirementIssuer(_RotationIssuer):
+        def deactivate(self, *, certificate_principal: str, certificate_arn: str) -> None:
+            del certificate_principal, certificate_arn
+            raise RuntimeError("synthetic AWS outage")
+
+    with _seed(isolated_cloud_database_url) as store:
+        pairing = PairingChallengeService(store, now=lambda: NOW)
+        challenge = pairing.create(session=_session(), scope=_scope(), site_agent_id=AGENT_A)
+        pairing.consume(
+            challenge=challenge.challenge,
+            agent_installation_id=INST_A,
+            certificate_signing_request=valid_csr,
+        )
+        pairing.confirm(
+            session=_session(), scope=_scope(), agent_installation_id=INST_A, issuer=_Issuer(valid_csr)
+        )
+        first_issuer = _RotationIssuer(first_csr)
+        lifecycle = AgentTrustLifecycleService(store, now=lambda: clock[0])
+        first = lifecycle.rotate(
+            session=_session(), scope=_scope(), agent_installation_id=INST_A,
+            certificate_signing_request=first_csr, issuer=first_issuer,
+        )
+        clock[0] += timedelta(minutes=16)
+        with pytest.raises(RotationCutoverExpiredError):
+            lifecycle.confirm_rotation(
+                operation_id=first.operation_id,
+                certificate_principal=first.certificate_principal,
+                issuer=first_issuer,
+            )
+        assert not lifecycle.reconcile(
+            operation_id=first.operation_id,
+            issuer=_UnavailableRetirementIssuer(first_csr),
+        )
+        second = lifecycle.rotate(
+            session=_session(), scope=_scope(), agent_installation_id=INST_A,
+            certificate_signing_request=second_csr,
+            issuer=_FreshRotationIssuer(second_csr),
+        )
+        assert second.certificate_principal == "c" * 64
+        assert lifecycle.reconcile(operation_id=first.operation_id, issuer=first_issuer)
+        with store.pairing_transaction() as connection:
+            statuses = connection.execute(
+                sa.select(
+                    agent_device_certificates.c.certificate_principal,
+                    agent_device_certificates.c.status,
+                ).order_by(agent_device_certificates.c.certificate_principal)
+            ).all()
+            expired_operation = connection.execute(
+                sa.select(agent_trust_operations.c.status).where(
+                    agent_trust_operations.c.operation_id == first.operation_id
+                )
+            ).scalar_one()
+        assert [(str(row[0]), str(row[1])) for row in statuses] == [
+            ("a" * 64, "ACTIVE"),
+            ("b" * 64, "RETIRED"),
+            ("c" * 64, "CUTOVER"),
+        ]
+        assert expired_operation == "EXPIRED"
+
+
+def test_revocation_fails_closed_before_provider_reconciliation(
+    isolated_cloud_database_url: str,
+    valid_csr: str,
+) -> None:
+    class _UnavailableRevocationIssuer(_Issuer):
+        def deactivate(self, *, certificate_principal: str, certificate_arn: str) -> None:
+            del certificate_principal, certificate_arn
+            raise RuntimeError("synthetic AWS outage")
+
+    with _seed(isolated_cloud_database_url) as store:
+        pairing = PairingChallengeService(store, now=lambda: NOW)
+        challenge = pairing.create(session=_session(), scope=_scope(), site_agent_id=AGENT_A)
+        pairing.consume(
+            challenge=challenge.challenge,
+            agent_installation_id=INST_A,
+            certificate_signing_request=valid_csr,
+        )
+        pairing.confirm(
+            session=_session(), scope=_scope(), agent_installation_id=INST_A, issuer=_Issuer(valid_csr)
+        )
+        lifecycle = AgentTrustLifecycleService(store, now=lambda: NOW)
+        revoked = lifecycle.revoke(
+            session=_session(), scope=_scope(), agent_installation_id=INST_A,
+            issuer=_UnavailableRevocationIssuer(valid_csr),
+        )
+        assert not revoked.complete
+        with store.pairing_transaction() as connection:
+            pairing_state = connection.execute(
+                sa.select(agent_installations.c.pairing_state).where(
+                    agent_installations.c.agent_installation_id == INST_A
+                )
+            ).scalar_one()
+            certificate_state = connection.execute(
+                sa.select(agent_device_certificates.c.status).where(
+                    agent_device_certificates.c.agent_installation_id == INST_A
+                )
+            ).scalar_one()
+        assert pairing_state == "REVOKED"
+        assert certificate_state == "REVOKING"

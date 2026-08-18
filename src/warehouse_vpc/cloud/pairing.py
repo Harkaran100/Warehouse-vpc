@@ -23,7 +23,12 @@ from warehouse_vpc.cloud.audit import AuditPayload, AuditTarget
 from warehouse_vpc.cloud.auth import AuthenticatedHumanSession
 from warehouse_vpc.cloud.authorization import HumanAction
 from warehouse_vpc.cloud.repositories import CloudRepositoryStore, CloudRepositoryTransaction
-from warehouse_vpc.cloud.schema import agent_installations, pairing_challenges, site_agents
+from warehouse_vpc.cloud.schema import (
+    agent_device_certificates,
+    agent_installations,
+    pairing_challenges,
+    site_agents,
+)
 from warehouse_vpc.contracts.identity import IdentityKind, require_identity
 from warehouse_vpc.contracts.scope import AgentInstallationScope, FacilityScope
 from warehouse_vpc.contracts.trust import ControlEndpoint, DeviceCertificate
@@ -185,6 +190,19 @@ class AwsIotCertificateIssuer:
         except Exception:  # noqa: BLE001, S110 - best-effort compensation must not mask failure
             # A process crash is reconciled by the stable CSR public key on retry.
             pass
+
+    def deactivate(self, *, certificate_principal: str, certificate_arn: str) -> None:
+        """Disable a provider credential without deleting its audit identity.
+
+        P1-022 retains the public certificate record in PostgreSQL.  AWS IoT
+        deactivation is idempotent enough for the lifecycle reconciler: a
+        repeated request either leaves an inactive certificate inactive or
+        reports only a provider-not-found condition already reflected locally.
+        """
+
+        principal = _certificate_principal(certificate_principal)
+        _certificate_arn(certificate_arn, principal)
+        self._client.update_certificate(certificateId=principal, newStatus="INACTIVE")
 
     def _find_existing_certificate(
         self,
@@ -719,6 +737,15 @@ class PairingChallengeService:
                     site_agent_id=row["site_agent_id"],
                     pairing_state="PAIRED",
                     updated_at=sa.func.clock_timestamp(),
+                )
+            )
+            transaction._execute(
+                sa.insert(agent_device_certificates).values(
+                    certificate_principal=issued.certificate_principal,
+                    certificate_arn=issued.certificate_arn,
+                    agent_installation_id=installation_id,
+                    status="ACTIVE",
+                    activated_at=sa.func.clock_timestamp(),
                 )
             )
             transaction._execute(

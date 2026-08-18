@@ -297,6 +297,53 @@ agent_installations = sa.Table(
     ),
 )
 
+# P1-022 keeps certificate history separate from the pairing challenge that
+# first created an installation.  A challenge is an enrollment record; this
+# table is the authoritative authorization binding during rotation/revocation.
+agent_device_certificates = sa.Table(
+    "agent_device_certificates",
+    metadata,
+    sa.Column("certificate_principal", sa.String(64), primary_key=True),
+    sa.Column("certificate_arn", sa.String(512), nullable=False, unique=True),
+    sa.Column("agent_installation_id", sa.String(37), nullable=False),
+    sa.Column("status", sa.String(16), nullable=False),
+    sa.Column("activated_at", sa.DateTime(timezone=True), nullable=True),
+    sa.Column("retired_at", sa.DateTime(timezone=True), nullable=True),
+    *_record_columns(),
+    sa.CheckConstraint("certificate_principal ~ '^[0-9a-f]{64}$'", name="certificate_principal"),
+    sa.CheckConstraint("status IN ('ACTIVE', 'CUTOVER', 'EXPIRED', 'RETIRING', 'RETIRED', 'REVOKING', 'REVOKED')", name="status"),
+    sa.CheckConstraint("schema_version > 0", name="schema_version"),
+    sa.ForeignKeyConstraint(
+        ["agent_installation_id"],
+        ["agent_installations.agent_installation_id"],
+        ondelete="RESTRICT",
+    ),
+)
+
+agent_trust_operations = sa.Table(
+    "agent_trust_operations",
+    metadata,
+    sa.Column("operation_id", sa.String(35), primary_key=True),
+    sa.Column("agent_installation_id", sa.String(37), nullable=False),
+    sa.Column("operation_kind", sa.String(16), nullable=False),
+    sa.Column("status", sa.String(24), nullable=False),
+    sa.Column("certificate_signing_request", sa.Text(), nullable=True),
+    sa.Column("old_certificate_principal", sa.String(64), nullable=True),
+    sa.Column("new_certificate_principal", sa.String(64), nullable=True),
+    sa.Column("new_certificate_arn", sa.String(512), nullable=True),
+    sa.Column("new_device_certificate", sa.Text(), nullable=True),
+    sa.Column("expires_at", sa.DateTime(timezone=True), nullable=True),
+    sa.Column("completed_at", sa.DateTime(timezone=True), nullable=True),
+    *_record_columns(),
+    sa.CheckConstraint("operation_id ~ '^op_[0-9a-f]{32}$'", name="operation_id"),
+    sa.CheckConstraint("operation_kind IN ('ROTATION', 'REVOCATION')", name="operation_kind"),
+    sa.CheckConstraint("status IN ('ISSUING', 'ISSUED', 'CUTOVER', 'EXPIRED', 'RETIRING', 'COMPLETED', 'REVOKING', 'REVOKED')", name="status"),
+    sa.CheckConstraint("schema_version > 0", name="schema_version"),
+    sa.ForeignKeyConstraint(["agent_installation_id"], ["agent_installations.agent_installation_id"], ondelete="RESTRICT"),
+    sa.ForeignKeyConstraint(["old_certificate_principal"], ["agent_device_certificates.certificate_principal"], ondelete="RESTRICT"),
+    sa.ForeignKeyConstraint(["new_certificate_principal"], ["agent_device_certificates.certificate_principal"], ondelete="RESTRICT"),
+)
+
 pairing_challenges = sa.Table(
     "pairing_challenges",
     metadata,
@@ -742,12 +789,24 @@ sa.Index(
     pairing_challenges.c.status,
     pairing_challenges.c.expires_at,
 )
+sa.Index(
+    "ix_agent_device_certificates_installation_status",
+    agent_device_certificates.c.agent_installation_id,
+    agent_device_certificates.c.status,
+)
+sa.Index(
+    "ix_agent_trust_operations_installation_status",
+    agent_trust_operations.c.agent_installation_id,
+    agent_trust_operations.c.status,
+)
 
 __all__ = [
     "FOUNDATION_TABLE_NAMES",
+    "agent_device_certificates",
     "agent_installations",
     "agent_request_denials",
     "agent_request_receipts",
+    "agent_trust_operations",
     "audit_records",
     "cameras",
     "evidence_manifests",

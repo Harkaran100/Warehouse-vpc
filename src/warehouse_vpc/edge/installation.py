@@ -158,7 +158,10 @@ class EdgeInstallation:
             raise FactoryResetRefusedError("factory reset requires explicit confirmation")
         with self.new_lease():
             current = _bootstrap_record(self.paths)
-            if current.pairing_state is not InstallationPairingState.UNPAIRED:
+            if current.pairing_state not in {
+                InstallationPairingState.UNPAIRED,
+                InstallationPairingState.REVOKED,
+            }:
                 raise FactoryResetRefusedError(
                     "factory reset of a paired installation requires P1-022 revocation"
                 )

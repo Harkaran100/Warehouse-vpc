@@ -48,6 +48,10 @@ class LocalSecretPurpose(StrEnum):
 
     DEVICE_PRIVATE_KEY = "device_private_key"
     DEVICE_CERTIFICATE = "device_certificate"
+    DEVICE_NEXT_PRIVATE_KEY = "device_next_private_key"
+    DEVICE_NEXT_CERTIFICATE = "device_next_certificate"
+    DEVICE_PREVIOUS_PRIVATE_KEY = "device_previous_private_key"
+    DEVICE_PREVIOUS_CERTIFICATE = "device_previous_certificate"
     RTSP_CREDENTIAL = "rtsp_credential"
 
 
