@@ -14,6 +14,8 @@ from warehouse_vpc.contracts.catalogue import (
 )
 from warehouse_vpc.contracts.configuration import (
     CONFIGURATION_CONTRACT_CATALOGUE,
+    ConfigurationAcknowledgement,
+    ConfigurationAcknowledgementResponse,
     ConfigurationBundle,
     ConfigurationCompatibility,
     ConfigurationNoChange,
@@ -115,9 +117,18 @@ def test_configuration_poll_contracts_are_typed_and_registered() -> None:
         request_message_id="msg_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         result=ConfigurationNoChange(),
     )
+    acknowledgement = ConfigurationAcknowledgement.model_validate(fixture["acknowledgement"])
+    acknowledgement_response = ConfigurationAcknowledgementResponse(
+        request_message_id="msg_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        outbox_item_id=acknowledgement.outbox_item_id,
+    )
 
     assert request.request_kind == "configuration_poll"
     assert response.result.status == "NO_CHANGE"
+    assert acknowledgement.result == "APPLIED"
+    assert acknowledgement_response.status == "ACCEPTED"
     assert bundle.configuration_version == 1
     assert TRUST_CONTRACT_CATALOGUE.definition("configuration.poll") is not None
     assert TRUST_CONTRACT_CATALOGUE.definition("configuration.poll_result") is not None
+    assert TRUST_CONTRACT_CATALOGUE.definition("configuration.acknowledgement") is not None
+    assert TRUST_CONTRACT_CATALOGUE.definition("configuration.acknowledgement_result") is not None

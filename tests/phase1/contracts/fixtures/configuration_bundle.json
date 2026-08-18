@@ -21,6 +21,32 @@
       "mode": "NON_LIVE"
     }
   },
+  "acknowledgement": {
+    "request_kind": "configuration_acknowledgement",
+    "correlation_id": "corr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "advertisement": {
+      "agent_software_version": "1.0.0",
+      "supported_contracts": [
+        {"contract_name": "configuration.acknowledgement", "schema_versions": [1]},
+        {"contract_name": "configuration.acknowledgement_result", "schema_versions": [1]},
+        {"contract_name": "configuration.bundle", "schema_versions": [1]},
+        {"contract_name": "configuration.poll", "schema_versions": [1]},
+        {"contract_name": "configuration.poll_result", "schema_versions": [1]}
+      ],
+      "capabilities": ["configuration.non-live"]
+    },
+    "outbox_item_id": "outbox_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "configuration_bundle_id": "cfg_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "content_digest": "7927fe6af47048386cba821f80eb7339db41ff0dc27ecad24187992977a9b365",
+    "result": "APPLIED",
+    "applied_at": "2026-08-18T19:00:00Z",
+    "active_configuration": {
+      "configuration_bundle_id": "cfg_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "content_digest": "7927fe6af47048386cba821f80eb7339db41ff0dc27ecad24187992977a9b365"
+    },
+    "prior_active_configuration": null,
+    "error": null
+  },
   "invalid": {
     "wrong_digest": "[REDACTED]",
     "plaintext_credential": "[REDACTED]"

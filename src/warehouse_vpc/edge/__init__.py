@@ -55,6 +55,12 @@ from warehouse_vpc.edge.configuration import (
     EdgeConfigurationError,
     EdgeConfigurationService,
 )
+from warehouse_vpc.edge.configuration_acknowledgement import (
+    ConfigurationAcknowledgementOutboxItem,
+    ConfigurationAcknowledgementTransport,
+    EdgeConfigurationAcknowledgementError,
+    EdgeConfigurationAcknowledgementService,
+)
 from warehouse_vpc.edge.recovery import (
     BufferedHealthObservation,
     EdgeRecoveryCode,
@@ -84,9 +90,13 @@ __all__ = [
     "AdapterResult",
     "AdapterStatus",
     "BufferedHealthObservation",
+    "ConfigurationAcknowledgementOutboxItem",
+    "ConfigurationAcknowledgementTransport",
     "ConfigurationApplicationResult",
     "ConfigurationPollTransport",
     "ConfigurationPollingUnavailable",
+    "EdgeConfigurationAcknowledgementError",
+    "EdgeConfigurationAcknowledgementService",
     "EdgeConfigurationError",
     "EdgeConfigurationService",
     "EdgeMigrationError",

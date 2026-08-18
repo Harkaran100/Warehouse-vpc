@@ -12,6 +12,7 @@ from warehouse_vpc.contracts.canonical import canonical_bytes, canonical_sha256,
 from warehouse_vpc.contracts.catalogue import AgentCapabilityAdvertisement
 from warehouse_vpc.contracts.configuration import (
     ActiveConfiguration,
+    ConfigurationAcknowledgement,
     ConfigurationBundle,
     ConfigurationDelivery,
     ConfigurationNoChange,
@@ -66,6 +67,12 @@ class ConfigurationApplicationResult:
     status: Literal["NO_CHANGE", "APPLIED", "REJECTED"]
     active_configuration: ActiveConfiguration | None
     error: SafeContractError | None = None
+    attempted_configuration: ActiveConfiguration | None = None
+    prior_active_configuration: ActiveConfiguration | None = None
+    occurred_at: datetime | None = None
+    correlation_id: str | None = None
+    advertisement: AgentCapabilityAdvertisement | None = None
+    outbox_item_id: str | None = None
 
     def __post_init__(self) -> None:
         if self.status == "REJECTED":
@@ -146,42 +153,74 @@ class EdgeConfigurationService:
                     active_configuration=active,
                     error=_safe_error(ErrorCode.INVALID_REQUEST, request),
                 )
-            return self._apply_delivery(scope, request, result)
+            return self._apply_delivery(scope, request, result, active)
 
     def _apply_delivery(
         self,
         scope: AgentInstallationScope,
         request: ContractEnvelope[ConfigurationPollRequest],
         delivery: ConfigurationDelivery,
+        prior_active_configuration: ActiveConfiguration | None,
     ) -> ConfigurationApplicationResult:
+        attempted = ActiveConfiguration(
+            configuration_bundle_id=delivery.bundle.configuration_bundle_id,
+            content_digest=delivery.bundle.content_digest,
+        )
         error = _validate_delivery(delivery, scope, self._advertisement, request)
         if error is not None:
             return ConfigurationApplicationResult(
                 status="REJECTED",
-                active_configuration=_load_active_configuration(
-                    self._installation.paths.database_path, scope
-                ),
+                active_configuration=prior_active_configuration,
                 error=error,
+                attempted_configuration=attempted,
+                prior_active_configuration=prior_active_configuration,
+                occurred_at=self._now(),
+                correlation_id=request.payload.correlation_id,
+                advertisement=request.payload.advertisement,
             )
         try:
+            acknowledgement = ConfigurationAcknowledgement(
+                outbox_item_id=new_identity(IdentityKind.OUTBOX_ITEM),
+                configuration_bundle_id=attempted.configuration_bundle_id,
+                content_digest=attempted.content_digest,
+                result="APPLIED",
+                applied_at=self._now(),
+                active_configuration=attempted,
+                prior_active_configuration=prior_active_configuration,
+                correlation_id=request.payload.correlation_id,
+                advertisement=request.payload.advertisement,
+            )
             active = _store_and_activate(
                 self._installation.paths.database_path,
                 scope,
                 delivery.bundle,
+                acknowledgement=acknowledgement,
             )
         except _ConfigurationRejected as exc:
             return ConfigurationApplicationResult(
                 status="REJECTED",
-                active_configuration=_load_active_configuration(
-                    self._installation.paths.database_path, scope
-                ),
+                active_configuration=_load_active_configuration(self._installation.paths.database_path, scope),
                 error=_safe_error(exc.code, request),
+                attempted_configuration=attempted,
+                prior_active_configuration=prior_active_configuration,
+                occurred_at=self._now(),
+                correlation_id=request.payload.correlation_id,
+                advertisement=request.payload.advertisement,
             )
         except EdgeConfigurationError:
             raise
         except Exception as exc:
             raise EdgeConfigurationError("configuration could not be applied atomically") from exc
-        return ConfigurationApplicationResult(status="APPLIED", active_configuration=active)
+        return ConfigurationApplicationResult(
+            status="APPLIED",
+            active_configuration=active,
+            attempted_configuration=attempted,
+            prior_active_configuration=prior_active_configuration,
+            occurred_at=self._now(),
+            correlation_id=request.payload.correlation_id,
+            advertisement=request.payload.advertisement,
+            outbox_item_id=acknowledgement.outbox_item_id,
+        )
 
 
 def _paired_scope(record: InstallationRecord) -> AgentInstallationScope:
@@ -309,6 +348,8 @@ def _store_and_activate(
     database_path: str | Path,
     scope: AgentInstallationScope,
     bundle: ConfigurationBundle,
+    *,
+    acknowledgement: ConfigurationAcknowledgement,
 ) -> ActiveConfiguration:
     canonical_bundle = canonical_bytes(bundle.as_json())
     bundle_digest = canonical_sha256(bundle.as_json())
@@ -377,10 +418,54 @@ def _store_and_activate(
                     scope.agent_installation_id,
                 ),
             )
+        _insert_configuration_acknowledgement_outbox(transaction, scope, acknowledgement, received_at)
         _before_configuration_apply_commit()
     return ActiveConfiguration(
         configuration_bundle_id=bundle.configuration_bundle_id,
         content_digest=bundle.content_digest,
+    )
+
+
+def _insert_configuration_acknowledgement_outbox(
+    transaction: EdgeTransaction,
+    scope: AgentInstallationScope,
+    acknowledgement: ConfigurationAcknowledgement,
+    created_at: str,
+) -> None:
+    """Make applied state and its required acknowledgement one SQLite commit."""
+
+    payload = acknowledgement.model_dump(mode="json")
+    canonical = canonical_bytes(payload)
+    digest = canonical_sha256(payload)
+    existing = transaction.execute(
+        "SELECT canonical_payload FROM outbox_operations WHERE outbox_item_id = ?",
+        (acknowledgement.outbox_item_id,),
+    ).fetchone()
+    if existing is not None:
+        if bytes(existing[0]) != canonical:
+            raise EdgeConfigurationError("configuration acknowledgement outbox conflicts")
+        return
+    transaction.execute(
+        """INSERT INTO outbox_operations(
+               outbox_item_id, agent_installation_id, organization_id, facility_id,
+               camera_id, operation_kind, operation_schema_version,
+               referenced_resource_kind, referenced_resource_id, payload_digest,
+               canonical_payload, state, attempt_count, next_attempt_at,
+               last_error_code, last_error_correlation_id, last_error_retryable,
+               created_at, acknowledged_at, schema_version
+           ) VALUES (?, ?, ?, ?, NULL, 'configuration.acknowledgement', 1,
+                     'configuration_bundle', ?, ?, ?, 'PENDING', 0, NULL,
+                     NULL, NULL, NULL, ?, NULL, 1)""",
+        (
+            acknowledgement.outbox_item_id,
+            scope.agent_installation_id,
+            scope.organization_id,
+            scope.facility_id,
+            acknowledgement.configuration_bundle_id,
+            digest,
+            canonical,
+            created_at,
+        ),
     )
 
 

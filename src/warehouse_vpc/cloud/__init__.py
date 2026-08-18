@@ -50,10 +50,13 @@ from warehouse_vpc.cloud.authorization import (
     HumanRole,
 )
 from warehouse_vpc.cloud.configuration import (
+    ConfigurationAcknowledgementError,
+    ConfigurationAcknowledgementService,
     ConfigurationPollingError,
     ConfigurationPollingService,
     ConfigurationPublicationError,
     ConfigurationPublicationService,
+    ConfigurationStatus,
     PublishedConfigurationBundle,
 )
 from warehouse_vpc.cloud.database import (
@@ -122,10 +125,13 @@ __all__ = [
     "CognitoAccessTokenVerifier",
     "CognitoAuthConfig",
     "CognitoHumanSessionAuthenticator",
+    "ConfigurationAcknowledgementError",
+    "ConfigurationAcknowledgementService",
     "ConfigurationPollingError",
     "ConfigurationPollingService",
     "ConfigurationPublicationError",
     "ConfigurationPublicationService",
+    "ConfigurationStatus",
     "EnrollmentPairingService",
     "EvidenceDeletionState",
     "EvidenceManifestRecord",

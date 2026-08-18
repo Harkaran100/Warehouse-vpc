@@ -42,8 +42,8 @@ outer canonical envelope and these two nested integrity boundaries.
 ## Cloud selection
 
 `ConfigurationPollingService` calls the P1-021 certificate/scope/replay gate
-before reading the newest immutable `PUBLISHED` bundle for the authoritative
-installation scope. A request with the exact newest active ID and content
+before reading the selected immutable `PUBLISHED` bundle for the authoritative
+installation scope. A request with the exact selected active ID and content
 digest receives `NO_CHANGE`. Otherwise, a currently compatible bundle is
 returned, or a safe upgrade-required result is returned. Polling writes no
 configuration status record: P1-025 owns acknowledgement and cloud projection,

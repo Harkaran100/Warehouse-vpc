@@ -14,12 +14,20 @@ from warehouse_vpc.cloud.audit import AuditPayload, AuditTarget
 from warehouse_vpc.cloud.auth import AuthenticatedHumanSession
 from warehouse_vpc.cloud.authorization import HumanAction
 from warehouse_vpc.cloud.repositories import CloudRepositoryStore, CloudRepositoryTransaction
-from warehouse_vpc.cloud.schema import agent_installations, cameras, configuration_bundles
+from warehouse_vpc.cloud.schema import (
+    agent_installations,
+    cameras,
+    configuration_acknowledgements,
+    configuration_bundles,
+    configuration_current_selections,
+)
 from warehouse_vpc.contracts.canonical import canonical_sha256
 from warehouse_vpc.contracts.catalogue import AgentCapabilityAdvertisement, UpgradeRequired
 from warehouse_vpc.contracts.configuration import (
     CONFIGURATION_BUNDLE_SCHEMA_VERSION,
     CONFIGURATION_CONTRACT_CATALOGUE,
+    ConfigurationAcknowledgement,
+    ConfigurationAcknowledgementResponse,
     ConfigurationBundle,
     ConfigurationDelivery,
     ConfigurationDraft,
@@ -42,6 +50,22 @@ class ConfigurationPublicationError(RuntimeError):
 
 class ConfigurationPollingError(RuntimeError):
     """The cloud cannot safely select a configuration bundle for an agent."""
+
+
+class ConfigurationAcknowledgementError(RuntimeError):
+    """The cloud cannot safely persist a configuration acknowledgement."""
+
+
+@dataclass(frozen=True, slots=True)
+class ConfigurationStatus:
+    """Truthful current projection for one selected immutable configuration."""
+
+    selected_bundle: ConfigurationBundle
+    delivery_status: str
+    application_status: str | None
+    acknowledgement_received_at: datetime | None
+    stale_acknowledgement_count: int
+    latest_stale_acknowledgement_received_at: datetime | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,6 +182,7 @@ class ConfigurationPublicationService:
                 )
                 .returning(configuration_bundles)
             ).mappings().one()
+            self._select_published_bundle(transaction, bundle, published_at)
             return _record(row, duplicate=False)
 
         return self._executor.execute(
@@ -167,6 +192,49 @@ class ConfigurationPublicationService:
             target=AuditTarget("agent-installation", installation_id),
             payload=AuditPayload.create({"agent_installation_id": installation_id}),
             mutation=mutation,
+        )
+
+    @staticmethod
+    def _select_published_bundle(
+        transaction: CloudRepositoryTransaction,
+        bundle: ConfigurationBundle,
+        selected_at: datetime,
+    ) -> None:
+        """Make new immutable publication the selected desired state atomically."""
+
+        current = transaction._execute(
+            sa.select(configuration_current_selections.c.selected_configuration_bundle_id)
+            .where(
+                configuration_current_selections.c.agent_installation_id
+                == bundle.scope.agent_installation_id
+            )
+            .with_for_update()
+        ).one_or_none()
+        values = {
+            "organization_id": bundle.scope.organization_id,
+            "facility_id": bundle.scope.facility_id,
+            "site_agent_id": bundle.scope.site_agent_id,
+            "selected_configuration_bundle_id": bundle.configuration_bundle_id,
+            "previous_configuration_bundle_id": None if current is None else str(current[0]),
+            "selected_at": selected_at,
+            "selection_reason": "PUBLISH",
+            "updated_at": selected_at,
+        }
+        if current is None:
+            transaction._execute(
+                sa.insert(configuration_current_selections).values(
+                    agent_installation_id=bundle.scope.agent_installation_id,
+                    **values,
+                )
+            )
+            return
+        transaction._execute(
+            sa.update(configuration_current_selections)
+            .where(
+                configuration_current_selections.c.agent_installation_id
+                == bundle.scope.agent_installation_id
+            )
+            .values(**values)
         )
 
     @staticmethod
@@ -291,15 +359,22 @@ class ConfigurationPollingService:
         ) as transaction:
             row = transaction._execute(
                 sa.select(configuration_bundles)
+                .join(
+                    configuration_current_selections,
+                    configuration_current_selections.c.selected_configuration_bundle_id
+                    == configuration_bundles.c.configuration_bundle_id,
+                )
                 .where(
+                    configuration_current_selections.c.organization_id == scope.organization_id,
+                    configuration_current_selections.c.facility_id == scope.facility_id,
+                    configuration_current_selections.c.site_agent_id == scope.site_agent_id,
+                    configuration_current_selections.c.agent_installation_id
+                    == scope.agent_installation_id,
                     configuration_bundles.c.organization_id == scope.organization_id,
                     configuration_bundles.c.facility_id == scope.facility_id,
                     configuration_bundles.c.site_agent_id == scope.site_agent_id,
                     configuration_bundles.c.agent_installation_id == scope.agent_installation_id,
-                    configuration_bundles.c.state == "PUBLISHED",
                 )
-                .order_by(configuration_bundles.c.configuration_version.desc())
-                .limit(1)
             ).mappings().one_or_none()
         if row is None:
             return None
@@ -372,10 +447,280 @@ def _bundle_compatibility(
     return None
 
 
+class ConfigurationAcknowledgementService:
+    """Persist one authenticated edge outcome and return a replay-safe receipt."""
+
+    def __init__(
+        self,
+        store: CloudRepositoryStore,
+        authenticator: AgentRequestAuthenticator,
+        *,
+        now: Callable[[], datetime] | None = None,
+    ) -> None:
+        self._store = store
+        self._authenticator = authenticator
+        self._now = now or (lambda: datetime.now(UTC))
+
+    def acknowledge(
+        self,
+        *,
+        certificate_principal: str,
+        request: ContractEnvelope[ConfigurationAcknowledgement],
+        mqtt_topic: str | None = None,
+    ) -> ContractEnvelope[ConfigurationAcknowledgementResponse]:
+        if not isinstance(request.payload, ConfigurationAcknowledgement):
+            raise TypeError("configuration acknowledgement requires its typed request")
+        definition = TRUST_CONTRACT_CATALOGUE.definition("configuration.acknowledgement")
+        if definition is None:
+            raise ConfigurationAcknowledgementError("configuration acknowledgement is not registered")
+        try:
+            validate_envelope_policy(
+                request,
+                definition,
+                expected_direction=definition.direction,
+                expected_payload_type=ConfigurationAcknowledgement,
+            )
+        except (TypeError, ValueError) as exc:
+            raise ConfigurationAcknowledgementError("configuration acknowledgement is invalid") from exc
+        decision = self._authenticator.authenticate(
+            certificate_principal=certificate_principal,
+            envelope=request,
+            mqtt_topic=mqtt_topic,
+        )
+        self._persist(decision.scope, request.payload, request.payload_digest)
+        response_definition = TRUST_CONTRACT_CATALOGUE.definition(
+            "configuration.acknowledgement_result"
+        )
+        if response_definition is None:
+            raise ConfigurationAcknowledgementError("configuration acknowledgement result is not registered")
+        return ContractEnvelope[ConfigurationAcknowledgementResponse].create(
+            contract_name=response_definition.contract_name,
+            schema_version=response_definition.current_version,
+            operation=OperationReference(
+                kind=response_definition.operation_kind,
+                identity=new_identity(IdentityKind.OPERATION),
+            ),
+            scope=decision.scope,
+            payload=ConfigurationAcknowledgementResponse(
+                request_message_id=request.message_id,
+                outbox_item_id=request.payload.outbox_item_id,
+            ),
+            produced_at=require_utc_datetime(self._now()),
+        )
+
+    def _persist(
+        self,
+        scope: AgentInstallationScope,
+        acknowledgement: ConfigurationAcknowledgement,
+        payload_digest: str,
+    ) -> None:
+        received_at = require_utc_datetime(self._now())
+        with self._store.transaction(
+            FacilityScope(organization_id=scope.organization_id, facility_id=scope.facility_id)
+        ) as transaction:
+            bundle = transaction._execute(
+                sa.select(configuration_bundles.c.content_digest)
+                .where(
+                    configuration_bundles.c.configuration_bundle_id
+                    == acknowledgement.configuration_bundle_id,
+                    configuration_bundles.c.organization_id == scope.organization_id,
+                    configuration_bundles.c.facility_id == scope.facility_id,
+                    configuration_bundles.c.site_agent_id == scope.site_agent_id,
+                    configuration_bundles.c.agent_installation_id == scope.agent_installation_id,
+                )
+                .with_for_update()
+            ).one_or_none()
+            if bundle is None or str(bundle[0]) != acknowledgement.content_digest:
+                raise ConfigurationAcknowledgementError("configuration acknowledgement is unavailable")
+            existing = transaction._execute(
+                sa.select(configuration_acknowledgements)
+                .where(configuration_acknowledgements.c.outbox_item_id == acknowledgement.outbox_item_id)
+                .with_for_update()
+            ).mappings().one_or_none()
+            if existing is not None:
+                if (
+                    str(existing["agent_installation_id"]) != scope.agent_installation_id
+                    or str(existing["payload_digest"]) != payload_digest
+                ):
+                    raise ConfigurationAcknowledgementError("configuration acknowledgement conflicts")
+                return
+            active = acknowledgement.active_configuration
+            prior = acknowledgement.prior_active_configuration
+            transaction._execute(
+                sa.insert(configuration_acknowledgements).values(
+                    outbox_item_id=acknowledgement.outbox_item_id,
+                    organization_id=scope.organization_id,
+                    facility_id=scope.facility_id,
+                    site_agent_id=scope.site_agent_id,
+                    agent_installation_id=scope.agent_installation_id,
+                    configuration_bundle_id=acknowledgement.configuration_bundle_id,
+                    content_digest=acknowledgement.content_digest,
+                    result=acknowledgement.result,
+                    active_configuration_bundle_id=None if active is None else active.configuration_bundle_id,
+                    active_content_digest=None if active is None else active.content_digest,
+                    prior_configuration_bundle_id=None if prior is None else prior.configuration_bundle_id,
+                    prior_content_digest=None if prior is None else prior.content_digest,
+                    error_code=None if acknowledgement.error is None else acknowledgement.error.code.value,
+                    applied_at=acknowledgement.applied_at,
+                    received_at=received_at,
+                    payload_digest=payload_digest,
+                )
+            )
+
+    def status(self, scope: AgentInstallationScope) -> ConfigurationStatus | None:
+        with self._store.transaction(
+            FacilityScope(organization_id=scope.organization_id, facility_id=scope.facility_id)
+        ) as transaction:
+            selected = transaction._execute(
+                sa.select(configuration_bundles)
+                .join(
+                    configuration_current_selections,
+                    configuration_current_selections.c.selected_configuration_bundle_id
+                    == configuration_bundles.c.configuration_bundle_id,
+                )
+                .where(
+                    configuration_current_selections.c.agent_installation_id
+                    == scope.agent_installation_id,
+                    configuration_current_selections.c.organization_id == scope.organization_id,
+                    configuration_current_selections.c.facility_id == scope.facility_id,
+                    configuration_current_selections.c.site_agent_id == scope.site_agent_id,
+                )
+            ).mappings().one_or_none()
+            if selected is None:
+                return None
+            latest = transaction._execute(
+                sa.select(configuration_acknowledgements)
+                .where(
+                    configuration_acknowledgements.c.agent_installation_id
+                    == scope.agent_installation_id,
+                    configuration_acknowledgements.c.configuration_bundle_id
+                    == selected["configuration_bundle_id"],
+                )
+                .order_by(configuration_acknowledgements.c.received_at.desc())
+                .limit(1)
+            ).mappings().one_or_none()
+            stale = transaction._execute(
+                sa.select(
+                    sa.func.count(),
+                    sa.func.max(configuration_acknowledgements.c.received_at),
+                ).where(
+                    configuration_acknowledgements.c.organization_id == scope.organization_id,
+                    configuration_acknowledgements.c.facility_id == scope.facility_id,
+                    configuration_acknowledgements.c.site_agent_id == scope.site_agent_id,
+                    configuration_acknowledgements.c.agent_installation_id
+                    == scope.agent_installation_id,
+                    configuration_acknowledgements.c.configuration_bundle_id
+                    != selected["configuration_bundle_id"],
+                )
+            ).one()
+        bundle = ConfigurationBundle.model_validate(selected["bundle_document"])
+        stale_count = int(stale[0])
+        latest_stale_at = None if stale[1] is None else require_utc_datetime(stale[1])
+        if latest is None:
+            return ConfigurationStatus(
+                selected_bundle=bundle,
+                delivery_status="AVAILABLE_TO_AGENT",
+                application_status=None,
+                acknowledgement_received_at=None,
+                stale_acknowledgement_count=stale_count,
+                latest_stale_acknowledgement_received_at=latest_stale_at,
+            )
+        return ConfigurationStatus(
+            selected_bundle=bundle,
+            delivery_status="DELIVERED",
+            application_status=str(latest["result"]),
+            acknowledgement_received_at=require_utc_datetime(latest["received_at"]),
+            stale_acknowledgement_count=stale_count,
+            latest_stale_acknowledgement_received_at=latest_stale_at,
+        )
+
+    def rollback(
+        self,
+        *,
+        session: AuthenticatedHumanSession,
+        scope: FacilityScope,
+        agent_installation_id: str,
+        target_configuration_bundle_id: str,
+    ) -> ConfigurationBundle:
+        """Select an older compatible immutable bundle, with authorization and audit."""
+
+        installation_id = require_identity(agent_installation_id, IdentityKind.AGENT_INSTALLATION)
+        target_id = require_identity(target_configuration_bundle_id, IdentityKind.CONFIGURATION_BUNDLE)
+        executor = ProtectedActionExecutor(self._store)
+
+        def mutation(transaction: CloudRepositoryTransaction) -> ConfigurationBundle:
+            current = transaction._execute(
+                sa.select(configuration_current_selections)
+                .where(
+                    configuration_current_selections.c.agent_installation_id == installation_id,
+                    configuration_current_selections.c.organization_id == scope.organization_id,
+                    configuration_current_selections.c.facility_id == scope.facility_id,
+                )
+                .with_for_update()
+            ).mappings().one_or_none()
+            target = transaction._execute(
+                sa.select(configuration_bundles)
+                .where(
+                    configuration_bundles.c.configuration_bundle_id == target_id,
+                    configuration_bundles.c.agent_installation_id == installation_id,
+                    configuration_bundles.c.organization_id == scope.organization_id,
+                    configuration_bundles.c.facility_id == scope.facility_id,
+                )
+                .with_for_update()
+            ).mappings().one_or_none()
+            if current is None or target is None:
+                raise ConfigurationAcknowledgementError("configuration rollback is unavailable")
+            if str(current["selected_configuration_bundle_id"]) == target_id:
+                return ConfigurationBundle.model_validate(target["bundle_document"])
+            current_version = transaction._execute(
+                sa.select(configuration_bundles.c.configuration_version).where(
+                    configuration_bundles.c.configuration_bundle_id
+                    == current["selected_configuration_bundle_id"]
+                )
+            ).scalar_one()
+            if int(target["configuration_version"]) >= int(current_version):
+                raise ConfigurationAcknowledgementError("configuration rollback target is invalid")
+            previously_applied = transaction._execute(
+                sa.select(configuration_acknowledgements.c.outbox_item_id).where(
+                    configuration_acknowledgements.c.agent_installation_id == installation_id,
+                    configuration_acknowledgements.c.configuration_bundle_id == target_id,
+                    configuration_acknowledgements.c.content_digest == target["content_digest"],
+                    configuration_acknowledgements.c.result == "APPLIED",
+                )
+            ).one_or_none()
+            if previously_applied is None:
+                raise ConfigurationAcknowledgementError("configuration rollback target is unavailable")
+            selected_at = require_utc_datetime(self._now())
+            transaction._execute(
+                sa.update(configuration_current_selections)
+                .where(configuration_current_selections.c.agent_installation_id == installation_id)
+                .values(
+                    selected_configuration_bundle_id=target_id,
+                    previous_configuration_bundle_id=current["selected_configuration_bundle_id"],
+                    selected_at=selected_at,
+                    selection_reason="ROLLBACK",
+                    updated_at=selected_at,
+                )
+            )
+            return ConfigurationBundle.model_validate(target["bundle_document"])
+
+        return executor.execute(
+            session=session,
+            scope=scope,
+            action=HumanAction.CONFIGURATION_ROLLBACK,
+            target=AuditTarget("agent-installation", installation_id),
+            payload=AuditPayload.create({"agent_installation_id": installation_id}),
+            mutation=mutation,
+        )
+
+
 __all__ = [
+    "ConfigurationAcknowledgementError",
+    "ConfigurationAcknowledgementService",
     "ConfigurationPollingError",
     "ConfigurationPollingService",
     "ConfigurationPublicationError",
     "ConfigurationPublicationService",
+    "ConfigurationStatus",
     "PublishedConfigurationBundle",
 ]

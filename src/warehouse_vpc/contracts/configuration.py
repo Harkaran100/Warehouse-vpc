@@ -17,14 +17,17 @@ from warehouse_vpc.contracts.catalogue import (
     UpgradeRequired,
 )
 from warehouse_vpc.contracts.envelope import Sha256Digest
+from warehouse_vpc.contracts.errors import SafeContractError
 from warehouse_vpc.contracts.identity import (
     CameraId,
     ConfigurationBundleId,
     CredentialId,
     MessageId,
+    OutboxItemId,
 )
 from warehouse_vpc.contracts.model import ContractModel
 from warehouse_vpc.contracts.scope import AgentInstallationScope, ScopeKind
+from warehouse_vpc.contracts.timestamps import UtcDateTime
 from warehouse_vpc.contracts.trust import AuthenticatedAgentRequest
 from warehouse_vpc.contracts.versions import SchemaVersion
 
@@ -177,6 +180,43 @@ class ConfigurationPollResponse(ContractModel):
     result: Annotated[ConfigurationPollResult, Field(discriminator="status")]
 
 
+class ConfigurationAcknowledgement(AuthenticatedAgentRequest):
+    """One durable edge report for a delivered immutable configuration bundle."""
+
+    request_kind: Literal["configuration_acknowledgement"] = "configuration_acknowledgement"
+    outbox_item_id: OutboxItemId
+    configuration_bundle_id: ConfigurationBundleId
+    content_digest: Sha256Digest
+    result: Literal["APPLIED", "REJECTED"]
+    applied_at: UtcDateTime
+    active_configuration: ActiveConfiguration | None
+    prior_active_configuration: ActiveConfiguration | None = None
+    error: SafeContractError | None = None
+
+    @model_validator(mode="after")
+    def _validate_result(self) -> ConfigurationAcknowledgement:
+        if self.result == "APPLIED":
+            if self.error is not None:
+                raise ValueError("an applied acknowledgement cannot carry an error")
+            if (
+                self.active_configuration is None
+                or self.active_configuration.configuration_bundle_id != self.configuration_bundle_id
+                or self.active_configuration.content_digest != self.content_digest
+            ):
+                raise ValueError("an applied acknowledgement must report the acknowledged bundle active")
+        elif self.error is None:
+            raise ValueError("a rejected acknowledgement requires a safe error")
+        return self
+
+
+class ConfigurationAcknowledgementResponse(ContractModel):
+    """Cloud's stable receipt for one configuration acknowledgement outbox effect."""
+
+    request_message_id: MessageId
+    outbox_item_id: OutboxItemId
+    status: Literal["ACCEPTED"] = "ACCEPTED"
+
+
 CONFIGURATION_CONTRACT_CATALOGUE = ContractCatalogue(
     definitions=(
         ContractDefinition(
@@ -193,6 +233,8 @@ CONFIGURATION_CONTRACT_CATALOGUE = ContractCatalogue(
 __all__ = [
     "CONFIGURATION_BUNDLE_SCHEMA_VERSION",
     "CONFIGURATION_CONTRACT_CATALOGUE",
+    "ConfigurationAcknowledgement",
+    "ConfigurationAcknowledgementResponse",
     "ConfigurationBundle",
     "ConfigurationCompatibility",
     "ConfigurationDraft",

@@ -916,6 +916,8 @@ no RTSP source. P1-025 owns acknowledgement/status/rollback. See
 **Depends on:** P1-023, P1-024
 **Commit:** `feat: reconcile configuration acknowledgements`
 **References:** FR-033–FR-034, NFR-021; Phase 1 Section 8.2
+**Status:** Implemented and verified — see
+[`PHASE_01_CONFIGURATION_RECONCILIATION.md`](../architecture/PHASE_01_CONFIGURATION_RECONCILIATION.md).
 
 Implement idempotent acknowledgement, delivered/applied/rejected/stale cloud
 projection, the versioned acknowledgement wire schema and golden fixtures, the
@@ -924,6 +926,18 @@ and rollback to a prior compatible immutable bundle without rewriting history.
 
 **Acceptance:** Lost acknowledgement responses retry to the same result; the
 cloud never displays a bundle as active before the exact edge acknowledgement.
+
+**Completion note (2026-08-18):** Added the version-1 authenticated
+configuration acknowledgement/result contracts and redacted golden fixture; a
+durable edge acknowledgement outbox adapter; and forward-only `p1_025_001`
+cloud selection/append-only acknowledgement persistence. Exact retries preserve
+the outbox ID and canonical payload, while cloud returns the same accepted
+receipt. Status separates unavailable, delivered/applied, delivered/rejected,
+and stale historical acknowledgements, so an old acknowledgement never makes a
+new desired bundle appear active. Authorized rollback selects only an older,
+same-installation immutable bundle previously proven `APPLIED`; history remains
+append-only. See
+[`PHASE_01_CONFIGURATION_RECONCILIATION.md`](../architecture/PHASE_01_CONFIGURATION_RECONCILIATION.md).
 
 ### Credential lane
 
@@ -1252,7 +1266,7 @@ merely difficult work.
 | P1-022 | C — serial trust lifecycle | Complete | P1-021 |
 | P1-023 | D — configuration | Complete | P1-004, P1-007–P1-010, P1-022 |
 | P1-024 | D — configuration | Complete | P1-014, P1-022, P1-023 |
-| P1-025 | D — configuration | Pending | P1-023, P1-024 |
+| P1-025 | D — configuration | Complete | P1-023, P1-024 |
 | P1-026 | D — credentials | Pending | P1-010, P1-011, P1-017, P1-022 |
 | P1-027 | D — credentials | Pending | P1-014, P1-021, P1-026 |
 | P1-028 | D — credentials | Pending | P1-017, P1-022, P1-027 |

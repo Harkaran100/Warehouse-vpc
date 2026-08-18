@@ -13,6 +13,7 @@ from warehouse_vpc.contracts.catalogue import (
     UpgradeRequired,
 )
 from warehouse_vpc.contracts.configuration import (
+    ConfigurationAcknowledgementResponse,
     ConfigurationBundle,
     ConfigurationCompatibility,
     ConfigurationDelivery,
@@ -28,6 +29,10 @@ from warehouse_vpc.contracts.identity import IdentityKind, new_identity
 from warehouse_vpc.contracts.scope import AgentInstallationScope
 from warehouse_vpc.edge import configuration as configuration_module
 from warehouse_vpc.edge.configuration import EdgeConfigurationService
+from warehouse_vpc.edge.configuration_acknowledgement import (
+    EdgeConfigurationAcknowledgementError,
+    EdgeConfigurationAcknowledgementService,
+)
 from warehouse_vpc.edge.installation import EdgeInstallation
 from warehouse_vpc.edge.store import EdgeOperationalStore
 
@@ -44,6 +49,12 @@ def _advertisement(*, supported: bool = True, capable: bool = True) -> AgentCapa
     return AgentCapabilityAdvertisement(
         agent_software_version="1.0.0",
         supported_contracts=(
+            AdvertisedContractSupport(
+                contract_name="configuration.acknowledgement", schema_versions=(1,)
+            ),
+            AdvertisedContractSupport(
+                contract_name="configuration.acknowledgement_result", schema_versions=(1,)
+            ),
             AdvertisedContractSupport(contract_name="configuration.bundle", schema_versions=versions),
             AdvertisedContractSupport(contract_name="configuration.poll", schema_versions=(1,)),
             AdvertisedContractSupport(
@@ -114,6 +125,32 @@ class _Transport:
         return self._handler(request)
 
 
+class _AcknowledgementTransport:
+    def __init__(self) -> None:
+        self.requests = []
+        self.drop_next_response = True
+
+    def acknowledge(self, request):  # type: ignore[no-untyped-def]
+        self.requests.append(request)
+        if self.drop_next_response:
+            self.drop_next_response = False
+            raise TimeoutError("simulated lost acknowledgement response")
+        return ContractEnvelope[ConfigurationAcknowledgementResponse].create(
+            contract_name="configuration.acknowledgement_result",
+            schema_version=1,
+            operation=OperationReference(
+                kind="configuration_acknowledgement_result",
+                identity=new_identity(IdentityKind.OPERATION),
+            ),
+            scope=request.scope,
+            payload=ConfigurationAcknowledgementResponse(
+                request_message_id=request.message_id,
+                outbox_item_id=request.payload.outbox_item_id,
+            ),
+            produced_at=NOW,
+        )
+
+
 def _response(
     request: ContractEnvelope[ConfigurationPollRequest],
     scope: AgentInstallationScope,
@@ -179,11 +216,65 @@ def test_apply_is_transactional_durable_and_next_poll_advertises_exact_active_di
     assert applied.status == "APPLIED"
     assert applied.active_configuration is not None
     assert applied.active_configuration.configuration_bundle_id == bundle.configuration_bundle_id
+    assert applied.outbox_item_id is not None
+    with EdgeOperationalStore(installation.paths.database_path) as store:
+        assert store.fetch_one("SELECT state FROM outbox_operations") == ("PENDING",)
     restarted = EdgeInstallation.inspect(installation.paths.root)
     repeated = EdgeConfigurationService(restarted, transport, _advertisement(), now=lambda: NOW)
     no_change = repeated.poll_and_apply()
     assert no_change.status == "NO_CHANGE"
     assert transport.requests[1].payload.active_configuration == applied.active_configuration
+
+
+def test_applied_configuration_acknowledgement_retries_one_stable_durable_outbox_effect(
+    tmp_path: Path,
+) -> None:
+    installation, scope = _paired_installation(tmp_path)
+    bundle = _bundle(scope)
+    poller = EdgeConfigurationService(
+        installation,
+        _Transport(
+            lambda request: _response(
+                request,
+                scope,
+                ConfigurationDelivery(bundle=bundle, bundle_digest=canonical_sha256(bundle.as_json())),
+            )
+        ),
+        _advertisement(),
+        now=lambda: NOW,
+    )
+    applied = poller.poll_and_apply()
+    transport = _AcknowledgementTransport()
+    acknowledger = EdgeConfigurationAcknowledgementService(
+        installation,
+        transport,
+        now=lambda: NOW,
+    )
+    outbox = acknowledger.enqueue_application_result(applied)
+    assert outbox is not None
+    assert outbox.outbox_item_id == applied.outbox_item_id
+    assert outbox.acknowledgement.prior_active_configuration is None
+    with EdgeOperationalStore(installation.paths.database_path) as store:
+        assert store.fetch_one("SELECT COUNT(*) FROM outbox_operations") == (1,)
+
+    with pytest.raises(EdgeConfigurationAcknowledgementError, match="unavailable"):
+        acknowledger.deliver(outbox.outbox_item_id)
+    with EdgeOperationalStore(installation.paths.database_path) as store:
+        assert store.fetch_one(
+            "SELECT state FROM outbox_operations WHERE outbox_item_id = ?",
+            (outbox.outbox_item_id,),
+        ) == ("PENDING",)
+
+    delivered = acknowledger.deliver(outbox.outbox_item_id)
+    assert delivered.acknowledged is True
+    assert len(transport.requests) == 2
+    assert transport.requests[0].payload == transport.requests[1].payload
+    assert transport.requests[0].operation.identity == transport.requests[1].operation.identity
+    with EdgeOperationalStore(installation.paths.database_path) as store:
+        assert store.fetch_one(
+            "SELECT state FROM outbox_operations WHERE outbox_item_id = ?",
+            (outbox.outbox_item_id,),
+        ) == ("ACKNOWLEDGED",)
 
 
 def test_tamper_wrong_scope_unsupported_and_missing_reference_preserve_prior_bundle(
@@ -273,6 +364,7 @@ def test_crash_before_commit_leaves_no_partial_bundle_or_pointer(
     with EdgeOperationalStore(installation.paths.database_path) as store:
         assert store.fetch_one("SELECT COUNT(*) FROM configuration_bundles") == (0,)
         assert store.fetch_one("SELECT COUNT(*) FROM bundle_pointers") == (0,)
+        assert store.fetch_one("SELECT COUNT(*) FROM outbox_operations") == (0,)
 
 
 def test_crash_during_replacement_retains_the_complete_prior_bundle(

@@ -11,7 +11,12 @@ from warehouse_vpc.cloud.agent_auth import (
     AgentRequestAuthenticator,
     AgentRequestPolicy,
 )
-from warehouse_vpc.cloud.configuration import ConfigurationPollingService
+from warehouse_vpc.cloud.auth import AuthenticatedHumanSession
+from warehouse_vpc.cloud.configuration import (
+    ConfigurationAcknowledgementError,
+    ConfigurationAcknowledgementService,
+    ConfigurationPollingService,
+)
 from warehouse_vpc.cloud.database import CloudDatabaseConfig, create_cloud_engine
 from warehouse_vpc.cloud.migrations import upgrade_database
 from warehouse_vpc.cloud.repositories import CloudRepositoryStore
@@ -19,6 +24,7 @@ from warehouse_vpc.cloud.schema import (
     agent_device_certificates,
     agent_installations,
     configuration_bundles,
+    configuration_current_selections,
     metadata,
     pairing_challenges,
 )
@@ -29,6 +35,7 @@ from warehouse_vpc.contracts.catalogue import (
 )
 from warehouse_vpc.contracts.configuration import (
     ActiveConfiguration,
+    ConfigurationAcknowledgement,
     ConfigurationBundle,
     ConfigurationCompatibility,
     ConfigurationDelivery,
@@ -40,7 +47,7 @@ from warehouse_vpc.contracts.configuration import (
 from warehouse_vpc.contracts.envelope import ContractEnvelope, OperationReference
 from warehouse_vpc.contracts.errors import ErrorCode
 from warehouse_vpc.contracts.identity import IdentityKind, new_identity
-from warehouse_vpc.contracts.scope import AgentInstallationScope
+from warehouse_vpc.contracts.scope import AgentInstallationScope, FacilityScope
 
 ORG = "org_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 FAC = "fac_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -64,6 +71,12 @@ def _advertisement(*, supported: bool = True, capable: bool = True) -> AgentCapa
     return AgentCapabilityAdvertisement(
         agent_software_version="1.0.0",
         supported_contracts=(
+            AdvertisedContractSupport(
+                contract_name="configuration.acknowledgement", schema_versions=(1,)
+            ),
+            AdvertisedContractSupport(
+                contract_name="configuration.acknowledgement_result", schema_versions=(1,)
+            ),
             AdvertisedContractSupport(
                 contract_name="configuration.bundle", schema_versions=(1,) if supported else (2,)
             ),
@@ -114,6 +127,32 @@ def _bundle() -> ConfigurationBundle:
     )
 
 
+def _second_bundle() -> ConfigurationBundle:
+    draft = ConfigurationDraft(
+        scope=_scope(),
+        compatibility=ConfigurationCompatibility(
+            minimum_schema_version=1,
+            maximum_schema_version=1,
+            required_capabilities=("configuration.non-live", "configuration.rollback"),
+        ),
+    )
+    return ConfigurationBundle(
+        configuration_bundle_id="cfg_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        configuration_version=2,
+        content_digest=draft.content_digest,
+        draft=draft,
+    )
+
+
+def _session() -> AuthenticatedHumanSession:
+    return AuthenticatedHumanSession(
+        user_id=ADMIN,
+        issued_at=NOW - timedelta(minutes=1),
+        expires_at=NOW + timedelta(minutes=14),
+        authenticated_at=NOW - timedelta(hours=1),
+    )
+
+
 @pytest.fixture()
 def store(isolated_cloud_database_url: str) -> Iterator[CloudRepositoryStore]:
     database = CloudDatabaseConfig(database_url=isolated_cloud_database_url)
@@ -131,6 +170,18 @@ def store(isolated_cloud_database_url: str) -> Iterator[CloudRepositoryStore]:
                     user_id=ADMIN,
                     identity_provider_issuer="https://identity.example.test",
                     identity_provider_subject="admin",
+                )
+            )
+            connection.execute(
+                sa.insert(metadata.tables["organization_memberships"]).values(
+                    organization_id=ORG,
+                    user_id=ADMIN,
+                )
+            )
+            connection.execute(
+                sa.insert(metadata.tables["organization_role_assignments"]).values(
+                    organization_id=ORG,
+                    user_id=ADMIN,
                 )
             )
             connection.execute(
@@ -206,6 +257,18 @@ def store(isolated_cloud_database_url: str) -> Iterator[CloudRepositoryStore]:
                     published_at=NOW,
                 )
             )
+            connection.execute(
+                sa.insert(configuration_current_selections).values(
+                    agent_installation_id=INSTALLATION,
+                    organization_id=ORG,
+                    facility_id=FAC,
+                    site_agent_id=AGENT,
+                    selected_configuration_bundle_id=bundle.configuration_bundle_id,
+                    previous_configuration_bundle_id=None,
+                    selected_at=NOW,
+                    selection_reason="MIGRATED",
+                )
+            )
         yield CloudRepositoryStore(database)
     finally:
         engine.dispose()
@@ -220,6 +283,46 @@ def _service(store: CloudRepositoryStore) -> ConfigurationPollingService:
         now=lambda: NOW,
     )
     return ConfigurationPollingService(store, authenticator, now=lambda: NOW)
+
+
+def _acknowledgement_service(store: CloudRepositoryStore) -> ConfigurationAcknowledgementService:
+    authenticator = AgentRequestAuthenticator(
+        store,
+        policy=AgentRequestPolicy(
+            maximum_age=timedelta(minutes=2), maximum_future_skew=timedelta(seconds=10)
+        ),
+        now=lambda: NOW,
+    )
+    return ConfigurationAcknowledgementService(store, authenticator, now=lambda: NOW)
+
+
+def _acknowledgement_request(
+    *,
+    outbox_item_id: str = "outbox_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    message_id: str | None = None,
+) -> ContractEnvelope[ConfigurationAcknowledgement]:
+    bundle = _bundle()
+    return ContractEnvelope[ConfigurationAcknowledgement].create(
+        contract_name="configuration.acknowledgement",
+        schema_version=1,
+        message_id=message_id,
+        operation=OperationReference(kind="configuration_acknowledgement", identity=outbox_item_id),
+        scope=_scope(),
+        payload=ConfigurationAcknowledgement(
+            correlation_id="corr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            advertisement=_advertisement(),
+            outbox_item_id=outbox_item_id,
+            configuration_bundle_id=bundle.configuration_bundle_id,
+            content_digest=bundle.content_digest,
+            result="APPLIED",
+            applied_at=NOW,
+            active_configuration={
+                "configuration_bundle_id": bundle.configuration_bundle_id,
+                "content_digest": bundle.content_digest,
+            },
+        ),
+        produced_at=NOW,
+    )
 
 
 def test_poll_selects_the_newest_compatible_bundle_then_converges_to_no_change(
@@ -270,3 +373,106 @@ def test_poll_returns_safe_upgrade_required_and_denies_an_untrusted_principal(
             request=_request(advertisement=_advertisement()),
         )
     assert rejected.value.error.code is ErrorCode.UNAUTHORIZED
+
+
+def test_configuration_acknowledgement_is_idempotent_and_projects_only_exact_applied_state(
+    store: CloudRepositoryStore,
+) -> None:
+    service = _acknowledgement_service(store)
+    first = _acknowledgement_request(message_id="msg_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    first_result = service.acknowledge(certificate_principal=PRINCIPAL, request=first)
+    retry = _acknowledgement_request(message_id="msg_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+    retry_result = service.acknowledge(certificate_principal=PRINCIPAL, request=retry)
+
+    assert first_result.payload.outbox_item_id == first.payload.outbox_item_id
+    assert retry_result.payload.outbox_item_id == first.payload.outbox_item_id
+    projection = service.status(_scope())
+    assert projection is not None
+    assert projection.delivery_status == "DELIVERED"
+    assert projection.application_status == "APPLIED"
+    assert projection.selected_bundle.configuration_bundle_id == first.payload.configuration_bundle_id
+    assert projection.stale_acknowledgement_count == 0
+
+
+def test_stale_acknowledgements_and_rollback_only_select_prior_applied_bundle(
+    store: CloudRepositoryStore,
+) -> None:
+    service = _acknowledgement_service(store)
+    service.acknowledge(
+        certificate_principal=PRINCIPAL,
+        request=_acknowledgement_request(message_id="msg_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+    )
+    first = _bundle()
+    second = _second_bundle()
+    third_draft = ConfigurationDraft(
+        scope=_scope(),
+        compatibility=ConfigurationCompatibility(
+            minimum_schema_version=1,
+            maximum_schema_version=1,
+            required_capabilities=("configuration.current", "configuration.non-live"),
+        ),
+    )
+    third = ConfigurationBundle(
+        configuration_bundle_id="cfg_cccccccccccccccccccccccccccccccc",
+        configuration_version=3,
+        content_digest=third_draft.content_digest,
+        draft=third_draft,
+    )
+    with store.transaction(FacilityScope(organization_id=ORG, facility_id=FAC)) as transaction:
+        for bundle in (second, third):
+            document = bundle.as_json()
+            transaction._execute(
+                sa.insert(configuration_bundles).values(
+                    configuration_bundle_id=bundle.configuration_bundle_id,
+                    organization_id=ORG,
+                    facility_id=FAC,
+                    site_agent_id=AGENT,
+                    agent_installation_id=INSTALLATION,
+                    configuration_version=bundle.configuration_version,
+                    state="PUBLISHED",
+                    content_digest=bundle.content_digest,
+                    bundle_digest=canonical_sha256(document),
+                    bundle_document=document,
+                    published_by_user_id=ADMIN,
+                    published_at=NOW,
+                )
+            )
+        transaction._execute(
+            sa.update(configuration_current_selections)
+            .where(configuration_current_selections.c.agent_installation_id == INSTALLATION)
+            .values(
+                selected_configuration_bundle_id=third.configuration_bundle_id,
+                previous_configuration_bundle_id=second.configuration_bundle_id,
+                selected_at=NOW,
+                selection_reason="PUBLISH",
+                updated_at=NOW,
+            )
+        )
+
+    stale = service.status(_scope())
+    assert stale is not None
+    assert stale.selected_bundle == third
+    assert stale.delivery_status == "AVAILABLE_TO_AGENT"
+    assert stale.application_status is None
+    assert stale.stale_acknowledgement_count == 1
+    assert stale.latest_stale_acknowledgement_received_at == NOW
+
+    with pytest.raises(ConfigurationAcknowledgementError, match="unavailable"):
+        service.rollback(
+            session=_session(),
+            scope=FacilityScope(organization_id=ORG, facility_id=FAC),
+            agent_installation_id=INSTALLATION,
+            target_configuration_bundle_id=second.configuration_bundle_id,
+        )
+    rolled_back = service.rollback(
+        session=_session(),
+        scope=FacilityScope(organization_id=ORG, facility_id=FAC),
+        agent_installation_id=INSTALLATION,
+        target_configuration_bundle_id=first.configuration_bundle_id,
+    )
+    assert rolled_back == first
+    current = service.status(_scope())
+    assert current is not None
+    assert current.selected_bundle == first
+    assert current.application_status == "APPLIED"
+    assert current.stale_acknowledgement_count == 0
