@@ -50,6 +50,8 @@ from warehouse_vpc.cloud.authorization import (
     HumanRole,
 )
 from warehouse_vpc.cloud.configuration import (
+    ConfigurationPollingError,
+    ConfigurationPollingService,
     ConfigurationPublicationError,
     ConfigurationPublicationService,
     PublishedConfigurationBundle,
@@ -120,6 +122,8 @@ __all__ = [
     "CognitoAccessTokenVerifier",
     "CognitoAuthConfig",
     "CognitoHumanSessionAuthenticator",
+    "ConfigurationPollingError",
+    "ConfigurationPollingService",
     "ConfigurationPublicationError",
     "ConfigurationPublicationService",
     "EnrollmentPairingService",

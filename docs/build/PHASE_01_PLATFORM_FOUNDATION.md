@@ -39,6 +39,9 @@ and
 **Implemented development-host runtime:**
 [`../architecture/PHASE_01_DEVELOPMENT_HOST_RUNTIME.md`](../architecture/PHASE_01_DEVELOPMENT_HOST_RUNTIME.md)
 
+**Implemented transactional edge configuration application:**
+[`../architecture/PHASE_01_CONFIGURATION_APPLICATION.md`](../architecture/PHASE_01_CONFIGURATION_APPLICATION.md)
+
 ## 1. Purpose
 
 Phase 1 creates the smallest secure production-platform boundary around the

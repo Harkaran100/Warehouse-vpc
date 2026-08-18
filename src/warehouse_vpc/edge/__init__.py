@@ -48,6 +48,13 @@ def __getattr__(name: str) -> object:
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
+from warehouse_vpc.edge.configuration import (
+    ConfigurationApplicationResult,
+    ConfigurationPollingUnavailable,
+    ConfigurationPollTransport,
+    EdgeConfigurationError,
+    EdgeConfigurationService,
+)
 from warehouse_vpc.edge.recovery import (
     BufferedHealthObservation,
     EdgeRecoveryCode,
@@ -77,6 +84,11 @@ __all__ = [
     "AdapterResult",
     "AdapterStatus",
     "BufferedHealthObservation",
+    "ConfigurationApplicationResult",
+    "ConfigurationPollTransport",
+    "ConfigurationPollingUnavailable",
+    "EdgeConfigurationError",
+    "EdgeConfigurationService",
     "EdgeMigrationError",
     "EdgeOperationalStore",
     "EdgeQueryResult",

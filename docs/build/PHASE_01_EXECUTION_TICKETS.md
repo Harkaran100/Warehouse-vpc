@@ -3,7 +3,7 @@
 **Parent plan:** [`PHASE_01_PLATFORM_FOUNDATION.md`](PHASE_01_PLATFORM_FOUNDATION.md)
 **Version:** 1.0
 **Date:** 2026-08-13
-**Status:** Wave D in progress — P1-006–P1-023 complete
+**Status:** Wave D in progress — P1-006–P1-024 complete
 **Scope:** Phase 1 production platform foundation only
 
 ## 1. Purpose
@@ -897,6 +897,20 @@ and safe structured rejection without opening an RTSP stream.
 **Acceptance:** Tamper, wrong scope, unsupported version, missing reference, and
 crash-during-apply tests leave a complete prior or complete new configuration.
 
+**Completion note (2026-08-18):** Added strict version-1 configuration polling
+and response contracts over the existing authenticated trust channel. The cloud
+selects the newest immutable compatible bundle from the current request
+advertisement, otherwise returns `NO_CHANGE` or safe `UPGRADE_REQUIRED` without
+replacement content. The paired edge verifies response/request binding, exact
+scope, canonical bundle and draft digests, capability/schema requirements, and
+local camera/credential references before one SQLite transaction appends or
+verifies immutable local history and atomically swaps the active/previous
+pointer. Restart revalidates stored canonical bytes and exact active digest;
+tamper, wrong scope, unsupported, missing-reference, and fault-injected crash
+paths retain the complete prior state. It remains literal `NON_LIVE` and opens
+no RTSP source. P1-025 owns acknowledgement/status/rollback. See
+[`PHASE_01_CONFIGURATION_APPLICATION.md`](../architecture/PHASE_01_CONFIGURATION_APPLICATION.md).
+
 #### P1-025 — Synchronize configuration status and rollback
 
 **Depends on:** P1-023, P1-024
@@ -1237,7 +1251,7 @@ merely difficult work.
 | P1-021 | C — serial agent auth | Complete | P1-020 |
 | P1-022 | C — serial trust lifecycle | Complete | P1-021 |
 | P1-023 | D — configuration | Complete | P1-004, P1-007–P1-010, P1-022 |
-| P1-024 | D — configuration | Pending | P1-014, P1-022, P1-023 |
+| P1-024 | D — configuration | Complete | P1-014, P1-022, P1-023 |
 | P1-025 | D — configuration | Pending | P1-023, P1-024 |
 | P1-026 | D — credentials | Pending | P1-010, P1-011, P1-017, P1-022 |
 | P1-027 | D — credentials | Pending | P1-014, P1-021, P1-026 |

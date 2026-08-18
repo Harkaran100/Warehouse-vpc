@@ -1,0 +1,317 @@
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from warehouse_vpc.contracts.canonical import canonical_sha256
+from warehouse_vpc.contracts.catalogue import (
+    AdvertisedContractSupport,
+    AgentCapabilityAdvertisement,
+    UpgradeRequired,
+)
+from warehouse_vpc.contracts.configuration import (
+    ConfigurationBundle,
+    ConfigurationCompatibility,
+    ConfigurationDelivery,
+    ConfigurationDraft,
+    ConfigurationNoChange,
+    ConfigurationPollRequest,
+    ConfigurationPollResponse,
+    ConfigurationUpgradeRequired,
+)
+from warehouse_vpc.contracts.envelope import ContractEnvelope, OperationReference
+from warehouse_vpc.contracts.errors import ErrorCode, SafeContractError
+from warehouse_vpc.contracts.identity import IdentityKind, new_identity
+from warehouse_vpc.contracts.scope import AgentInstallationScope
+from warehouse_vpc.edge import configuration as configuration_module
+from warehouse_vpc.edge.configuration import EdgeConfigurationService
+from warehouse_vpc.edge.installation import EdgeInstallation
+from warehouse_vpc.edge.store import EdgeOperationalStore
+
+NOW = datetime(2026, 8, 18, 18, 0, tzinfo=UTC)
+ORG = "org_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+FAC = "fac_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+AGENT = "agent_cccccccccccccccccccccccccccccccc"
+CAMERA = "cam_dddddddddddddddddddddddddddddddd"
+
+
+def _advertisement(*, supported: bool = True, capable: bool = True) -> AgentCapabilityAdvertisement:
+    versions = (1,) if supported else (2,)
+    capabilities = ("configuration.non-live",) if capable else ()
+    return AgentCapabilityAdvertisement(
+        agent_software_version="1.0.0",
+        supported_contracts=(
+            AdvertisedContractSupport(contract_name="configuration.bundle", schema_versions=versions),
+            AdvertisedContractSupport(contract_name="configuration.poll", schema_versions=(1,)),
+            AdvertisedContractSupport(
+                contract_name="configuration.poll_result", schema_versions=(1,)
+            ),
+        ),
+        capabilities=capabilities,
+    )
+
+
+def _paired_installation(tmp_path: Path) -> tuple[EdgeInstallation, AgentInstallationScope]:
+    installation = EdgeInstallation.bootstrap(tmp_path / "edge-state")
+    with EdgeOperationalStore(installation.paths.database_path) as store, store.transaction() as transaction:
+        transaction.execute(
+            """UPDATE agent_installations
+               SET organization_id = ?, facility_id = ?, site_agent_id = ?,
+                   pairing_state = 'PAIRED', updated_at = ?
+               WHERE agent_installation_id = ?""",
+            (ORG, FAC, AGENT, NOW.isoformat(), installation.record.installation_id),
+        )
+    installation = EdgeInstallation.inspect(installation.paths.root)
+    return installation, AgentInstallationScope(
+        organization_id=ORG,
+        facility_id=FAC,
+        site_agent_id=AGENT,
+        agent_installation_id=installation.record.installation_id,
+    )
+
+
+def _bundle(
+    scope: AgentInstallationScope,
+    *,
+    version: int = 1,
+    camera_ids: tuple[str, ...] = (),
+    capabilities: tuple[str, ...] = ("configuration.non-live",),
+) -> ConfigurationBundle:
+    draft = ConfigurationDraft(
+        scope=scope,
+        compatibility=ConfigurationCompatibility(
+            minimum_schema_version=1,
+            maximum_schema_version=1,
+            required_capabilities=capabilities,
+        ),
+        camera_ids=camera_ids,
+    )
+    return ConfigurationBundle(
+        configuration_bundle_id="cfg_" + f"{version:x}" * 32,
+        configuration_version=version,
+        content_digest=draft.content_digest,
+        draft=draft,
+    )
+
+
+type _Handler = Callable[
+    [ContractEnvelope[ConfigurationPollRequest]], ContractEnvelope[ConfigurationPollResponse]
+]
+
+
+class _Transport:
+    def __init__(self, handler: _Handler) -> None:
+        self._handler = handler
+        self.requests: list[ContractEnvelope[ConfigurationPollRequest]] = []
+
+    def poll(
+        self, request: ContractEnvelope[ConfigurationPollRequest]
+    ) -> ContractEnvelope[ConfigurationPollResponse]:
+        self.requests.append(request)
+        return self._handler(request)
+
+
+def _response(
+    request: ContractEnvelope[ConfigurationPollRequest],
+    scope: AgentInstallationScope,
+    result: ConfigurationNoChange | ConfigurationDelivery | ConfigurationUpgradeRequired,
+) -> ContractEnvelope[ConfigurationPollResponse]:
+    return ContractEnvelope[ConfigurationPollResponse].create(
+        contract_name="configuration.poll_result",
+        schema_version=1,
+        operation=OperationReference(
+            kind="configuration_poll_result",
+            identity=new_identity(IdentityKind.OPERATION),
+        ),
+        scope=scope,
+        payload=ConfigurationPollResponse(
+            request_message_id=request.message_id,
+            result=result,
+        ),
+        produced_at=NOW,
+    )
+
+
+def _tampered_response(
+    request: ContractEnvelope[ConfigurationPollRequest],
+    scope: AgentInstallationScope,
+    bundle: ConfigurationBundle,
+) -> ContractEnvelope[ConfigurationPollResponse]:
+    valid = _response(
+        request,
+        scope,
+        ConfigurationDelivery(bundle=bundle, bundle_digest=canonical_sha256(bundle.as_json())),
+    )
+    tampered_delivery = ConfigurationDelivery.model_construct(
+        status="BUNDLE",
+        bundle=bundle,
+        bundle_digest="0" * 64,
+    )
+    return valid.model_copy(
+        update={"payload": valid.payload.model_copy(update={"result": tampered_delivery})}
+    )
+
+
+def test_apply_is_transactional_durable_and_next_poll_advertises_exact_active_digest(
+    tmp_path: Path,
+) -> None:
+    installation, scope = _paired_installation(tmp_path)
+    bundle = _bundle(scope)
+
+    def handler(
+        request: ContractEnvelope[ConfigurationPollRequest],
+    ) -> ContractEnvelope[ConfigurationPollResponse]:
+        if request.payload.active_configuration is None:
+            return _response(
+                request,
+                scope,
+                ConfigurationDelivery(bundle=bundle, bundle_digest=canonical_sha256(bundle.as_json())),
+            )
+        return _response(request, scope, ConfigurationNoChange())
+
+    transport = _Transport(handler)
+    service = EdgeConfigurationService(installation, transport, _advertisement(), now=lambda: NOW)
+    applied = service.poll_and_apply()
+
+    assert applied.status == "APPLIED"
+    assert applied.active_configuration is not None
+    assert applied.active_configuration.configuration_bundle_id == bundle.configuration_bundle_id
+    restarted = EdgeInstallation.inspect(installation.paths.root)
+    repeated = EdgeConfigurationService(restarted, transport, _advertisement(), now=lambda: NOW)
+    no_change = repeated.poll_and_apply()
+    assert no_change.status == "NO_CHANGE"
+    assert transport.requests[1].payload.active_configuration == applied.active_configuration
+
+
+def test_tamper_wrong_scope_unsupported_and_missing_reference_preserve_prior_bundle(
+    tmp_path: Path,
+) -> None:
+    installation, scope = _paired_installation(tmp_path)
+    first = _bundle(scope)
+    second = _bundle(scope, version=2)
+    other_scope = scope.model_copy(update={"facility_id": "fac_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"})
+    responses: list[_Handler] = [
+        lambda request: _response(
+            request,
+            scope,
+            ConfigurationDelivery(bundle=first, bundle_digest=canonical_sha256(first.as_json())),
+        ),
+        lambda request: _tampered_response(request, scope, second),
+        lambda request: _response(
+            request,
+            other_scope,
+            ConfigurationNoChange(),
+        ),
+        lambda request: _response(
+            request,
+            scope,
+            ConfigurationUpgradeRequired(
+                compatibility=UpgradeRequired(
+                    contract_name="configuration.bundle",
+                    error=SafeContractError.create(
+                        ErrorCode.UNSUPPORTED_SCHEMA, request.payload.correlation_id
+                    ),
+                )
+            ),
+        ),
+        lambda request: _response(
+            request,
+            scope,
+            ConfigurationDelivery(
+                bundle=_bundle(scope, version=3, camera_ids=(CAMERA,)),
+                bundle_digest=canonical_sha256(_bundle(scope, version=3, camera_ids=(CAMERA,)).as_json()),
+            ),
+        ),
+    ]
+
+    def handler(
+        request: ContractEnvelope[ConfigurationPollRequest],
+    ) -> ContractEnvelope[ConfigurationPollResponse]:
+        current = responses.pop(0)
+        return current(request)
+
+    service = EdgeConfigurationService(installation, _Transport(handler), _advertisement(), now=lambda: NOW)
+    assert service.poll_and_apply().status == "APPLIED"
+    for expected in (
+        ErrorCode.INTEGRITY_CONFLICT,
+        ErrorCode.FORBIDDEN,
+        ErrorCode.UNSUPPORTED_SCHEMA,
+        ErrorCode.NOT_FOUND,
+    ):
+        rejected = service.poll_and_apply()
+        assert rejected.status == "REJECTED"
+        assert rejected.error is not None and rejected.error.code is expected
+        assert rejected.active_configuration is not None
+        assert rejected.active_configuration.configuration_bundle_id == first.configuration_bundle_id
+
+
+def test_crash_before_commit_leaves_no_partial_bundle_or_pointer(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    installation, scope = _paired_installation(tmp_path)
+    bundle = _bundle(scope)
+    transport = _Transport(
+        lambda request: _response(
+            request,
+            scope,
+            ConfigurationDelivery(bundle=bundle, bundle_digest=canonical_sha256(bundle.as_json())),
+        )
+    )
+    service = EdgeConfigurationService(installation, transport, _advertisement(), now=lambda: NOW)
+    monkeypatch.setattr(
+        configuration_module,
+        "_before_configuration_apply_commit",
+        lambda: (_ for _ in ()).throw(RuntimeError("synthetic interruption")),
+    )
+    with pytest.raises(Exception, match="configuration could not be applied"):
+        service.poll_and_apply()
+
+    with EdgeOperationalStore(installation.paths.database_path) as store:
+        assert store.fetch_one("SELECT COUNT(*) FROM configuration_bundles") == (0,)
+        assert store.fetch_one("SELECT COUNT(*) FROM bundle_pointers") == (0,)
+
+
+def test_crash_during_replacement_retains_the_complete_prior_bundle(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    installation, scope = _paired_installation(tmp_path)
+    first = _bundle(scope)
+    second = _bundle(scope, version=2)
+    bundles = [first, second]
+
+    def handler(
+        request: ContractEnvelope[ConfigurationPollRequest],
+    ) -> ContractEnvelope[ConfigurationPollResponse]:
+        bundle = bundles.pop(0)
+        return _response(
+            request,
+            scope,
+            ConfigurationDelivery(bundle=bundle, bundle_digest=canonical_sha256(bundle.as_json())),
+        )
+
+    service = EdgeConfigurationService(installation, _Transport(handler), _advertisement(), now=lambda: NOW)
+    assert service.poll_and_apply().active_configuration is not None
+    monkeypatch.setattr(
+        configuration_module,
+        "_before_configuration_apply_commit",
+        lambda: (_ for _ in ()).throw(RuntimeError("synthetic interruption")),
+    )
+    with pytest.raises(Exception, match="configuration could not be applied"):
+        service.poll_and_apply()
+
+    active = EdgeConfigurationService(
+        EdgeInstallation.inspect(installation.paths.root),
+        _Transport(lambda request: _response(request, scope, ConfigurationNoChange())),
+        _advertisement(),
+        now=lambda: NOW,
+    ).poll_and_apply()
+    assert active.status == "NO_CHANGE"
+    assert active.active_configuration is not None
+    assert active.active_configuration.configuration_bundle_id == first.configuration_bundle_id
+    with EdgeOperationalStore(installation.paths.database_path) as store:
+        assert store.fetch_one("SELECT COUNT(*) FROM configuration_bundles") == (1,)

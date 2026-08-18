@@ -16,7 +16,11 @@ from warehouse_vpc.contracts.configuration import (
     CONFIGURATION_CONTRACT_CATALOGUE,
     ConfigurationBundle,
     ConfigurationCompatibility,
+    ConfigurationNoChange,
+    ConfigurationPollRequest,
+    ConfigurationPollResponse,
 )
+from warehouse_vpc.contracts.trust import TRUST_CONTRACT_CATALOGUE
 
 _FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -88,3 +92,32 @@ def test_configuration_compatibility_is_evaluated_against_the_polling_advertisem
 
     assert compatibility.accepts_advertisement(supported) is True
     assert compatibility.accepts_advertisement(unsupported) is False
+
+
+def test_configuration_poll_contracts_are_typed_and_registered() -> None:
+    fixture = _fixture()
+    bundle = ConfigurationBundle.model_validate(fixture["bundle"])
+    request = ConfigurationPollRequest(
+        correlation_id="corr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        advertisement=AgentCapabilityAdvertisement(
+            agent_software_version="1.0.0",
+            supported_contracts=(
+                AdvertisedContractSupport(contract_name="configuration.bundle", schema_versions=(1,)),
+                AdvertisedContractSupport(contract_name="configuration.poll", schema_versions=(1,)),
+                AdvertisedContractSupport(
+                    contract_name="configuration.poll_result", schema_versions=(1,)
+                ),
+            ),
+            capabilities=("configuration.non-live",),
+        ),
+    )
+    response = ConfigurationPollResponse(
+        request_message_id="msg_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        result=ConfigurationNoChange(),
+    )
+
+    assert request.request_kind == "configuration_poll"
+    assert response.result.status == "NO_CHANGE"
+    assert bundle.configuration_version == 1
+    assert TRUST_CONTRACT_CATALOGUE.definition("configuration.poll") is not None
+    assert TRUST_CONTRACT_CATALOGUE.definition("configuration.poll_result") is not None

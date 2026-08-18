@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
@@ -14,15 +14,18 @@ from warehouse_vpc.contracts.catalogue import (
     ContractDefinition,
     ContractDirection,
     ContractRepresentation,
+    UpgradeRequired,
 )
 from warehouse_vpc.contracts.envelope import Sha256Digest
 from warehouse_vpc.contracts.identity import (
     CameraId,
     ConfigurationBundleId,
     CredentialId,
+    MessageId,
 )
 from warehouse_vpc.contracts.model import ContractModel
 from warehouse_vpc.contracts.scope import AgentInstallationScope, ScopeKind
+from warehouse_vpc.contracts.trust import AuthenticatedAgentRequest
 from warehouse_vpc.contracts.versions import SchemaVersion
 
 CONFIGURATION_BUNDLE_SCHEMA_VERSION = 1
@@ -113,6 +116,65 @@ class ConfigurationBundle(ContractModel):
 
     def as_json(self) -> JsonValue:
         return self.model_dump(mode="json")
+
+
+class ActiveConfiguration(ContractModel):
+    """The exact durable bundle currently active at one edge installation."""
+
+    configuration_bundle_id: ConfigurationBundleId
+    content_digest: Sha256Digest
+
+
+class ConfigurationPollRequest(AuthenticatedAgentRequest):
+    """Authenticated edge request for the newest executable configuration."""
+
+    request_kind: Literal["configuration_poll"] = "configuration_poll"
+    active_configuration: ActiveConfiguration | None = None
+
+
+class ConfigurationNoChange(ContractModel):
+    """The cloud has no newer bundle for the advertised edge state."""
+
+    status: Literal["NO_CHANGE"] = "NO_CHANGE"
+
+
+class ConfigurationDelivery(ContractModel):
+    """One immutable bundle plus a digest of its complete canonical document."""
+
+    status: Literal["BUNDLE"] = "BUNDLE"
+    bundle: ConfigurationBundle
+    bundle_digest: Sha256Digest
+
+    @model_validator(mode="after")
+    def _validate_bundle_digest(self) -> ConfigurationDelivery:
+        if self.bundle_digest != canonical_sha256(self.bundle.as_json()):
+            raise ValueError("bundle_digest does not match the canonical configuration bundle")
+        return self
+
+
+class ConfigurationUpgradeRequired(ContractModel):
+    """A safe incompatibility result which cannot authorize replacement content."""
+
+    status: Literal["UPGRADE_REQUIRED"] = "UPGRADE_REQUIRED"
+    compatibility: UpgradeRequired
+
+    @model_validator(mode="after")
+    def _validate_contract(self) -> ConfigurationUpgradeRequired:
+        if self.compatibility.contract_name != "configuration.bundle":
+            raise ValueError("configuration upgrade result must refer to configuration.bundle")
+        return self
+
+
+type ConfigurationPollResult = (
+    ConfigurationNoChange | ConfigurationDelivery | ConfigurationUpgradeRequired
+)
+
+
+class ConfigurationPollResponse(ContractModel):
+    """Cloud-to-edge response bound to the exact polling request message."""
+
+    request_message_id: MessageId
+    result: Annotated[ConfigurationPollResult, Field(discriminator="status")]
 
 
 CONFIGURATION_CONTRACT_CATALOGUE = ContractCatalogue(

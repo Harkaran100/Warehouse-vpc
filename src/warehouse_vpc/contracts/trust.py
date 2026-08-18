@@ -329,6 +329,20 @@ def validate_enrollment_result_envelope(
 TRUST_CONTRACT_CATALOGUE = ContractCatalogue(
     definitions=(
         ContractDefinition(
+            contract_name="configuration.poll",
+            direction=ContractDirection.EDGE_TO_CLOUD,
+            operation_kind="configuration_poll",
+            allowed_scope_kinds=(ScopeKind.AGENT_INSTALLATION,),
+            representations=(ContractRepresentation(schema_version=1),),
+        ),
+        ContractDefinition(
+            contract_name="configuration.poll_result",
+            direction=ContractDirection.CLOUD_TO_EDGE,
+            operation_kind="configuration_poll_result",
+            allowed_scope_kinds=(ScopeKind.AGENT_INSTALLATION,),
+            representations=(ContractRepresentation(schema_version=1),),
+        ),
+        ContractDefinition(
             contract_name="trust.agent_request",
             direction=ContractDirection.EDGE_TO_CLOUD,
             operation_kind="agent_request",

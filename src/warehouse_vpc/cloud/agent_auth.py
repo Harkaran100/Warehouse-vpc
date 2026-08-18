@@ -111,11 +111,11 @@ class AgentRequestAuthenticator:
         self._policy = policy
         self._now = now or (lambda: datetime.now(UTC))
 
-    def authenticate(
+    def authenticate[RequestT: AuthenticatedAgentRequest](
         self,
         *,
         certificate_principal: str,
-        envelope: ContractEnvelope[AuthenticatedAgentRequest],
+        envelope: ContractEnvelope[RequestT],
         mqtt_topic: str | None = None,
     ) -> AuthenticatedAgentRequestDecision:
         outcome = self._authenticate(
@@ -127,11 +127,11 @@ class AgentRequestAuthenticator:
             raise AgentRequestAuthenticationError(outcome)
         return outcome
 
-    def _authenticate(
+    def _authenticate[RequestT: AuthenticatedAgentRequest](
         self,
         *,
         certificate_principal: str,
-        envelope: ContractEnvelope[AuthenticatedAgentRequest],
+        envelope: ContractEnvelope[RequestT],
         mqtt_topic: str | None,
     ) -> AuthenticatedAgentRequestDecision | SafeContractError:
         principal = _principal(certificate_principal)

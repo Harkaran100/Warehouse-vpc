@@ -1,0 +1,272 @@
+from __future__ import annotations
+
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+
+import pytest
+import sqlalchemy as sa
+
+from warehouse_vpc.cloud.agent_auth import (
+    AgentRequestAuthenticationError,
+    AgentRequestAuthenticator,
+    AgentRequestPolicy,
+)
+from warehouse_vpc.cloud.configuration import ConfigurationPollingService
+from warehouse_vpc.cloud.database import CloudDatabaseConfig, create_cloud_engine
+from warehouse_vpc.cloud.migrations import upgrade_database
+from warehouse_vpc.cloud.repositories import CloudRepositoryStore
+from warehouse_vpc.cloud.schema import (
+    agent_device_certificates,
+    agent_installations,
+    configuration_bundles,
+    metadata,
+    pairing_challenges,
+)
+from warehouse_vpc.contracts.canonical import canonical_sha256
+from warehouse_vpc.contracts.catalogue import (
+    AdvertisedContractSupport,
+    AgentCapabilityAdvertisement,
+)
+from warehouse_vpc.contracts.configuration import (
+    ActiveConfiguration,
+    ConfigurationBundle,
+    ConfigurationCompatibility,
+    ConfigurationDelivery,
+    ConfigurationDraft,
+    ConfigurationNoChange,
+    ConfigurationPollRequest,
+    ConfigurationUpgradeRequired,
+)
+from warehouse_vpc.contracts.envelope import ContractEnvelope, OperationReference
+from warehouse_vpc.contracts.errors import ErrorCode
+from warehouse_vpc.contracts.identity import IdentityKind, new_identity
+from warehouse_vpc.contracts.scope import AgentInstallationScope
+
+ORG = "org_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+FAC = "fac_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+AGENT = "agent_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+INSTALLATION = "inst_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+ADMIN = "usr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+PRINCIPAL = "a" * 64
+NOW = datetime(2026, 8, 18, 19, 0, tzinfo=UTC)
+
+
+def _scope() -> AgentInstallationScope:
+    return AgentInstallationScope(
+        organization_id=ORG,
+        facility_id=FAC,
+        site_agent_id=AGENT,
+        agent_installation_id=INSTALLATION,
+    )
+
+
+def _advertisement(*, supported: bool = True, capable: bool = True) -> AgentCapabilityAdvertisement:
+    return AgentCapabilityAdvertisement(
+        agent_software_version="1.0.0",
+        supported_contracts=(
+            AdvertisedContractSupport(
+                contract_name="configuration.bundle", schema_versions=(1,) if supported else (2,)
+            ),
+            AdvertisedContractSupport(contract_name="configuration.poll", schema_versions=(1,)),
+            AdvertisedContractSupport(
+                contract_name="configuration.poll_result", schema_versions=(1,)
+            ),
+        ),
+        capabilities=("configuration.non-live",) if capable else (),
+    )
+
+
+def _request(
+    *,
+    advertisement: AgentCapabilityAdvertisement,
+    active: ActiveConfiguration | None = None,
+) -> ContractEnvelope[ConfigurationPollRequest]:
+    return ContractEnvelope[ConfigurationPollRequest].create(
+        contract_name="configuration.poll",
+        schema_version=1,
+        operation=OperationReference(
+            kind="configuration_poll", identity=new_identity(IdentityKind.OPERATION)
+        ),
+        scope=_scope(),
+        payload=ConfigurationPollRequest(
+            correlation_id=new_identity(IdentityKind.CORRELATION),
+            advertisement=advertisement,
+            active_configuration=active,
+        ),
+        produced_at=NOW,
+    )
+
+
+def _bundle() -> ConfigurationBundle:
+    draft = ConfigurationDraft(
+        scope=_scope(),
+        compatibility=ConfigurationCompatibility(
+            minimum_schema_version=1,
+            maximum_schema_version=1,
+            required_capabilities=("configuration.non-live",),
+        ),
+    )
+    return ConfigurationBundle(
+        configuration_bundle_id="cfg_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        configuration_version=1,
+        content_digest=draft.content_digest,
+        draft=draft,
+    )
+
+
+@pytest.fixture()
+def store(isolated_cloud_database_url: str) -> Iterator[CloudRepositoryStore]:
+    database = CloudDatabaseConfig(database_url=isolated_cloud_database_url)
+    upgrade_database(database)
+    engine = create_cloud_engine(database)
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                sa.insert(metadata.tables["organizations"]).values(
+                    organization_id=ORG, display_name="Tenant"
+                )
+            )
+            connection.execute(
+                sa.insert(metadata.tables["users"]).values(
+                    user_id=ADMIN,
+                    identity_provider_issuer="https://identity.example.test",
+                    identity_provider_subject="admin",
+                )
+            )
+            connection.execute(
+                sa.insert(metadata.tables["facilities"]).values(
+                    organization_id=ORG,
+                    facility_id=FAC,
+                    display_name="Facility",
+                    time_zone="America/Toronto",
+                )
+            )
+            connection.execute(
+                sa.insert(metadata.tables["site_agents"]).values(
+                    organization_id=ORG,
+                    facility_id=FAC,
+                    site_agent_id=AGENT,
+                    display_name="Agent",
+                )
+            )
+            connection.execute(
+                sa.insert(agent_installations).values(
+                    agent_installation_id=INSTALLATION,
+                    organization_id=ORG,
+                    facility_id=FAC,
+                    site_agent_id=AGENT,
+                    pairing_state="PAIRED",
+                )
+            )
+            certificate_arn = f"arn:aws:iot:us-east-1:123456789012:cert/{PRINCIPAL}"
+            connection.execute(
+                sa.insert(pairing_challenges).values(
+                    challenge_digest="1" * 64,
+                    organization_id=ORG,
+                    facility_id=FAC,
+                    site_agent_id=AGENT,
+                    created_by_user_id=ADMIN,
+                    status="CONFIRMED",
+                    expires_at=NOW + timedelta(minutes=15),
+                    agent_installation_id=INSTALLATION,
+                    certificate_signing_request="csr",
+                    confirmation_expires_at=NOW + timedelta(minutes=15),
+                    device_certificate="certificate",
+                    control_endpoint="edge.iot.example.test",
+                    certificate_principal=PRINCIPAL,
+                    certificate_arn=certificate_arn,
+                    transport_state="ISSUED",
+                    created_at=NOW - timedelta(minutes=1),
+                    updated_at=NOW - timedelta(minutes=1),
+                )
+            )
+            connection.execute(
+                sa.insert(agent_device_certificates).values(
+                    certificate_principal=PRINCIPAL,
+                    certificate_arn=certificate_arn,
+                    agent_installation_id=INSTALLATION,
+                    status="ACTIVE",
+                )
+            )
+            bundle = _bundle()
+            document = bundle.as_json()
+            connection.execute(
+                sa.insert(configuration_bundles).values(
+                    configuration_bundle_id=bundle.configuration_bundle_id,
+                    organization_id=ORG,
+                    facility_id=FAC,
+                    site_agent_id=AGENT,
+                    agent_installation_id=INSTALLATION,
+                    configuration_version=bundle.configuration_version,
+                    state="PUBLISHED",
+                    content_digest=bundle.content_digest,
+                    bundle_digest=canonical_sha256(document),
+                    bundle_document=document,
+                    published_by_user_id=ADMIN,
+                    published_at=NOW,
+                )
+            )
+        yield CloudRepositoryStore(database)
+    finally:
+        engine.dispose()
+
+
+def _service(store: CloudRepositoryStore) -> ConfigurationPollingService:
+    authenticator = AgentRequestAuthenticator(
+        store,
+        policy=AgentRequestPolicy(
+            maximum_age=timedelta(minutes=2), maximum_future_skew=timedelta(seconds=10)
+        ),
+        now=lambda: NOW,
+    )
+    return ConfigurationPollingService(store, authenticator, now=lambda: NOW)
+
+
+def test_poll_selects_the_newest_compatible_bundle_then_converges_to_no_change(
+    store: CloudRepositoryStore,
+) -> None:
+    service = _service(store)
+    first = service.poll(certificate_principal=PRINCIPAL, request=_request(advertisement=_advertisement()))
+    assert isinstance(first.payload.result, ConfigurationDelivery)
+    delivered = first.payload.result.bundle
+    assert delivered == _bundle()
+
+    second = service.poll(
+        certificate_principal=PRINCIPAL,
+        request=_request(
+            advertisement=_advertisement(),
+            active=ActiveConfiguration(
+                configuration_bundle_id=delivered.configuration_bundle_id,
+                content_digest=delivered.content_digest,
+            ),
+        ),
+    )
+    assert isinstance(second.payload.result, ConfigurationNoChange)
+
+
+def test_poll_returns_safe_upgrade_required_and_denies_an_untrusted_principal(
+    store: CloudRepositoryStore,
+) -> None:
+    service = _service(store)
+    incompatible = service.poll(
+        certificate_principal=PRINCIPAL,
+        request=_request(advertisement=_advertisement(supported=False)),
+    )
+    assert isinstance(incompatible.payload.result, ConfigurationUpgradeRequired)
+    assert incompatible.payload.result.compatibility.error.code is ErrorCode.UNSUPPORTED_SCHEMA
+    assert incompatible.payload.result.compatibility.preserve_active_configuration is True
+
+    missing_capability = service.poll(
+        certificate_principal=PRINCIPAL,
+        request=_request(advertisement=_advertisement(capable=False)),
+    )
+    assert isinstance(missing_capability.payload.result, ConfigurationUpgradeRequired)
+    assert missing_capability.payload.result.compatibility.error.code is ErrorCode.UNSUPPORTED_CAPABILITY
+    assert missing_capability.payload.result.compatibility.preserve_active_configuration is True
+
+    with pytest.raises(AgentRequestAuthenticationError) as rejected:
+        service.poll(
+            certificate_principal="b" * 64,
+            request=_request(advertisement=_advertisement()),
+        )
+    assert rejected.value.error.code is ErrorCode.UNAUTHORIZED
