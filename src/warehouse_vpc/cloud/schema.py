@@ -344,6 +344,59 @@ agent_trust_operations = sa.Table(
     sa.ForeignKeyConstraint(["new_certificate_principal"], ["agent_device_certificates.certificate_principal"], ondelete="RESTRICT"),
 )
 
+# P1-023 records only published bundles.  A draft is a validated request object
+# rather than a mutable database row: publication atomically assigns the next
+# version and writes one append-only document.  P1-024 and P1-025 add edge
+# delivery/application acknowledgements without changing this history.
+configuration_bundles = sa.Table(
+    "configuration_bundles",
+    metadata,
+    sa.Column("configuration_bundle_id", sa.String(36), primary_key=True),
+    sa.Column("organization_id", sa.String(36), nullable=False),
+    sa.Column("facility_id", sa.String(36), nullable=False),
+    sa.Column("site_agent_id", sa.String(38), nullable=False),
+    sa.Column("agent_installation_id", sa.String(37), nullable=False),
+    sa.Column("configuration_version", sa.Integer(), nullable=False),
+    sa.Column("state", sa.String(16), nullable=False, server_default="PUBLISHED"),
+    sa.Column("content_digest", sa.String(64), nullable=False),
+    sa.Column("bundle_digest", sa.String(64), nullable=False),
+    sa.Column("bundle_document", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+    sa.Column("published_by_user_id", sa.String(36), nullable=False),
+    sa.Column("published_at", sa.DateTime(timezone=True), nullable=False),
+    *_record_columns(mutable=False),
+    sa.CheckConstraint(
+        _opaque_id("configuration_bundle_id", "cfg_"),
+        name="configuration_bundle_id",
+    ),
+    sa.CheckConstraint("configuration_version > 0", name="configuration_version"),
+    sa.CheckConstraint("state = 'PUBLISHED'", name="published_state"),
+    sa.CheckConstraint("content_digest ~ '^[0-9a-f]{64}$'", name="content_digest"),
+    sa.CheckConstraint("bundle_digest ~ '^[0-9a-f]{64}$'", name="bundle_digest"),
+    sa.CheckConstraint("published_at >= created_at", name="published_after_creation"),
+    sa.CheckConstraint("schema_version > 0", name="schema_version"),
+    sa.ForeignKeyConstraint(
+        ["agent_installation_id", "organization_id", "facility_id", "site_agent_id"],
+        [
+            "agent_installations.agent_installation_id",
+            "agent_installations.organization_id",
+            "agent_installations.facility_id",
+            "agent_installations.site_agent_id",
+        ],
+        ondelete="RESTRICT",
+    ),
+    sa.ForeignKeyConstraint(["published_by_user_id"], ["users.user_id"], ondelete="RESTRICT"),
+    sa.UniqueConstraint(
+        "agent_installation_id",
+        "configuration_version",
+        name="uq_configuration_bundles_installation_version",
+    ),
+    sa.UniqueConstraint(
+        "agent_installation_id",
+        "content_digest",
+        name="uq_configuration_bundles_installation_content",
+    ),
+)
+
 pairing_challenges = sa.Table(
     "pairing_challenges",
     metadata,
@@ -799,7 +852,6 @@ sa.Index(
     agent_trust_operations.c.agent_installation_id,
     agent_trust_operations.c.status,
 )
-
 __all__ = [
     "FOUNDATION_TABLE_NAMES",
     "agent_device_certificates",
@@ -809,6 +861,7 @@ __all__ = [
     "agent_trust_operations",
     "audit_records",
     "cameras",
+    "configuration_bundles",
     "evidence_manifests",
     "facilities",
     "facility_role_assignments",

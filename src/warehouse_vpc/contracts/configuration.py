@@ -1,0 +1,137 @@
+"""Immutable non-live configuration-bundle contracts for Phase 1."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import Field, model_validator
+
+from warehouse_vpc.contracts.canonical import JsonValue, canonical_sha256
+from warehouse_vpc.contracts.catalogue import (
+    AgentCapabilityAdvertisement,
+    CapabilityName,
+    ContractCatalogue,
+    ContractDefinition,
+    ContractDirection,
+    ContractRepresentation,
+)
+from warehouse_vpc.contracts.envelope import Sha256Digest
+from warehouse_vpc.contracts.identity import (
+    CameraId,
+    ConfigurationBundleId,
+    CredentialId,
+)
+from warehouse_vpc.contracts.model import ContractModel
+from warehouse_vpc.contracts.scope import AgentInstallationScope, ScopeKind
+from warehouse_vpc.contracts.versions import SchemaVersion
+
+CONFIGURATION_BUNDLE_SCHEMA_VERSION = 1
+
+
+def _sorted_unique(values: tuple[str, ...], *, label: str) -> None:
+    if tuple(sorted(set(values))) != values:
+        raise ValueError(f"{label} must be sorted and contain no duplicates")
+
+
+class ConfigurationCompatibility(ContractModel):
+    """Execution requirements carried with an immutable bundle.
+
+    The range applies to the configuration-bundle wire representation.  The
+    receiving edge later compares it to the advertisement on its authenticated
+    polling request; the cloud never guesses a capability from installation
+    metadata.
+    """
+
+    minimum_schema_version: SchemaVersion
+    maximum_schema_version: SchemaVersion
+    required_capabilities: tuple[CapabilityName, ...] = Field(default=(), max_length=64)
+
+    @model_validator(mode="after")
+    def _validate_range(self) -> ConfigurationCompatibility:
+        if self.minimum_schema_version > self.maximum_schema_version:
+            raise ValueError("minimum_schema_version must not exceed maximum_schema_version")
+        _sorted_unique(self.required_capabilities, label="required_capabilities")
+        return self
+
+    def accepts_schema_version(self, schema_version: int) -> bool:
+        return self.minimum_schema_version <= schema_version <= self.maximum_schema_version
+
+    def accepts_advertisement(self, advertisement: AgentCapabilityAdvertisement) -> bool:
+        support = advertisement.support_for("configuration.bundle")
+        if support is None:
+            return False
+        return (
+            any(self.accepts_schema_version(version) for version in support.schema_versions)
+            and set(self.required_capabilities).issubset(advertisement.capabilities)
+        )
+
+
+class ConfigurationDraft(ContractModel):
+    """The validated desired state from which one immutable bundle is published.
+
+    Credential IDs are deliberately represented but cannot resolve until
+    P1-026 creates the credential lifecycle.  A valid P1-023 bundle therefore
+    has an empty credential list; a nonempty list is rejected by cloud
+    publication as unresolved rather than silently accepted.
+    """
+
+    scope: AgentInstallationScope
+    compatibility: ConfigurationCompatibility
+    camera_ids: tuple[CameraId, ...] = Field(default=(), max_length=128)
+    credential_ids: tuple[CredentialId, ...] = Field(default=(), max_length=128)
+    mode: Literal["NON_LIVE"] = "NON_LIVE"
+
+    @model_validator(mode="after")
+    def _validate_references(self) -> ConfigurationDraft:
+        _sorted_unique(self.camera_ids, label="camera_ids")
+        _sorted_unique(self.credential_ids, label="credential_ids")
+        return self
+
+    @property
+    def content_digest(self) -> str:
+        return canonical_sha256(self.model_dump(mode="json"))
+
+
+class ConfigurationBundle(ContractModel):
+    """A published wire document with an integrity digest over its draft content."""
+
+    configuration_bundle_id: ConfigurationBundleId
+    configuration_version: int = Field(ge=1)
+    content_digest: Sha256Digest
+    draft: ConfigurationDraft
+
+    @model_validator(mode="after")
+    def _validate_digest(self) -> ConfigurationBundle:
+        expected = canonical_sha256(self.draft.model_dump(mode="json"))
+        if self.content_digest != expected:
+            raise ValueError("content_digest does not match the canonical configuration draft")
+        return self
+
+    @property
+    def scope(self) -> AgentInstallationScope:
+        return self.draft.scope
+
+    def as_json(self) -> JsonValue:
+        return self.model_dump(mode="json")
+
+
+CONFIGURATION_CONTRACT_CATALOGUE = ContractCatalogue(
+    definitions=(
+        ContractDefinition(
+            contract_name="configuration.bundle",
+            direction=ContractDirection.CLOUD_TO_EDGE,
+            operation_kind="configuration_delivery",
+            allowed_scope_kinds=(ScopeKind.AGENT_INSTALLATION,),
+            representations=(ContractRepresentation(schema_version=CONFIGURATION_BUNDLE_SCHEMA_VERSION),),
+        ),
+    )
+)
+
+
+__all__ = [
+    "CONFIGURATION_BUNDLE_SCHEMA_VERSION",
+    "CONFIGURATION_CONTRACT_CATALOGUE",
+    "ConfigurationBundle",
+    "ConfigurationCompatibility",
+    "ConfigurationDraft",
+]

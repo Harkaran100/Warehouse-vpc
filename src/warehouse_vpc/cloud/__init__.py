@@ -49,6 +49,11 @@ from warehouse_vpc.cloud.authorization import (
     HumanAction,
     HumanRole,
 )
+from warehouse_vpc.cloud.configuration import (
+    ConfigurationPublicationError,
+    ConfigurationPublicationService,
+    PublishedConfigurationBundle,
+)
 from warehouse_vpc.cloud.database import (
     CloudDatabaseConfig,
     CloudDatabaseConfigurationError,
@@ -115,6 +120,8 @@ __all__ = [
     "CognitoAccessTokenVerifier",
     "CognitoAuthConfig",
     "CognitoHumanSessionAuthenticator",
+    "ConfigurationPublicationError",
+    "ConfigurationPublicationService",
     "EnrollmentPairingService",
     "EvidenceDeletionState",
     "EvidenceManifestRecord",
@@ -138,6 +145,7 @@ __all__ = [
     "ObjectStoreConfig",
     "PresignedObjectGrant",
     "ProtectedActionExecutor",
+    "PublishedConfigurationBundle",
     "RegisteredEvidenceUpload",
     "RepositoryConflictError",
     "RepositoryError",

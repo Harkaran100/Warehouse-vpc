@@ -17,6 +17,13 @@ from warehouse_vpc.contracts.catalogue import (
     UpgradeRequired,
     negotiate_contract,
 )
+from warehouse_vpc.contracts.configuration import (
+    CONFIGURATION_BUNDLE_SCHEMA_VERSION,
+    CONFIGURATION_CONTRACT_CATALOGUE,
+    ConfigurationBundle,
+    ConfigurationCompatibility,
+    ConfigurationDraft,
+)
 from warehouse_vpc.contracts.envelope import ContractEnvelope, OperationReference
 from warehouse_vpc.contracts.errors import ErrorCode, FieldIssue, SafeContractError
 from warehouse_vpc.contracts.identity import IdentityKind, new_identity, require_identity
@@ -43,11 +50,16 @@ from warehouse_vpc.contracts.trust import (
 )
 
 __all__ = [
+    "CONFIGURATION_BUNDLE_SCHEMA_VERSION",
+    "CONFIGURATION_CONTRACT_CATALOGUE",
     "TRUST_CONTRACT_CATALOGUE",
     "AgentCapabilityAdvertisement",
     "AuthenticatedAgentRequest",
     "AuthenticatedAgentResponse",
     "CompatibleRepresentation",
+    "ConfigurationBundle",
+    "ConfigurationCompatibility",
+    "ConfigurationDraft",
     "ContractCanonicalizationError",
     "ContractCatalogue",
     "ContractDefinition",

@@ -3,7 +3,7 @@
 **Parent plan:** [`PHASE_01_PLATFORM_FOUNDATION.md`](PHASE_01_PLATFORM_FOUNDATION.md)
 **Version:** 1.0
 **Date:** 2026-08-13
-**Status:** Wave D ready — P1-006–P1-022 complete
+**Status:** Wave D in progress — P1-006–P1-023 complete
 **Scope:** Phase 1 production platform foundation only
 
 ## 1. Purpose
@@ -861,12 +861,25 @@ lane uses its own worktree and merges only after affected integration tests pass
 **Depends on:** P1-004, P1-007–P1-010, P1-022
 **Commit:** `feat: publish immutable configuration bundles`
 **References:** FR-033–FR-034, FR-059, NFR-020–NFR-022; Phase 1 P1-05
+**Status:** Implemented and verified — see
+[`PHASE_01_CONFIGURATION_PUBLICATION.md`](../architecture/PHASE_01_CONFIGURATION_PUBLICATION.md).
 
 Implement draft validation, authorized publication, monotonic versions,
 canonical digest, scope, compatibility ranges, safe credential references, and
 immutable history, including the versioned configuration-bundle wire schema,
 redacted golden fixtures, and additive cloud migration for bundle state. Phase 1
 bundles remain explicitly non-live.
+
+**Completion note (2026-08-18):** Added the forward-only `p1_023_001` cloud
+migration, trigger-enforced append-only `configuration_bundles` history, and a
+strict version-1 `configuration.bundle` contract with canonical content and
+bundle digests. Authorized facility users publish only for a current paired
+installation; camera references resolve only inside that facility, unresolved
+credential references fail closed until P1-026, and every valid bundle is
+literal `NON_LIVE`. Exact retries return the original immutable version while
+distinct concurrent publications serialize to monotonic versions. P1-024 owns
+agent polling/application and P1-025 owns acknowledgement/rollback. See
+[`PHASE_01_CONFIGURATION_PUBLICATION.md`](../architecture/PHASE_01_CONFIGURATION_PUBLICATION.md).
 
 **Acceptance:** Published content cannot mutate; duplicate exact publication is
 defined; wrong-scope, unresolved, or incompatible bundles cannot publish.
@@ -1223,7 +1236,7 @@ merely difficult work.
 | P1-020 | C — serial edge pairing | Complete | P1-014, P1-019 |
 | P1-021 | C — serial agent auth | Complete | P1-020 |
 | P1-022 | C — serial trust lifecycle | Complete | P1-021 |
-| P1-023 | D — configuration | Pending | P1-004, P1-007–P1-010, P1-022 |
+| P1-023 | D — configuration | Complete | P1-004, P1-007–P1-010, P1-022 |
 | P1-024 | D — configuration | Pending | P1-014, P1-022, P1-023 |
 | P1-025 | D — configuration | Pending | P1-023, P1-024 |
 | P1-026 | D — credentials | Pending | P1-010, P1-011, P1-017, P1-022 |

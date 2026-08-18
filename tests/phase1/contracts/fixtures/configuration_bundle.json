@@ -1,0 +1,28 @@
+{
+  "bundle": {
+    "configuration_bundle_id": "cfg_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "configuration_version": 1,
+    "content_digest": "7927fe6af47048386cba821f80eb7339db41ff0dc27ecad24187992977a9b365",
+    "draft": {
+      "scope": {
+        "scope_kind": "agent_installation",
+        "organization_id": "org_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "facility_id": "fac_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "site_agent_id": "agent_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "agent_installation_id": "inst_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "compatibility": {
+        "minimum_schema_version": 1,
+        "maximum_schema_version": 1,
+        "required_capabilities": []
+      },
+      "camera_ids": ["cam_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],
+      "credential_ids": [],
+      "mode": "NON_LIVE"
+    }
+  },
+  "invalid": {
+    "wrong_digest": "[REDACTED]",
+    "plaintext_credential": "[REDACTED]"
+  }
+}
