@@ -13,6 +13,7 @@ from warehouse_vpc.contracts.catalogue import (
     UpgradeRequired,
 )
 from warehouse_vpc.contracts.configuration import (
+    ConfigurationAcknowledgement,
     ConfigurationAcknowledgementResponse,
     ConfigurationBundle,
     ConfigurationCompatibility,
@@ -127,10 +128,12 @@ class _Transport:
 
 class _AcknowledgementTransport:
     def __init__(self) -> None:
-        self.requests = []
+        self.requests: list[ContractEnvelope[ConfigurationAcknowledgement]] = []
         self.drop_next_response = True
 
-    def acknowledge(self, request):  # type: ignore[no-untyped-def]
+    def acknowledge(
+        self, request: ContractEnvelope[ConfigurationAcknowledgement]
+    ) -> ContractEnvelope[ConfigurationAcknowledgementResponse]:
         self.requests.append(request)
         if self.drop_next_response:
             self.drop_next_response = False

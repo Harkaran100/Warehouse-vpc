@@ -316,10 +316,10 @@ def _acknowledgement_request(
             content_digest=bundle.content_digest,
             result="APPLIED",
             applied_at=NOW,
-            active_configuration={
-                "configuration_bundle_id": bundle.configuration_bundle_id,
-                "content_digest": bundle.content_digest,
-            },
+            active_configuration=ActiveConfiguration(
+                configuration_bundle_id=bundle.configuration_bundle_id,
+                content_digest=bundle.content_digest,
+            ),
         ),
         produced_at=NOW,
     )
