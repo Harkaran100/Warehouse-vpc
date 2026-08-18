@@ -255,6 +255,7 @@ def store(isolated_cloud_database_url: str) -> Iterator[CloudRepositoryStore]:
                     bundle_document=document,
                     published_by_user_id=ADMIN,
                     published_at=NOW,
+                    created_at=NOW,
                 )
             )
             connection.execute(
@@ -435,6 +436,7 @@ def test_stale_acknowledgements_and_rollback_only_select_prior_applied_bundle(
                     bundle_document=document,
                     published_by_user_id=ADMIN,
                     published_at=NOW,
+                    created_at=NOW,
                 )
             )
         transaction._execute(
