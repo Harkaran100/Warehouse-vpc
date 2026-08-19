@@ -16,6 +16,7 @@ from warehouse_vpc.cloud.agent_auth import (
 )
 from warehouse_vpc.cloud.agent_ingress import (
     AgentIngressResult,
+    AwsIotHeartbeatIngress,
     AwsIotRuleAgentIngress,
     agent_request_rule_sql,
 )
@@ -92,6 +93,17 @@ from warehouse_vpc.cloud.evidence import (
     RegisteredEvidenceUpload,
     RetentionPolicyRecord,
 )
+from warehouse_vpc.cloud.health import (
+    DEFAULT_OFFLINE_AFTER,
+    DEFAULT_STALE_AFTER,
+    AgentHealthService,
+    AgentHealthSnapshot,
+    AwsIotDeviceShadowStore,
+    DeviceShadowStore,
+    HealthIngestionError,
+    HealthProjectionPolicy,
+    HeartbeatIngestResult,
+)
 from warehouse_vpc.cloud.migrations import CloudMigrationError, upgrade_database
 from warehouse_vpc.cloud.object_store import (
     ObjectStorageConfigurationError,
@@ -113,8 +125,12 @@ from warehouse_vpc.cloud.repositories import (
 )
 
 __all__ = [
+    "DEFAULT_OFFLINE_AFTER",
+    "DEFAULT_STALE_AFTER",
     "AccessAdministrationError",
     "AccessAdministrationService",
+    "AgentHealthService",
+    "AgentHealthSnapshot",
     "AgentIngressResult",
     "AgentRequestAuthenticationError",
     "AgentRequestAuthenticator",
@@ -129,6 +145,8 @@ __all__ = [
     "AuthenticationServiceUnavailable",
     "AuthorizationDeniedError",
     "AuthorizationPolicy",
+    "AwsIotDeviceShadowStore",
+    "AwsIotHeartbeatIngress",
     "AwsIotRuleAgentIngress",
     "AwsSecretsManagerCredentialStore",
     "CameraCredentialService",
@@ -154,6 +172,7 @@ __all__ = [
     "CredentialError",
     "CredentialSecretReader",
     "CredentialSecretStore",
+    "DeviceShadowStore",
     "EnrollmentPairingService",
     "EvidenceDeletionState",
     "EvidenceManifestRecord",
@@ -163,6 +182,9 @@ __all__ = [
     "EvidenceVerificationError",
     "EvidenceVerificationFailure",
     "EvidenceVerificationState",
+    "HealthIngestionError",
+    "HealthProjectionPolicy",
+    "HeartbeatIngestResult",
     "HumanAction",
     "HumanRole",
     "HumanSessionResponse",

@@ -81,6 +81,12 @@ from warehouse_vpc.edge.heartbeat import (
     HeartbeatPublishResult,
     collect_local_heartbeat_facts,
 )
+from warehouse_vpc.edge.heartbeat_delivery import (
+    EdgeHeartbeatDeliveryError,
+    EdgeHeartbeatDeliveryService,
+    HeartbeatDeliveryResult,
+    HeartbeatDeliveryTransport,
+)
 from warehouse_vpc.edge.outbox_sync import (
     EdgeOutboxDispatcher,
     EdgeOutboxSyncError,
@@ -136,6 +142,8 @@ __all__ = [
     "EdgeCredentialDeliveryService",
     "EdgeCredentialLifecycleError",
     "EdgeCredentialLifecycleService",
+    "EdgeHeartbeatDeliveryError",
+    "EdgeHeartbeatDeliveryService",
     "EdgeHeartbeatError",
     "EdgeHeartbeatService",
     "EdgeMigrationError",
@@ -155,6 +163,8 @@ __all__ = [
     "EvidenceUploadGrant",
     "ExecutionAdapter",
     "HealthBufferCapacityError",
+    "HeartbeatDeliveryResult",
+    "HeartbeatDeliveryTransport",
     "HeartbeatPolicy",
     "HeartbeatPublishResult",
     "InvalidEdgeSchemaError",

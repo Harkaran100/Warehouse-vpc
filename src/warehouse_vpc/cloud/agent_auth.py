@@ -71,7 +71,9 @@ def _principal(value: str) -> str:
     if type(value) is not str:
         raise TypeError("AWS IoT certificate principal must be a string")
     normalized = value.lower()
-    if len(normalized) != 64 or any(character not in "0123456789abcdef" for character in normalized):
+    if len(normalized) != 64 or any(
+        character not in "0123456789abcdef" for character in normalized
+    ):
         raise ValueError("AWS IoT certificate principal must be a 64-character hexadecimal value")
     return normalized
 
@@ -117,11 +119,20 @@ class AgentRequestAuthenticator:
         certificate_principal: str,
         envelope: ContractEnvelope[RequestT],
         mqtt_topic: str | None = None,
+        record_replay_receipt: bool = True,
     ) -> AuthenticatedAgentRequestDecision:
+        """Authenticate an agent request and optionally retain generic replay state.
+
+        Most agent operations need the durable generic receipt. P1-034
+        heartbeats are the narrow exception: their locked monotonic current row
+        is the feature-owned replay effect, and writing one generic receipt per
+        periodic observation would violate TD-006's no-telemetry-history rule.
+        """
         outcome = self._authenticate(
             certificate_principal=certificate_principal,
             envelope=envelope,
             mqtt_topic=mqtt_topic,
+            record_replay_receipt=record_replay_receipt,
         )
         if isinstance(outcome, SafeContractError):
             raise AgentRequestAuthenticationError(outcome)
@@ -133,6 +144,7 @@ class AgentRequestAuthenticator:
         certificate_principal: str,
         envelope: ContractEnvelope[RequestT],
         mqtt_topic: str | None,
+        record_replay_receipt: bool,
     ) -> AuthenticatedAgentRequestDecision | SafeContractError:
         principal = _principal(certificate_principal)
         correlation_id = envelope.payload.correlation_id
@@ -157,51 +169,57 @@ class AgentRequestAuthenticator:
 
         now = self._now()
         with self._store.pairing_transaction() as connection:
-            row = connection.execute(
-                sa.select(
-                    pairing_challenges.c.organization_id,
-                    pairing_challenges.c.facility_id,
-                    pairing_challenges.c.site_agent_id,
-                    pairing_challenges.c.agent_installation_id,
-                    agent_installations.c.pairing_state,
-                )
-                .select_from(
-                    pairing_challenges.join(
-                        agent_installations,
-                        pairing_challenges.c.agent_installation_id
-                        == agent_installations.c.agent_installation_id,
-                    ).join(
-                        agent_device_certificates,
-                        agent_device_certificates.c.agent_installation_id
-                        == agent_installations.c.agent_installation_id,
+            row = (
+                connection.execute(
+                    sa.select(
+                        pairing_challenges.c.organization_id,
+                        pairing_challenges.c.facility_id,
+                        pairing_challenges.c.site_agent_id,
+                        pairing_challenges.c.agent_installation_id,
+                        agent_installations.c.pairing_state,
                     )
-                )
-                .where(
-                    pairing_challenges.c.status == "CONFIRMED",
-                    agent_device_certificates.c.certificate_principal == principal,
-                    sa.or_(
-                        agent_device_certificates.c.status == "ACTIVE",
-                        sa.and_(
-                            agent_device_certificates.c.status == "CUTOVER",
-                            sa.exists(
-                                sa.select(sa.literal(1)).where(
-                                    agent_trust_operations.c.new_certificate_principal
-                                    == agent_device_certificates.c.certificate_principal,
-                                    agent_trust_operations.c.operation_kind == "ROTATION",
-                                    agent_trust_operations.c.status == "CUTOVER",
-                                    agent_trust_operations.c.expires_at > now,
-                                )
+                    .select_from(
+                        pairing_challenges.join(
+                            agent_installations,
+                            pairing_challenges.c.agent_installation_id
+                            == agent_installations.c.agent_installation_id,
+                        ).join(
+                            agent_device_certificates,
+                            agent_device_certificates.c.agent_installation_id
+                            == agent_installations.c.agent_installation_id,
+                        )
+                    )
+                    .where(
+                        pairing_challenges.c.status == "CONFIRMED",
+                        agent_device_certificates.c.certificate_principal == principal,
+                        sa.or_(
+                            agent_device_certificates.c.status == "ACTIVE",
+                            sa.and_(
+                                agent_device_certificates.c.status == "CUTOVER",
+                                sa.exists(
+                                    sa.select(sa.literal(1)).where(
+                                        agent_trust_operations.c.new_certificate_principal
+                                        == agent_device_certificates.c.certificate_principal,
+                                        agent_trust_operations.c.operation_kind == "ROTATION",
+                                        agent_trust_operations.c.status == "CUTOVER",
+                                        agent_trust_operations.c.expires_at > now,
+                                    )
+                                ),
                             ),
                         ),
-                    ),
+                    )
+                    .with_for_update()
                 )
-                .with_for_update()
-            ).mappings().one_or_none()
+                .mappings()
+                .one_or_none()
+            )
             if row is None or row["pairing_state"] != InstallationPairingState.PAIRED.value:
                 self._insert_denial(
                     connection,
                     principal=principal,
-                    agent_installation_id=None if row is None else str(row["agent_installation_id"]),
+                    agent_installation_id=None
+                    if row is None
+                    else str(row["agent_installation_id"]),
                     code=ErrorCode.UNAUTHORIZED,
                     occurred_at=now,
                 )
@@ -248,17 +266,29 @@ class AgentRequestAuthenticator:
                 )
                 return error
 
-            receipts = connection.execute(
-                sa.select(agent_request_receipts)
-                .where(
-                    sa.or_(
-                        agent_request_receipts.c.message_id == fingerprint.message_id,
-                        agent_request_receipts.c.operation_identity
-                        == fingerprint.operation_identity,
-                    )
+            if not record_replay_receipt:
+                return AuthenticatedAgentRequestDecision(
+                    scope=scope,
+                    fingerprint=fingerprint,
+                    replay_disposition=ReplayDisposition.FIRST_SEEN,
+                    should_execute=True,
                 )
-                .with_for_update()
-            ).mappings().all()
+
+            receipts = (
+                connection.execute(
+                    sa.select(agent_request_receipts)
+                    .where(
+                        sa.or_(
+                            agent_request_receipts.c.message_id == fingerprint.message_id,
+                            agent_request_receipts.c.operation_identity
+                            == fingerprint.operation_identity,
+                        )
+                    )
+                    .with_for_update()
+                )
+                .mappings()
+                .all()
+            )
             if receipts:
                 dispositions = tuple(
                     classify_replay(_receipt_fingerprint(receipt), fingerprint)
@@ -306,17 +336,21 @@ class AgentRequestAuthenticator:
             if inserted.scalar_one_or_none() is None:
                 # A concurrent submission won a unique message/operation key.
                 # Re-run through the persisted receipt so it is never executed twice.
-                existing = connection.execute(
-                    sa.select(agent_request_receipts)
-                    .where(
-                        sa.or_(
-                            agent_request_receipts.c.message_id == fingerprint.message_id,
-                            agent_request_receipts.c.operation_identity
-                            == fingerprint.operation_identity,
+                existing = (
+                    connection.execute(
+                        sa.select(agent_request_receipts)
+                        .where(
+                            sa.or_(
+                                agent_request_receipts.c.message_id == fingerprint.message_id,
+                                agent_request_receipts.c.operation_identity
+                                == fingerprint.operation_identity,
+                            )
                         )
+                        .with_for_update()
                     )
-                    .with_for_update()
-                ).mappings().all()
+                    .mappings()
+                    .all()
+                )
                 dispositions = tuple(
                     classify_replay(_receipt_fingerprint(receipt), fingerprint)
                     for receipt in existing

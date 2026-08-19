@@ -164,6 +164,10 @@ class EdgeTransaction:
         # returning to arbitrary caller-controlled transaction statements.
         self.__connection.set_authorizer(None)
         try:
+            self.__connection.execute(
+                "DELETE FROM heartbeat_delivery_operations "
+                "WHERE sequence IN (SELECT sequence FROM health_buffer WHERE delivered_at IS NOT NULL)"
+            )
             cursor = self.__connection.execute(
                 "DELETE FROM health_buffer WHERE delivered_at IS NOT NULL"
             )

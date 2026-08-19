@@ -12,6 +12,7 @@ from warehouse_vpc.contracts.catalogue import (
     AdvertisedContractSupport,
     AgentCapabilityAdvertisement,
 )
+from warehouse_vpc.contracts.envelope import ContractEnvelope
 from warehouse_vpc.contracts.health import (
     HeartbeatAccelerator,
     HeartbeatFacts,
@@ -22,6 +23,10 @@ from warehouse_vpc.edge.heartbeat import (
     EdgeHeartbeatService,
     HeartbeatPolicy,
     collect_local_heartbeat_facts,
+)
+from warehouse_vpc.edge.heartbeat_delivery import (
+    EdgeHeartbeatDeliveryError,
+    EdgeHeartbeatDeliveryService,
 )
 from warehouse_vpc.edge.installation import EdgeInstallation
 from warehouse_vpc.edge.recovery import EdgeStoragePolicy
@@ -43,7 +48,10 @@ def _advertisement() -> AgentCapabilityAdvertisement:
 
 def _paired(tmp_path: Path) -> EdgeInstallation:
     installation = EdgeInstallation.bootstrap(tmp_path / "state")
-    with EdgeOperationalStore(installation.paths.database_path) as store, store.transaction() as transaction:
+    with (
+        EdgeOperationalStore(installation.paths.database_path) as store,
+        store.transaction() as transaction,
+    ):
         transaction.execute(
             """UPDATE agent_installations SET organization_id = ?, facility_id = ?, site_agent_id = ?,
                    pairing_state = 'PAIRED' WHERE agent_installation_id = ?""",
@@ -87,10 +95,15 @@ def test_heartbeat_buffers_first_periodic_and_material_change_but_not_noise(tmp_
         assert store.fetch_one("SELECT COUNT(*) FROM health_buffer") == (2,)
         raw = store.fetch_one("SELECT canonical_payload FROM health_buffer WHERE sequence = 1")
     assert raw is not None
-    assert HeartbeatObservation.model_validate(parse_json_strict(bytes(raw[0]))).observation_sequence == 1
+    assert (
+        HeartbeatObservation.model_validate(parse_json_strict(bytes(raw[0]))).observation_sequence
+        == 1
+    )
 
 
-def test_heartbeat_restarts_with_durable_cadence_and_records_periodic_snapshot(tmp_path: Path) -> None:
+def test_heartbeat_restarts_with_durable_cadence_and_records_periodic_snapshot(
+    tmp_path: Path,
+) -> None:
     now = datetime(2026, 8, 19, 12, 0, tzinfo=UTC)
     installation = _paired(tmp_path)
     first = EdgeHeartbeatService(installation, _advertisement(), now=lambda: now)
@@ -108,14 +121,18 @@ def test_heartbeat_restarts_with_durable_cadence_and_records_periodic_snapshot(t
     assert result.material_change is False
 
 
-def test_heartbeat_buffer_capacity_is_explicit_and_retains_existing_observation(tmp_path: Path) -> None:
+def test_heartbeat_buffer_capacity_is_explicit_and_retains_existing_observation(
+    tmp_path: Path,
+) -> None:
     now = datetime(2026, 8, 19, 12, 0, tzinfo=UTC)
     installation = _paired(tmp_path)
     service = EdgeHeartbeatService(
         installation,
         _advertisement(),
         now=lambda: now,
-        storage_policy=EdgeStoragePolicy(health_buffer_max_pending_entries=1, health_buffer_max_pending_bytes=4096),
+        storage_policy=EdgeStoragePolicy(
+            health_buffer_max_pending_entries=1, health_buffer_max_pending_bytes=4096
+        ),
     )
     assert service.publish(_facts()).sequence == 1
     with pytest.raises(EdgeHeartbeatError, match="retained observations"):
@@ -151,3 +168,53 @@ def test_heartbeat_refuses_a_naive_clock_from_its_caller(tmp_path: Path) -> None
 
     with pytest.raises(ValueError, match="timezone-aware"):
         service.publish(_facts())
+
+
+def test_heartbeat_delivery_freezes_wire_identities_until_cloud_accepts(tmp_path: Path) -> None:
+    now = datetime(2026, 8, 19, 12, 0, tzinfo=UTC)
+    installation = _paired(tmp_path)
+    assert (
+        EdgeHeartbeatService(installation, _advertisement(), now=lambda: now)
+        .publish(_facts())
+        .sequence
+        == 1
+    )
+    delivery_clock = [now]
+    attempted: list[ContractEnvelope[HeartbeatObservation]] = []
+
+    def fail_after_recording(envelope: ContractEnvelope[HeartbeatObservation]) -> None:
+        attempted.append(envelope)
+        raise OSError("synthetic network interruption")
+
+    with pytest.raises(EdgeHeartbeatDeliveryError, match="remains retained"):
+        EdgeHeartbeatDeliveryService(
+            installation, fail_after_recording, now=lambda: delivery_clock[0]
+        ).deliver_pending()
+    with EdgeOperationalStore(installation.paths.database_path) as store:
+        assert store.fetch_one("SELECT delivered_at FROM health_buffer WHERE sequence = 1") == (
+            None,
+        )
+        first_operation = store.fetch_one(
+            "SELECT operation_id FROM heartbeat_delivery_operations WHERE sequence = 1"
+        )
+    delivered: list[ContractEnvelope[HeartbeatObservation]] = []
+    delivery_clock[0] += timedelta(minutes=10)
+    result = EdgeHeartbeatDeliveryService(
+        installation, delivered.append, now=lambda: delivery_clock[0]
+    ).deliver_pending()
+
+    assert result.delivered == 1
+    assert len(attempted) == len(delivered) == 1
+    assert attempted[0].operation == delivered[0].operation
+    assert attempted[0].message_id != delivered[0].message_id
+    assert attempted[0].produced_at < delivered[0].produced_at == delivery_clock[0]
+    with EdgeOperationalStore(installation.paths.database_path) as store:
+        assert (
+            store.fetch_one("SELECT delivered_at FROM health_buffer WHERE sequence = 1") is not None
+        )
+        assert (
+            store.fetch_one(
+                "SELECT operation_id FROM heartbeat_delivery_operations WHERE sequence = 1"
+            )
+            == first_operation
+        )

@@ -3,7 +3,7 @@
 **Parent plan:** [`PHASE_01_PLATFORM_FOUNDATION.md`](PHASE_01_PLATFORM_FOUNDATION.md)
 **Version:** 1.0
 **Date:** 2026-08-13
-**Status:** Wave D in progress — P1-006–P1-033 complete
+**Status:** Wave D in progress — P1-006–P1-034 complete
 **Scope:** Phase 1 production platform foundation only
 
 ## 1. Purpose
@@ -1182,6 +1182,20 @@ observations update one current snapshot without growing PostgreSQL history;
 material transitions persist exactly once; simulated failure states match the
 documented projection and invoke no SMS path.
 
+**Status:** Implemented and verified — see
+[`PHASE_01_CLOUD_HEALTH.md`](../architecture/PHASE_01_CLOUD_HEALTH.md).
+
+**Completion note (2026-08-19):** Added the typed AWS IoT Rule heartbeat
+adapter, monotonic authenticated ingestion, one current PostgreSQL projection,
+meaningful append-only transition history, and an AWS IoT Device Shadow
+adapter. The defaults are configurable at two minutes stale and five minutes
+offline. Routine observations replace the current row rather than accumulating
+telemetry history; exact retries and late observations cannot move last-seen
+backward. P1-033 buffered rows now freeze one operation identity before
+delivery, issue fresh authenticated envelope metadata on each retry, and are
+marked delivered only after cloud acceptance. See
+[`PHASE_01_CLOUD_HEALTH.md`](../architecture/PHASE_01_CLOUD_HEALTH.md).
+
 #### P1-035 — Expose health and backlog diagnostics through the API
 
 **Depends on:** P1-010, P1-025, P1-032, P1-034
@@ -1374,7 +1388,7 @@ merely difficult work.
 | P1-031 | D — synchronization | Complete | P1-011, P1-029, P1-030 |
 | P1-032 | D — synchronization | Complete | P1-016, P1-030, P1-031 |
 | P1-033 | D — health | Complete | P1-016, P1-021, P1-022 |
-| P1-034 | D — health | Pending | P1-007, P1-008, P1-021, P1-033 |
+| P1-034 | D — health | Complete | P1-007, P1-008, P1-021, P1-033 |
 | P1-035 | D — health | Pending | P1-010, P1-025, P1-032, P1-034 |
 | P1-036 | E — administration UI | Pending | P1-008–P1-010 |
 | P1-037 | E — setup UI | Pending | P1-022, P1-026–P1-028, P1-036 |

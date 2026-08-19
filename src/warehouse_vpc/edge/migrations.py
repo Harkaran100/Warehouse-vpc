@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-CURRENT_SCHEMA_VERSION = 10
+CURRENT_SCHEMA_VERSION = 11
 
 
 class EdgeMigrationError(RuntimeError):
@@ -952,6 +952,28 @@ def _migrate_9_to_10(connection: MigrationSession) -> None:
     )
 
 
+def _migrate_10_to_11(connection: MigrationSession) -> None:
+    """Freeze the envelope identities used to retry each buffered heartbeat."""
+    _execute_statements(
+        connection,
+        (
+            f"""CREATE TABLE heartbeat_delivery_operations (
+                sequence               INTEGER PRIMARY KEY,
+                operation_id           TEXT NOT NULL UNIQUE CHECK (
+                    {_opaque_id_check("operation_id", "op_")}
+                ),
+                created_at             TEXT NOT NULL,
+                schema_version         INTEGER NOT NULL CHECK (schema_version > 0)
+            )""",
+            """CREATE TRIGGER immutable_heartbeat_delivery_operation
+                BEFORE UPDATE ON heartbeat_delivery_operations
+                BEGIN
+                    SELECT RAISE(ABORT, 'heartbeat delivery operation is immutable');
+                END""",
+        ),
+    )
+
+
 _CANONICAL_MIGRATIONS: tuple[Migration, ...] = (
     Migration(0, 1, "001_edge_identity_and_configuration", _migrate_0_to_1),
     Migration(1, 2, "002_edge_events_evidence_and_outbox", _migrate_1_to_2),
@@ -969,6 +991,7 @@ _CANONICAL_MIGRATIONS: tuple[Migration, ...] = (
     Migration(7, 8, "008_edge_evidence_upload_recovery", _migrate_7_to_8),
     Migration(8, 9, "009_edge_outbox_wire_payloads", _migrate_8_to_9),
     Migration(9, 10, "010_edge_heartbeat_publication_state", _migrate_9_to_10),
+    Migration(10, 11, "011_edge_heartbeat_delivery_operations", _migrate_10_to_11),
 )
 MIGRATIONS = _CANONICAL_MIGRATIONS
 
