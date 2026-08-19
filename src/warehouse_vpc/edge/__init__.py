@@ -67,6 +67,12 @@ from warehouse_vpc.edge.credential_delivery import (
     EdgeCredentialDeliveryService,
     ReceivedCredential,
 )
+from warehouse_vpc.edge.credential_lifecycle import (
+    CredentialLifecycleResult,
+    CredentialLifecycleTransport,
+    EdgeCredentialLifecycleError,
+    EdgeCredentialLifecycleService,
+)
 from warehouse_vpc.edge.recovery import (
     BufferedHealthObservation,
     EdgeRecoveryCode,
@@ -102,12 +108,16 @@ __all__ = [
     "ConfigurationPollTransport",
     "ConfigurationPollingUnavailable",
     "CredentialDeliveryTransport",
+    "CredentialLifecycleResult",
+    "CredentialLifecycleTransport",
     "EdgeConfigurationAcknowledgementError",
     "EdgeConfigurationAcknowledgementService",
     "EdgeConfigurationError",
     "EdgeConfigurationService",
     "EdgeCredentialDeliveryError",
     "EdgeCredentialDeliveryService",
+    "EdgeCredentialLifecycleError",
+    "EdgeCredentialLifecycleService",
     "EdgeMigrationError",
     "EdgeOperationalStore",
     "EdgeQueryResult",

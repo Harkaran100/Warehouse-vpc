@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-CURRENT_SCHEMA_VERSION = 6
+CURRENT_SCHEMA_VERSION = 7
 
 
 class EdgeMigrationError(RuntimeError):
@@ -807,6 +807,40 @@ def _migrate_5_to_6(connection: MigrationSession) -> None:
     )
 
 
+def _migrate_6_to_7(connection: MigrationSession) -> None:
+    _execute_statements(
+        connection,
+        (
+            f"""CREATE TABLE credential_lifecycle_requests (
+                operation_id            TEXT PRIMARY KEY,
+                credential_id           TEXT NOT NULL,
+                camera_id               TEXT NOT NULL,
+                agent_installation_id   TEXT NOT NULL
+                    REFERENCES agent_installations(agent_installation_id),
+                organization_id         TEXT NOT NULL,
+                facility_id             TEXT NOT NULL,
+                canonical_payload       BLOB NOT NULL,
+                state                   TEXT NOT NULL CHECK (state IN ('PENDING', 'COMPLETED')),
+                result_status           TEXT CHECK (result_status IN ('ACTIVE', 'REVOKED')),
+                result_version          INTEGER CHECK (result_version IS NULL OR result_version > 0),
+                created_at              TEXT NOT NULL,
+                updated_at              TEXT NOT NULL,
+                schema_version          INTEGER NOT NULL CHECK (schema_version > 0),
+                CHECK ({_opaque_id_check("operation_id", "op_")}),
+                CHECK ({_opaque_id_check("credential_id", "cred_")}),
+                CHECK ({_opaque_id_check("camera_id", "cam_")}),
+                CHECK (
+                    (state = 'PENDING' AND result_status IS NULL AND result_version IS NULL)
+                    OR (state = 'COMPLETED' AND result_status = 'ACTIVE' AND result_version IS NOT NULL)
+                    OR (state = 'COMPLETED' AND result_status = 'REVOKED' AND result_version IS NULL)
+                ),
+                FOREIGN KEY (agent_installation_id, organization_id, facility_id)
+                    REFERENCES agent_installations(agent_installation_id, organization_id, facility_id)
+            )""",
+        ),
+    )
+
+
 _CANONICAL_MIGRATIONS: tuple[Migration, ...] = (
     Migration(0, 1, "001_edge_identity_and_configuration", _migrate_0_to_1),
     Migration(1, 2, "002_edge_events_evidence_and_outbox", _migrate_1_to_2),
@@ -820,6 +854,7 @@ _CANONICAL_MIGRATIONS: tuple[Migration, ...] = (
     Migration(3, 4, "004_edge_pairing_receipt", _migrate_3_to_4),
     Migration(4, 5, "005_edge_agent_rotation_receipts", _migrate_4_to_5),
     Migration(5, 6, "006_edge_credential_delivery_requests", _migrate_5_to_6),
+    Migration(6, 7, "007_edge_credential_lifecycle_requests", _migrate_6_to_7),
 )
 MIGRATIONS = _CANONICAL_MIGRATIONS
 

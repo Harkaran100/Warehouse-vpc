@@ -36,6 +36,8 @@ from warehouse_vpc.contracts.credentials import (
     CameraCredentialMetadata,
     CredentialDeliveryRequest,
     CredentialDeliveryResponse,
+    CredentialLifecycleRequest,
+    CredentialLifecycleResponse,
 )
 from warehouse_vpc.contracts.envelope import ContractEnvelope, OperationReference
 from warehouse_vpc.contracts.errors import ErrorCode, FieldIssue, SafeContractError
@@ -90,6 +92,8 @@ __all__ = [
     "ContractRepresentation",
     "CredentialDeliveryRequest",
     "CredentialDeliveryResponse",
+    "CredentialLifecycleRequest",
+    "CredentialLifecycleResponse",
     "EnrollmentClaim",
     "EnrollmentConfirmed",
     "EnrollmentPending",

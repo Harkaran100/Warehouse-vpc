@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -26,6 +27,8 @@ from warehouse_vpc.contracts.credentials import (
     CameraCredentialMetadata,
     CredentialDeliveryRequest,
     CredentialDeliveryResponse,
+    CredentialLifecycleRequest,
+    CredentialLifecycleResponse,
 )
 from warehouse_vpc.contracts.envelope import ContractEnvelope, OperationReference
 from warehouse_vpc.contracts.errors import ErrorCode
@@ -81,7 +84,23 @@ class _CredentialDeliveryService:
             credential_version=1,
             camera_id=CAM,
             scope=request.scope,
-            secret_payload="eyJydHNwX3VyaSI6InJ0c3A6Ly9zeW50aGV0aWNAZXhhbXBsZS50ZXN0L2xpdmUifQ==",  # noqa: S106 - synthetic encoded RTSP response
+            secret_payload=base64.b64encode(
+                b'{"rtsp_uri":"rtsp://synthetic@example.test/live"}'
+            ).decode(),
+        )
+
+    def lifecycle_from_api_gateway_mtls(
+        self, *, api_gateway_event: object, request: object
+    ) -> CredentialLifecycleResponse:
+        self.received.append((api_gateway_event, request))
+        assert isinstance(request, ContractEnvelope)
+        assert isinstance(request.scope, AgentInstallationScope)
+        return CredentialLifecycleResponse(
+            request_message_id=request.message_id,
+            credential_id="cred_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            camera_id=CAM,
+            scope=request.scope,
+            status="REVOKED",
         )
 
 
@@ -135,6 +154,32 @@ def _credential_delivery_request() -> ContractEnvelope[CredentialDeliveryRequest
             ),
         ),
         produced_at=datetime(2026, 8, 15, 16, 0, tzinfo=UTC),
+    )
+
+
+def _credential_lifecycle_request() -> ContractEnvelope[CredentialLifecycleRequest]:
+    delivery = _credential_delivery_request()
+    return ContractEnvelope[CredentialLifecycleRequest].create(
+        contract_name="credential.lifecycle",
+        schema_version=1,
+        operation=OperationReference(
+            kind="credential_lifecycle", identity="op_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        ),
+        scope=delivery.scope,
+        payload=CredentialLifecycleRequest(
+            credential_id=delivery.payload.credential_id,
+            camera_id=delivery.payload.camera_id,
+            correlation_id="corr_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            advertisement=AgentCapabilityAdvertisement(
+                agent_software_version="1.0.0",
+                supported_contracts=(
+                    AdvertisedContractSupport(
+                        contract_name="credential.lifecycle", schema_versions=(1,)
+                    ),
+                ),
+            ),
+        ),
+        produced_at=delivery.produced_at,
     )
 
 
@@ -354,3 +399,28 @@ def test_lambda_credential_delivery_uses_only_the_gateway_mtls_event() -> None:
     assert received_event is event
     assert received_request == request
     assert "b" * 64 not in response["body"]
+
+
+def test_lambda_credential_lifecycle_returns_only_safe_mtls_bound_state() -> None:
+    request = _credential_lifecycle_request()
+    service = _CredentialDeliveryService()
+    handler = create_lambda_handler(
+        _Authenticator(_session()), credential_delivery_service=service  # type: ignore[arg-type]
+    )
+    event = {
+        "resource": "/api/v1/agent/credential-lifecycle",
+        "path": "/api/v1/agent/credential-lifecycle",
+        "httpMethod": "POST",
+        "headers": {"content-type": "application/json", "host": "api.example.test"},
+        "requestContext": {
+            "identity": {"clientCert": {"clientCertPem": "gateway-verified-certificate"}}
+        },
+        "body": request.canonical_bytes().decode("utf-8"),
+        "isBase64Encoded": False,
+    }
+
+    response = handler(event, SimpleNamespace(aws_request_id="synthetic-request"))
+
+    assert response["statusCode"] == 200
+    assert '"status":"REVOKED"' in response["body"]
+    assert "rtsp" not in response["body"].lower()

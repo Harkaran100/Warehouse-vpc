@@ -210,6 +210,72 @@ def test_wrong_authority_and_invalid_input_cannot_write_a_secret(
     assert secrets.values == {}
 
 
+def test_revocation_fails_closed_then_allows_one_new_active_credential(
+    store: CloudRepositoryStore,
+) -> None:
+    secrets = _SecretStore()
+    service = CameraCredentialService(store, secrets, now=lambda: NOW)
+    first = service.create(
+        session=_session(),
+        scope=_scope(),
+        camera_id=CAM,
+        submission=RtspCredentialSubmission(CANARY, "canary-user"),
+    )
+
+    service.revoke(session=_session(), scope=_scope(), camera_id=CAM)
+    service.revoke(session=_session(), scope=_scope(), camera_id=CAM)
+
+    with store.transaction(_scope()) as transaction:
+        revoked = transaction._execute(
+            sa.select(camera_credentials.c.status).where(
+                camera_credentials.c.credential_id == first.credential_id
+            )
+        ).scalar_one()
+    assert revoked == "REVOKED"
+    assert secrets.deleted == [
+        "arn:aws:secretsmanager:us-east-1:123456789012:secret:warehouse-vpc/credentials/v1/"
+        + first.credential_id,
+        "arn:aws:secretsmanager:us-east-1:123456789012:secret:warehouse-vpc/credentials/v1/"
+        + first.credential_id,
+    ]
+    second = service.create(
+        session=_session(),
+        scope=_scope(),
+        camera_id=CAM,
+        submission=RtspCredentialSubmission(
+            "rtsps://replacement:another-canary@camera.example.test/live", "replacement"
+        ),
+    )
+    assert second.credential_id != first.credential_id
+    assert service.get_metadata(session=_session(), scope=_scope(), camera_id=CAM) == second
+
+
+def test_revocation_remains_fail_closed_when_provider_cleanup_needs_retry(
+    store: CloudRepositoryStore,
+) -> None:
+    secrets = _SecretStore()
+    service = CameraCredentialService(store, secrets, now=lambda: NOW)
+    created = service.create(
+        session=_session(),
+        scope=_scope(),
+        camera_id=CAM,
+        submission=RtspCredentialSubmission(CANARY, "canary-user"),
+    )
+    secrets.cleanup_fails = True
+
+    with pytest.raises(CredentialError, match="cleanup"):
+        service.revoke(session=_session(), scope=_scope(), camera_id=CAM)
+
+    with store.transaction(_scope()) as transaction:
+        assert transaction._execute(
+            sa.select(camera_credentials.c.status).where(
+                camera_credentials.c.credential_id == created.credential_id
+            )
+        ).scalar_one() == "REVOKED"
+    secrets.cleanup_fails = False
+    service.revoke(session=_session(), scope=_scope(), camera_id=CAM)
+
+
 def test_failed_transaction_with_failed_compensation_is_visible_and_secret_safe(
     store: CloudRepositoryStore,
     monkeypatch: pytest.MonkeyPatch,

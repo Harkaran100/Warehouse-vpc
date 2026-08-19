@@ -106,7 +106,11 @@ class AwsSecretsManagerCredentialStore:
     def delete(self, *, secret_reference: str) -> None:
         try:
             self._client.delete_secret(SecretId=secret_reference, ForceDeleteWithoutRecovery=True)
-        except (BotoCoreError, ClientError) as exc:
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") in {"ResourceNotFoundException"}:
+                return
+            raise CredentialError("credential secret cleanup is unavailable") from exc
+        except BotoCoreError as exc:
             raise CredentialError("credential secret cleanup is unavailable") from exc
 
     def restore(
@@ -189,6 +193,55 @@ class CameraCredentialService:
             session=session, scope=scope, camera_id=camera_id, submission=submission, replace=True
         )
 
+    def revoke(
+        self,
+        *,
+        session: AuthenticatedHumanSession,
+        scope: FacilityScope,
+        camera_id: str,
+    ) -> None:
+        """Fail closed in cloud before idempotently removing the provider secret."""
+
+        validated_camera_id = require_identity(camera_id, IdentityKind.CAMERA)
+
+        def mutation(transaction: CloudRepositoryTransaction) -> str:
+            row = (
+                transaction._execute(
+                    sa.select(camera_credentials)
+                    .where(
+                        camera_credentials.c.camera_id == validated_camera_id,
+                        camera_credentials.c.organization_id == scope.organization_id,
+                        camera_credentials.c.facility_id == scope.facility_id,
+                    )
+                    .order_by(
+                        sa.case((camera_credentials.c.status == "ACTIVE", 0), else_=1),
+                        camera_credentials.c.created_at.desc(),
+                    )
+                    .with_for_update()
+                )
+                .mappings()
+                .first()
+            )
+            if row is None:
+                raise CredentialError("credential operation is unavailable")
+            if row["status"] == "ACTIVE":
+                transaction._execute(
+                    sa.update(camera_credentials)
+                    .where(camera_credentials.c.credential_id == row["credential_id"])
+                    .values(status="REVOKED", updated_at=require_utc_datetime(self._now()))
+                )
+            return str(row["secret_reference"])
+
+        secret_reference = self._executor.execute(
+            session=session,
+            scope=scope,
+            action=HumanAction.CREDENTIAL_REVOKE,
+            target=AuditTarget("camera", validated_camera_id),
+            payload=AuditPayload.create({"camera_id": validated_camera_id}),
+            mutation=mutation,
+        )
+        self._secrets.delete(secret_reference=secret_reference)
+
     def _change(
         self,
         *,
@@ -221,6 +274,7 @@ class CameraCredentialService:
                         camera_credentials.c.camera_id == validated_camera_id,
                         camera_credentials.c.organization_id == scope.organization_id,
                         camera_credentials.c.facility_id == scope.facility_id,
+                        camera_credentials.c.status == "ACTIVE",
                     )
                     .with_for_update()
                 )
@@ -328,6 +382,7 @@ class CameraCredentialService:
                         camera_credentials.c.camera_id == validated_camera_id,
                         camera_credentials.c.organization_id == scope.organization_id,
                         camera_credentials.c.facility_id == scope.facility_id,
+                        camera_credentials.c.status == "ACTIVE",
                     )
                 )
                 .mappings()

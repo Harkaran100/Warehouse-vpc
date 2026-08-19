@@ -28,6 +28,8 @@ from warehouse_vpc.contracts.configuration import (
 from warehouse_vpc.contracts.credentials import (
     CredentialDeliveryRequest,
     CredentialDeliveryResponse,
+    CredentialLifecycleRequest,
+    CredentialLifecycleResponse,
 )
 from warehouse_vpc.contracts.envelope import ContractEnvelope, OperationReference
 from warehouse_vpc.contracts.errors import ErrorCode, SafeContractError
@@ -42,6 +44,10 @@ from warehouse_vpc.edge.configuration_acknowledgement import (
 from warehouse_vpc.edge.credential_delivery import (
     EdgeCredentialDeliveryError,
     EdgeCredentialDeliveryService,
+)
+from warehouse_vpc.edge.credential_lifecycle import (
+    EdgeCredentialLifecycleError,
+    EdgeCredentialLifecycleService,
 )
 from warehouse_vpc.edge.installation import EdgeInstallation
 from warehouse_vpc.edge.local_secrets import LocalSecretPurpose, LocalSecretRef
@@ -169,6 +175,7 @@ class _CredentialTransport:
     def __init__(self) -> None:
         self.requests: list[ContractEnvelope[CredentialDeliveryRequest]] = []
         self.drop_first = True
+        self.version = 1
 
     def deliver(
         self, request: ContractEnvelope[CredentialDeliveryRequest]
@@ -181,7 +188,7 @@ class _CredentialTransport:
         return CredentialDeliveryResponse(
             request_message_id=request.message_id,
             credential_id=CREDENTIAL,
-            credential_version=1,
+            credential_version=self.version,
             camera_id=CAMERA,
             scope=request.scope,
             secret_payload=base64.b64encode(
@@ -194,6 +201,7 @@ class _SecretStore:
     def __init__(self) -> None:
         self.values: dict[LocalSecretRef, bytes] = {}
         self.fail_after_write_once = False
+        self.fail_after_remove_once = False
 
     def read(self, reference: LocalSecretRef) -> bytes | None:
         return self.values.get(reference)
@@ -205,7 +213,32 @@ class _SecretStore:
             raise OSError("simulated interruption after protected write")
 
     def remove(self, reference: LocalSecretRef) -> bool:
-        return self.values.pop(reference, None) is not None
+        removed = self.values.pop(reference, None) is not None
+        if self.fail_after_remove_once:
+            self.fail_after_remove_once = False
+            raise OSError("simulated interruption after protected removal")
+        return removed
+
+
+class _CredentialLifecycleTransport:
+    def __init__(self, status: str = "REVOKED", version: int | None = None) -> None:
+        self.status = status
+        self.version = version
+        self.requests: list[ContractEnvelope[CredentialLifecycleRequest]] = []
+
+    def reconcile(
+        self, request: ContractEnvelope[CredentialLifecycleRequest]
+    ) -> CredentialLifecycleResponse:
+        self.requests.append(request)
+        assert isinstance(request.scope, AgentInstallationScope)
+        return CredentialLifecycleResponse(
+            request_message_id=request.message_id,
+            credential_id=CREDENTIAL,
+            camera_id=CAMERA,
+            scope=request.scope,
+            status=self.status,  # type: ignore[arg-type]
+            credential_version=self.version,
+        )
 
 
 def _response(
@@ -411,6 +444,90 @@ def test_credential_delivery_recovers_after_protected_write_before_local_receipt
         assert store.fetch_one(
             "SELECT state, received_version FROM credential_delivery_requests"
         ) == ("RECEIVED", 1)
+
+
+def test_credential_revocation_removes_keychain_then_recovers_its_local_receipt(
+    tmp_path: Path,
+) -> None:
+    installation, scope = _paired_installation(tmp_path)
+    with EdgeOperationalStore(installation.paths.database_path) as store, store.transaction() as transaction:
+        transaction.execute(
+            """INSERT INTO cameras(camera_id, agent_installation_id, organization_id, facility_id,
+               schema_version, created_at) VALUES (?, ?, ?, ?, 1, ?)""",
+            (CAMERA, scope.agent_installation_id, ORG, FAC, NOW.isoformat()),
+        )
+        transaction.execute(
+            """INSERT INTO credential_metadata(credential_id, credential_version, agent_installation_id,
+               organization_id, facility_id, camera_id, status, received_at, updated_at, schema_version)
+               VALUES (?, 1, ?, ?, ?, ?, 'RECEIVED', ?, ?, 1)""",
+            (CREDENTIAL, scope.agent_installation_id, ORG, FAC, CAMERA, NOW.isoformat(), NOW.isoformat()),
+        )
+    secrets = _SecretStore()
+    reference = LocalSecretRef(scope.agent_installation_id, LocalSecretPurpose.RTSP_CREDENTIAL)
+    secrets.replace(reference, b'{"rtsp_uri":"rtsp://canary@camera.test/live"}')
+    secrets.fail_after_remove_once = True
+    delivery = EdgeCredentialDeliveryService(
+        installation, _CredentialTransport(), secrets, _advertisement(), now=lambda: NOW
+    )
+    lifecycle_transport = _CredentialLifecycleTransport()
+    service = EdgeCredentialLifecycleService(
+        installation, lifecycle_transport, delivery, secrets, _advertisement(), now=lambda: NOW
+    )
+
+    with pytest.raises(EdgeCredentialLifecycleError, match="local protection"):
+        service.reconcile(credential_id=CREDENTIAL, camera_id=CAMERA)
+    recovered = service.reconcile(credential_id=CREDENTIAL, camera_id=CAMERA)
+
+    assert recovered.status == "REVOKED"
+    assert secrets.read(reference) is None
+    assert lifecycle_transport.requests[0].operation.identity == lifecycle_transport.requests[1].operation.identity
+    with EdgeOperationalStore(installation.paths.database_path) as store:
+        assert store.fetch_one("SELECT status FROM credential_metadata") == ("REMOVED",)
+        assert store.fetch_one(
+            "SELECT state, result_status, result_version FROM credential_lifecycle_requests"
+        ) == ("COMPLETED", "REVOKED", None)
+
+
+def test_credential_lifecycle_refreshes_only_a_newer_authoritative_version(
+    tmp_path: Path,
+) -> None:
+    installation, scope = _paired_installation(tmp_path)
+    with EdgeOperationalStore(installation.paths.database_path) as store, store.transaction() as transaction:
+        transaction.execute(
+            """INSERT INTO cameras(camera_id, agent_installation_id, organization_id, facility_id,
+               schema_version, created_at) VALUES (?, ?, ?, ?, 1, ?)""",
+            (CAMERA, scope.agent_installation_id, ORG, FAC, NOW.isoformat()),
+        )
+        transaction.execute(
+            """INSERT INTO credential_metadata(credential_id, credential_version, agent_installation_id,
+               organization_id, facility_id, camera_id, status, received_at, updated_at, schema_version)
+               VALUES (?, 1, ?, ?, ?, ?, 'RECEIVED', ?, ?, 1)""",
+            (CREDENTIAL, scope.agent_installation_id, ORG, FAC, CAMERA, NOW.isoformat(), NOW.isoformat()),
+        )
+    secrets = _SecretStore()
+    transport = _CredentialTransport()
+    transport.drop_first = False
+    transport.version = 2
+    delivery = EdgeCredentialDeliveryService(
+        installation, transport, secrets, _advertisement(), now=lambda: NOW
+    )
+    lifecycle = EdgeCredentialLifecycleService(
+        installation,
+        _CredentialLifecycleTransport(status="ACTIVE", version=2),
+        delivery,
+        secrets,
+        _advertisement(),
+        now=lambda: NOW,
+    )
+
+    result = lifecycle.reconcile(credential_id=CREDENTIAL, camera_id=CAMERA)
+
+    assert result == type(result)(CREDENTIAL, CAMERA, "ACTIVE", 2)
+    assert len(transport.requests) == 1
+    with EdgeOperationalStore(installation.paths.database_path) as store:
+        assert store.fetch_one(
+            "SELECT MAX(credential_version) FROM credential_metadata WHERE status = 'RECEIVED'"
+        ) == (2,)
 
 
 def test_tamper_wrong_scope_unsupported_and_missing_reference_preserve_prior_bundle(

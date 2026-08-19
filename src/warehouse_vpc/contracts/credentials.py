@@ -6,7 +6,7 @@ import base64
 import binascii
 from typing import Annotated, Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from warehouse_vpc.contracts.identity import CameraId, CredentialId, MessageId
 from warehouse_vpc.contracts.model import ContractModel
@@ -56,6 +56,31 @@ class CredentialDeliveryRequest(AuthenticatedAgentRequest):
     camera_id: CameraId
 
 
+class CredentialLifecycleRequest(AuthenticatedAgentRequest):
+    """Request the current safe lifecycle state for one locally held credential."""
+
+    request_kind: Literal["credential_lifecycle"] = "credential_lifecycle"
+    credential_id: CredentialId
+    camera_id: CameraId
+
+
+class CredentialLifecycleResponse(ContractModel):
+    """No-secret paired-agent lifecycle instruction for one credential."""
+
+    request_message_id: MessageId
+    credential_id: CredentialId
+    camera_id: CameraId
+    scope: AgentInstallationScope
+    status: Literal["ACTIVE", "REVOKED"]
+    credential_version: int | None = Field(default=None, ge=1)
+
+    @model_validator(mode="after")
+    def _validate_status_version(self) -> CredentialLifecycleResponse:
+        if (self.status == "ACTIVE") != (self.credential_version is not None):
+            raise ValueError("credential lifecycle status/version is invalid")
+        return self
+
+
 class CredentialDeliveryResponse(ContractModel):
     """One version-pinned cloud response; its encoded secret never appears in repr."""
 
@@ -79,4 +104,6 @@ __all__ = [
     "CameraCredentialMetadata",
     "CredentialDeliveryRequest",
     "CredentialDeliveryResponse",
+    "CredentialLifecycleRequest",
+    "CredentialLifecycleResponse",
 ]

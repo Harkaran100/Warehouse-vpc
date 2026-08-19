@@ -55,7 +55,10 @@ from warehouse_vpc.contracts.configuration import (
     ConfigurationPollRequest,
     ConfigurationUpgradeRequired,
 )
-from warehouse_vpc.contracts.credentials import CredentialDeliveryRequest
+from warehouse_vpc.contracts.credentials import (
+    CredentialDeliveryRequest,
+    CredentialLifecycleRequest,
+)
 from warehouse_vpc.contracts.envelope import ContractEnvelope, OperationReference
 from warehouse_vpc.contracts.errors import ErrorCode
 from warehouse_vpc.contracts.identity import IdentityKind, new_identity
@@ -367,6 +370,22 @@ def _credential_request(
     )
 
 
+def _credential_lifecycle_request(*, operation_id: str) -> ContractEnvelope[CredentialLifecycleRequest]:
+    return ContractEnvelope[CredentialLifecycleRequest].create(
+        contract_name="credential.lifecycle",
+        schema_version=1,
+        operation=OperationReference(kind="credential_lifecycle", identity=operation_id),
+        scope=_scope(),
+        payload=CredentialLifecycleRequest(
+            credential_id=CREDENTIAL,
+            camera_id=CAMERA,
+            correlation_id="corr_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            advertisement=_advertisement(),
+        ),
+        produced_at=NOW,
+    )
+
+
 def _certificate() -> str:
     key = ec.generate_private_key(ec.SECP256R1())
     certificate = (
@@ -601,6 +620,31 @@ def test_credential_delivery_pins_one_version_to_a_retried_paired_operation(
     )
     assert retry.credential_version == 1
     assert retry.secret_bytes() == first_secret
+    lifecycle = service.lifecycle_from_api_gateway_mtls(
+        api_gateway_event=mtls_event,
+        request=_credential_lifecycle_request(operation_id=new_identity(IdentityKind.OPERATION)),
+    )
+    assert lifecycle.status == "ACTIVE"
+    assert lifecycle.credential_version == 2
+    with store.transaction(FacilityScope(organization_id=ORG, facility_id=FAC)) as transaction:
+        transaction._execute(
+            sa.update(camera_credentials)
+            .where(camera_credentials.c.credential_id == CREDENTIAL)
+            .values(status="REVOKED", updated_at=NOW + timedelta(days=2))
+        )
+    revoked = service.lifecycle_from_api_gateway_mtls(
+        api_gateway_event=mtls_event,
+        request=_credential_lifecycle_request(operation_id=new_identity(IdentityKind.OPERATION)),
+    )
+    assert revoked.status == "REVOKED"
+    assert revoked.credential_version is None
+    with pytest.raises(CredentialDeliveryError):
+        service.deliver_from_api_gateway_mtls(
+            api_gateway_event=mtls_event,
+            request=_credential_request(
+                operation_id=operation_id, message_id=new_identity(IdentityKind.MESSAGE)
+            ),
+        )
     with pytest.raises(CredentialDeliveryError):
         service.deliver_from_api_gateway_mtls(
             api_gateway_event={

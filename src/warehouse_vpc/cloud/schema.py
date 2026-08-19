@@ -666,7 +666,7 @@ camera_credentials = sa.Table(
     *_record_columns(),
     sa.CheckConstraint(_opaque_id("credential_id", "cred_"), name="credential_id"),
     sa.CheckConstraint("credential_version > 0", name="credential_version"),
-    sa.CheckConstraint("status = 'ACTIVE'", name="status"),
+    sa.CheckConstraint("status IN ('ACTIVE', 'REVOKED')", name="status"),
     sa.CheckConstraint("length(btrim(secret_reference)) BETWEEN 1 AND 2048", name="secret_reference"),
     sa.CheckConstraint("length(btrim(secret_version_reference)) BETWEEN 1 AND 256", name="secret_version_reference"),
     sa.CheckConstraint("length(btrim(username_hint)) BETWEEN 1 AND 64", name="username_hint"),
@@ -677,8 +677,15 @@ camera_credentials = sa.Table(
         ondelete="RESTRICT",
     ),
     sa.ForeignKeyConstraint(["rotated_by_user_id"], ["users.user_id"], ondelete="RESTRICT"),
-    sa.UniqueConstraint("camera_id", "organization_id", "facility_id", name="uq_camera_credentials_camera_scope"),
     sa.UniqueConstraint("credential_id", "organization_id", "facility_id", name="uq_camera_credentials_scope"),
+    sa.Index(
+        "uq_camera_credentials_active_camera_scope",
+        "camera_id",
+        "organization_id",
+        "facility_id",
+        unique=True,
+        postgresql_where=sa.text("status = 'ACTIVE'"),
+    ),
 )
 
 # P1-027 binds a stable agent operation to one exact secret version.  The

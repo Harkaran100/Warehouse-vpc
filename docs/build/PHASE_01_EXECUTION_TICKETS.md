@@ -998,6 +998,8 @@ and Keychain-backed HTTPS client composition are documented pilot prerequisites.
 **Depends on:** P1-017, P1-022, P1-027
 **Commit:** `feat: harden camera credential lifecycle`
 **References:** FR-003a, NFR-026, NFR-031a
+**Status:** Implemented and verified — see
+[`PHASE_01_CREDENTIAL_LIFECYCLE.md`](../architecture/PHASE_01_CREDENTIAL_LIFECYCLE.md).
 
 Implement replacement/revocation propagation, approved offline-removal policy,
 local cleanup state, support-export redaction, and canary scans across every
@@ -1006,6 +1008,16 @@ audits, database exports, and diagnostics.
 
 **Acceptance:** Revoked/reassigned credentials cannot be retrieved or retained
 outside the approved policy; the canary appears in no tested output channel.
+
+**Completion note (2026-08-19):** Added fail-closed cloud revocation,
+idempotent provider-secret deletion, retained revoked metadata with one-active-
+credential-per-camera enforcement, and a no-secret mTLS lifecycle endpoint.
+The edge durably retries Keychain removal after a lost response or
+post-removal interruption, while retaining its current item through an offline
+period under HD-007. Existing delivery receipts cannot bypass revoked state.
+Docker migration, cloud/edge lifecycle, replacement, denial, redaction, and
+synthetic-canary coverage are included; real AWS mTLS/Keychain composition is a
+documented pilot prerequisite.
 
 ### Synchronization lane
 

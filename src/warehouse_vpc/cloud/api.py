@@ -38,6 +38,7 @@ from warehouse_vpc.contracts.catalogue import ContractDirection
 from warehouse_vpc.contracts.credentials import (
     CameraCredentialMetadata,
     CredentialDeliveryRequest,
+    CredentialLifecycleRequest,
 )
 from warehouse_vpc.contracts.envelope import ContractEnvelope, OperationReference
 from warehouse_vpc.contracts.errors import ErrorCode, SafeContractError
@@ -305,6 +306,47 @@ def create_cloud_api(
     if credential_delivery_service is not None:
 
         @app.post(
+            "/api/v1/agent/credential-lifecycle",
+            operation_id="reconcilePairedAgentCredential",
+            response_model=None,
+            responses={
+                403: {"model": SafeContractError, "description": "Untrusted agent request"},
+                422: {"model": SafeContractError, "description": "Invalid credential request"},
+                503: {"model": SafeContractError, "description": "Credential lifecycle unavailable"},
+            },
+            summary="Return a paired agent's no-secret credential lifecycle state",
+        )
+        async def reconcile_paired_agent_credential(request: Request) -> Response:
+            try:
+                envelope = ContractEnvelope[CredentialLifecycleRequest].from_json(await request.body())
+                definition = TRUST_CONTRACT_CATALOGUE.definition("credential.lifecycle")
+                if definition is None:
+                    raise ValueError("credential lifecycle contract is not registered")
+                validate_envelope_policy(
+                    envelope,
+                    definition,
+                    expected_direction=ContractDirection.EDGE_TO_CLOUD,
+                    expected_payload_type=CredentialLifecycleRequest,
+                )
+            except Exception:  # noqa: BLE001 - raw request can never be reflected
+                return _safe_response(request, ErrorCode.INVALID_REQUEST, 422)
+            event = request.scope.get("aws.event")
+            if not isinstance(event, dict):
+                return _safe_response(request, ErrorCode.FORBIDDEN, 403)
+            try:
+                response = credential_delivery_service.lifecycle_from_api_gateway_mtls(
+                    api_gateway_event=event,
+                    request=envelope,
+                )
+            except CredentialDeliveryAuthenticationError:
+                return _safe_response(request, ErrorCode.FORBIDDEN, 403)
+            except CredentialDeliveryError:
+                return _safe_response(request, ErrorCode.SERVICE_UNAVAILABLE, 503)
+            except Exception:  # noqa: BLE001 - authentication/provider detail is never exposed
+                return _safe_response(request, ErrorCode.FORBIDDEN, 403)
+            return Response(content=response.model_dump_json().encode("utf-8"), media_type="application/json")
+
+        @app.post(
             "/api/v1/agent/credential-delivery",
             operation_id="deliverPairedAgentCredential",
             response_model=None,
@@ -409,6 +451,27 @@ def create_cloud_api(
             return write_credential(
                 session=session, facility_id=facility_id, camera_id=camera_id, request=request, replace=True
             )
+
+        @app.delete(
+            "/api/v1/facilities/{facility_id}/cameras/{camera_id}/credential",
+            operation_id="revokeCameraCredential",
+            status_code=204,
+            response_class=Response,
+            responses={422: {"model": SafeContractError}},
+            summary="Revoke a credential and remove its paired-agent authority",
+        )
+        def revoke_camera_credential(
+            facility_id: FacilityId,
+            camera_id: CameraId,
+            organization_id: OrganizationId,
+            session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+        ) -> Response:
+            credential_service.revoke(
+                session=session,
+                scope=FacilityScope(organization_id=organization_id, facility_id=facility_id),
+                camera_id=camera_id,
+            )
+            return Response(status_code=204)
 
     return app
 

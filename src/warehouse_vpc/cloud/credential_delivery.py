@@ -22,6 +22,8 @@ from warehouse_vpc.cloud.schema import (
 from warehouse_vpc.contracts.credentials import (
     CredentialDeliveryRequest,
     CredentialDeliveryResponse,
+    CredentialLifecycleRequest,
+    CredentialLifecycleResponse,
 )
 from warehouse_vpc.contracts.envelope import ContractEnvelope
 from warehouse_vpc.contracts.identity import IdentityKind, require_identity
@@ -121,6 +123,68 @@ class CredentialDeliveryService:
             request=request,
         )
 
+    def lifecycle_from_api_gateway_mtls(
+        self,
+        *,
+        api_gateway_event: Mapping[str, object],
+        request: ContractEnvelope[CredentialLifecycleRequest],
+    ) -> CredentialLifecycleResponse:
+        return self.lifecycle(
+            certificate_principal=self._mtls_certificate_principal(api_gateway_event),
+            request=request,
+        )
+
+    def lifecycle(
+        self,
+        *,
+        certificate_principal: str,
+        request: ContractEnvelope[CredentialLifecycleRequest],
+    ) -> CredentialLifecycleResponse:
+        if not isinstance(request.payload, CredentialLifecycleRequest):
+            raise TypeError("credential lifecycle requires its typed request")
+        definition = TRUST_CONTRACT_CATALOGUE.definition("credential.lifecycle")
+        if definition is None:
+            raise CredentialDeliveryError("credential lifecycle contract is not registered")
+        try:
+            validate_envelope_policy(
+                request,
+                definition,
+                expected_direction=definition.direction,
+                expected_payload_type=CredentialLifecycleRequest,
+            )
+        except (TypeError, ValueError) as exc:
+            raise CredentialDeliveryError("credential lifecycle request is invalid") from exc
+        decision = self._authenticator.authenticate(
+            certificate_principal=certificate_principal,
+            envelope=request,
+        )
+        with self._store.transaction(
+            FacilityScope(organization_id=decision.scope.organization_id, facility_id=decision.scope.facility_id)
+        ) as transaction:
+            credential = (
+                transaction._execute(
+                    sa.select(camera_credentials).where(
+                        camera_credentials.c.credential_id == request.payload.credential_id,
+                        camera_credentials.c.camera_id == request.payload.camera_id,
+                        camera_credentials.c.organization_id == decision.scope.organization_id,
+                        camera_credentials.c.facility_id == decision.scope.facility_id,
+                    )
+                )
+                .mappings()
+                .one_or_none()
+            )
+        if credential is None:
+            raise CredentialDeliveryError("credential delivery is unavailable")
+        active = str(credential["status"]) == "ACTIVE"
+        return CredentialLifecycleResponse(
+            request_message_id=request.message_id,
+            credential_id=str(credential["credential_id"]),
+            camera_id=str(credential["camera_id"]),
+            scope=decision.scope,
+            status="ACTIVE" if active else "REVOKED",
+            credential_version=int(credential["credential_version"]) if active else None,
+        )
+
     def _mtls_certificate_principal(self, event: Mapping[str, object]) -> str:
         try:
             request_context = event["requestContext"]
@@ -177,6 +241,15 @@ class CredentialDeliveryService:
                     or str(existing["camera_id"]) != payload.camera_id
                 ):
                     raise CredentialDeliveryError("credential delivery request conflicts")
+                credential_status = transaction._execute(
+                    sa.select(camera_credentials.c.status).where(
+                        camera_credentials.c.credential_id == payload.credential_id,
+                        camera_credentials.c.organization_id == scope.organization_id,
+                        camera_credentials.c.facility_id == scope.facility_id,
+                    )
+                ).scalar_one_or_none()
+                if credential_status != "ACTIVE":
+                    raise CredentialDeliveryError("credential delivery is unavailable")
                 return _receipt_values(existing)
             credential = (
                 transaction._execute(

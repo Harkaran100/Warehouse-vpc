@@ -59,51 +59,58 @@ class EdgeCredentialDeliveryService:
         self._advertisement = advertisement
         self._now = now or (lambda: datetime.now(UTC))
 
-    def receive(self, *, credential_id: str, camera_id: str) -> ReceivedCredential:
+    def receive(
+        self,
+        *,
+        credential_id: str,
+        camera_id: str,
+        refresh: bool = False,
+        _lease_already_held: bool = False,
+    ) -> ReceivedCredential:
         credential_id = require_identity(credential_id, IdentityKind.CREDENTIAL)
         camera_id = require_identity(camera_id, IdentityKind.CAMERA)
+        if _lease_already_held:
+            return self._receive(credential_id=credential_id, camera_id=camera_id, refresh=refresh)
         with self._installation.new_lease():
-            record = _bootstrap_record(self._installation.paths)
-            self._installation.record = record
-            scope = _paired_scope(record)
-            request = self._request(scope, credential_id, camera_id)
-            if isinstance(request, ReceivedCredential):
-                return request
-            try:
-                response = self._transport.deliver(request)
-            except Exception as exc:
-                raise EdgeCredentialDeliveryError(
-                    "credential delivery transport is unavailable"
-                ) from exc
-            _validate_response(response, request, scope)
-            payload = response
-            if payload.credential_id != credential_id or payload.camera_id != camera_id:
-                raise EdgeCredentialDeliveryError("credential delivery response is invalid")
-            try:
-                self._secrets.replace(
-                    LocalSecretRef(
-                        scope.agent_installation_id,
-                        LocalSecretPurpose.RTSP_CREDENTIAL,
-                    ),
-                    payload.secret_bytes(),
-                )
-            except Exception as exc:
-                raise EdgeCredentialDeliveryError(
-                    "credential local protection is unavailable"
-                ) from exc
-            try:
-                self._persist(scope, request, payload)
-            except (sqlite3.Error, OSError) as exc:
-                raise EdgeCredentialDeliveryError(
-                    "credential delivery receipt is unavailable"
-                ) from exc
-            return ReceivedCredential(credential_id, payload.credential_version, camera_id)
+            return self._receive(credential_id=credential_id, camera_id=camera_id, refresh=refresh)
+
+    def _receive(
+        self, *, credential_id: str, camera_id: str, refresh: bool
+    ) -> ReceivedCredential:
+        record = _bootstrap_record(self._installation.paths)
+        self._installation.record = record
+        scope = _paired_scope(record)
+        request = self._request(scope, credential_id, camera_id, refresh=refresh)
+        if isinstance(request, ReceivedCredential):
+            return request
+        try:
+            response = self._transport.deliver(request)
+        except Exception as exc:
+            raise EdgeCredentialDeliveryError("credential delivery transport is unavailable") from exc
+        _validate_response(response, request, scope)
+        payload = response
+        if payload.credential_id != credential_id or payload.camera_id != camera_id:
+            raise EdgeCredentialDeliveryError("credential delivery response is invalid")
+        try:
+            self._secrets.replace(
+                LocalSecretRef(scope.agent_installation_id, LocalSecretPurpose.RTSP_CREDENTIAL),
+                payload.secret_bytes(),
+            )
+        except Exception as exc:
+            raise EdgeCredentialDeliveryError("credential local protection is unavailable") from exc
+        try:
+            self._persist(scope, request, payload)
+        except (sqlite3.Error, OSError) as exc:
+            raise EdgeCredentialDeliveryError("credential delivery receipt is unavailable") from exc
+        return ReceivedCredential(credential_id, payload.credential_version, camera_id)
 
     def _request(
         self,
         scope: AgentInstallationScope,
         credential_id: str,
         camera_id: str,
+        *,
+        refresh: bool,
     ) -> ContractEnvelope[CredentialDeliveryRequest] | ReceivedCredential:
         with (
             EdgeOperationalStore(self._installation.paths.database_path) as store,
@@ -124,7 +131,7 @@ class EdgeCredentialDeliveryService:
                        ORDER BY credential_version DESC LIMIT 1""",
                     (credential_id, camera_id, scope.agent_installation_id),
                 ).fetchone()
-                if received is not None:
+                if received is not None and not refresh:
                     return ReceivedCredential(credential_id, int(received[0]), camera_id)
                 payload = CredentialDeliveryRequest(
                     credential_id=credential_id,
