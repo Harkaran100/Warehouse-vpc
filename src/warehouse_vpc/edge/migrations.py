@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-CURRENT_SCHEMA_VERSION = 7
+CURRENT_SCHEMA_VERSION = 9
 
 
 class EdgeMigrationError(RuntimeError):
@@ -841,6 +841,91 @@ def _migrate_6_to_7(connection: MigrationSession) -> None:
     )
 
 
+def _migrate_7_to_8(connection: MigrationSession) -> None:
+    """Persist the evidence-upload recovery boundary owned by P1-032.
+
+    An S3 PUT and the following local completion operation cannot share one
+    transaction.  This table is deliberately small: it records only the
+    immutable manifest identity and, after a confirmed PUT/reconciliation, the
+    exact object version that the separately durable completion outbox item
+    must verify.  It contains neither a presigned URL nor object credentials.
+    """
+
+    _execute_statements(
+        connection,
+        (
+            f"""CREATE TABLE evidence_upload_progress (
+                manifest_outbox_item_id TEXT PRIMARY KEY
+                    REFERENCES outbox_operations(outbox_item_id),
+                completion_outbox_item_id TEXT UNIQUE
+                    REFERENCES outbox_operations(outbox_item_id),
+                evidence_id              TEXT NOT NULL
+                    REFERENCES evidence_manifests(evidence_id),
+                state                    TEXT NOT NULL CHECK (
+                    state IN ('MANIFEST_ACKNOWLEDGED', 'COMPLETION_ENQUEUED')
+                ),
+                object_version_id        TEXT,
+                created_at               TEXT NOT NULL,
+                updated_at               TEXT NOT NULL,
+                schema_version           INTEGER NOT NULL CHECK (schema_version > 0),
+                CHECK ({_opaque_id_check("manifest_outbox_item_id", "outbox_")}),
+                CHECK ({_opaque_id_check("completion_outbox_item_id", "outbox_", nullable=True)}),
+                CHECK (
+                    (state = 'MANIFEST_ACKNOWLEDGED'
+                     AND completion_outbox_item_id IS NULL
+                     AND object_version_id IS NULL)
+                    OR
+                    (state = 'COMPLETION_ENQUEUED'
+                     AND completion_outbox_item_id IS NOT NULL
+                     AND object_version_id IS NOT NULL
+                     AND length(object_version_id) BETWEEN 1 AND 1024)
+                )
+            )""",
+            """CREATE TRIGGER immutable_evidence_upload_progress_coordinates
+                BEFORE UPDATE OF manifest_outbox_item_id, evidence_id,
+                    created_at, schema_version ON evidence_upload_progress
+                BEGIN
+                    SELECT RAISE(ABORT, 'evidence upload progress coordinates are immutable');
+                END""",
+            """CREATE INDEX idx_evidence_upload_progress_pending
+                ON evidence_upload_progress(state, updated_at)""",
+        ),
+    )
+
+
+def _migrate_8_to_9(connection: MigrationSession) -> None:
+    """Freeze the first authenticated wire payload for every legacy outbox item."""
+
+    _execute_statements(
+        connection,
+        (
+            f"""CREATE TABLE outbox_wire_payloads (
+                outbox_item_id          TEXT PRIMARY KEY
+                    REFERENCES outbox_operations(outbox_item_id),
+                contract_name           TEXT NOT NULL,
+                operation_kind          TEXT NOT NULL,
+                operation_schema_version INTEGER NOT NULL
+                    CHECK (operation_schema_version > 0),
+                payload_digest          TEXT NOT NULL CHECK (
+                    length(payload_digest) = 64
+                    AND payload_digest NOT GLOB '*[^0-9a-f]*'
+                ),
+                canonical_payload       BLOB NOT NULL CHECK (
+                    typeof(canonical_payload) = 'blob'
+                ),
+                created_at              TEXT NOT NULL,
+                schema_version          INTEGER NOT NULL CHECK (schema_version > 0),
+                CHECK ({_opaque_id_check("outbox_item_id", "outbox_")})
+            )""",
+            """CREATE TRIGGER immutable_outbox_wire_payload
+                BEFORE UPDATE ON outbox_wire_payloads
+                BEGIN
+                    SELECT RAISE(ABORT, 'outbox wire payload is immutable');
+                END""",
+        ),
+    )
+
+
 _CANONICAL_MIGRATIONS: tuple[Migration, ...] = (
     Migration(0, 1, "001_edge_identity_and_configuration", _migrate_0_to_1),
     Migration(1, 2, "002_edge_events_evidence_and_outbox", _migrate_1_to_2),
@@ -855,6 +940,8 @@ _CANONICAL_MIGRATIONS: tuple[Migration, ...] = (
     Migration(4, 5, "005_edge_agent_rotation_receipts", _migrate_4_to_5),
     Migration(5, 6, "006_edge_credential_delivery_requests", _migrate_5_to_6),
     Migration(6, 7, "007_edge_credential_lifecycle_requests", _migrate_6_to_7),
+    Migration(7, 8, "008_edge_evidence_upload_recovery", _migrate_7_to_8),
+    Migration(8, 9, "009_edge_outbox_wire_payloads", _migrate_8_to_9),
 )
 MIGRATIONS = _CANONICAL_MIGRATIONS
 

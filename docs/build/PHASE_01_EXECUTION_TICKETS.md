@@ -1104,6 +1104,8 @@ guards, migration chain, and metadata parity.
 **Depends on:** P1-016, P1-030, P1-031
 **Commit:** `feat: synchronize the durable edge outbox`
 **References:** NFR-041–NFR-042; identity/retry contract Sections 6–11
+**Status:** Implemented and verified — see
+[`PHASE_01_EDGE_OUTBOX_SYNC.md`](../architecture/PHASE_01_EDGE_OUTBOX_SYNC.md).
 
 Implement dispatcher state, bounded exponential backoff with jitter,
 acknowledgement durability, restart resume, evidence sequencing, retry
@@ -1112,6 +1114,18 @@ re-upload or local deletion.
 
 **Acceptance:** Fault injection before/after every network, database, and object
 commit converges to one cloud event/object or a visible permanent quarantine.
+
+**Completion note (2026-08-19):** Added the paired edge dispatcher, bounded
+five-second-to-fifteen-minute exponential backoff with jitter, immutable retry
+history, durable acknowledgements, restart resume, event-before-evidence
+sequencing, and stable permanent quarantine. Forward-only edge migrations
+persist only minimal evidence-upload recovery coordinates and the first typed
+wire payload for each legacy item, so a retry cannot change its cloud digest
+after an agent upgrade. A lost PUT response reconciles an exact object version
+before completion and never causes blind re-upload or local deletion. P1-015 sidecars with no
+approved P1-031 cloud byte contract are visibly quarantined rather than
+silently dropped or sent over a generic path. See
+[`PHASE_01_EDGE_OUTBOX_SYNC.md`](../architecture/PHASE_01_EDGE_OUTBOX_SYNC.md).
 
 ### Health lane
 
@@ -1343,7 +1357,7 @@ merely difficult work.
 | P1-029 | D — synchronization | Complete | P1-003, P1-004, P1-011, P1-015, P1-022 |
 | P1-030 | D — synchronization | Complete | P1-008, P1-021, P1-029 |
 | P1-031 | D — synchronization | Complete | P1-011, P1-029, P1-030 |
-| P1-032 | D — synchronization | Pending | P1-016, P1-030, P1-031 |
+| P1-032 | D — synchronization | Complete | P1-016, P1-030, P1-031 |
 | P1-033 | D — health | Pending | P1-016, P1-021, P1-022 |
 | P1-034 | D — health | Pending | P1-007, P1-008, P1-021, P1-033 |
 | P1-035 | D — health | Pending | P1-010, P1-025, P1-032, P1-034 |

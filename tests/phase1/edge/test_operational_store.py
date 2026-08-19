@@ -47,6 +47,8 @@ _EXPECTED_TABLES = {
     "acknowledgements",
     "outbox_retry_attempts",
     "quarantine_entries",
+    "evidence_upload_progress",
+    "outbox_wire_payloads",
     "health_buffer",
     "pairing_receipts",
 }
