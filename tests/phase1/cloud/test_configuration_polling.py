@@ -5,6 +5,10 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 import sqlalchemy as sa
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
 
 from warehouse_vpc.cloud.agent_auth import (
     AgentRequestAuthenticationError,
@@ -17,12 +21,19 @@ from warehouse_vpc.cloud.configuration import (
     ConfigurationAcknowledgementService,
     ConfigurationPollingService,
 )
+from warehouse_vpc.cloud.credential_delivery import (
+    CredentialDeliveryError,
+    CredentialDeliveryService,
+)
 from warehouse_vpc.cloud.database import CloudDatabaseConfig, create_cloud_engine
 from warehouse_vpc.cloud.migrations import upgrade_database
+from warehouse_vpc.cloud.pairing import certificate_fingerprint
 from warehouse_vpc.cloud.repositories import CloudRepositoryStore
 from warehouse_vpc.cloud.schema import (
     agent_device_certificates,
     agent_installations,
+    camera_credentials,
+    cameras,
     configuration_bundles,
     configuration_current_selections,
     metadata,
@@ -44,6 +55,7 @@ from warehouse_vpc.contracts.configuration import (
     ConfigurationPollRequest,
     ConfigurationUpgradeRequired,
 )
+from warehouse_vpc.contracts.credentials import CredentialDeliveryRequest
 from warehouse_vpc.contracts.envelope import ContractEnvelope, OperationReference
 from warehouse_vpc.contracts.errors import ErrorCode
 from warehouse_vpc.contracts.identity import IdentityKind, new_identity
@@ -55,6 +67,8 @@ AGENT = "agent_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 INSTALLATION = "inst_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 ADMIN = "usr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 PRINCIPAL = "a" * 64
+CAMERA = "cam_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+CREDENTIAL = "cred_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 NOW = datetime(2026, 8, 18, 19, 0, tzinfo=UTC)
 
 
@@ -326,6 +340,48 @@ def _acknowledgement_request(
     )
 
 
+class _CredentialSecrets:
+    def __init__(self) -> None:
+        self.values: dict[tuple[str, str], bytes] = {}
+
+    def read(self, *, secret_reference: str, version_reference: str) -> bytes:
+        return self.values[(secret_reference, version_reference)]
+
+
+def _credential_request(
+    *, operation_id: str, message_id: str | None = None,
+) -> ContractEnvelope[CredentialDeliveryRequest]:
+    return ContractEnvelope[CredentialDeliveryRequest].create(
+        contract_name="credential.delivery",
+        schema_version=1,
+        message_id=message_id,
+        operation=OperationReference(kind="credential_delivery", identity=operation_id),
+        scope=_scope(),
+        payload=CredentialDeliveryRequest(
+            credential_id=CREDENTIAL,
+            camera_id=CAMERA,
+            correlation_id="corr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            advertisement=_advertisement(),
+        ),
+        produced_at=NOW,
+    )
+
+
+def _certificate() -> str:
+    key = ec.generate_private_key(ec.SECP256R1())
+    certificate = (
+        x509.CertificateBuilder()
+        .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "edge-test")]))
+        .issuer_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "edge-test")]))
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(NOW - timedelta(minutes=1))
+        .not_valid_after(NOW + timedelta(days=1))
+        .sign(key, hashes.SHA256())
+    )
+    return certificate.public_bytes(serialization.Encoding.PEM).decode("ascii")
+
+
 def test_poll_selects_the_newest_compatible_bundle_then_converges_to_no_change(
     store: CloudRepositoryStore,
 ) -> None:
@@ -450,7 +506,6 @@ def test_stale_acknowledgements_and_rollback_only_select_prior_applied_bundle(
                 updated_at=NOW,
             )
         )
-
     stale = service.status(_scope())
     assert stale is not None
     assert stale.selected_bundle == third
@@ -478,3 +533,80 @@ def test_stale_acknowledgements_and_rollback_only_select_prior_applied_bundle(
     assert current.selected_bundle == first
     assert current.application_status == "APPLIED"
     assert current.stale_acknowledgement_count == 0
+
+
+def test_credential_delivery_pins_one_version_to_a_retried_paired_operation(
+    store: CloudRepositoryStore,
+) -> None:
+    first_secret = b'{"rtsp_uri":"rtsp://canary:first@camera.example.test/live"}'
+    second_secret = b'{"rtsp_uri":"rtsp://canary:second@camera.example.test/live"}'
+    reference = "arn:aws:secretsmanager:us-east-1:123456789012:secret:credential"
+    secrets = _CredentialSecrets()
+    secrets.values[(reference, "v1")] = first_secret
+    secrets.values[(reference, "v2")] = second_secret
+    with store.transaction(FacilityScope(organization_id=ORG, facility_id=FAC)) as transaction:
+        transaction._execute(
+            sa.insert(cameras).values(
+                camera_id=CAMERA, organization_id=ORG, facility_id=FAC,
+                display_name="Camera", time_zone="America/Toronto",
+            )
+        )
+        transaction._execute(
+            sa.insert(camera_credentials).values(
+                credential_id=CREDENTIAL, organization_id=ORG, facility_id=FAC,
+                camera_id=CAMERA, credential_version=1, secret_reference=reference,
+                secret_version_reference="v1",  # noqa: S106 - opaque provider version fixture
+                username_hint="canary", rotated_at=NOW,
+                rotated_by_user_id=ADMIN,
+            )
+        )
+        certificate = _certificate()
+        transaction._execute(
+            sa.update(agent_device_certificates)
+            .where(agent_device_certificates.c.certificate_principal == PRINCIPAL)
+            .values(certificate_sha256=certificate_fingerprint(certificate))
+        )
+    mtls_event = {
+        "requestContext": {"identity": {"clientCert": {"clientCertPem": certificate}}}
+    }
+    authenticator = AgentRequestAuthenticator(
+        store,
+        policy=AgentRequestPolicy(
+            maximum_age=timedelta(minutes=2), maximum_future_skew=timedelta(seconds=10)
+        ),
+        now=lambda: NOW,
+    )
+    service = CredentialDeliveryService(store, authenticator, secrets, now=lambda: NOW)
+    operation_id = new_identity(IdentityKind.OPERATION)
+    first = service.deliver_from_api_gateway_mtls(
+        api_gateway_event=mtls_event,
+        request=_credential_request(operation_id=operation_id),
+    )
+    assert first.credential_version == 1
+    assert first.secret_bytes() == first_secret
+    assert first_secret not in repr(first).encode()
+    with store.transaction(FacilityScope(organization_id=ORG, facility_id=FAC)) as transaction:
+        transaction._execute(
+            sa.update(camera_credentials).where(camera_credentials.c.credential_id == CREDENTIAL).values(
+                credential_version=2,
+                secret_version_reference="v2",  # noqa: S106 - opaque provider version fixture
+                updated_at=NOW + timedelta(days=1),
+            )
+        )
+    retry = service.deliver_from_api_gateway_mtls(
+        api_gateway_event=mtls_event,
+        request=_credential_request(
+            operation_id=operation_id, message_id=new_identity(IdentityKind.MESSAGE)
+        ),
+    )
+    assert retry.credential_version == 1
+    assert retry.secret_bytes() == first_secret
+    with pytest.raises(CredentialDeliveryError):
+        service.deliver_from_api_gateway_mtls(
+            api_gateway_event={
+                "requestContext": {
+                    "identity": {"clientCert": {"clientCertPem": _certificate()}}
+                }
+            },
+            request=_credential_request(operation_id=new_identity(IdentityKind.OPERATION)),
+        )

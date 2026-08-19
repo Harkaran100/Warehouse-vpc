@@ -49,6 +49,8 @@ authority, URI validation, no API readback, metadata-only responses, migration
 parity, and AWS Secrets Manager emulator storage. No test opens a camera
 network connection.
 
-Before pilot use, validate deployed Secrets Manager IAM and P1-027
-per-installation delivery policy with real AWS credentials. This is an
-operational integration prerequisite, not a local code-recovery defect.
+P1-027 now owns the paired HTTPS delivery boundary; see
+[`PHASE_01_CREDENTIAL_DELIVERY.md`](PHASE_01_CREDENTIAL_DELIVERY.md). Before
+pilot use, validate deployed Secrets Manager IAM and the documented API Gateway
+mTLS delivery composition with real AWS credentials. This is an operational
+integration prerequisite, not a local code-recovery defect.

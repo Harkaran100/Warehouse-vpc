@@ -972,6 +972,8 @@ network connection is opened. P1-027 owns paired-agent plaintext delivery. See
 **Depends on:** P1-014, P1-021, P1-026
 **Commit:** `feat: deliver camera secrets to paired agents`
 **References:** FR-003a, NFR-025, NFR-031a
+**Status:** Implemented and verified — see
+[`PHASE_01_CREDENTIAL_DELIVERY.md`](../architecture/PHASE_01_CREDENTIAL_DELIVERY.md).
 
 Implement agent-specific protected delivery, version receipt/status, minimal
 plaintext lifetime, approved local protection, retry for the same version, and
@@ -980,6 +982,16 @@ strict facility/camera scope. Configuration carries only the credential ID.
 **Acceptance:** Only the currently paired authorized agent receives the current
 version; interrupted delivery is safely retryable and secret bytes never enter
 structured errors.
+
+**Completion note (2026-08-19):** Added an HTTPS-only, API-Gateway-mTLS-bound
+credential-delivery boundary; exact certificate-fingerprint binding and
+P1-021-derived paired scope; forward-only `p1_027_001` cloud/edge receipt
+migrations; exact Secrets Manager version pinning; and Keychain-before-SQLite
+recovery. MQTT ingress rejects credential delivery, so IoT control messages and
+shadows cannot carry RTSP plaintext. Docker and synthetic-secret tests cover
+scope denial, version-pinned retry across rotation, response loss, protected
+write interruption, migration parity, and redaction. Real AWS API Gateway mTLS
+and Keychain-backed HTTPS client composition are documented pilot prerequisites.
 
 #### P1-028 — Enforce credential rotation, revocation, and leak scanning
 

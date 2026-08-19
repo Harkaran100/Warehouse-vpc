@@ -48,16 +48,34 @@ AGENT_B = "agent_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 INST_A = "inst_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 INST_B = "inst_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 NOW = datetime.now(UTC)
-CERTIFICATE = (
-    "-----BEGIN CERTIFICATE-----\n"
-    f"{base64.b64encode(b'c' * 64).decode('ascii')}\n"
-    "-----END CERTIFICATE-----\n"
-)
+
+
+def _device_certificate() -> str:
+    """Return parseable public material, as AWS IoT would issue in production."""
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "test-device")])
+    return (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(NOW - timedelta(days=1))
+        .not_valid_after(NOW + timedelta(days=30))
+        .sign(key, hashes.SHA256())
+        .public_bytes(serialization.Encoding.PEM)
+        .decode("ascii")
+    )
+
+
+CERTIFICATE = _device_certificate()
 
 
 class _Issuer:
     def __init__(self, expected_csr: str) -> None:
         self._expected_csr = expected_csr
+        self._certificate = _device_certificate()
         self.calls = 0
 
     def issue(
@@ -69,7 +87,7 @@ class _Issuer:
         assert scope.agent_installation_id in {INST_A, INST_B}
         self.calls += 1
         return IssuedDeviceCertificate(
-            CERTIFICATE,
+            self._certificate,
             "control.example.test",
             "a" * 64,
             "arn:aws:iot:ca-central-1:123456789012:cert/" + "a" * 64,
@@ -124,7 +142,7 @@ class _RotationIssuer(_Issuer):
         assert scope.agent_installation_id == INST_A
         self.calls += 1
         return IssuedDeviceCertificate(
-            CERTIFICATE,
+            self._certificate,
             "control.example.test",
             "b" * 64,
             "arn:aws:iot:ca-central-1:123456789012:cert/" + "b" * 64,
@@ -317,7 +335,7 @@ def test_confirmed_pairing_is_single_use_idempotent_and_audited(
                 site_agent_id=AGENT_A,
                 agent_installation_id=INST_A,
             ),
-            device_certificate=CERTIFICATE,
+            device_certificate=issuer._certificate,
             control_endpoint="control.example.test",
             certificate_principal="a" * 64,
         )
@@ -719,7 +737,7 @@ def test_expired_cutover_is_fail_closed_then_allows_a_fresh_rotation(
             assert scope.agent_installation_id == INST_A
             self.calls += 1
             return IssuedDeviceCertificate(
-                CERTIFICATE,
+                self._certificate,
                 "control.example.test",
                 "c" * 64,
                 "arn:aws:iot:ca-central-1:123456789012:cert/" + "c" * 64,

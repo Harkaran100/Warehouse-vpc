@@ -68,6 +68,13 @@ class _SecretStore:
         if self.cleanup_fails:
             raise CredentialError("simulated cleanup failure")
 
+    def read(self, *, secret_reference: str, version_reference: str) -> bytes:
+        del version_reference
+        try:
+            return self.values[secret_reference]
+        except KeyError as exc:
+            raise CredentialError("simulated missing secret") from exc
+
 
 def _scope() -> FacilityScope:
     return FacilityScope(organization_id=ORG, facility_id=FAC)
@@ -297,6 +304,20 @@ def test_aws_secret_manager_adapter_keeps_the_canary_only_in_the_secret_store(
     )
     stored = client.get_secret_value(SecretId=secret.secret_reference)
     assert stored["SecretBinary"] == CANARY.encode()
+    assert (
+        adapter.read(
+            secret_reference=secret.secret_reference,
+            version_reference=secret.version_reference,
+        )
+        == CANARY.encode()
+    )
     replacement = adapter.replace(secret_reference=secret.secret_reference, value=b"replacement")
+    assert (
+        adapter.read(
+            secret_reference=secret.secret_reference,
+            version_reference=replacement.version_reference,
+        )
+        == b"replacement"
+    )
     assert replacement.secret_reference == secret.secret_reference
     adapter.delete(secret_reference=secret.secret_reference)

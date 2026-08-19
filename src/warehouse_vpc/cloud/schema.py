@@ -305,18 +305,26 @@ agent_device_certificates = sa.Table(
     metadata,
     sa.Column("certificate_principal", sa.String(64), primary_key=True),
     sa.Column("certificate_arn", sa.String(512), nullable=False, unique=True),
+    sa.Column("certificate_sha256", sa.String(64), nullable=True),
     sa.Column("agent_installation_id", sa.String(37), nullable=False),
     sa.Column("status", sa.String(16), nullable=False),
     sa.Column("activated_at", sa.DateTime(timezone=True), nullable=True),
     sa.Column("retired_at", sa.DateTime(timezone=True), nullable=True),
     *_record_columns(),
     sa.CheckConstraint("certificate_principal ~ '^[0-9a-f]{64}$'", name="certificate_principal"),
+    sa.CheckConstraint(
+        "certificate_sha256 IS NULL OR certificate_sha256 ~ '^[0-9a-f]{64}$'",
+        name="certificate_sha256",
+    ),
     sa.CheckConstraint("status IN ('ACTIVE', 'CUTOVER', 'EXPIRED', 'RETIRING', 'RETIRED', 'REVOKING', 'REVOKED')", name="status"),
     sa.CheckConstraint("schema_version > 0", name="schema_version"),
     sa.ForeignKeyConstraint(
         ["agent_installation_id"],
         ["agent_installations.agent_installation_id"],
         ondelete="RESTRICT",
+    ),
+    sa.UniqueConstraint(
+        "certificate_sha256", name="uq_agent_device_certificates_certificate_sha256"
     ),
 )
 
@@ -671,6 +679,41 @@ camera_credentials = sa.Table(
     sa.ForeignKeyConstraint(["rotated_by_user_id"], ["users.user_id"], ondelete="RESTRICT"),
     sa.UniqueConstraint("camera_id", "organization_id", "facility_id", name="uq_camera_credentials_camera_scope"),
     sa.UniqueConstraint("credential_id", "organization_id", "facility_id", name="uq_camera_credentials_scope"),
+)
+
+# P1-027 binds a stable agent operation to one exact secret version.  The
+# receipt contains provider references only; plaintext remains in Secrets
+# Manager and the encrypted trust response.
+credential_delivery_receipts = sa.Table(
+    "credential_delivery_receipts",
+    metadata,
+    sa.Column("operation_identity", sa.String(39), primary_key=True),
+    sa.Column("agent_installation_id", sa.String(37), nullable=False),
+    sa.Column("organization_id", sa.String(36), nullable=False),
+    sa.Column("facility_id", sa.String(36), nullable=False),
+    sa.Column("credential_id", sa.String(37), nullable=False),
+    sa.Column("credential_version", sa.Integer(), nullable=False),
+    sa.Column("camera_id", sa.String(36), nullable=False),
+    sa.Column("secret_reference", sa.String(2048), nullable=False),
+    sa.Column("secret_version_reference", sa.String(256), nullable=False),
+    *_record_columns(mutable=False),
+    sa.CheckConstraint(_opaque_id("operation_identity", "op_"), name="operation_identity"),
+    sa.CheckConstraint(_opaque_id("credential_id", "cred_"), name="credential_id"),
+    sa.CheckConstraint(_opaque_id("camera_id", "cam_"), name="camera_id"),
+    sa.CheckConstraint("credential_version > 0", name="credential_version"),
+    sa.CheckConstraint("length(btrim(secret_reference)) BETWEEN 1 AND 2048", name="secret_reference"),
+    sa.CheckConstraint("length(btrim(secret_version_reference)) BETWEEN 1 AND 256", name="secret_version_reference"),
+    sa.ForeignKeyConstraint(["agent_installation_id"], ["agent_installations.agent_installation_id"], ondelete="RESTRICT"),
+    sa.ForeignKeyConstraint(
+        ["credential_id", "organization_id", "facility_id"],
+        ["camera_credentials.credential_id", "camera_credentials.organization_id", "camera_credentials.facility_id"],
+        ondelete="RESTRICT",
+    ),
+    sa.ForeignKeyConstraint(
+        ["camera_id", "organization_id", "facility_id"],
+        ["cameras.camera_id", "cameras.organization_id", "cameras.facility_id"],
+        ondelete="RESTRICT",
+    ),
 )
 
 retention_policies = sa.Table(
@@ -1048,6 +1091,7 @@ __all__ = [
     "configuration_acknowledgements",
     "configuration_bundles",
     "configuration_current_selections",
+    "credential_delivery_receipts",
     "evidence_manifests",
     "facilities",
     "facility_role_assignments",

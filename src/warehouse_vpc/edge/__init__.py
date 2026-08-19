@@ -61,6 +61,12 @@ from warehouse_vpc.edge.configuration_acknowledgement import (
     EdgeConfigurationAcknowledgementError,
     EdgeConfigurationAcknowledgementService,
 )
+from warehouse_vpc.edge.credential_delivery import (
+    CredentialDeliveryTransport,
+    EdgeCredentialDeliveryError,
+    EdgeCredentialDeliveryService,
+    ReceivedCredential,
+)
 from warehouse_vpc.edge.recovery import (
     BufferedHealthObservation,
     EdgeRecoveryCode,
@@ -95,10 +101,13 @@ __all__ = [
     "ConfigurationApplicationResult",
     "ConfigurationPollTransport",
     "ConfigurationPollingUnavailable",
+    "CredentialDeliveryTransport",
     "EdgeConfigurationAcknowledgementError",
     "EdgeConfigurationAcknowledgementService",
     "EdgeConfigurationError",
     "EdgeConfigurationService",
+    "EdgeCredentialDeliveryError",
+    "EdgeCredentialDeliveryService",
     "EdgeMigrationError",
     "EdgeOperationalStore",
     "EdgeQueryResult",
@@ -116,6 +125,7 @@ __all__ = [
     "Phase0ImportRequiredError",
     "Phase0ReviewSnapshot",
     "Phase0ReviewStoreSource",
+    "ReceivedCredential",
     "RecordedExecutionSummary",
     "RecordedJobOutcome",
     "RecordedJobStatus",

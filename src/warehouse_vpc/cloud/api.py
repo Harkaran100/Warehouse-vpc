@@ -19,6 +19,11 @@ from warehouse_vpc.cloud.auth import (
     SessionAuthenticationError,
 )
 from warehouse_vpc.cloud.authorization import AuthorizationDeniedError
+from warehouse_vpc.cloud.credential_delivery import (
+    CredentialDeliveryAuthenticationError,
+    CredentialDeliveryError,
+    CredentialDeliveryService,
+)
 from warehouse_vpc.cloud.credentials import (
     CameraCredentialService,
     CredentialError,
@@ -30,7 +35,10 @@ from warehouse_vpc.cloud.pairing import (
     PendingPairing,
 )
 from warehouse_vpc.contracts.catalogue import ContractDirection
-from warehouse_vpc.contracts.credentials import CameraCredentialMetadata
+from warehouse_vpc.contracts.credentials import (
+    CameraCredentialMetadata,
+    CredentialDeliveryRequest,
+)
 from warehouse_vpc.contracts.envelope import ContractEnvelope, OperationReference
 from warehouse_vpc.contracts.errors import ErrorCode, SafeContractError
 from warehouse_vpc.contracts.identity import (
@@ -127,6 +135,7 @@ def create_cloud_api(
     *,
     pairing_service: EnrollmentPairingService | None = None,
     credential_service: CameraCredentialService | None = None,
+    credential_delivery_service: CredentialDeliveryService | None = None,
 ) -> FastAPI:
     """Create one modular cloud API, optionally including unauthenticated enrollment.
 
@@ -293,6 +302,54 @@ def create_cloud_api(
                 media_type="application/json",
             )
 
+    if credential_delivery_service is not None:
+
+        @app.post(
+            "/api/v1/agent/credential-delivery",
+            operation_id="deliverPairedAgentCredential",
+            response_model=None,
+            responses={
+                403: {"model": SafeContractError, "description": "Untrusted agent request"},
+                422: {"model": SafeContractError, "description": "Invalid credential request"},
+                503: {"model": SafeContractError, "description": "Credential delivery unavailable"},
+            },
+            summary="Deliver one credential only through the paired-agent mTLS channel",
+        )
+        async def deliver_paired_agent_credential(request: Request) -> Response:
+            """HTTPS-only RTSP delivery; no caller-controlled certificate header exists."""
+
+            try:
+                envelope = ContractEnvelope[CredentialDeliveryRequest].from_json(await request.body())
+                definition = TRUST_CONTRACT_CATALOGUE.definition("credential.delivery")
+                if definition is None:
+                    raise ValueError("credential delivery contract is not registered")
+                validate_envelope_policy(
+                    envelope,
+                    definition,
+                    expected_direction=ContractDirection.EDGE_TO_CLOUD,
+                    expected_payload_type=CredentialDeliveryRequest,
+                )
+            except Exception:  # noqa: BLE001 - raw request can never be reflected
+                return _safe_response(request, ErrorCode.INVALID_REQUEST, 422)
+            event = request.scope.get("aws.event")
+            if not isinstance(event, dict):
+                return _safe_response(request, ErrorCode.FORBIDDEN, 403)
+            try:
+                response = credential_delivery_service.deliver_from_api_gateway_mtls(
+                    api_gateway_event=event,
+                    request=envelope,
+                )
+            except CredentialDeliveryAuthenticationError:
+                return _safe_response(request, ErrorCode.FORBIDDEN, 403)
+            except CredentialDeliveryError:
+                return _safe_response(request, ErrorCode.SERVICE_UNAVAILABLE, 503)
+            except Exception:  # noqa: BLE001 - authentication/provider detail is never exposed
+                return _safe_response(request, ErrorCode.FORBIDDEN, 403)
+            return Response(
+                content=response.model_dump_json().encode("utf-8"),
+                media_type="application/json",
+            )
+
     if credential_service is not None:
 
         def write_credential(
@@ -379,6 +436,7 @@ def create_lambda_handler(
     *,
     pairing_service: EnrollmentPairingService | None = None,
     credential_service: CameraCredentialService | None = None,
+    credential_delivery_service: CredentialDeliveryService | None = None,
 ) -> Any:
     """Create the thin API Gateway/Lambda adapter around the modular cloud app."""
 
@@ -387,6 +445,7 @@ def create_lambda_handler(
             authenticator,
             pairing_service=pairing_service,
             credential_service=credential_service,
+            credential_delivery_service=credential_delivery_service,
         ),
         lifespan="off",
     )

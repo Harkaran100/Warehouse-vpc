@@ -59,10 +59,16 @@ from warehouse_vpc.cloud.configuration import (
     ConfigurationStatus,
     PublishedConfigurationBundle,
 )
+from warehouse_vpc.cloud.credential_delivery import (
+    CredentialDeliveryAuthenticationError,
+    CredentialDeliveryError,
+    CredentialDeliveryService,
+)
 from warehouse_vpc.cloud.credentials import (
     AwsSecretsManagerCredentialStore,
     CameraCredentialService,
     CredentialError,
+    CredentialSecretReader,
     CredentialSecretStore,
     RtspCredentialSubmission,
     StoredCredentialSecret,
@@ -142,7 +148,11 @@ __all__ = [
     "ConfigurationPublicationError",
     "ConfigurationPublicationService",
     "ConfigurationStatus",
+    "CredentialDeliveryAuthenticationError",
+    "CredentialDeliveryError",
+    "CredentialDeliveryService",
     "CredentialError",
+    "CredentialSecretReader",
     "CredentialSecretStore",
     "EnrollmentPairingService",
     "EvidenceDeletionState",

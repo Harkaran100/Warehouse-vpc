@@ -18,10 +18,19 @@ from warehouse_vpc.cloud.auth import (
     SessionAuthenticationError,
 )
 from warehouse_vpc.cloud.authorization import AuthorizationDeniedError
-from warehouse_vpc.contracts.credentials import CameraCredentialMetadata
+from warehouse_vpc.contracts.catalogue import (
+    AdvertisedContractSupport,
+    AgentCapabilityAdvertisement,
+)
+from warehouse_vpc.contracts.credentials import (
+    CameraCredentialMetadata,
+    CredentialDeliveryRequest,
+    CredentialDeliveryResponse,
+)
+from warehouse_vpc.contracts.envelope import ContractEnvelope, OperationReference
 from warehouse_vpc.contracts.errors import ErrorCode
 from warehouse_vpc.contracts.identity import IdentityKind, new_identity
-from warehouse_vpc.contracts.scope import FacilityScope
+from warehouse_vpc.contracts.scope import AgentInstallationScope, FacilityScope
 
 USER_ID = "usr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 TEST_ACCESS_TOKEN = "synthetic.access.token"  # noqa: S105 - deliberately non-secret test value
@@ -56,6 +65,26 @@ class _CredentialService:
         return _credential_metadata()
 
 
+class _CredentialDeliveryService:
+    def __init__(self) -> None:
+        self.received: list[tuple[object, object]] = []
+
+    def deliver_from_api_gateway_mtls(
+        self, *, api_gateway_event: object, request: object
+    ) -> CredentialDeliveryResponse:
+        self.received.append((api_gateway_event, request))
+        assert isinstance(request, ContractEnvelope)
+        assert isinstance(request.scope, AgentInstallationScope)
+        return CredentialDeliveryResponse(
+            request_message_id=request.message_id,
+            credential_id="cred_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            credential_version=1,
+            camera_id=CAM,
+            scope=request.scope,
+            secret_payload="eyJydHNwX3VyaSI6InJ0c3A6Ly9zeW50aGV0aWNAZXhhbXBsZS50ZXN0L2xpdmUifQ==",  # noqa: S106 - synthetic encoded RTSP response
+        )
+
+
 def _credential_metadata() -> CameraCredentialMetadata:
     return CameraCredentialMetadata(
         credential_id="cred_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -74,6 +103,38 @@ def _session() -> AuthenticatedHumanSession:
         issued_at=now,
         expires_at=now + timedelta(minutes=15),
         authenticated_at=now - timedelta(hours=1),
+    )
+
+
+def _credential_delivery_request() -> ContractEnvelope[CredentialDeliveryRequest]:
+    scope = AgentInstallationScope(
+        organization_id=ORG,
+        facility_id=FAC,
+        site_agent_id="agent_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        agent_installation_id="inst_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    )
+    return ContractEnvelope[CredentialDeliveryRequest].create(
+        contract_name="credential.delivery",
+        schema_version=1,
+        operation=OperationReference(
+            kind="credential_delivery",
+            identity="op_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        ),
+        scope=scope,
+        payload=CredentialDeliveryRequest(
+            credential_id="cred_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            camera_id=CAM,
+            correlation_id="corr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            advertisement=AgentCapabilityAdvertisement(
+                agent_software_version="1.0.0",
+                supported_contracts=(
+                    AdvertisedContractSupport(
+                        contract_name="credential.delivery", schema_versions=(1,)
+                    ),
+                ),
+            ),
+        ),
+        produced_at=datetime(2026, 8, 15, 16, 0, tzinfo=UTC),
     )
 
 
@@ -256,3 +317,40 @@ def test_lambda_adapter_preserves_the_same_authenticated_api_contract() -> None:
     assert response["statusCode"] == 200
     assert TEST_ACCESS_TOKEN not in response["body"]
     assert authenticator.received == [TEST_ACCESS_TOKEN]
+
+
+def test_lambda_credential_delivery_uses_only_the_gateway_mtls_event() -> None:
+    request = _credential_delivery_request()
+    service = _CredentialDeliveryService()
+    handler = create_lambda_handler(
+        _Authenticator(_session()),
+        credential_delivery_service=service,  # type: ignore[arg-type]
+    )
+    event = {
+        "resource": "/api/v1/agent/credential-delivery",
+        "path": "/api/v1/agent/credential-delivery",
+        "httpMethod": "POST",
+        "headers": {
+            "content-type": "application/json",
+            "host": "api.example.test",
+            # A caller-controlled header is deliberately irrelevant to the route.
+            "x-certificate-principal": "b" * 64,
+        },
+        "requestContext": {
+            "identity": {
+                "sourceIp": "127.0.0.1",
+                "clientCert": {"clientCertPem": "gateway-verified-certificate"},
+            }
+        },
+        "body": request.canonical_bytes().decode("utf-8"),
+        "isBase64Encoded": False,
+    }
+
+    response = handler(event, SimpleNamespace(aws_request_id="synthetic-request"))
+
+    assert response["statusCode"] == 200
+    assert len(service.received) == 1
+    received_event, received_request = service.received[0]
+    assert received_event is event
+    assert received_request == request
+    assert "b" * 64 not in response["body"]

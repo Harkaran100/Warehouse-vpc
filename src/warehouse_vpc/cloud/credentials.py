@@ -29,7 +29,11 @@ class CredentialError(RuntimeError):
     """A bounded credential lifecycle failure that never includes plaintext."""
 
 
-class CredentialSecretStore(Protocol):
+class CredentialSecretReader(Protocol):
+    def read(self, *, secret_reference: str, version_reference: str) -> bytes: ...
+
+
+class CredentialSecretStore(CredentialSecretReader, Protocol):
     def create(self, *, secret_name: str, value: bytes) -> StoredCredentialSecret: ...
 
     def replace(self, *, secret_reference: str, value: bytes) -> StoredCredentialSecret: ...
@@ -39,6 +43,7 @@ class CredentialSecretStore(Protocol):
     def restore(
         self, *, secret_reference: str, current_version: str, previous_version: str
     ) -> None: ...
+
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,6 +121,18 @@ class AwsSecretsManagerCredentialStore:
             )
         except (BotoCoreError, ClientError) as exc:
             raise CredentialError("credential secret cleanup is unavailable") from exc
+
+    def read(self, *, secret_reference: str, version_reference: str) -> bytes:
+        try:
+            response = self._client.get_secret_value(
+                SecretId=secret_reference, VersionId=version_reference
+            )
+            value = response.get("SecretBinary")
+            if not isinstance(value, bytes) or not value:
+                raise ValueError("missing secret binary")
+            return value
+        except (BotoCoreError, ClientError, KeyError, TypeError, ValueError) as exc:
+            raise CredentialError("credential secret retrieval is unavailable") from exc
 
 
 def _stored_secret(response: object) -> StoredCredentialSecret:
@@ -345,6 +362,7 @@ __all__ = [
     "AwsSecretsManagerCredentialStore",
     "CameraCredentialService",
     "CredentialError",
+    "CredentialSecretReader",
     "CredentialSecretStore",
     "RtspCredentialSubmission",
     "StoredCredentialSecret",

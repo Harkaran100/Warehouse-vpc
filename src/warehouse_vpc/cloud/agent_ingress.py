@@ -21,6 +21,10 @@ _RULE_SQL = (
     "FROM 'warehouse-vpc/v1/+/requests'"
 )
 _BROKER_FIELDS = frozenset({"certificate_principal", "mqtt_topic"})
+# P1-027 keeps RTSP secret delivery off the IoT broker. The request contract is
+# authenticated by the same P1-021 authority, but is consumed only by the
+# dedicated mTLS HTTPS endpoint.
+_HTTPS_ONLY_CONTRACTS = frozenset({"credential.delivery"})
 
 
 def agent_request_rule_sql() -> str:
@@ -57,6 +61,8 @@ class AwsIotRuleAgentIngress:
                 raise ValueError("broker fields are invalid")
             payload = {key: value for key, value in event.items() if key not in _BROKER_FIELDS}
             envelope = ContractEnvelope[AuthenticatedAgentRequest].model_validate(payload)
+            if envelope.contract_name in _HTTPS_ONLY_CONTRACTS:
+                raise ValueError("contract is not available over MQTT")
             decision = self._authenticator.authenticate(
                 certificate_principal=principal,
                 mqtt_topic=topic,

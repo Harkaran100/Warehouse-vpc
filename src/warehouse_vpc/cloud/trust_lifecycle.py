@@ -20,6 +20,7 @@ from warehouse_vpc.cloud.pairing import (
     _certificate_arn,
     _certificate_principal,
     _validate_csr,
+    certificate_fingerprint,
 )
 from warehouse_vpc.cloud.repositories import CloudRepositoryStore, CloudRepositoryTransaction
 from warehouse_vpc.cloud.schema import (
@@ -429,6 +430,7 @@ class AgentTrustLifecycleService:
                 raise TrustLifecycleError("The trust lifecycle operation could not be completed.")
             transaction._execute(sa.insert(agent_device_certificates).values(
                 certificate_principal=issued.certificate_principal, certificate_arn=issued.certificate_arn,
+                certificate_sha256=certificate_fingerprint(issued.device_certificate),
                 agent_installation_id=plan.scope.agent_installation_id, status="CUTOVER",
             ))
             transaction._execute(sa.update(agent_trust_operations).where(

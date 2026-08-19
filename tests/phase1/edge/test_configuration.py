@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -24,6 +25,10 @@ from warehouse_vpc.contracts.configuration import (
     ConfigurationPollResponse,
     ConfigurationUpgradeRequired,
 )
+from warehouse_vpc.contracts.credentials import (
+    CredentialDeliveryRequest,
+    CredentialDeliveryResponse,
+)
 from warehouse_vpc.contracts.envelope import ContractEnvelope, OperationReference
 from warehouse_vpc.contracts.errors import ErrorCode, SafeContractError
 from warehouse_vpc.contracts.identity import IdentityKind, new_identity
@@ -34,7 +39,12 @@ from warehouse_vpc.edge.configuration_acknowledgement import (
     EdgeConfigurationAcknowledgementError,
     EdgeConfigurationAcknowledgementService,
 )
+from warehouse_vpc.edge.credential_delivery import (
+    EdgeCredentialDeliveryError,
+    EdgeCredentialDeliveryService,
+)
 from warehouse_vpc.edge.installation import EdgeInstallation
+from warehouse_vpc.edge.local_secrets import LocalSecretPurpose, LocalSecretRef
 from warehouse_vpc.edge.store import EdgeOperationalStore
 
 NOW = datetime(2026, 8, 18, 18, 0, tzinfo=UTC)
@@ -42,6 +52,7 @@ ORG = "org_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 FAC = "fac_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 AGENT = "agent_cccccccccccccccccccccccccccccccc"
 CAMERA = "cam_dddddddddddddddddddddddddddddddd"
+CREDENTIAL = "cred_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
 
 
 def _advertisement(*, supported: bool = True, capable: bool = True) -> AgentCapabilityAdvertisement:
@@ -152,6 +163,49 @@ class _AcknowledgementTransport:
             ),
             produced_at=NOW,
         )
+
+
+class _CredentialTransport:
+    def __init__(self) -> None:
+        self.requests: list[ContractEnvelope[CredentialDeliveryRequest]] = []
+        self.drop_first = True
+
+    def deliver(
+        self, request: ContractEnvelope[CredentialDeliveryRequest]
+    ) -> CredentialDeliveryResponse:
+        assert isinstance(request.scope, AgentInstallationScope)
+        self.requests.append(request)
+        if self.drop_first:
+            self.drop_first = False
+            raise TimeoutError("lost response")
+        return CredentialDeliveryResponse(
+            request_message_id=request.message_id,
+            credential_id=CREDENTIAL,
+            credential_version=1,
+            camera_id=CAMERA,
+            scope=request.scope,
+            secret_payload=base64.b64encode(
+                b'{"rtsp_uri":"rtsp://canary@camera.test/live"}'
+            ).decode(),
+        )
+
+
+class _SecretStore:
+    def __init__(self) -> None:
+        self.values: dict[LocalSecretRef, bytes] = {}
+        self.fail_after_write_once = False
+
+    def read(self, reference: LocalSecretRef) -> bytes | None:
+        return self.values.get(reference)
+
+    def replace(self, reference: LocalSecretRef, value: bytes) -> None:
+        self.values[reference] = value
+        if self.fail_after_write_once:
+            self.fail_after_write_once = False
+            raise OSError("simulated interruption after protected write")
+
+    def remove(self, reference: LocalSecretRef) -> bool:
+        return self.values.pop(reference, None) is not None
 
 
 def _response(
@@ -278,6 +332,85 @@ def test_applied_configuration_acknowledgement_retries_one_stable_durable_outbox
             "SELECT state FROM outbox_operations WHERE outbox_item_id = ?",
             (outbox.outbox_item_id,),
         ) == ("ACKNOWLEDGED",)
+
+
+def test_credential_delivery_retries_lost_response_with_one_stable_operation(
+    tmp_path: Path,
+) -> None:
+    installation, scope = _paired_installation(tmp_path)
+    with EdgeOperationalStore(installation.paths.database_path) as store, store.transaction() as transaction:
+        transaction.execute(
+            """INSERT INTO cameras(
+                   camera_id, agent_installation_id, organization_id, facility_id,
+                   schema_version, created_at
+               ) VALUES (?, ?, ?, ?, 1, ?)""",
+            (CAMERA, scope.agent_installation_id, ORG, FAC, NOW.isoformat()),
+        )
+    transport = _CredentialTransport()
+    secrets = _SecretStore()
+    service = EdgeCredentialDeliveryService(
+        installation,
+        transport,
+        secrets,
+        _advertisement(),
+        now=lambda: NOW,
+    )
+
+    with pytest.raises(EdgeCredentialDeliveryError, match="transport is unavailable"):
+        service.receive(credential_id=CREDENTIAL, camera_id=CAMERA)
+    received = service.receive(credential_id=CREDENTIAL, camera_id=CAMERA)
+
+    assert received.credential_version == 1
+    assert len(transport.requests) == 2
+    assert transport.requests[0].operation.identity == transport.requests[1].operation.identity
+    assert transport.requests[0].payload == transport.requests[1].payload
+    assert secrets.read(
+        LocalSecretRef(installation.record.installation_id, LocalSecretPurpose.RTSP_CREDENTIAL)
+    ) == b'{"rtsp_uri":"rtsp://canary@camera.test/live"}'
+    assert service.receive(credential_id=CREDENTIAL, camera_id=CAMERA) == received
+    assert len(transport.requests) == 2
+    with EdgeOperationalStore(installation.paths.database_path) as store:
+        assert store.fetch_one(
+            "SELECT state, received_version FROM credential_delivery_requests"
+        ) == ("RECEIVED", 1)
+
+
+def test_credential_delivery_recovers_after_protected_write_before_local_receipt(
+    tmp_path: Path,
+) -> None:
+    installation, scope = _paired_installation(tmp_path)
+    with EdgeOperationalStore(installation.paths.database_path) as store, store.transaction() as transaction:
+        transaction.execute(
+            """INSERT INTO cameras(
+                   camera_id, agent_installation_id, organization_id, facility_id,
+                   schema_version, created_at
+               ) VALUES (?, ?, ?, ?, 1, ?)""",
+            (CAMERA, scope.agent_installation_id, ORG, FAC, NOW.isoformat()),
+        )
+    transport = _CredentialTransport()
+    transport.drop_first = False
+    secrets = _SecretStore()
+    secrets.fail_after_write_once = True
+    service = EdgeCredentialDeliveryService(
+        installation,
+        transport,
+        secrets,
+        _advertisement(),
+        now=lambda: NOW,
+    )
+
+    with pytest.raises(EdgeCredentialDeliveryError, match="local protection is unavailable"):
+        service.receive(credential_id=CREDENTIAL, camera_id=CAMERA)
+    recovered = service.receive(credential_id=CREDENTIAL, camera_id=CAMERA)
+
+    assert recovered.credential_version == 1
+    assert len(transport.requests) == 2
+    assert transport.requests[0].operation.identity == transport.requests[1].operation.identity
+    with EdgeOperationalStore(installation.paths.database_path) as store:
+        assert store.fetch_one("SELECT COUNT(*) FROM credential_metadata") == (1,)
+        assert store.fetch_one(
+            "SELECT state, received_version FROM credential_delivery_requests"
+        ) == ("RECEIVED", 1)
 
 
 def test_tamper_wrong_scope_unsupported_and_missing_reference_preserve_prior_bundle(

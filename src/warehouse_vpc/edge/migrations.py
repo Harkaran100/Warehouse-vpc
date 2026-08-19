@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-CURRENT_SCHEMA_VERSION = 5
+CURRENT_SCHEMA_VERSION = 6
 
 
 class EdgeMigrationError(RuntimeError):
@@ -774,6 +774,39 @@ def _migrate_4_to_5(connection: MigrationSession) -> None:
     )
 
 
+def _migrate_5_to_6(connection: MigrationSession) -> None:
+    """Persist non-secret, stable credential delivery requests for safe retry."""
+    _execute_statements(
+        connection,
+        (
+            f"""CREATE TABLE credential_delivery_requests (
+                operation_id            TEXT PRIMARY KEY,
+                credential_id           TEXT NOT NULL,
+                camera_id               TEXT NOT NULL,
+                agent_installation_id   TEXT NOT NULL
+                    REFERENCES agent_installations(agent_installation_id),
+                organization_id         TEXT NOT NULL,
+                facility_id             TEXT NOT NULL,
+                canonical_payload       BLOB NOT NULL,
+                payload_digest          TEXT NOT NULL CHECK (
+                    length(payload_digest) = 64
+                    AND payload_digest NOT GLOB '*[^0-9a-f]*'
+                ),
+                state                   TEXT NOT NULL CHECK (state IN ('PENDING', 'RECEIVED')),
+                received_version        INTEGER CHECK (received_version IS NULL OR received_version > 0),
+                created_at              TEXT NOT NULL,
+                updated_at              TEXT NOT NULL,
+                schema_version          INTEGER NOT NULL CHECK (schema_version > 0),
+                CHECK ({_opaque_id_check("operation_id", "op_")} ),
+                CHECK ({_opaque_id_check("credential_id", "cred_")} ),
+                CHECK ({_opaque_id_check("camera_id", "cam_")} ),
+                FOREIGN KEY (agent_installation_id, organization_id, facility_id)
+                    REFERENCES agent_installations(agent_installation_id, organization_id, facility_id)
+            )""",
+        ),
+    )
+
+
 _CANONICAL_MIGRATIONS: tuple[Migration, ...] = (
     Migration(0, 1, "001_edge_identity_and_configuration", _migrate_0_to_1),
     Migration(1, 2, "002_edge_events_evidence_and_outbox", _migrate_1_to_2),
@@ -786,6 +819,7 @@ _CANONICAL_MIGRATIONS: tuple[Migration, ...] = (
     ),
     Migration(3, 4, "004_edge_pairing_receipt", _migrate_3_to_4),
     Migration(4, 5, "005_edge_agent_rotation_receipts", _migrate_4_to_5),
+    Migration(5, 6, "006_edge_credential_delivery_requests", _migrate_5_to_6),
 )
 MIGRATIONS = _CANONICAL_MIGRATIONS
 

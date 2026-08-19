@@ -14,7 +14,7 @@ from typing import Any, Protocol
 
 import sqlalchemy as sa
 from cryptography import x509
-from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives import hashes, serialization
 from pydantic import TypeAdapter
 from sqlalchemy.engine import Connection
 
@@ -259,6 +259,16 @@ def _certificate_principal(value: str) -> str:
     if len(normalized) != 64 or any(character not in "0123456789abcdef" for character in normalized):
         raise ValueError("AWS IoT certificate principal must be a 64-character hexadecimal value")
     return normalized
+
+
+def certificate_fingerprint(certificate_pem: str) -> str:
+    """Return the stable public SHA-256 identity of one device certificate."""
+
+    try:
+        certificate = x509.load_pem_x509_certificate(certificate_pem.encode("ascii"))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("device certificate is invalid") from exc
+    return certificate.fingerprint(hashes.SHA256()).hex()
 
 
 def _certificate_arn(value: str, certificate_id: str) -> str:
@@ -743,6 +753,7 @@ class PairingChallengeService:
                 sa.insert(agent_device_certificates).values(
                     certificate_principal=issued.certificate_principal,
                     certificate_arn=issued.certificate_arn,
+                    certificate_sha256=certificate_fingerprint(issued.device_certificate),
                     agent_installation_id=installation_id,
                     status="ACTIVE",
                     activated_at=sa.func.clock_timestamp(),
@@ -870,4 +881,5 @@ __all__ = [
     "PairingError",
     "PairingTransportState",
     "PendingPairing",
+    "certificate_fingerprint",
 ]

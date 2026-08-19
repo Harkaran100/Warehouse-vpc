@@ -28,6 +28,7 @@ from warehouse_vpc.contracts.catalogue import (
     AdvertisedContractSupport,
     AgentCapabilityAdvertisement,
 )
+from warehouse_vpc.contracts.credentials import CredentialDeliveryRequest
 from warehouse_vpc.contracts.envelope import ContractEnvelope, OperationReference
 from warehouse_vpc.contracts.errors import ErrorCode
 from warehouse_vpc.contracts.identity import IdentityKind, new_identity
@@ -188,6 +189,43 @@ def test_iot_rule_ingress_uses_broker_principal_and_exact_request_topic(
     assert result.error is None
     assert "principal()" in agent_request_rule_sql()
     assert "topic()" in agent_request_rule_sql()
+
+
+def test_iot_rule_ingress_refuses_credential_delivery_over_mqtt(
+    isolated_cloud_database_url: str,
+) -> None:
+    with _seed(isolated_cloud_database_url) as store:
+        request = ContractEnvelope[CredentialDeliveryRequest].create(
+            contract_name="credential.delivery",
+            schema_version=1,
+            operation=OperationReference(
+                kind="credential_delivery", identity=new_identity(IdentityKind.OPERATION)
+            ),
+            scope=_scope(),
+            payload=CredentialDeliveryRequest(
+                credential_id="cred_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                camera_id="cam_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                correlation_id=new_identity(IdentityKind.CORRELATION),
+                advertisement=AgentCapabilityAdvertisement(
+                    agent_software_version="1.0.0",
+                    supported_contracts=(
+                        AdvertisedContractSupport(
+                            contract_name="credential.delivery", schema_versions=(1,)
+                        ),
+                    ),
+                ),
+            ),
+            produced_at=NOW,
+        )
+        result = AwsIotRuleAgentIngress(_authenticator(store)).handle(
+            {
+                **request.model_dump(mode="json"),
+                "certificate_principal": PRINCIPAL_A,
+                "mqtt_topic": f"warehouse-vpc/v1/{INST_A}/requests",
+            }
+        )
+    assert result.accepted is False
+    assert result.error is not None and result.error.code is ErrorCode.INVALID_REQUEST
 
 
 def test_concurrent_duplicate_is_serialized_to_one_execution(isolated_cloud_database_url: str) -> None:
