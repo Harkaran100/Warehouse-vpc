@@ -3,7 +3,7 @@
 **Parent plan:** [`PHASE_01_PLATFORM_FOUNDATION.md`](PHASE_01_PLATFORM_FOUNDATION.md)
 **Version:** 1.0
 **Date:** 2026-08-13
-**Status:** Wave D in progress — P1-006–P1-024 complete
+**Status:** Wave D in progress — P1-006–P1-028 complete
 **Scope:** Phase 1 production platform foundation only
 
 ## 1. Purpose
@@ -1303,8 +1303,8 @@ merely difficult work.
 | P1-024 | D — configuration | Complete | P1-014, P1-022, P1-023 |
 | P1-025 | D — configuration | Complete | P1-023, P1-024 |
 | P1-026 | D — credentials | Complete | P1-010, P1-011, P1-017, P1-022 |
-| P1-027 | D — credentials | Pending | P1-014, P1-021, P1-026 |
-| P1-028 | D — credentials | Pending | P1-017, P1-022, P1-027 |
+| P1-027 | D — credentials | Complete | P1-014, P1-021, P1-026 |
+| P1-028 | D — credentials | Complete | P1-017, P1-022, P1-027 |
 | P1-029 | D — synchronization | Pending | P1-003, P1-004, P1-011, P1-015, P1-022 |
 | P1-030 | D — synchronization | Pending | P1-008, P1-021, P1-029 |
 | P1-031 | D — synchronization | Pending | P1-011, P1-029, P1-030 |
