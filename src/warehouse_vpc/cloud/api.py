@@ -4,7 +4,7 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Annotated, Any, Protocol
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -29,11 +29,13 @@ from warehouse_vpc.cloud.credentials import (
     CredentialError,
     RtspCredentialSubmission,
 )
+from warehouse_vpc.cloud.health_diagnostics import PlatformHealthDiagnostics, PlatformHealthService
 from warehouse_vpc.cloud.pairing import (
     ConfirmedPairing,
     PairingError,
     PendingPairing,
 )
+from warehouse_vpc.cloud.repositories import RepositoryNotFoundError
 from warehouse_vpc.contracts.catalogue import ContractDirection
 from warehouse_vpc.contracts.credentials import (
     CameraCredentialMetadata,
@@ -101,6 +103,101 @@ class CredentialWriteRequest(BaseModel):
     rtsp_uri: SecretStr
 
 
+class ConfigurationDiagnosticsResponse(ContractModel):
+    selected_bundle_id: str | None
+    selected_version: int | None
+    selected_content_digest: str | None
+    selected_at: UtcDateTime | None
+    selection_reason: str | None
+    acknowledged_bundle_id: str | None
+    acknowledged_content_digest: str | None
+    acknowledgement_result: str | None
+    acknowledgement_error_code: str | None
+    acknowledged_at: UtcDateTime | None
+    reported_bundle_id: str | None
+    reported_content_digest: str | None
+    reported_status: str | None
+
+
+class OutboxDiagnosticsResponse(ContractModel):
+    pending_count: int | None
+    oldest_age_seconds: int | None
+    quarantine_count: int | None
+    last_successful_sync_at: UtcDateTime | None
+    last_successful_control_contact_at: UtcDateTime | None
+
+
+class PlatformHealthResponse(ContractModel):
+    """Current agent/platform health only; this is not camera-stream health."""
+
+    organization_id: OrganizationId
+    facility_id: FacilityId
+    agent_installation_id: str
+    site_agent_id: str
+    pairing_state: str
+    health_state: str
+    last_observation_id: str | None
+    last_observation_sequence: int | None
+    last_observed_at: UtcDateTime | None
+    last_received_at: UtcDateTime | None
+    configuration: ConfigurationDiagnosticsResponse
+    outbox: OutboxDiagnosticsResponse
+    disk_free_bytes: int | None
+    disk_total_bytes: int | None
+    process_state: str | None
+    accelerator: dict[str, object] | None
+    clock_offset_milliseconds: int | None
+    issue_codes: tuple[str, ...]
+
+    @classmethod
+    def from_diagnostics(cls, diagnostics: PlatformHealthDiagnostics) -> "PlatformHealthResponse":
+        health = diagnostics.health
+        configuration = diagnostics.configuration
+        outbox = diagnostics.outbox
+        return cls(
+            organization_id=diagnostics.scope.organization_id,
+            facility_id=diagnostics.scope.facility_id,
+            agent_installation_id=diagnostics.agent_installation_id,
+            site_agent_id=diagnostics.site_agent_id,
+            pairing_state=diagnostics.pairing_state,
+            health_state=health.state,
+            last_observation_id=health.last_observation_id,
+            last_observation_sequence=health.last_observation_sequence,
+            last_observed_at=health.last_observed_at,
+            last_received_at=health.last_received_at,
+            configuration=ConfigurationDiagnosticsResponse(
+                selected_bundle_id=configuration.selected_bundle_id,
+                selected_version=configuration.selected_version,
+                selected_content_digest=configuration.selected_content_digest,
+                selected_at=configuration.selected_at,
+                selection_reason=configuration.selection_reason,
+                acknowledged_bundle_id=configuration.acknowledged_bundle_id,
+                acknowledged_content_digest=configuration.acknowledged_content_digest,
+                acknowledgement_result=configuration.acknowledgement_result,
+                acknowledgement_error_code=configuration.acknowledgement_error_code,
+                acknowledged_at=configuration.acknowledged_at,
+                reported_bundle_id=configuration.reported_bundle_id,
+                reported_content_digest=configuration.reported_content_digest,
+                reported_status=configuration.reported_status,
+            ),
+            outbox=OutboxDiagnosticsResponse(
+                pending_count=outbox.pending_count,
+                oldest_age_seconds=outbox.oldest_age_seconds,
+                quarantine_count=outbox.quarantine_count,
+                last_successful_sync_at=outbox.last_successful_sync_at,
+                last_successful_control_contact_at=outbox.last_successful_control_contact_at,
+            ),
+            disk_free_bytes=diagnostics.disk_free_bytes,
+            disk_total_bytes=diagnostics.disk_total_bytes,
+            process_state=diagnostics.process_state,
+            accelerator=(
+                None if diagnostics.accelerator is None else diagnostics.accelerator.model_dump(mode="json")
+            ),
+            clock_offset_milliseconds=diagnostics.clock_offset_milliseconds,
+            issue_codes=diagnostics.issue_codes,
+        )
+
+
 _bearer = HTTPBearer(
     auto_error=False,
     bearerFormat="Cognito access token",
@@ -137,6 +234,7 @@ def create_cloud_api(
     pairing_service: EnrollmentPairingService | None = None,
     credential_service: CameraCredentialService | None = None,
     credential_delivery_service: CredentialDeliveryService | None = None,
+    health_service: PlatformHealthService | None = None,
 ) -> FastAPI:
     """Create one modular cloud API, optionally including unauthenticated enrollment.
 
@@ -193,6 +291,13 @@ def create_cloud_api(
     ) -> JSONResponse:
         del error
         return _safe_response(request, ErrorCode.FORBIDDEN, 403)
+
+    @app.exception_handler(RepositoryNotFoundError)
+    async def repository_not_found_handler(
+        request: Request, error: RepositoryNotFoundError
+    ) -> JSONResponse:
+        del error
+        return _safe_response(request, ErrorCode.NOT_FOUND, 404)
 
     @app.exception_handler(CredentialError)
     async def credential_error_handler(request: Request, error: CredentialError) -> JSONResponse:
@@ -473,6 +578,54 @@ def create_cloud_api(
             )
             return Response(status_code=204)
 
+    if health_service is not None:
+
+        @app.get(
+            "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agents/health",
+            operation_id="listFacilityPlatformHealth",
+            response_model=list[PlatformHealthResponse],
+            responses={
+                401: {"model": SafeContractError},
+                403: {"model": SafeContractError},
+            },
+            summary="List current authorized agent/platform health for one facility",
+        )
+        def list_facility_platform_health(
+            organization_id: OrganizationId,
+            facility_id: FacilityId,
+            session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+            limit: Annotated[int, Query(ge=1, le=200)] = 100,
+        ) -> list[PlatformHealthResponse]:
+            scope = FacilityScope(organization_id=organization_id, facility_id=facility_id)
+            return [
+                PlatformHealthResponse.from_diagnostics(item)
+                for item in health_service.list_for_facility(session=session, scope=scope, limit=limit)
+            ]
+
+        @app.get(
+            "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agents/{agent_installation_id}/health",
+            operation_id="getAgentPlatformHealth",
+            response_model=PlatformHealthResponse,
+            responses={
+                401: {"model": SafeContractError},
+                403: {"model": SafeContractError},
+                404: {"model": SafeContractError},
+            },
+            summary="Get current authorized platform health for one agent",
+        )
+        def get_agent_platform_health(
+            organization_id: OrganizationId,
+            facility_id: FacilityId,
+            agent_installation_id: str,
+            session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+        ) -> PlatformHealthResponse:
+            diagnostics = health_service.get(
+                session=session,
+                scope=FacilityScope(organization_id=organization_id, facility_id=facility_id),
+                agent_installation_id=agent_installation_id,
+            )
+            return PlatformHealthResponse.from_diagnostics(diagnostics)
+
     return app
 
 
@@ -500,6 +653,7 @@ def create_lambda_handler(
     pairing_service: EnrollmentPairingService | None = None,
     credential_service: CameraCredentialService | None = None,
     credential_delivery_service: CredentialDeliveryService | None = None,
+    health_service: PlatformHealthService | None = None,
 ) -> Any:
     """Create the thin API Gateway/Lambda adapter around the modular cloud app."""
 
@@ -509,6 +663,7 @@ def create_lambda_handler(
             pairing_service=pairing_service,
             credential_service=credential_service,
             credential_delivery_service=credential_delivery_service,
+            health_service=health_service,
         ),
         lifespan="off",
     )
@@ -518,9 +673,12 @@ __all__ = [
     "API_TITLE",
     "API_VERSION",
     "CORRELATION_HEADER",
+    "ConfigurationDiagnosticsResponse",
     "CredentialWriteRequest",
     "EnrollmentPairingService",
     "HumanSessionResponse",
+    "OutboxDiagnosticsResponse",
+    "PlatformHealthResponse",
     "create_cloud_api",
     "create_human_api",
     "create_lambda_handler",

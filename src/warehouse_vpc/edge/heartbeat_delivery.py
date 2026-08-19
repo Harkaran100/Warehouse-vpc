@@ -60,14 +60,14 @@ class EdgeHeartbeatDeliveryService:
             scope = _paired_scope(record)
             with EdgeOperationalStore(self._installation.paths.database_path) as store:
                 rows = store.fetch_all(
-                    """SELECT sequence, canonical_payload FROM health_buffer
+                    """SELECT sequence, observation_schema_version, canonical_payload FROM health_buffer
                        WHERE delivered_at IS NULL ORDER BY sequence LIMIT ?""",
                     (limit,),
                 )
-            for sequence, canonical_payload in rows:
+            for sequence, schema_version, canonical_payload in rows:
                 attempted += 1
                 envelope = self._load_or_create_envelope(
-                    scope, int(sequence), bytes(canonical_payload)
+                    scope, int(sequence), int(schema_version), bytes(canonical_payload)
                 )
                 try:
                     self._transport(envelope)
@@ -95,6 +95,7 @@ class EdgeHeartbeatDeliveryService:
         self,
         scope: AgentInstallationScope,
         sequence: int,
+        schema_version: int,
         raw_payload: bytes,
     ) -> ContractEnvelope[HeartbeatObservation]:
         try:
@@ -105,6 +106,8 @@ class EdgeHeartbeatDeliveryService:
             raise EdgeHeartbeatDeliveryError(
                 "buffered heartbeat sequence does not match its payload"
             )
+        if schema_version not in {1, 2}:
+            raise EdgeHeartbeatDeliveryError("buffered heartbeat schema version is unsupported")
         with (
             EdgeOperationalStore(self._installation.paths.database_path) as store,
             store.transaction() as transaction,
@@ -126,7 +129,7 @@ class EdgeHeartbeatDeliveryService:
                 operation_id = str(row[0])
         return ContractEnvelope[HeartbeatObservation].create(
             contract_name="health.heartbeat",
-            schema_version=1,
+            schema_version=schema_version,
             message_id=new_identity(IdentityKind.MESSAGE),
             operation=OperationReference(kind="heartbeat", identity=operation_id),
             scope=scope,

@@ -15,7 +15,7 @@ operation.
 
 ## Contract and contents
 
-`health.heartbeat` version 1 is an edge-to-cloud, agent-installation-scoped
+`health.heartbeat` version 2 is an edge-to-cloud, agent-installation-scoped
 contract with operation kind `heartbeat`. Its immutable payload contains:
 
 - a random observation/message identity, a monotonic local buffer sequence,
@@ -23,7 +23,8 @@ contract with operation kind `heartbeat`. Its immutable payload contains:
 - active configuration ID and **content digest** when one is applied, or a
   bounded configuration result (`NONE`, `REJECTED`, or `UNAVAILABLE`);
 - last successful control-contact time when the transport has measured one;
-- aggregate pending event/evidence/configuration outbox count and oldest age;
+- aggregate pending event/evidence/configuration outbox count and oldest age,
+  unreleased quarantine count, and the latest durable successful-sync time;
 - free and total state-volume capacity, plus local process state;
 - selected accelerator fact, execution availability, and bounded reason codes;
 - an externally measured clock-offset estimate when available; and
@@ -34,6 +35,12 @@ customer input, filesystem path, video frame, or media bytes. CPU is not an
 allowed “available” accelerator representation: Phase 1 must not report a
 silent CPU fallback as healthy. The future Linux/CUDA deployment can report
 `CUDA`; unavailable hardware is explicit.
+
+The trust catalogue accepts both representation 2 and the prior representation
+1 while paired agents upgrade. New observations use version 2. Retained
+version-1 SQLite observations remain canonical and are delivered as version 1;
+the cloud/API represent the two newer synchronization facts as unavailable for
+those snapshots instead of guessing.
 
 ## Local durability and scheduling
 

@@ -26,6 +26,7 @@ def test_heartbeat_fixture_is_typed_secret_free_and_registered() -> None:
     definition = TRUST_CONTRACT_CATALOGUE.definition("health.heartbeat")
     assert definition is not None
     assert definition.operation_kind == "heartbeat"
+    assert tuple(item.schema_version for item in definition.representations) == (2, 1)
 
 
 @pytest.mark.parametrize(

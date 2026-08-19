@@ -83,8 +83,13 @@ infrastructure tickets.
 The first operation is `GET /api/v1/session`. Swagger UI, ReDoc, and a public
 `/openapi.json` route are disabled. The canonical schema is checked in at
 `contracts/openapi/human-api-v1.json`; `make openapi-check` regenerates it in
-memory and fails on drift. A TypeScript client remains deferred until P1-036
-has a real UI consumer.
+memory and fails on drift. That artifact deliberately describes the base
+`create_human_api()` session surface only. Later feature routes are composed
+through `create_cloud_api()` when their concrete service dependencies exist;
+for example P1-035's authenticated health routes are specified in
+[`PHASE_01_PLATFORM_HEALTH_API.md`](PHASE_01_PLATFORM_HEALTH_API.md). This
+keeps the base authentication artifact free of unavailable infrastructure
+dependencies until P1-036 introduces a real UI client/composed API contract.
 
 Every response carries a validated or newly generated `X-Correlation-ID`.
 Invalid caller-provided correlation values are replaced rather than reflected.

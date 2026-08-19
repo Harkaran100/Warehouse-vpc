@@ -417,7 +417,10 @@ TRUST_CONTRACT_CATALOGUE = ContractCatalogue(
             direction=ContractDirection.EDGE_TO_CLOUD,
             operation_kind="heartbeat",
             allowed_scope_kinds=(ScopeKind.AGENT_INSTALLATION,),
-            representations=(ContractRepresentation(schema_version=1),),
+            representations=(
+                ContractRepresentation(schema_version=2),
+                ContractRepresentation(schema_version=1),
+            ),
         ),
         ContractDefinition(
             contract_name="trust.agent_request",

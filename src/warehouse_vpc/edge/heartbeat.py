@@ -86,6 +86,21 @@ def collect_local_heartbeat_facts(
                  AND state IN ('PENDING', 'IN_FLIGHT', 'RETRYABLE_FAILURE')""",
             (scope.agent_installation_id,),
         )
+        quarantine = store.fetch_one(
+            """SELECT COUNT(*) FROM quarantine_entries
+               INNER JOIN outbox_operations
+                 ON quarantine_entries.outbox_item_id = outbox_operations.outbox_item_id
+               WHERE quarantine_entries.released_at IS NULL
+                 AND outbox_operations.agent_installation_id = ?""",
+            (scope.agent_installation_id,),
+        )
+        last_sync = store.fetch_one(
+            """SELECT MAX(acknowledgements.acknowledged_at) FROM acknowledgements
+               INNER JOIN outbox_operations
+                 ON acknowledgements.outbox_item_id = outbox_operations.outbox_item_id
+               WHERE outbox_operations.agent_installation_id = ?""",
+            (scope.agent_installation_id,),
+        )
         acknowledgement = store.fetch_one(
             """SELECT canonical_payload FROM outbox_operations WHERE agent_installation_id = ?
                  AND operation_kind = 'configuration.acknowledgement'
@@ -117,6 +132,10 @@ def collect_local_heartbeat_facts(
         last_successful_control_contact_at=last_successful_control_contact_at,
         outbox_pending_count=pending,
         outbox_oldest_age_seconds=oldest_age,
+        outbox_quarantine_count=int(quarantine[0]) if quarantine is not None else 0,
+        last_successful_sync_at=(
+            _parse_store_time(str(last_sync[0])) if last_sync is not None and last_sync[0] is not None else None
+        ),
         disk_free_bytes=usage.free,
         disk_total_bytes=usage.total,
         process_state=process_state,
@@ -140,6 +159,9 @@ class EdgeHeartbeatService:
     ) -> None:
         self._installation = installation
         self._advertisement = advertisement
+        support = advertisement.support_for("health.heartbeat")
+        if support is None or 2 not in support.schema_versions:
+            raise ValueError("heartbeat publication requires health.heartbeat schema version 2 support")
         self._policy = policy or HeartbeatPolicy()
         self._storage_policy = storage_policy
         self._now = now or (lambda: datetime.now(UTC))
@@ -181,7 +203,7 @@ class EdgeHeartbeatService:
                 agent_installation_id=scope.agent_installation_id,
                 organization_id=scope.organization_id,
                 facility_id=scope.facility_id,
-                observation_schema_version=1,
+                observation_schema_version=2,
                 observed_at=now.isoformat().replace("+00:00", "Z"),
                 payload_digest=canonical_sha256(observation.model_dump(mode="json")),
                 canonical_payload=canonical,

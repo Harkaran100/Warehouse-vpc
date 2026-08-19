@@ -19,6 +19,12 @@ from warehouse_vpc.cloud.auth import (
     SessionAuthenticationError,
 )
 from warehouse_vpc.cloud.authorization import AuthorizationDeniedError
+from warehouse_vpc.cloud.health import AgentHealthSnapshot
+from warehouse_vpc.cloud.health_diagnostics import (
+    ConfigurationDiagnostics,
+    OutboxDiagnostics,
+    PlatformHealthDiagnostics,
+)
 from warehouse_vpc.contracts.catalogue import (
     AdvertisedContractSupport,
     AgentCapabilityAdvertisement,
@@ -104,6 +110,28 @@ class _CredentialDeliveryService:
         )
 
 
+class _HealthService:
+    def __init__(self) -> None:
+        self.received: list[str] = []
+
+    def get(
+        self, *, session: object, scope: FacilityScope, agent_installation_id: str
+    ) -> PlatformHealthDiagnostics:
+        del session
+        self.received.append("get")
+        assert scope == FacilityScope(organization_id=ORG, facility_id=FAC)
+        assert agent_installation_id == "inst_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        return _health_diagnostics(scope)
+
+    def list_for_facility(
+        self, *, session: object, scope: FacilityScope, limit: int
+    ) -> tuple[PlatformHealthDiagnostics, ...]:
+        del session
+        assert limit == 100
+        self.received.append("list")
+        return (_health_diagnostics(scope),)
+
+
 def _credential_metadata() -> CameraCredentialMetadata:
     return CameraCredentialMetadata(
         credential_id="cred_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -112,6 +140,50 @@ def _credential_metadata() -> CameraCredentialMetadata:
         credential_version=1,
         username_hint="canary",
         rotated_at=datetime(2026, 8, 19, 12, 0, tzinfo=UTC),
+    )
+
+
+def _health_diagnostics(scope: FacilityScope) -> PlatformHealthDiagnostics:
+    now = datetime(2026, 8, 19, 16, 0, tzinfo=UTC)
+    installation_id = "inst_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    agent_id = "agent_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    return PlatformHealthDiagnostics(
+        scope=scope,
+        agent_installation_id=installation_id,
+        site_agent_id=agent_id,
+        pairing_state="PAIRED",
+        health=AgentHealthSnapshot(
+            scope=AgentInstallationScope(
+                organization_id=ORG,
+                facility_id=FAC,
+                site_agent_id=agent_id,
+                agent_installation_id=installation_id,
+            ),
+            state="HEALTHY",
+            last_observation_id="msg_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            last_observation_sequence=3,
+            last_observed_at=now,
+            last_received_at=now,
+            configuration_status="APPLIED",
+            reported_snapshot=None,
+        ),
+        configuration=ConfigurationDiagnostics(
+            selected_bundle_id=None, selected_version=None, selected_content_digest=None,
+            selected_at=None, selection_reason=None, acknowledged_bundle_id=None,
+            acknowledged_content_digest=None, acknowledgement_result=None,
+            acknowledgement_error_code=None, acknowledged_at=None, reported_bundle_id=None,
+            reported_content_digest=None, reported_status="APPLIED",
+        ),
+        outbox=OutboxDiagnostics(
+            pending_count=3, oldest_age_seconds=12, quarantine_count=1,
+            last_successful_sync_at=now, last_successful_control_contact_at=now,
+        ),
+        disk_free_bytes=100,
+        disk_total_bytes=1_000,
+        process_state="RUNNING",
+        accelerator=None,
+        clock_offset_milliseconds=5,
+        issue_codes=("outbox_backlog",),
     )
 
 
@@ -332,6 +404,29 @@ def test_credential_api_is_write_only_and_never_returns_the_submitted_secret() -
     assert CANARY not in response.text
     assert len(service.received) == 1
     assert client.get(f"/api/v1/facilities/{FAC}/cameras/{CAM}/credential").status_code == 405
+
+
+def test_health_api_is_authenticated_scoped_and_never_claims_camera_stream_health() -> None:
+    service = _HealthService()
+    client = TestClient(
+        create_cloud_api(_Authenticator(_session()), health_service=service)  # type: ignore[arg-type]
+    )
+    base = f"/api/v1/organizations/{ORG}/facilities/{FAC}/agents"
+
+    response = client.get(
+        f"{base}/inst_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/health",
+        headers={"Authorization": f"Bearer {TEST_ACCESS_TOKEN}"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["health_state"] == "HEALTHY"
+    assert response.json()["outbox"]["quarantine_count"] == 1
+    assert "camera" not in response.json()
+    assert service.received == ["get"]
+    listed = client.get(f"{base}/health", headers={"Authorization": f"Bearer {TEST_ACCESS_TOKEN}"})
+    assert listed.status_code == 200
+    assert len(listed.json()) == 1
+    assert service.received == ["get", "list"]
 
 
 def test_lambda_adapter_preserves_the_same_authenticated_api_contract() -> None:

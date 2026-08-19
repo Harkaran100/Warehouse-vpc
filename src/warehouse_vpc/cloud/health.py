@@ -163,69 +163,76 @@ class AgentHealthService:
 
         evaluated_at = require_utc_datetime(now or self._now())
         with self._store.transaction(scope) as transaction:
-            # Use the same installation lock as ingest so an expiry projection
-            # cannot race a newly accepted observation and append a stale
-            # transition after the current snapshot has moved forward.
+            return self.current_health_in_transaction(
+                transaction, scope=scope, agent_installation_id=agent_installation_id, now=evaluated_at
+            )
+
+    def current_health_in_transaction(
+        self,
+        transaction: Any,
+        *,
+        scope: FacilityScope,
+        agent_installation_id: str,
+        now: datetime | None = None,
+    ) -> AgentHealthSnapshot:
+        """Project one current state in a caller-owned scoped transaction."""
+
+        evaluated_at = require_utc_datetime(now or self._now())
+        transaction._execute(
+            sa.text("SELECT pg_advisory_xact_lock(hashtext(:installation_id))").bindparams(
+                installation_id=agent_installation_id
+            )
+        )
+        row: HealthRow | None = (
             transaction._execute(
-                sa.text("SELECT pg_advisory_xact_lock(hashtext(:installation_id))").bindparams(
-                    installation_id=agent_installation_id
+                sa.select(
+                    agent_installations.c.organization_id.label("installation_organization_id"),
+                    agent_installations.c.facility_id.label("installation_facility_id"),
+                    agent_installations.c.site_agent_id.label("installation_site_agent_id"),
+                    agent_installations.c.agent_installation_id.label("installation_id"),
+                    agent_installations.c.pairing_state,
+                    agent_health_current,
                 )
-            )
-            row: HealthRow | None = (
-                transaction._execute(
-                    sa.select(
-                        agent_installations.c.organization_id.label("installation_organization_id"),
-                        agent_installations.c.facility_id.label("installation_facility_id"),
-                        agent_installations.c.site_agent_id.label("installation_site_agent_id"),
-                        agent_installations.c.agent_installation_id.label("installation_id"),
-                        agent_installations.c.pairing_state,
+                .select_from(
+                    agent_installations.outerjoin(
                         agent_health_current,
+                        agent_installations.c.agent_installation_id == agent_health_current.c.agent_installation_id,
                     )
-                    .select_from(
-                        agent_installations.outerjoin(
-                            agent_health_current,
-                            agent_installations.c.agent_installation_id
-                            == agent_health_current.c.agent_installation_id,
-                        )
-                    )
-                    .where(agent_installations.c.agent_installation_id == agent_installation_id)
-                    .with_for_update(of=agent_installations)
                 )
-                .mappings()
-                .one_or_none()
+                .where(
+                    agent_installations.c.agent_installation_id == agent_installation_id,
+                    agent_installations.c.organization_id == scope.organization_id,
+                    agent_installations.c.facility_id == scope.facility_id,
+                )
+                .with_for_update(of=agent_installations)
             )
-            if row is None:
-                raise HealthIngestionError("agent health is unavailable")
-            installation_scope = _scope_from_row(row)
-            if row["last_observation_id"] is None:
-                return AgentHealthSnapshot(
-                    scope=installation_scope,
-                    state=_state_without_snapshot(str(row["pairing_state"])),
-                    last_observation_id=None,
-                    last_observation_sequence=None,
-                    last_observed_at=None,
-                    last_received_at=None,
-                    configuration_status=None,
-                    reported_snapshot=None,
-                )
-            state = _project_state(row, str(row["pairing_state"]), evaluated_at, self._policy)
-            if state != row["health_state"]:
-                self._record_state_transition(
-                    transaction,
-                    installation_scope,
-                    previous_state=cast(HealthState, str(row["health_state"])),
-                    current_state=state,
-                    observation_id=str(row["last_observation_id"]),
-                    occurred_at=evaluated_at,
-                )
-                transaction._execute(
-                    sa.update(agent_health_current)
-                    .where(agent_health_current.c.agent_installation_id == agent_installation_id)
-                    .values(health_state=state, updated_at=sa.func.clock_timestamp())
-                )
-                row = dict(row)
-                row["health_state"] = state
-            return _snapshot_from_row(installation_scope, row)
+            .mappings()
+            .one_or_none()
+        )
+        if row is None:
+            raise HealthIngestionError("agent health is unavailable")
+        installation_scope = _scope_from_row(row)
+        if row["last_observation_id"] is None:
+            return AgentHealthSnapshot(
+                scope=installation_scope, state=_state_without_snapshot(str(row["pairing_state"])),
+                last_observation_id=None, last_observation_sequence=None, last_observed_at=None,
+                last_received_at=None, configuration_status=None, reported_snapshot=None,
+            )
+        state = _project_state(row, str(row["pairing_state"]), evaluated_at, self._policy)
+        if state != row["health_state"]:
+            self._record_state_transition(
+                transaction, installation_scope,
+                previous_state=cast(HealthState, str(row["health_state"])), current_state=state,
+                observation_id=str(row["last_observation_id"]), occurred_at=evaluated_at,
+            )
+            transaction._execute(
+                sa.update(agent_health_current)
+                .where(agent_health_current.c.agent_installation_id == agent_installation_id)
+                .values(health_state=state, updated_at=sa.func.clock_timestamp())
+            )
+            row = dict(row)
+            row["health_state"] = state
+        return _snapshot_from_row(installation_scope, row)
 
     def _persist(
         self,

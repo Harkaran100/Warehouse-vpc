@@ -41,6 +41,11 @@ class HeartbeatFacts(ContractModel):
     last_successful_control_contact_at: UtcDateTime | None = None
     outbox_pending_count: int = Field(ge=0, le=1_000_000)
     outbox_oldest_age_seconds: int | None = Field(default=None, ge=0, le=31_536_000)
+    # Added by the v2 heartbeat representation.  They remain optional while
+    # paired v1 agents drain/upgrade; the cloud must report absence rather than
+    # inventing a quarantine or successful-sync fact.
+    outbox_quarantine_count: int | None = Field(default=None, ge=0, le=1_000_000)
+    last_successful_sync_at: UtcDateTime | None = None
     disk_free_bytes: int = Field(ge=0)
     disk_total_bytes: int = Field(gt=0)
     process_state: Literal["RUNNING", "DEGRADED", "BLOCKED"]

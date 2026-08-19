@@ -29,6 +29,11 @@ Therefore a crash after P1-021 writes its generic authentication receipt but bef
 
 PostgreSQL retains that same one current projection so later authorized API queries do not need direct Shadow access. It is not a heartbeat archive. If a Shadow write fails after the database effect commits, the caller receives a bounded failure; retrying the unchanged operation re-synchronizes the current snapshot without adding a transition. This is an intentionally explicit, recoverable cross-service boundary rather than pretending Aurora and Device Shadow form one distributed transaction.
 
+P1-035 consumes this scoped projection through the human API. It accepts both
+heartbeat representations 1 and 2 during upgrade, but always returns one
+current snapshot. The P1-035 diagnostic service adds no heartbeat table and
+never reads Device Shadow or edge SQLite directly.
+
 ## Projection rules
 
 The deployment-owned defaults are configurable but constrained to expose a disconnection within five minutes:

@@ -41,7 +41,7 @@ def _advertisement() -> AgentCapabilityAdvertisement:
     return AgentCapabilityAdvertisement(
         agent_software_version="1.0.0",
         supported_contracts=(
-            AdvertisedContractSupport(contract_name="health.heartbeat", schema_versions=(1,)),
+            AdvertisedContractSupport(contract_name="health.heartbeat", schema_versions=(2, 1)),
         ),
     )
 
@@ -155,6 +155,8 @@ def test_local_collection_uses_aggregates_and_never_an_inferred_cloud_state(tmp_
     assert facts.process_state == "DEGRADED"
     assert facts.configuration_status == "NONE"
     assert facts.outbox_pending_count == 0
+    assert facts.outbox_quarantine_count == 0
+    assert facts.last_successful_sync_at is None
     assert facts.disk_total_bytes >= facts.disk_free_bytes > 0
 
 
@@ -206,6 +208,7 @@ def test_heartbeat_delivery_freezes_wire_identities_until_cloud_accepts(tmp_path
     assert result.delivered == 1
     assert len(attempted) == len(delivered) == 1
     assert attempted[0].operation == delivered[0].operation
+    assert attempted[0].schema_version == delivered[0].schema_version == 2
     assert attempted[0].message_id != delivered[0].message_id
     assert attempted[0].produced_at < delivered[0].produced_at == delivery_clock[0]
     with EdgeOperationalStore(installation.paths.database_path) as store:

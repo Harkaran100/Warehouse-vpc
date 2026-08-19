@@ -445,8 +445,9 @@ are mandatory.
 ### 9.5 Heartbeat contract
 
 - Heartbeat includes agent/software version, active bundle ID/digest, last
-  successful control contact, outbox counts/oldest age, disk capacity, process
-  health, accelerator state, and clock offset estimate.
+  successful control contact, pending/oldest-age/quarantine outbox aggregates,
+  last successful sync, disk capacity, process health, accelerator state, and
+  clock offset estimate.
 - The default periodic cadence is approximately 60 seconds, and a material
   health change is published immediately. Cadence and stale/offline thresholds
   are configuration constants, not protocol assumptions; they may be tuned

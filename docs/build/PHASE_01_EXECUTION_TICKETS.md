@@ -3,7 +3,7 @@
 **Parent plan:** [`PHASE_01_PLATFORM_FOUNDATION.md`](PHASE_01_PLATFORM_FOUNDATION.md)
 **Version:** 1.0
 **Date:** 2026-08-13
-**Status:** Wave D in progress — P1-006–P1-034 complete
+**Status:** Wave D in progress — P1-006–P1-035 complete
 **Scope:** Phase 1 production platform foundation only
 
 ## 1. Purpose
@@ -1149,17 +1149,19 @@ credentials.
 **Status:** Implemented and verified — see
 [`PHASE_01_EDGE_HEARTBEATS.md`](../architecture/PHASE_01_EDGE_HEARTBEATS.md).
 
-**Completion note (2026-08-19):** Added the version-1 `health.heartbeat`
-contract and redacted fixture; a paired edge collector for configuration,
-outbox, disk, process, accelerator, clock, and measured-control facts; and a
-durable approximately 60-second/material-change publisher. Heartbeats are
-canonical, bounded, secret-free SQLite observations with stable message and
-sequence identities. The publication decision and buffer append commit together
-and retain P1-016's existing 240-row/1-MiB lower-priority limit; full buffers
-fail visibly without eviction. The edge emits facts only—P1-034 owns
-authenticated cloud ingest, Device Shadow, stale/offline projection, and
-transition history. Missing MPS is explicitly reportable and never claims CPU
-fallback. See [`PHASE_01_EDGE_HEARTBEATS.md`](../architecture/PHASE_01_EDGE_HEARTBEATS.md).
+**Completion note (2026-08-19):** Added the initial version-1
+`health.heartbeat` contract and redacted fixture; P1-035 extends it with a
+compatible version-2 representation for quarantine count and last successful
+sync. The paired edge collector reports configuration, outbox, disk, process,
+accelerator, clock, and measured-control facts through a durable approximately
+60-second/material-change publisher. Heartbeats are canonical, bounded,
+secret-free SQLite observations with stable message and sequence identities.
+The publication decision and buffer append commit together and retain P1-016's
+existing 240-row/1-MiB lower-priority limit; full buffers fail visibly without
+eviction. The edge emits facts only—P1-034 owns authenticated cloud ingest,
+Device Shadow, stale/offline projection, and transition history. Missing MPS is
+explicitly reportable and never claims CPU fallback. See
+[`PHASE_01_EDGE_HEARTBEATS.md`](../architecture/PHASE_01_EDGE_HEARTBEATS.md).
 
 #### P1-034 — Ingest heartbeats and project current health
 
@@ -1208,6 +1210,18 @@ audit/observability hooks and no camera-stream health claim.
 
 **Acceptance:** Role/scope tests prevent cross-tenant access, and every status
 can be traced to bounded stored observations rather than an agent-provided label.
+
+**Status:** Implemented and verified — see
+[`PHASE_01_PLATFORM_HEALTH_API.md`](../architecture/PHASE_01_PLATFORM_HEALTH_API.md).
+
+**Completion note (2026-08-19):** Added exact-facility authenticated current
+health collection and installation endpoints with P1-010 `health.read` checks,
+secret-safe audit records, and bounded configuration/storage/accelerator/clock
+and synchronization diagnostics. Added heartbeat representation 2 for
+quarantine count and last successful sync, while retaining representation 1
+compatibility for buffered/rolling-upgrade agents. The API reads one current
+projection and makes no camera-stream-health claim. See
+[`PHASE_01_PLATFORM_HEALTH_API.md`](../architecture/PHASE_01_PLATFORM_HEALTH_API.md).
 
 ## 10. Convergence Wave E — UI, retention, and operations
 
@@ -1389,7 +1403,7 @@ merely difficult work.
 | P1-032 | D — synchronization | Complete | P1-016, P1-030, P1-031 |
 | P1-033 | D — health | Complete | P1-016, P1-021, P1-022 |
 | P1-034 | D — health | Complete | P1-007, P1-008, P1-021, P1-033 |
-| P1-035 | D — health | Pending | P1-010, P1-025, P1-032, P1-034 |
+| P1-035 | D — health | Complete | P1-010, P1-025, P1-032, P1-034 |
 | P1-036 | E — administration UI | Pending | P1-008–P1-010 |
 | P1-037 | E — setup UI | Pending | P1-022, P1-026–P1-028, P1-036 |
 | P1-038 | E — operations UI | Pending | P1-025, P1-035–P1-037 |

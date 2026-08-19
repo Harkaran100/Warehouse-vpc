@@ -104,6 +104,12 @@ from warehouse_vpc.cloud.health import (
     HealthProjectionPolicy,
     HeartbeatIngestResult,
 )
+from warehouse_vpc.cloud.health_diagnostics import (
+    ConfigurationDiagnostics,
+    OutboxDiagnostics,
+    PlatformHealthDiagnostics,
+    PlatformHealthService,
+)
 from warehouse_vpc.cloud.migrations import CloudMigrationError, upgrade_database
 from warehouse_vpc.cloud.object_store import (
     ObjectStorageConfigurationError,
@@ -161,6 +167,7 @@ __all__ = [
     "CognitoHumanSessionAuthenticator",
     "ConfigurationAcknowledgementError",
     "ConfigurationAcknowledgementService",
+    "ConfigurationDiagnostics",
     "ConfigurationPollingError",
     "ConfigurationPollingService",
     "ConfigurationPublicationError",
@@ -197,6 +204,9 @@ __all__ = [
     "ObjectStorageNotFoundError",
     "ObjectStorageUnavailable",
     "ObjectStoreConfig",
+    "OutboxDiagnostics",
+    "PlatformHealthDiagnostics",
+    "PlatformHealthService",
     "PresignedObjectGrant",
     "ProtectedActionExecutor",
     "PublishedConfigurationBundle",
