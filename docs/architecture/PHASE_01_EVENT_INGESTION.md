@@ -59,6 +59,11 @@ One tenant/facility-scoped PostgreSQL transaction does all of the following:
 3. Inserts an append-only `event_lifecycle_receipts` record that is both the
    transition history and the durable original acknowledgement.
 
+At transaction entry, a transaction-scoped advisory lock over the facility and
+outbox ID serializes concurrent deliveries of the same logical operation. The
+second delivery therefore reads the first transaction's durable receipt instead
+of racing its effect creation; unrelated operations remain independent.
+
 Database uniqueness covers the outbox ID and the pair `(event_id,
 transition_version)`. The current projection has an immutable-coordinate
 trigger and a forward-transition trigger. A valid later version may advance the

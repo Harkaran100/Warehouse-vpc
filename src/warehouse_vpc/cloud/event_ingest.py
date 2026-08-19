@@ -131,6 +131,15 @@ class EventLifecycleIngestionService:
         with self._store.transaction(
             FacilityScope(organization_id=scope.organization_id, facility_id=scope.facility_id)
         ) as transaction:
+            transaction._execute(
+                sa.text(
+                    "SELECT pg_advisory_xact_lock("
+                    "hashtext(:scope_key), hashtext(:outbox_item_id))"
+                ).bindparams(
+                    scope_key=f"{scope.organization_id}:{scope.facility_id}",
+                    outbox_item_id=outbox_item_id,
+                )
+            )
             inserted = transaction._execute(
                 pg_insert(idempotency_receipts)
                 .values(

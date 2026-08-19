@@ -25,6 +25,11 @@ from warehouse_vpc.cloud.credential_delivery import (
     CredentialDeliveryError,
     CredentialDeliveryService,
 )
+from warehouse_vpc.cloud.credentials import (
+    CameraCredentialService,
+    RtspCredentialSubmission,
+    StoredCredentialSecret,
+)
 from warehouse_vpc.cloud.database import CloudDatabaseConfig, create_cloud_engine
 from warehouse_vpc.cloud.migrations import upgrade_database
 from warehouse_vpc.cloud.pairing import certificate_fingerprint
@@ -347,6 +352,30 @@ class _CredentialSecrets:
     def __init__(self) -> None:
         self.values: dict[tuple[str, str], bytes] = {}
 
+    def create(self, *, secret_name: str, value: bytes) -> StoredCredentialSecret:
+        raise AssertionError(f"unexpected credential creation for {secret_name}")
+
+    def replace(self, *, secret_reference: str, value: bytes) -> StoredCredentialSecret:
+        version_reference = "v2"
+        self.values[(secret_reference, version_reference)] = value
+        return StoredCredentialSecret(
+            secret_reference=secret_reference,
+            version_reference=version_reference,
+        )
+
+    def delete(self, *, secret_reference: str) -> None:
+        self.values = {
+            key: value for key, value in self.values.items() if key[0] != secret_reference
+        }
+
+    def restore(
+        self, *, secret_reference: str, current_version: str, previous_version: str
+    ) -> None:
+        raise AssertionError(
+            "unexpected credential replacement compensation "
+            f"for {secret_reference} from {current_version} to {previous_version}"
+        )
+
     def read(self, *, secret_reference: str, version_reference: str) -> bytes:
         return self.values[(secret_reference, version_reference)]
 
@@ -557,12 +586,13 @@ def test_stale_acknowledgements_and_rollback_only_select_prior_applied_bundle(
 def test_credential_delivery_pins_one_version_to_a_retried_paired_operation(
     store: CloudRepositoryStore,
 ) -> None:
-    first_secret = b'{"rtsp_uri":"rtsp://canary:first@camera.example.test/live"}'
-    second_secret = b'{"rtsp_uri":"rtsp://canary:second@camera.example.test/live"}'
+    first_uri = "rtsp://canary:first@camera.example.test/live"
+    second_uri = "rtsp://canary:second@camera.example.test/live"
+    first_secret = RtspCredentialSubmission(first_uri, "canary").secret_bytes()
+    second_secret = RtspCredentialSubmission(second_uri, "canary").secret_bytes()
     reference = "arn:aws:secretsmanager:us-east-1:123456789012:secret:credential"
     secrets = _CredentialSecrets()
     secrets.values[(reference, "v1")] = first_secret
-    secrets.values[(reference, "v2")] = second_secret
     with store.transaction(FacilityScope(organization_id=ORG, facility_id=FAC)) as transaction:
         transaction._execute(
             sa.insert(cameras).values(
@@ -577,6 +607,8 @@ def test_credential_delivery_pins_one_version_to_a_retried_paired_operation(
                 secret_version_reference="v1",  # noqa: S106 - opaque provider version fixture
                 username_hint="canary", rotated_at=NOW,
                 rotated_by_user_id=ADMIN,
+                created_at=NOW,
+                updated_at=NOW,
             )
         )
         certificate = _certificate()
@@ -604,14 +636,17 @@ def test_credential_delivery_pins_one_version_to_a_retried_paired_operation(
     assert first.credential_version == 1
     assert first.secret_bytes() == first_secret
     assert first_secret not in repr(first).encode()
-    with store.transaction(FacilityScope(organization_id=ORG, facility_id=FAC)) as transaction:
-        transaction._execute(
-            sa.update(camera_credentials).where(camera_credentials.c.credential_id == CREDENTIAL).values(
-                credential_version=2,
-                secret_version_reference="v2",  # noqa: S106 - opaque provider version fixture
-                updated_at=NOW + timedelta(days=1),
-            )
-        )
+    rotated = CameraCredentialService(
+        store, secrets, now=lambda: NOW + timedelta(days=1)
+    ).replace(
+        session=_session(),
+        scope=FacilityScope(organization_id=ORG, facility_id=FAC),
+        camera_id=CAMERA,
+        submission=RtspCredentialSubmission(second_uri, "canary"),
+    )
+    assert rotated.credential_id == CREDENTIAL
+    assert rotated.credential_version == 2
+    assert secrets.read(secret_reference=reference, version_reference="v2") == second_secret
     retry = service.deliver_from_api_gateway_mtls(
         api_gateway_event=mtls_event,
         request=_credential_request(
@@ -626,12 +661,11 @@ def test_credential_delivery_pins_one_version_to_a_retried_paired_operation(
     )
     assert lifecycle.status == "ACTIVE"
     assert lifecycle.credential_version == 2
-    with store.transaction(FacilityScope(organization_id=ORG, facility_id=FAC)) as transaction:
-        transaction._execute(
-            sa.update(camera_credentials)
-            .where(camera_credentials.c.credential_id == CREDENTIAL)
-            .values(status="REVOKED", updated_at=NOW + timedelta(days=2))
-        )
+    CameraCredentialService(store, secrets, now=lambda: NOW + timedelta(days=2)).revoke(
+        session=_session(),
+        scope=FacilityScope(organization_id=ORG, facility_id=FAC),
+        camera_id=CAMERA,
+    )
     revoked = service.lifecycle_from_api_gateway_mtls(
         api_gateway_event=mtls_event,
         request=_credential_lifecycle_request(operation_id=new_identity(IdentityKind.OPERATION)),

@@ -163,7 +163,7 @@ def test_create_replace_is_authorized_masked_and_never_persists_plaintext(
     store: CloudRepositoryStore,
 ) -> None:
     secrets = _SecretStore()
-    service = CameraCredentialService(store, secrets, now=lambda: NOW)
+    service = CameraCredentialService(store, secrets)
     created = service.create(
         session=_session(),
         scope=_scope(),
@@ -195,7 +195,7 @@ def test_wrong_authority_and_invalid_input_cannot_write_a_secret(
     store: CloudRepositoryStore,
 ) -> None:
     secrets = _SecretStore()
-    service = CameraCredentialService(store, secrets, now=lambda: NOW)
+    service = CameraCredentialService(store, secrets)
     with pytest.raises(AuthorizationDeniedError):
         service.create(
             session=_session(OUTSIDER),
@@ -214,7 +214,7 @@ def test_revocation_fails_closed_then_allows_one_new_active_credential(
     store: CloudRepositoryStore,
 ) -> None:
     secrets = _SecretStore()
-    service = CameraCredentialService(store, secrets, now=lambda: NOW)
+    service = CameraCredentialService(store, secrets)
     first = service.create(
         session=_session(),
         scope=_scope(),
@@ -254,7 +254,7 @@ def test_revocation_remains_fail_closed_when_provider_cleanup_needs_retry(
     store: CloudRepositoryStore,
 ) -> None:
     secrets = _SecretStore()
-    service = CameraCredentialService(store, secrets, now=lambda: NOW)
+    service = CameraCredentialService(store, secrets)
     created = service.create(
         session=_session(),
         scope=_scope(),
@@ -282,7 +282,7 @@ def test_failed_transaction_with_failed_compensation_is_visible_and_secret_safe(
 ) -> None:
     secrets = _SecretStore()
     secrets.cleanup_fails = True
-    service = CameraCredentialService(store, secrets, now=lambda: NOW)
+    service = CameraCredentialService(store, secrets)
 
     def fail_after_secret_write(*, scope: FacilityScope, mutation: Any, **_: Any) -> Any:
         with store.transaction(scope) as transaction:
@@ -309,7 +309,7 @@ def test_failed_transaction_compensates_created_and_replaced_secret_versions(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     secrets = _SecretStore()
-    failing_service = CameraCredentialService(store, secrets, now=lambda: NOW)
+    failing_service = CameraCredentialService(store, secrets)
 
     def fail_after_secret_write(*, scope: FacilityScope, mutation: Any, **_: Any) -> Any:
         with store.transaction(scope) as transaction:
@@ -327,7 +327,7 @@ def test_failed_transaction_compensates_created_and_replaced_secret_versions(
     assert len(secrets.deleted) == 1
     assert secrets.values == {}
 
-    healthy_service = CameraCredentialService(store, secrets, now=lambda: NOW)
+    healthy_service = CameraCredentialService(store, secrets)
     created = healthy_service.create(
         session=_session(),
         scope=_scope(),
