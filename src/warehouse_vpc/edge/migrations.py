@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-CURRENT_SCHEMA_VERSION = 9
+CURRENT_SCHEMA_VERSION = 10
 
 
 class EdgeMigrationError(RuntimeError):
@@ -926,6 +926,32 @@ def _migrate_8_to_9(connection: MigrationSession) -> None:
     )
 
 
+def _migrate_9_to_10(connection: MigrationSession) -> None:
+    """Remember the last material heartbeat facts without retaining telemetry history."""
+    _execute_statements(
+        connection,
+        (
+            f"""CREATE TABLE heartbeat_publication_state (
+                agent_installation_id  TEXT PRIMARY KEY
+                    REFERENCES agent_installations(agent_installation_id),
+                material_digest        TEXT NOT NULL CHECK (
+                    length(material_digest) = 64
+                    AND material_digest NOT GLOB '*[^0-9a-f]*'
+                ),
+                last_observed_at       TEXT NOT NULL,
+                schema_version         INTEGER NOT NULL CHECK (schema_version > 0),
+                CHECK ({_opaque_id_check("agent_installation_id", "inst_")})
+            )""",
+            """CREATE TRIGGER immutable_heartbeat_publication_coordinates
+                BEFORE UPDATE OF agent_installation_id, schema_version
+                    ON heartbeat_publication_state
+                BEGIN
+                    SELECT RAISE(ABORT, 'heartbeat publication coordinates are immutable');
+                END""",
+        ),
+    )
+
+
 _CANONICAL_MIGRATIONS: tuple[Migration, ...] = (
     Migration(0, 1, "001_edge_identity_and_configuration", _migrate_0_to_1),
     Migration(1, 2, "002_edge_events_evidence_and_outbox", _migrate_1_to_2),
@@ -942,6 +968,7 @@ _CANONICAL_MIGRATIONS: tuple[Migration, ...] = (
     Migration(6, 7, "007_edge_credential_lifecycle_requests", _migrate_6_to_7),
     Migration(7, 8, "008_edge_evidence_upload_recovery", _migrate_7_to_8),
     Migration(8, 9, "009_edge_outbox_wire_payloads", _migrate_8_to_9),
+    Migration(9, 10, "010_edge_heartbeat_publication_state", _migrate_9_to_10),
 )
 MIGRATIONS = _CANONICAL_MIGRATIONS
 

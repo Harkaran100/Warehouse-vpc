@@ -73,6 +73,14 @@ from warehouse_vpc.edge.credential_lifecycle import (
     EdgeCredentialLifecycleError,
     EdgeCredentialLifecycleService,
 )
+from warehouse_vpc.edge.heartbeat import (
+    DEFAULT_HEARTBEAT_CADENCE,
+    EdgeHeartbeatError,
+    EdgeHeartbeatService,
+    HeartbeatPolicy,
+    HeartbeatPublishResult,
+    collect_local_heartbeat_facts,
+)
 from warehouse_vpc.edge.outbox_sync import (
     EdgeOutboxDispatcher,
     EdgeOutboxSyncError,
@@ -108,6 +116,7 @@ from warehouse_vpc.edge.supervisor import (
 __all__ = [
     "CURRENT_SCHEMA_VERSION",
     "DEFAULT_BUSY_TIMEOUT_MS",
+    "DEFAULT_HEARTBEAT_CADENCE",
     "AdapterResult",
     "AdapterStatus",
     "BufferedHealthObservation",
@@ -127,6 +136,8 @@ __all__ = [
     "EdgeCredentialDeliveryService",
     "EdgeCredentialLifecycleError",
     "EdgeCredentialLifecycleService",
+    "EdgeHeartbeatError",
+    "EdgeHeartbeatService",
     "EdgeMigrationError",
     "EdgeOperationalStore",
     "EdgeOutboxDispatcher",
@@ -144,6 +155,8 @@ __all__ = [
     "EvidenceUploadGrant",
     "ExecutionAdapter",
     "HealthBufferCapacityError",
+    "HeartbeatPolicy",
+    "HeartbeatPublishResult",
     "InvalidEdgeSchemaError",
     "NewerEdgeSchemaError",
     "OutboxBackoffPolicy",
@@ -162,5 +175,6 @@ __all__ = [
     "SupervisorControl",
     "SupervisorResult",
     "assess_edge_startup",
+    "collect_local_heartbeat_facts",
     "enqueue_health_observation",
 ]

@@ -41,6 +41,11 @@ from warehouse_vpc.contracts.credentials import (
 )
 from warehouse_vpc.contracts.envelope import ContractEnvelope, OperationReference
 from warehouse_vpc.contracts.errors import ErrorCode, FieldIssue, SafeContractError
+from warehouse_vpc.contracts.health import (
+    HeartbeatAccelerator,
+    HeartbeatFacts,
+    HeartbeatObservation,
+)
 from warehouse_vpc.contracts.identity import IdentityKind, new_identity, require_identity
 from warehouse_vpc.contracts.notifications import (
     NotificationAttemptIdentity,
@@ -120,6 +125,9 @@ __all__ = [
     "EvidenceUploadCompletionAcknowledgement",
     "FieldIssue",
     "FreshnessDisposition",
+    "HeartbeatAccelerator",
+    "HeartbeatFacts",
+    "HeartbeatObservation",
     "IdentityKind",
     "NotificationAttemptIdentity",
     "NotificationIntentIdentity",

@@ -50,6 +50,7 @@ _EXPECTED_TABLES = {
     "evidence_upload_progress",
     "outbox_wire_payloads",
     "health_buffer",
+    "heartbeat_publication_state",
     "pairing_receipts",
 }
 

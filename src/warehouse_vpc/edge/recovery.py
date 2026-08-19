@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import shutil
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -247,6 +248,7 @@ def enqueue_health_observation(
     observation: BufferedHealthObservation,
     *,
     policy: EdgeStoragePolicy = DEFAULT_EDGE_STORAGE_POLICY,
+    after_insert: Callable[[EdgeTransaction, int], None] | None = None,
 ) -> int:
     """Persist one heartbeat only while its undelivered buffer has capacity.
 
@@ -292,9 +294,12 @@ def enqueue_health_observation(
                 utc_now_text(),
             ),
         )
-    if inserted.lastrowid is None:
-        raise EdgeRecoveryError("health observation did not receive a durable sequence")
-    return int(inserted.lastrowid)
+        if inserted.lastrowid is None:
+            raise EdgeRecoveryError("health observation did not receive a durable sequence")
+        sequence = int(inserted.lastrowid)
+        if after_insert is not None:
+            after_insert(transaction, sequence)
+    return sequence
 
 
 def _require_paired_health_scope(

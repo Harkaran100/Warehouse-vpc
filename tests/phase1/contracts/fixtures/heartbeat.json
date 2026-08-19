@@ -1,0 +1,34 @@
+{
+  "heartbeat": {
+    "request_kind": "heartbeat",
+    "correlation_id": "corr_11111111111111111111111111111111",
+    "advertisement": {
+      "agent_software_version": "1.0.0",
+      "supported_contracts": [
+        {"contract_name": "health.heartbeat", "schema_versions": [1]}
+      ],
+      "capabilities": []
+    },
+    "observation_id": "msg_22222222222222222222222222222222",
+    "observation_sequence": 7,
+    "observed_at": "2026-08-19T12:00:00Z",
+    "facts": {
+      "active_configuration_bundle_id": null,
+      "active_configuration_content_digest": null,
+      "configuration_status": "NONE",
+      "last_successful_control_contact_at": "2026-08-19T11:59:58Z",
+      "outbox_pending_count": 3,
+      "outbox_oldest_age_seconds": 12,
+      "disk_free_bytes": 4294967296,
+      "disk_total_bytes": 8589934592,
+      "process_state": "RUNNING",
+      "accelerator": {
+        "configured_device": "MPS",
+        "execution_available": false,
+        "reason_codes": ["mps_unavailable"]
+      },
+      "clock_offset_milliseconds": 25,
+      "issue_codes": ["accelerator_unavailable", "outbox_backlog"]
+    }
+  }
+}

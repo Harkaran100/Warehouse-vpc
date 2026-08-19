@@ -3,7 +3,7 @@
 **Parent plan:** [`PHASE_01_PLATFORM_FOUNDATION.md`](PHASE_01_PLATFORM_FOUNDATION.md)
 **Version:** 1.0
 **Date:** 2026-08-13
-**Status:** Wave D in progress — P1-006–P1-031 complete
+**Status:** Wave D in progress — P1-006–P1-033 complete
 **Scope:** Phase 1 production platform foundation only
 
 ## 1. Purpose
@@ -1146,6 +1146,21 @@ analytics and elaborate cost dimensions are deferred.
 backlog, and stopped control contact are represented without frames, URLs, or
 credentials.
 
+**Status:** Implemented and verified — see
+[`PHASE_01_EDGE_HEARTBEATS.md`](../architecture/PHASE_01_EDGE_HEARTBEATS.md).
+
+**Completion note (2026-08-19):** Added the version-1 `health.heartbeat`
+contract and redacted fixture; a paired edge collector for configuration,
+outbox, disk, process, accelerator, clock, and measured-control facts; and a
+durable approximately 60-second/material-change publisher. Heartbeats are
+canonical, bounded, secret-free SQLite observations with stable message and
+sequence identities. The publication decision and buffer append commit together
+and retain P1-016's existing 240-row/1-MiB lower-priority limit; full buffers
+fail visibly without eviction. The edge emits facts only—P1-034 owns
+authenticated cloud ingest, Device Shadow, stale/offline projection, and
+transition history. Missing MPS is explicitly reportable and never claims CPU
+fallback. See [`PHASE_01_EDGE_HEARTBEATS.md`](../architecture/PHASE_01_EDGE_HEARTBEATS.md).
+
 #### P1-034 — Ingest heartbeats and project current health
 
 **Depends on:** P1-007–P1-008, P1-021, P1-033
@@ -1358,7 +1373,7 @@ merely difficult work.
 | P1-030 | D — synchronization | Complete | P1-008, P1-021, P1-029 |
 | P1-031 | D — synchronization | Complete | P1-011, P1-029, P1-030 |
 | P1-032 | D — synchronization | Complete | P1-016, P1-030, P1-031 |
-| P1-033 | D — health | Pending | P1-016, P1-021, P1-022 |
+| P1-033 | D — health | Complete | P1-016, P1-021, P1-022 |
 | P1-034 | D — health | Pending | P1-007, P1-008, P1-021, P1-033 |
 | P1-035 | D — health | Pending | P1-010, P1-025, P1-032, P1-034 |
 | P1-036 | E — administration UI | Pending | P1-008–P1-010 |
