@@ -1,0 +1,125 @@
+"""Versioned immutable event and evidence synchronization contracts."""
+
+from __future__ import annotations
+
+from enum import StrEnum
+from typing import Literal
+
+from pydantic import Field, model_validator
+
+from warehouse_vpc.contracts.envelope import Sha256Digest
+from warehouse_vpc.contracts.identity import (
+    CameraId,
+    ConfigurationBundleId,
+    EventId,
+    EvidenceId,
+    OutboxItemId,
+    ProcessingRunId,
+    SourceAssetId,
+    StreamSessionId,
+)
+from warehouse_vpc.contracts.timestamps import UtcDateTime
+from warehouse_vpc.contracts.trust import AuthenticatedAgentRequest
+
+
+class EvidenceObjectKind(StrEnum):
+    """The only byte-bearing evidence kinds allowed in Phase 1."""
+
+    EVENT_CLIP = "EVENT_CLIP"
+    SETUP_SNAPSHOT = "SETUP_SNAPSHOT"
+
+
+class EvidenceCaptureStatus(StrEnum):
+    """Final capture outcomes eligible for immutable evidence delivery."""
+
+    COMPLETE = "COMPLETE"
+    TRUNCATED = "TRUNCATED"
+
+
+class EventLifecycle(AuthenticatedAgentRequest):
+    """One immutable snapshot of an event's monotonically advancing lifecycle."""
+
+    request_kind: Literal["event_lifecycle"] = "event_lifecycle"
+    outbox_item_id: OutboxItemId
+    event_id: EventId
+    camera_id: CameraId
+    processing_run_id: ProcessingRunId
+    configuration_bundle_id: ConfigurationBundleId | None = None
+    configuration_content_digest: Sha256Digest | None = None
+    source_asset_id: SourceAssetId | None = None
+    stream_session_id: StreamSessionId | None = None
+    lifecycle_status: Literal["OPEN", "RESOLVED", "OBSERVATION_LOST"]
+    transition_version: int = Field(ge=1)
+    status_at: UtcDateTime
+    occurred_at: UtcDateTime
+
+    @model_validator(mode="after")
+    def _validate_source_identity(self) -> EventLifecycle:
+        if (self.source_asset_id is None) == (self.stream_session_id is None):
+            raise ValueError("event lifecycle requires exactly one source or stream identity")
+        if (self.configuration_bundle_id is None) != (self.configuration_content_digest is None):
+            raise ValueError("configuration identity must contain both ID and digest or neither")
+        return self
+
+
+class EvidenceManifest(AuthenticatedAgentRequest):
+    """Traceable immutable metadata for one evidence object version."""
+
+    request_kind: Literal["evidence_manifest"] = "evidence_manifest"
+    outbox_item_id: OutboxItemId
+    evidence_id: EvidenceId
+    event_id: EventId
+    camera_id: CameraId
+    processing_run_id: ProcessingRunId
+    configuration_bundle_id: ConfigurationBundleId | None = None
+    configuration_content_digest: Sha256Digest | None = None
+    source_asset_id: SourceAssetId | None = None
+    stream_session_id: StreamSessionId | None = None
+    artifact_version: int = Field(ge=1)
+    object_kind: EvidenceObjectKind
+    media_type: str = Field(min_length=1, max_length=64)
+    byte_size: int = Field(ge=1)
+    sha256: Sha256Digest
+    capture_status: EvidenceCaptureStatus
+    capture_end_reason: str | None = Field(default=None, min_length=1, max_length=64)
+    media_started_at: UtcDateTime | None = None
+    media_ended_at: UtcDateTime | None = None
+
+    @model_validator(mode="after")
+    def _validate_immutable_artifact(self) -> EvidenceManifest:
+        if (self.source_asset_id is None) == (self.stream_session_id is None):
+            raise ValueError("evidence manifest requires exactly one source or stream identity")
+        if (self.configuration_bundle_id is None) != (self.configuration_content_digest is None):
+            raise ValueError("configuration identity must contain both ID and digest or neither")
+        if self.object_kind is EvidenceObjectKind.EVENT_CLIP:
+            if self.media_type != "video/mp4" or self.byte_size > 262_144_000:
+                raise ValueError("event clips must be bounded video/mp4 evidence")
+        elif self.media_type not in {"image/jpeg", "image/png"} or self.byte_size > 20_971_520:
+            raise ValueError("setup snapshots must be bounded JPEG or PNG evidence")
+        if (self.media_started_at is None) != (self.media_ended_at is None):
+            raise ValueError("evidence media timing must be complete or absent")
+        if (
+            self.media_started_at is not None
+            and self.media_ended_at is not None
+            and self.media_ended_at < self.media_started_at
+        ):
+            raise ValueError("evidence media end must not precede its start")
+        return self
+
+
+class EvidenceUploadCompletion(AuthenticatedAgentRequest):
+    """A no-byte declaration that one exact immutable object upload completed."""
+
+    request_kind: Literal["evidence_upload_completion"] = "evidence_upload_completion"
+    outbox_item_id: OutboxItemId
+    evidence_id: EvidenceId
+    object_version_id: str = Field(min_length=1, max_length=1024)
+
+
+__all__ = [
+    "EventLifecycle",
+    "EvidenceCaptureStatus",
+    "EvidenceManifest",
+    "EvidenceObjectKind",
+    "EvidenceUploadCompletion",
+]

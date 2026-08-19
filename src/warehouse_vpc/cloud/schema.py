@@ -751,6 +751,21 @@ evidence_manifests = sa.Table(
     sa.Column("organization_id", sa.String(36), nullable=False),
     sa.Column("facility_id", sa.String(36), nullable=False),
     sa.Column("camera_id", sa.String(36), nullable=False),
+    # P1-029 provenance is nullable only for pre-synchronization manifests
+    # created by the P1-011 internal service.  The P1-029 wire contract
+    # requires the complete traceability set before an agent can use it.
+    sa.Column("event_id", sa.String(36), nullable=True),
+    sa.Column("agent_installation_id", sa.String(37), nullable=True),
+    sa.Column("processing_run_id", sa.String(36), nullable=True),
+    sa.Column("configuration_bundle_id", sa.String(36), nullable=True),
+    sa.Column("configuration_content_digest", sa.String(64), nullable=True),
+    sa.Column("source_asset_id", sa.String(70), nullable=True),
+    sa.Column("stream_session_id", sa.String(39), nullable=True),
+    sa.Column("artifact_version", sa.SmallInteger(), nullable=True),
+    sa.Column("capture_status", sa.String(16), nullable=True),
+    sa.Column("capture_end_reason", sa.String(64), nullable=True),
+    sa.Column("media_started_at", sa.DateTime(timezone=True), nullable=True),
+    sa.Column("media_ended_at", sa.DateTime(timezone=True), nullable=True),
     sa.Column("object_kind", sa.String(32), nullable=False),
     sa.Column("object_key", sa.String(255), nullable=False),
     sa.Column("media_type", sa.String(64), nullable=False),
@@ -767,6 +782,27 @@ evidence_manifests = sa.Table(
     sa.Column("last_deletion_failure_code", sa.String(64), nullable=True),
     *_record_columns(),
     sa.CheckConstraint(_opaque_id("evidence_id", "evd_"), name="evidence_id"),
+    sa.CheckConstraint(
+        "(event_id IS NULL AND agent_installation_id IS NULL AND processing_run_id IS NULL "
+        "AND configuration_bundle_id IS NULL AND configuration_content_digest IS NULL "
+        "AND source_asset_id IS NULL "
+        "AND stream_session_id IS NULL AND artifact_version IS NULL "
+        "AND capture_status IS NULL AND capture_end_reason IS NULL "
+        "AND media_started_at IS NULL AND media_ended_at IS NULL) OR "
+        "(event_id ~ '^evt_[0-9a-f]{32}$' "
+        "AND agent_installation_id ~ '^inst_[0-9a-f]{32}$' "
+        "AND processing_run_id ~ '^run_[0-9a-f]{32}$' "
+        "AND artifact_version > 0 "
+        "AND capture_status IN ('COMPLETE', 'TRUNCATED') "
+        "AND ((source_asset_id ~ '^asset_[0-9a-f]{64}$' AND stream_session_id IS NULL) "
+        "OR (source_asset_id IS NULL AND stream_session_id ~ '^stream_[0-9a-f]{32}$')) "
+        "AND ((configuration_bundle_id IS NULL AND configuration_content_digest IS NULL) "
+        "OR (configuration_bundle_id ~ '^cfg_[0-9a-f]{32}$' "
+        "AND configuration_content_digest ~ '^[0-9a-f]{64}$')) "
+        "AND (media_started_at IS NULL OR (media_ended_at IS NOT NULL "
+        "AND media_ended_at >= media_started_at)))",
+        name="synchronization_traceability",
+    ),
     sa.CheckConstraint(
         "object_kind IN ('EVENT_CLIP', 'SETUP_SNAPSHOT')",
         name="object_kind",
@@ -851,6 +887,11 @@ evidence_manifests = sa.Table(
     sa.ForeignKeyConstraint(
         ["camera_id", "organization_id", "facility_id"],
         ["cameras.camera_id", "cameras.organization_id", "cameras.facility_id"],
+        ondelete="RESTRICT",
+    ),
+    sa.ForeignKeyConstraint(
+        ["agent_installation_id"],
+        ["agent_installations.agent_installation_id"],
         ondelete="RESTRICT",
     ),
     sa.UniqueConstraint("object_key"),
@@ -1067,6 +1108,12 @@ sa.Index(
     "ix_evidence_manifests_deletion_retain_until",
     evidence_manifests.c.deletion_state,
     evidence_manifests.c.object_retain_until,
+)
+sa.Index(
+    "ix_evidence_manifests_event_id",
+    evidence_manifests.c.organization_id,
+    evidence_manifests.c.facility_id,
+    evidence_manifests.c.event_id,
 )
 sa.Index(
     "ix_pairing_challenges_facility_status_expiry",

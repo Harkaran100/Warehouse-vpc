@@ -1,0 +1,71 @@
+{
+  "event_lifecycle": {
+    "correlation_id": "corr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "advertisement": {
+      "agent_software_version": "1.0.0",
+      "supported_contracts": [
+        {"contract_name": "event.lifecycle", "schema_versions": [1]},
+        {"contract_name": "evidence.manifest", "schema_versions": [1]},
+        {"contract_name": "evidence.upload_completion", "schema_versions": [1]}
+      ],
+      "capabilities": ["evidence.recorded-upload"]
+    },
+    "outbox_item_id": "outbox_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "event_id": "evt_cccccccccccccccccccccccccccccccc",
+    "camera_id": "cam_99999999999999999999999999999999",
+    "processing_run_id": "run_dddddddddddddddddddddddddddddddd",
+    "configuration_bundle_id": null,
+    "configuration_content_digest": null,
+    "source_asset_id": "asset_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "stream_session_id": null,
+    "lifecycle_status": "RESOLVED",
+    "transition_version": 1,
+    "status_at": "2026-08-18T10:00:04Z",
+    "occurred_at": "2026-08-18T10:00:00Z"
+  },
+  "evidence_manifest": {
+    "correlation_id": "corr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "advertisement": {
+      "agent_software_version": "1.0.0",
+      "supported_contracts": [
+        {"contract_name": "event.lifecycle", "schema_versions": [1]},
+        {"contract_name": "evidence.manifest", "schema_versions": [1]},
+        {"contract_name": "evidence.upload_completion", "schema_versions": [1]}
+      ],
+      "capabilities": ["evidence.recorded-upload"]
+    },
+    "outbox_item_id": "outbox_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "evidence_id": "evd_ffffffffffffffffffffffffffffffff",
+    "event_id": "evt_cccccccccccccccccccccccccccccccc",
+    "camera_id": "cam_99999999999999999999999999999999",
+    "processing_run_id": "run_dddddddddddddddddddddddddddddddd",
+    "configuration_bundle_id": null,
+    "configuration_content_digest": null,
+    "source_asset_id": "asset_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "stream_session_id": null,
+    "artifact_version": 1,
+    "object_kind": "EVENT_CLIP",
+    "media_type": "video/mp4",
+    "byte_size": 2048,
+    "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "capture_status": "COMPLETE",
+    "capture_end_reason": "POLICY_COMPLETE",
+    "media_started_at": "2026-08-18T09:59:55Z",
+    "media_ended_at": "2026-08-18T10:00:05Z"
+  },
+  "upload_completion": {
+    "correlation_id": "corr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "advertisement": {
+      "agent_software_version": "1.0.0",
+      "supported_contracts": [
+        {"contract_name": "event.lifecycle", "schema_versions": [1]},
+        {"contract_name": "evidence.manifest", "schema_versions": [1]},
+        {"contract_name": "evidence.upload_completion", "schema_versions": [1]}
+      ],
+      "capabilities": ["evidence.recorded-upload"]
+    },
+    "outbox_item_id": "outbox_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "evidence_id": "evd_ffffffffffffffffffffffffffffffff",
+    "object_version_id": "synthetic-version-1"
+  }
+}

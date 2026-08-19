@@ -3,7 +3,7 @@
 **Parent plan:** [`PHASE_01_PLATFORM_FOUNDATION.md`](PHASE_01_PLATFORM_FOUNDATION.md)
 **Version:** 1.0
 **Date:** 2026-08-13
-**Status:** Wave D in progress — P1-006–P1-028 complete
+**Status:** Wave D in progress — P1-006–P1-029 complete
 **Scope:** Phase 1 production platform foundation only
 
 ## 1. Purpose
@@ -1026,6 +1026,8 @@ documented pilot prerequisite.
 **Depends on:** P1-003–P1-004, P1-011, P1-015, P1-022
 **Commit:** `feat: add immutable evidence manifests`
 **References:** FR-074–FR-080, NFR-020–NFR-022; identity/retry contract Section 5
+**Status:** Implemented and verified — see
+[`PHASE_01_EVIDENCE_MANIFESTS.md`](../architecture/PHASE_01_EVIDENCE_MANIFESTS.md).
 
 Add `evidence_id`, artifact version, digest, byte size, MIME type, timing,
 capture state, trusted cloud key, source/session/run/config identities, and the
@@ -1036,6 +1038,14 @@ evidence-manifest migration. Changed bytes require a new identity.
 **Acceptance:** Manifest validation rejects missing traceability, unsafe paths,
 unsupported media, wrong digests, and attempts to reuse one evidence ID for
 different bytes.
+
+**Completion note (2026-08-18):** Added version-1 authenticated event lifecycle,
+evidence-manifest, and upload-completion contracts with redacted fixtures and
+strict source/session, media, size, digest, timing, and identity validation.
+The forward-only `p1_029_001` migration makes synchronization provenance
+immutable on the P1-011 cloud manifest while preserving pre-route internal
+manifests as an explicitly all-null legacy shape. P1-030 owns authenticated
+event ingest; P1-031 owns cloud object grants and upload completion.
 
 #### P1-030 — Ingest event metadata idempotently in the cloud
 
@@ -1305,7 +1315,7 @@ merely difficult work.
 | P1-026 | D — credentials | Complete | P1-010, P1-011, P1-017, P1-022 |
 | P1-027 | D — credentials | Complete | P1-014, P1-021, P1-026 |
 | P1-028 | D — credentials | Complete | P1-017, P1-022, P1-027 |
-| P1-029 | D — synchronization | Pending | P1-003, P1-004, P1-011, P1-015, P1-022 |
+| P1-029 | D — synchronization | Complete | P1-003, P1-004, P1-011, P1-015, P1-022 |
 | P1-030 | D — synchronization | Pending | P1-008, P1-021, P1-029 |
 | P1-031 | D — synchronization | Pending | P1-011, P1-029, P1-030 |
 | P1-032 | D — synchronization | Pending | P1-016, P1-030, P1-031 |

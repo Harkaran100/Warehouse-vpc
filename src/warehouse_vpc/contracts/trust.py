@@ -371,6 +371,27 @@ TRUST_CONTRACT_CATALOGUE = ContractCatalogue(
             representations=(ContractRepresentation(schema_version=1),),
         ),
         ContractDefinition(
+            contract_name="event.lifecycle",
+            direction=ContractDirection.EDGE_TO_CLOUD,
+            operation_kind="event_lifecycle",
+            allowed_scope_kinds=(ScopeKind.AGENT_INSTALLATION,),
+            representations=(ContractRepresentation(schema_version=1),),
+        ),
+        ContractDefinition(
+            contract_name="evidence.manifest",
+            direction=ContractDirection.EDGE_TO_CLOUD,
+            operation_kind="evidence_manifest",
+            allowed_scope_kinds=(ScopeKind.AGENT_INSTALLATION,),
+            representations=(ContractRepresentation(schema_version=1),),
+        ),
+        ContractDefinition(
+            contract_name="evidence.upload_completion",
+            direction=ContractDirection.EDGE_TO_CLOUD,
+            operation_kind="evidence_upload_completion",
+            allowed_scope_kinds=(ScopeKind.AGENT_INSTALLATION,),
+            representations=(ContractRepresentation(schema_version=1),),
+        ),
+        ContractDefinition(
             contract_name="trust.agent_request",
             direction=ContractDirection.EDGE_TO_CLOUD,
             operation_kind="agent_request",

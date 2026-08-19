@@ -46,6 +46,13 @@ from warehouse_vpc.contracts.notifications import (
     NotificationAttemptIdentity,
     NotificationIntentIdentity,
 )
+from warehouse_vpc.contracts.synchronization import (
+    EventLifecycle,
+    EvidenceCaptureStatus,
+    EvidenceManifest,
+    EvidenceObjectKind,
+    EvidenceUploadCompletion,
+)
 from warehouse_vpc.contracts.trust import (
     TRUST_CONTRACT_CATALOGUE,
     AuthenticatedAgentRequest,
@@ -100,6 +107,11 @@ __all__ = [
     "EnrollmentRejected",
     "EnrollmentResponse",
     "ErrorCode",
+    "EventLifecycle",
+    "EvidenceCaptureStatus",
+    "EvidenceManifest",
+    "EvidenceObjectKind",
+    "EvidenceUploadCompletion",
     "FieldIssue",
     "FreshnessDisposition",
     "IdentityKind",
