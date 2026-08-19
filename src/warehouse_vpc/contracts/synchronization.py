@@ -13,11 +13,13 @@ from warehouse_vpc.contracts.identity import (
     ConfigurationBundleId,
     EventId,
     EvidenceId,
+    MessageId,
     OutboxItemId,
     ProcessingRunId,
     SourceAssetId,
     StreamSessionId,
 )
+from warehouse_vpc.contracts.model import ContractModel
 from warehouse_vpc.contracts.timestamps import UtcDateTime
 from warehouse_vpc.contracts.trust import AuthenticatedAgentRequest
 
@@ -60,6 +62,18 @@ class EventLifecycle(AuthenticatedAgentRequest):
         if (self.configuration_bundle_id is None) != (self.configuration_content_digest is None):
             raise ValueError("configuration identity must contain both ID and digest or neither")
         return self
+
+
+class EventLifecycleAcknowledgement(ContractModel):
+    """Cloud's durable receipt for one accepted event lifecycle outbox effect."""
+
+    request_message_id: MessageId
+    outbox_item_id: OutboxItemId
+    event_id: EventId
+    transition_version: int = Field(ge=1)
+    lifecycle_status: Literal["OPEN", "RESOLVED", "OBSERVATION_LOST"]
+    evidence_status: Literal["AWAITING_EVIDENCE"] = "AWAITING_EVIDENCE"
+    status: Literal["ACCEPTED"] = "ACCEPTED"
 
 
 class EvidenceManifest(AuthenticatedAgentRequest):
@@ -118,6 +132,7 @@ class EvidenceUploadCompletion(AuthenticatedAgentRequest):
 
 __all__ = [
     "EventLifecycle",
+    "EventLifecycleAcknowledgement",
     "EvidenceCaptureStatus",
     "EvidenceManifest",
     "EvidenceObjectKind",

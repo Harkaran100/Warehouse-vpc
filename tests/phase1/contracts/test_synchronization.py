@@ -9,6 +9,7 @@ from pydantic import ValidationError
 
 from warehouse_vpc.contracts.synchronization import (
     EventLifecycle,
+    EventLifecycleAcknowledgement,
     EvidenceManifest,
     EvidenceObjectKind,
     EvidenceUploadCompletion,
@@ -25,13 +26,22 @@ def _fixture() -> dict[str, Any]:
 def test_redacted_synchronization_fixtures_are_typed_and_registered() -> None:
     fixture = _fixture()
     event = EventLifecycle.model_validate(fixture["event_lifecycle"])
+    acknowledgement = EventLifecycleAcknowledgement.model_validate(
+        fixture["event_lifecycle_acknowledgement"]
+    )
     manifest = EvidenceManifest.model_validate(fixture["evidence_manifest"])
     completion = EvidenceUploadCompletion.model_validate(fixture["upload_completion"])
 
     assert event.transition_version == 1
+    assert acknowledgement.status == "ACCEPTED"
     assert manifest.object_kind is EvidenceObjectKind.EVENT_CLIP
     assert completion.evidence_id == manifest.evidence_id
-    for name in ("event.lifecycle", "evidence.manifest", "evidence.upload_completion"):
+    for name in (
+        "event.lifecycle",
+        "event.lifecycle_result",
+        "evidence.manifest",
+        "evidence.upload_completion",
+    ):
         assert TRUST_CONTRACT_CATALOGUE.definition(name) is not None
 
 

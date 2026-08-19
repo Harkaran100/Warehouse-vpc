@@ -3,7 +3,7 @@
 **Parent plan:** [`PHASE_01_PLATFORM_FOUNDATION.md`](PHASE_01_PLATFORM_FOUNDATION.md)
 **Version:** 1.0
 **Date:** 2026-08-13
-**Status:** Wave D in progress — P1-006–P1-029 complete
+**Status:** Wave D in progress — P1-006–P1-030 complete
 **Scope:** Phase 1 production platform foundation only
 
 ## 1. Purpose
@@ -1052,6 +1052,8 @@ event ingest; P1-031 owns cloud object grants and upload completion.
 **Depends on:** P1-008, P1-021, P1-029
 **Commit:** `feat: ingest idempotent cloud events`
 **References:** FR-074–FR-080, NFR-041–NFR-042; identity/retry contract Sections 6–8
+**Status:** Implemented and verified — see
+[`PHASE_01_EVENT_INGESTION.md`](../architecture/PHASE_01_EVENT_INGESTION.md).
 
 Implement authenticated event lifecycle ingest with tenant-scoped
 `outbox_item_id`, canonical digest, monotonic transition version, exact replay,
@@ -1060,6 +1062,16 @@ feature's additive cloud migration and database constraints.
 
 **Acceptance:** Concurrent duplicates and timeout-after-commit produce one
 effect; conflicting digest/scope/backward transitions fail atomically and safely.
+
+**Completion note (2026-08-18):** Added the forward-only `p1_030_001` cloud
+migration with an immutable event-lifecycle receipt/history and guarded current
+event projection. The authenticated AWS IoT request path now binds the stable
+outbox ID to tenant/camera scope, operation/schema, and canonical digest in the
+same PostgreSQL transaction as the cloud event effect and its durable logical
+acknowledgement. Exact replay converges on that receipt; changed scope/digest,
+camera mismatch, and delayed/backward transitions fail without a partial
+feature effect. Docker-backed concurrent, timeout, post-auth interruption,
+scope, ordering, migration, and metadata-parity coverage is included.
 
 #### P1-031 — Upload and verify bounded evidence objects
 
@@ -1316,7 +1328,7 @@ merely difficult work.
 | P1-027 | D — credentials | Complete | P1-014, P1-021, P1-026 |
 | P1-028 | D — credentials | Complete | P1-017, P1-022, P1-027 |
 | P1-029 | D — synchronization | Complete | P1-003, P1-004, P1-011, P1-015, P1-022 |
-| P1-030 | D — synchronization | Pending | P1-008, P1-021, P1-029 |
+| P1-030 | D — synchronization | Complete | P1-008, P1-021, P1-029 |
 | P1-031 | D — synchronization | Pending | P1-011, P1-029, P1-030 |
 | P1-032 | D — synchronization | Pending | P1-016, P1-030, P1-031 |
 | P1-033 | D — health | Pending | P1-016, P1-021, P1-022 |

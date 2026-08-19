@@ -1,0 +1,295 @@
+"""P1-030 authenticated, idempotent cloud event-lifecycle ingestion."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from datetime import UTC, datetime
+from typing import Any, Literal, cast
+
+import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.engine import RowMapping
+
+from warehouse_vpc.cloud.agent_auth import AgentRequestAuthenticator
+from warehouse_vpc.cloud.repositories import (
+    CloudRepositoryStore,
+    CloudRepositoryTransaction,
+    RepositoryConflictError,
+)
+from warehouse_vpc.cloud.schema import (
+    event_lifecycle_events,
+    event_lifecycle_receipts,
+    idempotency_receipts,
+)
+from warehouse_vpc.contracts.envelope import ContractEnvelope, OperationReference
+from warehouse_vpc.contracts.identity import IdentityKind, new_identity, require_identity
+from warehouse_vpc.contracts.scope import AgentInstallationScope, FacilityScope
+from warehouse_vpc.contracts.synchronization import (
+    EventLifecycle,
+    EventLifecycleAcknowledgement,
+)
+from warehouse_vpc.contracts.timestamps import require_utc_datetime
+from warehouse_vpc.contracts.trust import TRUST_CONTRACT_CATALOGUE, validate_envelope_policy
+
+
+class EventIngestionError(RuntimeError):
+    """The cloud cannot safely ingest an event lifecycle operation."""
+
+
+type ReceiptRow = RowMapping | Mapping[str, Any]
+
+
+class EventLifecycleIngestionService:
+    """Commit one event effect and durable receipt in a single cloud transaction."""
+
+    def __init__(
+        self,
+        store: CloudRepositoryStore,
+        authenticator: AgentRequestAuthenticator,
+        *,
+        now: Callable[[], datetime] | None = None,
+    ) -> None:
+        self._store = store
+        self._authenticator = authenticator
+        self._now = now or (lambda: datetime.now(UTC))
+
+    def ingest(
+        self,
+        *,
+        certificate_principal: str,
+        request: ContractEnvelope[EventLifecycle],
+        mqtt_topic: str | None = None,
+    ) -> ContractEnvelope[EventLifecycleAcknowledgement]:
+        """Authenticate, persist, and return the original logical acknowledgement."""
+
+        if not isinstance(request.payload, EventLifecycle):
+            raise TypeError("event lifecycle ingestion requires its typed request")
+        definition = TRUST_CONTRACT_CATALOGUE.definition("event.lifecycle")
+        if definition is None:
+            raise EventIngestionError("event lifecycle contract is not registered")
+        try:
+            validate_envelope_policy(
+                request,
+                definition,
+                expected_direction=definition.direction,
+                expected_payload_type=EventLifecycle,
+            )
+            if (
+                require_identity(request.operation.identity, IdentityKind.OUTBOX_ITEM)
+                != request.payload.outbox_item_id
+            ):
+                raise ValueError("event lifecycle operation identity does not match its outbox item")
+        except (TypeError, ValueError) as exc:
+            raise EventIngestionError("event lifecycle request is invalid") from exc
+
+        decision = self._authenticator.authenticate(
+            certificate_principal=certificate_principal,
+            envelope=request,
+            mqtt_topic=mqtt_topic,
+        )
+        try:
+            receipt = self._persist(decision.scope, request)
+        except RepositoryConflictError as exc:
+            raise EventIngestionError("event lifecycle conflicts") from exc
+        response_definition = TRUST_CONTRACT_CATALOGUE.definition("event.lifecycle_result")
+        if response_definition is None:
+            raise EventIngestionError("event lifecycle result contract is not registered")
+        return ContractEnvelope[EventLifecycleAcknowledgement].create(
+            contract_name=response_definition.contract_name,
+            schema_version=response_definition.current_version,
+            operation=OperationReference(
+                kind=response_definition.operation_kind,
+                identity=new_identity(IdentityKind.OPERATION),
+            ),
+            scope=decision.scope,
+            payload=EventLifecycleAcknowledgement(
+                request_message_id=request.message_id,
+                outbox_item_id=str(receipt["outbox_item_id"]),
+                event_id=str(receipt["event_id"]),
+                transition_version=int(receipt["transition_version"]),
+                lifecycle_status=cast(
+                    Literal["OPEN", "RESOLVED", "OBSERVATION_LOST"],
+                    str(receipt["lifecycle_status"]),
+                ),
+                evidence_status=cast(Literal["AWAITING_EVIDENCE"], str(receipt["evidence_status"])),
+                status=cast(Literal["ACCEPTED"], str(receipt["acknowledgement_status"])),
+            ),
+            produced_at=require_utc_datetime(self._now()),
+        )
+
+    def _persist(
+        self,
+        scope: AgentInstallationScope,
+        request: ContractEnvelope[EventLifecycle],
+    ) -> ReceiptRow:
+        payload = request.payload
+        outbox_item_id = require_identity(request.operation.identity, IdentityKind.OUTBOX_ITEM)
+        received_at = require_utc_datetime(self._now())
+        with self._store.transaction(
+            FacilityScope(organization_id=scope.organization_id, facility_id=scope.facility_id)
+        ) as transaction:
+            inserted = transaction._execute(
+                pg_insert(idempotency_receipts)
+                .values(
+                    outbox_item_id=outbox_item_id,
+                    scope_kind="camera",
+                    organization_id=scope.organization_id,
+                    facility_id=scope.facility_id,
+                    site_agent_id=scope.site_agent_id,
+                    agent_installation_id=scope.agent_installation_id,
+                    camera_id=payload.camera_id,
+                    operation_kind=request.operation.kind,
+                    operation_schema_version=request.schema_version,
+                    payload_digest=request.payload_digest,
+                )
+                .on_conflict_do_nothing(index_elements=[idempotency_receipts.c.outbox_item_id])
+                .returning(idempotency_receipts.c.outbox_item_id)
+            ).scalar_one_or_none()
+            if inserted is None:
+                existing = transaction._execute(
+                    sa.select(idempotency_receipts)
+                    .where(idempotency_receipts.c.outbox_item_id == outbox_item_id)
+                    .with_for_update()
+                ).mappings().one_or_none()
+                if existing is None or not self._matches_idempotency(scope, request, existing):
+                    raise EventIngestionError("event lifecycle conflicts")
+                receipt = transaction._execute(
+                    sa.select(event_lifecycle_receipts)
+                    .where(event_lifecycle_receipts.c.outbox_item_id == outbox_item_id)
+                    .with_for_update()
+                ).mappings().one_or_none()
+                if receipt is None:
+                    raise EventIngestionError("event lifecycle receipt is unavailable")
+                return receipt
+
+            current = self._lock_or_create_event(transaction, scope, payload, received_at)
+            transaction._execute(
+                sa.insert(event_lifecycle_receipts).values(
+                    outbox_item_id=outbox_item_id,
+                    organization_id=scope.organization_id,
+                    facility_id=scope.facility_id,
+                    site_agent_id=scope.site_agent_id,
+                    agent_installation_id=scope.agent_installation_id,
+                    camera_id=payload.camera_id,
+                    event_id=payload.event_id,
+                    transition_version=payload.transition_version,
+                    lifecycle_status=payload.lifecycle_status,
+                    payload_digest=request.payload_digest,
+                    acknowledged_at=received_at,
+                )
+            )
+            return current
+
+    def _lock_or_create_event(
+        self,
+        transaction: CloudRepositoryTransaction,
+        scope: AgentInstallationScope,
+        payload: EventLifecycle,
+        received_at: datetime,
+    ) -> ReceiptRow:
+        values = self._event_values(scope, payload)
+        created = transaction._execute(
+            pg_insert(event_lifecycle_events)
+            .values(**values)
+            .on_conflict_do_nothing(index_elements=[event_lifecycle_events.c.event_id])
+            .returning(event_lifecycle_events.c.event_id)
+        ).scalar_one_or_none()
+        if created is not None:
+            return {
+                "outbox_item_id": payload.outbox_item_id,
+                "event_id": payload.event_id,
+                "transition_version": payload.transition_version,
+                "lifecycle_status": payload.lifecycle_status,
+                "evidence_status": "AWAITING_EVIDENCE",
+                "acknowledgement_status": "ACCEPTED",
+            }
+
+        current = transaction._execute(
+            sa.select(event_lifecycle_events)
+            .where(event_lifecycle_events.c.event_id == payload.event_id)
+            .with_for_update()
+        ).mappings().one_or_none()
+        if current is None or not self._matches_event(scope, payload, current):
+            raise EventIngestionError("event lifecycle conflicts")
+        if payload.transition_version <= int(current["transition_version"]):
+            raise EventIngestionError("event lifecycle transition conflicts")
+        transaction._execute(
+            sa.update(event_lifecycle_events)
+            .where(event_lifecycle_events.c.event_id == payload.event_id)
+            .values(
+                lifecycle_status=payload.lifecycle_status,
+                transition_version=payload.transition_version,
+                status_at=payload.status_at,
+                updated_at=sa.func.clock_timestamp(),
+            )
+        )
+        return {
+            "outbox_item_id": payload.outbox_item_id,
+            "event_id": payload.event_id,
+            "transition_version": payload.transition_version,
+            "lifecycle_status": payload.lifecycle_status,
+            "evidence_status": "AWAITING_EVIDENCE",
+            "acknowledgement_status": "ACCEPTED",
+        }
+
+    @staticmethod
+    def _event_values(scope: AgentInstallationScope, payload: EventLifecycle) -> dict[str, object]:
+        return {
+            "event_id": payload.event_id,
+            "organization_id": scope.organization_id,
+            "facility_id": scope.facility_id,
+            "site_agent_id": scope.site_agent_id,
+            "agent_installation_id": scope.agent_installation_id,
+            "camera_id": payload.camera_id,
+            "processing_run_id": payload.processing_run_id,
+            "configuration_bundle_id": payload.configuration_bundle_id,
+            "configuration_content_digest": payload.configuration_content_digest,
+            "source_asset_id": payload.source_asset_id,
+            "stream_session_id": payload.stream_session_id,
+            "lifecycle_status": payload.lifecycle_status,
+            "transition_version": payload.transition_version,
+            "status_at": payload.status_at,
+            "occurred_at": payload.occurred_at,
+        }
+
+    @staticmethod
+    def _matches_idempotency(
+        scope: AgentInstallationScope,
+        request: ContractEnvelope[EventLifecycle],
+        existing: ReceiptRow,
+    ) -> bool:
+        payload = request.payload
+        return (
+            str(existing["scope_kind"]) == "camera"
+            and str(existing["organization_id"]) == scope.organization_id
+            and str(existing["facility_id"]) == scope.facility_id
+            and str(existing["site_agent_id"]) == scope.site_agent_id
+            and str(existing["agent_installation_id"]) == scope.agent_installation_id
+            and str(existing["camera_id"]) == payload.camera_id
+            and str(existing["operation_kind"]) == request.operation.kind
+            and int(existing["operation_schema_version"]) == request.schema_version
+            and str(existing["payload_digest"]) == request.payload_digest
+        )
+
+    @staticmethod
+    def _matches_event(
+        scope: AgentInstallationScope,
+        payload: EventLifecycle,
+        current: ReceiptRow,
+    ) -> bool:
+        return (
+            str(current["organization_id"]) == scope.organization_id
+            and str(current["facility_id"]) == scope.facility_id
+            and str(current["site_agent_id"]) == scope.site_agent_id
+            and str(current["agent_installation_id"]) == scope.agent_installation_id
+            and str(current["camera_id"]) == payload.camera_id
+            and str(current["processing_run_id"]) == payload.processing_run_id
+            and current["configuration_bundle_id"] == payload.configuration_bundle_id
+            and current["configuration_content_digest"] == payload.configuration_content_digest
+            and current["source_asset_id"] == payload.source_asset_id
+            and current["stream_session_id"] == payload.stream_session_id
+            and current["occurred_at"] == payload.occurred_at
+        )
+
+
+__all__ = ["EventIngestionError", "EventLifecycleIngestionService"]

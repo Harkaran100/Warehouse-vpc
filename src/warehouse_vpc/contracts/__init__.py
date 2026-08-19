@@ -48,6 +48,7 @@ from warehouse_vpc.contracts.notifications import (
 )
 from warehouse_vpc.contracts.synchronization import (
     EventLifecycle,
+    EventLifecycleAcknowledgement,
     EvidenceCaptureStatus,
     EvidenceManifest,
     EvidenceObjectKind,
@@ -108,6 +109,7 @@ __all__ = [
     "EnrollmentResponse",
     "ErrorCode",
     "EventLifecycle",
+    "EventLifecycleAcknowledgement",
     "EvidenceCaptureStatus",
     "EvidenceManifest",
     "EvidenceObjectKind",

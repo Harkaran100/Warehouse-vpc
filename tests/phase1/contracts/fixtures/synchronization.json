@@ -23,6 +23,15 @@
     "status_at": "2026-08-18T10:00:04Z",
     "occurred_at": "2026-08-18T10:00:00Z"
   },
+  "event_lifecycle_acknowledgement": {
+    "request_message_id": "msg_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "outbox_item_id": "outbox_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "event_id": "evt_cccccccccccccccccccccccccccccccc",
+    "transition_version": 1,
+    "lifecycle_status": "RESOLVED",
+    "evidence_status": "AWAITING_EVIDENCE",
+    "status": "ACCEPTED"
+  },
   "evidence_manifest": {
     "correlation_id": "corr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     "advertisement": {

@@ -61,7 +61,9 @@ This compatibility shape is intentional: P1-011 supplied an internal
 server-created manifest service before an agent synchronization route existed.
 P1-031 will require the complete P1-029 contract before it grants an agent
 upload or accepts completion; it will not use the legacy incomplete form for
-agent-originated data.
+agent-originated data. P1-030 now owns the authenticated event projection and
+durable lifecycle acknowledgement; P1-031 uses that event boundary before
+authorizing evidence-object delivery.
 
 ## Failure and security behavior
 
