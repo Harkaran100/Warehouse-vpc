@@ -62,6 +62,14 @@
     "media_started_at": "2026-08-18T09:59:55Z",
     "media_ended_at": "2026-08-18T10:00:05Z"
   },
+  "evidence_manifest_acknowledgement": {
+    "request_message_id": "msg_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "outbox_item_id": "outbox_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "evidence_id": "evd_ffffffffffffffffffffffffffffffff",
+    "event_id": "evt_cccccccccccccccccccccccccccccccc",
+    "verification_state": "PENDING",
+    "status": "ACCEPTED"
+  },
   "upload_completion": {
     "correlation_id": "corr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     "advertisement": {
@@ -76,5 +84,14 @@
     "outbox_item_id": "outbox_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
     "evidence_id": "evd_ffffffffffffffffffffffffffffffff",
     "object_version_id": "synthetic-version-1"
+  },
+  "upload_completion_acknowledgement": {
+    "request_message_id": "msg_cccccccccccccccccccccccccccccccc",
+    "outbox_item_id": "outbox_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "evidence_id": "evd_ffffffffffffffffffffffffffffffff",
+    "event_id": "evt_cccccccccccccccccccccccccccccccc",
+    "object_version_id": "synthetic-version-1",
+    "verification_state": "VERIFIED",
+    "status": "VERIFIED"
   }
 }

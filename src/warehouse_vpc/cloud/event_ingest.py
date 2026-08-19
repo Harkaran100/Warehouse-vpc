@@ -111,7 +111,10 @@ class EventLifecycleIngestionService:
                     Literal["OPEN", "RESOLVED", "OBSERVATION_LOST"],
                     str(receipt["lifecycle_status"]),
                 ),
-                evidence_status=cast(Literal["AWAITING_EVIDENCE"], str(receipt["evidence_status"])),
+                evidence_status=cast(
+                    Literal["AWAITING_EVIDENCE", "VERIFIED", "FAILED"],
+                    str(receipt["evidence_status"]),
+                ),
                 status=cast(Literal["ACCEPTED"], str(receipt["acknowledgement_status"])),
             ),
             produced_at=require_utc_datetime(self._now()),
@@ -228,7 +231,7 @@ class EventLifecycleIngestionService:
             "event_id": payload.event_id,
             "transition_version": payload.transition_version,
             "lifecycle_status": payload.lifecycle_status,
-            "evidence_status": "AWAITING_EVIDENCE",
+            "evidence_status": str(current["evidence_status"]),
             "acknowledgement_status": "ACCEPTED",
         }
 

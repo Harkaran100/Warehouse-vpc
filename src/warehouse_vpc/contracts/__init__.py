@@ -51,8 +51,10 @@ from warehouse_vpc.contracts.synchronization import (
     EventLifecycleAcknowledgement,
     EvidenceCaptureStatus,
     EvidenceManifest,
+    EvidenceManifestAcknowledgement,
     EvidenceObjectKind,
     EvidenceUploadCompletion,
+    EvidenceUploadCompletionAcknowledgement,
 )
 from warehouse_vpc.contracts.trust import (
     TRUST_CONTRACT_CATALOGUE,
@@ -112,8 +114,10 @@ __all__ = [
     "EventLifecycleAcknowledgement",
     "EvidenceCaptureStatus",
     "EvidenceManifest",
+    "EvidenceManifestAcknowledgement",
     "EvidenceObjectKind",
     "EvidenceUploadCompletion",
+    "EvidenceUploadCompletionAcknowledgement",
     "FieldIssue",
     "FreshnessDisposition",
     "IdentityKind",

@@ -65,11 +65,11 @@ trigger and a forward-transition trigger. A valid later version may advance the
 current lifecycle state. A duplicate, delayed, changed, or backward transition
 cannot overwrite it.
 
-P1-031 will make a forward-only migration that replaces the current
-`AWAITING_EVIDENCE`-only database guard with its verified/failed evidence-state
-rules. That migration must preserve the immutable event coordinates and retain
-the no-backward-lifecycle rule while allowing evidence state to change without
-inventing another lifecycle transition.
+P1-031's forward-only migration replaces the current `AWAITING_EVIDENCE`-only
+database guard with verified/failed evidence-state rules. It preserves the
+immutable event coordinates and no-backward-lifecycle rule while allowing the
+separate evidence state to change without inventing another lifecycle
+transition. See [`PHASE_01_EVIDENCE_OBJECT_DELIVERY.md`](PHASE_01_EVIDENCE_OBJECT_DELIVERY.md).
 
 For an existing outbox ID, P1-030 compares scope, camera, operation kind,
 schema version, and canonical digest. Exact equality returns the persisted

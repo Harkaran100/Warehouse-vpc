@@ -3,7 +3,7 @@
 **Parent plan:** [`PHASE_01_PLATFORM_FOUNDATION.md`](PHASE_01_PLATFORM_FOUNDATION.md)
 **Version:** 1.0
 **Date:** 2026-08-13
-**Status:** Wave D in progress — P1-006–P1-030 complete
+**Status:** Wave D in progress — P1-006–P1-031 complete
 **Scope:** Phase 1 production platform foundation only
 
 ## 1. Purpose
@@ -1078,6 +1078,8 @@ scope, ordering, migration, and metadata-parity coverage is included.
 **Depends on:** P1-011, P1-029, P1-030
 **Commit:** `feat: verify evidence object delivery`
 **References:** FR-076–FR-080, NFR-027, NFR-041–NFR-042
+**Status:** Implemented and verified — see
+[`PHASE_01_EVIDENCE_OBJECT_DELIVERY.md`](../architecture/PHASE_01_EVIDENCE_OBJECT_DELIVERY.md).
 
 Implement metadata-first authorization, bounded expiring object upload,
 trusted key generation, size/content-type constraints, digest verification,
@@ -1085,6 +1087,17 @@ manifest commit, and visible pending/failed/verified/deleted states.
 
 **Acceptance:** Partial, oversized, wrong-type, wrong-key, wrong-digest, and
 cross-tenant uploads never become reviewable or acknowledged as complete.
+
+**Completion note (2026-08-19):** Added the forward-only `p1_031_001` cloud
+migration, authenticated manifest authorization, short-lived exact-object PUT
+grants, immutable delivery receipts, and completion-time S3 metadata
+verification. The cloud stores no presigned URL: exact manifest retry receives
+a fresh grant for the same opaque object key. Completion commits either the
+verified exact S3 version or a terminal, visible verification failure together
+with the event evidence state; partial/not-found uploads stay pending and
+retryable. Docker-backed tests cover exact retry, lost response, partial/wrong
+key, wrong size/type/checksum/metadata, scope substitution, state/receipt
+guards, migration chain, and metadata parity.
 
 #### P1-032 — Reconcile the durable edge outbox
 
@@ -1329,7 +1342,7 @@ merely difficult work.
 | P1-028 | D — credentials | Complete | P1-017, P1-022, P1-027 |
 | P1-029 | D — synchronization | Complete | P1-003, P1-004, P1-011, P1-015, P1-022 |
 | P1-030 | D — synchronization | Complete | P1-008, P1-021, P1-029 |
-| P1-031 | D — synchronization | Pending | P1-011, P1-029, P1-030 |
+| P1-031 | D — synchronization | Complete | P1-011, P1-029, P1-030 |
 | P1-032 | D — synchronization | Pending | P1-016, P1-030, P1-031 |
 | P1-033 | D — health | Pending | P1-016, P1-021, P1-022 |
 | P1-034 | D — health | Pending | P1-007, P1-008, P1-021, P1-033 |

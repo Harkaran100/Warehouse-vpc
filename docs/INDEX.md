@@ -30,6 +30,7 @@ This directory records the company and product definition, canonical VPD semanti
 | `architecture/PHASE_01_CREDENTIAL_LIFECYCLE.md` | How are credential replacement, revocation, offline retention, local removal, and leak verification handled? |
 | `architecture/PHASE_01_EVIDENCE_MANIFESTS.md` | How are triggered-event and evidence identities, immutable manifests, and the later upload boundary constrained? |
 | `architecture/PHASE_01_EVENT_INGESTION.md` | How does authenticated event metadata reach one durable cloud lifecycle effect and replay-safe acknowledgement? |
+| `architecture/PHASE_01_EVIDENCE_OBJECT_DELIVERY.md` | How are bounded evidence objects authorized, verified, retried, and made visible without broad bucket access? |
 | `architecture/PHASE_01_CONFIGURATION_PUBLICATION.md` | How does the cloud publish immutable, tenant-scoped, non-live configuration history without guessing edge capability or exposing secrets? |
 | `architecture/PHASE_01_THREAT_MODEL.md` | Which Phase 1 assets and trust boundaries exist, what can go wrong, and which controls/tickets own each risk? |
 | `architecture/PHASE_01_SECURITY_VERIFICATION_MATRIX.md` | Which focused test, fault/security gate, synthetic canary, isolation rule, and evidence closes each Phase 1 threat? |

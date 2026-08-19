@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import base64
+import hashlib
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
-from typing import Literal
+from typing import Any, Literal, cast
 
 import pytest
 import sqlalchemy as sa
+from botocore.client import BaseClient  # type: ignore[import-untyped]
 
 from warehouse_vpc.cloud.agent_auth import (
     AgentRequestAuthenticationError,
@@ -15,7 +18,12 @@ from warehouse_vpc.cloud.agent_auth import (
 )
 from warehouse_vpc.cloud.database import CloudDatabaseConfig, create_cloud_engine
 from warehouse_vpc.cloud.event_ingest import EventIngestionError, EventLifecycleIngestionService
+from warehouse_vpc.cloud.evidence_delivery import (
+    EvidenceDeliveryError,
+    EvidenceObjectDeliveryService,
+)
 from warehouse_vpc.cloud.migrations import upgrade_database
+from warehouse_vpc.cloud.object_store import ObjectStoreConfig, S3EvidenceObjectStore
 from warehouse_vpc.cloud.repositories import CloudRepositoryStore, RepositoryConflictError
 from warehouse_vpc.cloud.schema import (
     agent_device_certificates,
@@ -23,6 +31,8 @@ from warehouse_vpc.cloud.schema import (
     cameras,
     event_lifecycle_events,
     event_lifecycle_receipts,
+    evidence_delivery_receipts,
+    evidence_manifests,
     idempotency_receipts,
     metadata,
     pairing_challenges,
@@ -34,7 +44,13 @@ from warehouse_vpc.contracts.catalogue import (
 from warehouse_vpc.contracts.envelope import ContractEnvelope, OperationReference
 from warehouse_vpc.contracts.errors import ErrorCode
 from warehouse_vpc.contracts.scope import AgentInstallationScope, FacilityScope
-from warehouse_vpc.contracts.synchronization import EventLifecycle
+from warehouse_vpc.contracts.synchronization import (
+    EventLifecycle,
+    EvidenceCaptureStatus,
+    EvidenceManifest,
+    EvidenceObjectKind,
+    EvidenceUploadCompletion,
+)
 
 ORG = "org_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 FAC = "fac_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -47,6 +63,30 @@ CAMERA = "cam_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 OTHER_CAMERA = "cam_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 PRINCIPAL = "a" * 64
 NOW = datetime(2026, 8, 18, 20, 0, tzinfo=UTC)
+KMS_ARN = "arn:aws:kms:us-east-1:123456789012:key/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+EVIDENCE_BYTES = b"P1-031 synthetic triggered evidence"
+EVIDENCE_SHA256 = hashlib.sha256(EVIDENCE_BYTES).hexdigest()
+EVIDENCE_CHECKSUM = base64.b64encode(hashlib.sha256(EVIDENCE_BYTES).digest()).decode("ascii")
+
+
+class _EvidenceObjectClient:
+    def __init__(self) -> None:
+        self.grant_count = 0
+        self.head_response: dict[str, Any] | None = None
+
+    def generate_presigned_url(self, _method: str, **_kwargs: Any) -> str:
+        self.grant_count += 1
+        return f"https://synthetic.example.test/evidence?signature=withheld-{self.grant_count}"
+
+    def head_object(self, **_kwargs: Any) -> dict[str, Any]:
+        if self.head_response is None:
+            from botocore.exceptions import ClientError  # type: ignore[import-untyped]
+
+            raise ClientError(
+                {"Error": {"Code": "NoSuchKey"}, "ResponseMetadata": {"HTTPStatusCode": 404}},
+                "HeadObject",
+            )
+        return self.head_response
 
 
 def _scope(*, facility_id: str = FAC, installation_id: str = INSTALLATION) -> AgentInstallationScope:
@@ -393,3 +433,231 @@ def test_database_guards_reject_receipt_mutation_and_non_forward_event_update(
             )
         )
     assert _counts(store) == (1, 1, 1)
+
+
+def _delivery_service(
+    store: CloudRepositoryStore, client: _EvidenceObjectClient
+) -> EvidenceObjectDeliveryService:
+    authenticator = AgentRequestAuthenticator(
+        store,
+        policy=AgentRequestPolicy(
+            maximum_age=timedelta(minutes=2), maximum_future_skew=timedelta(seconds=10)
+        ),
+        now=lambda: NOW,
+    )
+    objects = S3EvidenceObjectStore(
+        ObjectStoreConfig(
+            bucket="wvpc-synthetic-evidence",
+            region="us-east-1",
+            kms_key_arn=KMS_ARN,
+            endpoint_url="http://127.0.0.1:5000",
+        ),
+        client=cast(BaseClient, client),
+        now=lambda: NOW,
+    )
+    return EvidenceObjectDeliveryService(store, authenticator, objects, now=lambda: NOW)
+
+
+def _manifest_request(
+    *,
+    evidence_id: str = "evd_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    outbox_item_id: str = "outbox_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    camera_id: str = CAMERA,
+    scope: AgentInstallationScope | None = None,
+) -> ContractEnvelope[EvidenceManifest]:
+    return ContractEnvelope[EvidenceManifest].create(
+        contract_name="evidence.manifest",
+        schema_version=1,
+        operation=OperationReference(kind="evidence_manifest", identity=outbox_item_id),
+        scope=scope or _scope(),
+        payload=EvidenceManifest(
+            correlation_id="corr_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            advertisement=_advertisement(),
+            outbox_item_id=outbox_item_id,
+            evidence_id=evidence_id,
+            event_id="evt_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            camera_id=camera_id,
+            processing_run_id="run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            source_asset_id="asset_" + "a" * 64,
+            artifact_version=1,
+            object_kind=EvidenceObjectKind.EVENT_CLIP,
+            media_type="video/mp4",
+            byte_size=len(EVIDENCE_BYTES),
+            sha256=EVIDENCE_SHA256,
+            capture_status=EvidenceCaptureStatus.COMPLETE,
+            capture_end_reason="POLICY_COMPLETE",
+            media_started_at=NOW - timedelta(seconds=5),
+            media_ended_at=NOW,
+        ),
+        produced_at=NOW,
+    )
+
+
+def _completion_request(
+    *,
+    evidence_id: str = "evd_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    outbox_item_id: str = "outbox_cccccccccccccccccccccccccccccccc",
+    scope: AgentInstallationScope | None = None,
+) -> ContractEnvelope[EvidenceUploadCompletion]:
+    return ContractEnvelope[EvidenceUploadCompletion].create(
+        contract_name="evidence.upload_completion",
+        schema_version=1,
+        operation=OperationReference(kind="evidence_upload_completion", identity=outbox_item_id),
+        scope=scope or _scope(),
+        payload=EvidenceUploadCompletion(
+            correlation_id="corr_cccccccccccccccccccccccccccccccc",
+            advertisement=_advertisement(),
+            outbox_item_id=outbox_item_id,
+            evidence_id=evidence_id,
+            object_version_id="synthetic-version-1",
+        ),
+        produced_at=NOW,
+    )
+
+
+def _head_response() -> dict[str, Any]:
+    return {
+        "VersionId": "synthetic-version-1",
+        "ContentLength": len(EVIDENCE_BYTES),
+        "ContentType": "video/mp4",
+        "ChecksumSHA256": EVIDENCE_CHECKSUM,
+        "Metadata": {
+            "evidence-id": "evd_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "expected-byte-size": str(len(EVIDENCE_BYTES)),
+            "sha256": EVIDENCE_CHECKSUM,
+        },
+        "ServerSideEncryption": "aws:kms",
+        "SSEKMSKeyId": KMS_ARN,
+    }
+
+
+def _delivery_counts(store: CloudRepositoryStore) -> tuple[str, str, int]:
+    with store.transaction(FacilityScope(organization_id=ORG, facility_id=FAC)) as transaction:
+        event_state = transaction._execute(
+            sa.select(event_lifecycle_events.c.evidence_status)
+        ).scalar_one()
+        manifest_state = transaction._execute(
+            sa.select(evidence_manifests.c.verification_state)
+        ).scalar_one()
+        receipts = transaction._execute(
+            sa.select(sa.func.count()).select_from(evidence_delivery_receipts)
+        ).scalar_one()
+    return str(event_state), str(manifest_state), int(receipts)
+
+
+def test_evidence_delivery_authorizes_one_manifest_then_verifies_one_exact_object(
+    store: CloudRepositoryStore,
+) -> None:
+    _service(store).ingest(certificate_principal=PRINCIPAL, request=_request())
+    client = _EvidenceObjectClient()
+    service = _delivery_service(store, client)
+    manifest = _manifest_request()
+    first = service.authorize_manifest(certificate_principal=PRINCIPAL, request=manifest)
+    retry = service.authorize_manifest(certificate_principal=PRINCIPAL, request=manifest)
+    assert first.acknowledgement.payload.verification_state == "PENDING"
+    assert first.upload_grant.url != retry.upload_grant.url
+    assert "signature=withheld" not in repr(first.upload_grant)
+    assert _delivery_counts(store) == ("AWAITING_EVIDENCE", "PENDING", 1)
+
+    client.head_response = _head_response()
+    completion = _completion_request()
+    acknowledged = service.complete_upload(certificate_principal=PRINCIPAL, request=completion)
+    retried = service.complete_upload(certificate_principal=PRINCIPAL, request=completion)
+    assert acknowledged.payload.status == "VERIFIED"
+    assert retried.payload.object_version_id == "synthetic-version-1"
+    assert _delivery_counts(store) == ("VERIFIED", "VERIFIED", 2)
+
+    later_lifecycle = _service(store).ingest(
+        certificate_principal=PRINCIPAL,
+        request=_request(
+            outbox_item_id="outbox_dddddddddddddddddddddddddddddddd",
+            message_id="msg_dddddddddddddddddddddddddddddddd",
+            transition_version=2,
+            lifecycle_status="RESOLVED",
+        ),
+    )
+    assert later_lifecycle.payload.evidence_status == "VERIFIED"
+
+
+@pytest.mark.parametrize("field", ["ContentLength", "ContentType", "ChecksumSHA256", "Metadata"])
+def test_evidence_delivery_marks_bad_objects_failed_without_completion_acknowledgement(
+    store: CloudRepositoryStore, field: str
+) -> None:
+    _service(store).ingest(certificate_principal=PRINCIPAL, request=_request())
+    client = _EvidenceObjectClient()
+    service = _delivery_service(store, client)
+    service.authorize_manifest(certificate_principal=PRINCIPAL, request=_manifest_request())
+    response = _head_response()
+    response[field] = {
+        "ContentLength": len(EVIDENCE_BYTES) + 1,
+        "ContentType": "image/png",
+        "ChecksumSHA256": base64.b64encode(b"x" * 32).decode("ascii"),
+        "Metadata": {},
+    }[field]
+    client.head_response = response
+    with pytest.raises(EvidenceDeliveryError, match="verification failed") as failure:
+        service.complete_upload(certificate_principal=PRINCIPAL, request=_completion_request())
+    assert failure.value.retryable is False
+    assert failure.value.failure_code is not None
+    assert _delivery_counts(store) == ("FAILED", "FAILED", 2)
+
+
+def test_evidence_delivery_leaves_partial_or_wrong_key_upload_pending_and_retryable(
+    store: CloudRepositoryStore,
+) -> None:
+    _service(store).ingest(certificate_principal=PRINCIPAL, request=_request())
+    service = _delivery_service(store, _EvidenceObjectClient())
+    service.authorize_manifest(certificate_principal=PRINCIPAL, request=_manifest_request())
+    with pytest.raises(EvidenceDeliveryError, match="not available") as failure:
+        service.complete_upload(certificate_principal=PRINCIPAL, request=_completion_request())
+    assert failure.value.retryable is True
+    assert _delivery_counts(store) == ("AWAITING_EVIDENCE", "PENDING", 1)
+
+
+def test_evidence_delivery_database_guards_preserve_verified_artifacts_and_receipts(
+    store: CloudRepositoryStore,
+) -> None:
+    _service(store).ingest(certificate_principal=PRINCIPAL, request=_request())
+    client = _EvidenceObjectClient()
+    service = _delivery_service(store, client)
+    service.authorize_manifest(certificate_principal=PRINCIPAL, request=_manifest_request())
+    client.head_response = _head_response()
+    service.complete_upload(certificate_principal=PRINCIPAL, request=_completion_request())
+    scope = FacilityScope(organization_id=ORG, facility_id=FAC)
+
+    with pytest.raises(RepositoryConflictError), store.transaction(scope) as transaction:
+        transaction._execute(
+            sa.update(evidence_manifests)
+            .where(evidence_manifests.c.evidence_id == "evd_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+            .values(verification_state="PENDING")
+        )
+    with pytest.raises(RepositoryConflictError), store.transaction(scope) as transaction:
+        transaction._execute(
+            sa.update(evidence_delivery_receipts)
+            .where(evidence_delivery_receipts.c.outbox_item_id == "outbox_cccccccccccccccccccccccccccccccc")
+            .values(verification_state="FAILED")
+        )
+    with pytest.raises(RepositoryConflictError), store.transaction(scope) as transaction:
+        transaction._execute(
+            sa.update(event_lifecycle_events)
+            .where(event_lifecycle_events.c.event_id == "evt_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+            .values(evidence_status="AWAITING_EVIDENCE")
+        )
+    assert _delivery_counts(store) == ("VERIFIED", "VERIFIED", 2)
+
+
+def test_evidence_delivery_rejects_manifest_camera_or_authenticated_scope_substitution(
+    store: CloudRepositoryStore,
+) -> None:
+    _service(store).ingest(certificate_principal=PRINCIPAL, request=_request())
+    service = _delivery_service(store, _EvidenceObjectClient())
+    with pytest.raises(EvidenceDeliveryError, match="manifest conflicts"):
+        service.authorize_manifest(
+            certificate_principal=PRINCIPAL,
+            request=_manifest_request(camera_id=OTHER_CAMERA),
+        )
+    with pytest.raises(AgentRequestAuthenticationError):
+        service.authorize_manifest(
+            certificate_principal=PRINCIPAL,
+            request=_manifest_request(scope=_scope(facility_id=OTHER_FAC)),
+        )

@@ -604,7 +604,10 @@ event_lifecycle_events = sa.Table(
         name="lifecycle_status",
     ),
     sa.CheckConstraint("transition_version > 0", name="transition_version"),
-    sa.CheckConstraint("evidence_status = 'AWAITING_EVIDENCE'", name="evidence_status"),
+    sa.CheckConstraint(
+        "evidence_status IN ('AWAITING_EVIDENCE', 'VERIFIED', 'FAILED')",
+        name="evidence_status",
+    ),
     sa.CheckConstraint("schema_version > 0", name="schema_version"),
     sa.CheckConstraint("updated_at >= created_at", name="timestamp_order"),
     sa.ForeignKeyConstraint(
@@ -676,7 +679,10 @@ event_lifecycle_receipts = sa.Table(
         name="lifecycle_status",
     ),
     sa.CheckConstraint("payload_digest ~ '^[0-9a-f]{64}$'", name="payload_digest"),
-    sa.CheckConstraint("evidence_status = 'AWAITING_EVIDENCE'", name="evidence_status"),
+    sa.CheckConstraint(
+        "evidence_status IN ('AWAITING_EVIDENCE', 'VERIFIED', 'FAILED')",
+        name="evidence_status",
+    ),
     sa.CheckConstraint("acknowledgement_status = 'ACCEPTED'", name="acknowledgement_status"),
     sa.CheckConstraint("schema_version > 0", name="schema_version"),
     sa.ForeignKeyConstraint(
@@ -932,6 +938,8 @@ evidence_manifests = sa.Table(
     sa.Column("verification_state", sa.String(16), nullable=False, server_default="PENDING"),
     sa.Column("object_version_id", sa.String(1024), nullable=True),
     sa.Column("verified_at", sa.DateTime(timezone=True), nullable=True),
+    sa.Column("verification_failed_at", sa.DateTime(timezone=True), nullable=True),
+    sa.Column("verification_failure_code", sa.String(64), nullable=True),
     sa.Column("object_retain_until", sa.DateTime(timezone=True), nullable=False),
     sa.Column("metadata_retain_until", sa.DateTime(timezone=True), nullable=False),
     sa.Column("deletion_state", sa.String(24), nullable=False, server_default="RETAINED"),
@@ -980,10 +988,20 @@ evidence_manifests = sa.Table(
     sa.CheckConstraint("expected_sha256 ~ '^[0-9a-f]{64}$'", name="expected_sha256"),
     sa.CheckConstraint(
         "((verification_state = 'PENDING' AND object_version_id IS NULL "
-        "AND verified_at IS NULL) OR "
+        "AND verified_at IS NULL AND verification_failed_at IS NULL "
+        "AND verification_failure_code IS NULL) OR "
         "(verification_state = 'VERIFIED' AND object_version_id IS NOT NULL "
-        "AND verified_at IS NOT NULL))",
+        "AND verified_at IS NOT NULL AND verification_failed_at IS NULL "
+        "AND verification_failure_code IS NULL) OR "
+        "(verification_state = 'FAILED' AND object_version_id IS NULL "
+        "AND verified_at IS NULL AND verification_failed_at IS NOT NULL "
+        "AND verification_failure_code IS NOT NULL))",
         name="verification_state",
+    ),
+    sa.CheckConstraint(
+        "verification_failure_code IS NULL OR "
+        "verification_failure_code ~ '^[A-Z][A-Z0-9_]{0,63}$'",
+        name="verification_failure_code",
     ),
     sa.CheckConstraint(
         "object_version_id IS NULL OR (length(object_version_id) BETWEEN 1 AND 1024 "
@@ -1023,6 +1041,10 @@ evidence_manifests = sa.Table(
         name="verified_order",
     ),
     sa.CheckConstraint(
+        "verification_failed_at IS NULL OR verification_failed_at >= created_at",
+        name="verification_failed_order",
+    ),
+    sa.CheckConstraint(
         "deletion_requested_at IS NULL OR deletion_requested_at >= created_at",
         name="deletion_requested_order",
     ),
@@ -1054,6 +1076,75 @@ evidence_manifests = sa.Table(
     ),
     sa.UniqueConstraint("object_key"),
     sa.UniqueConstraint("evidence_id", "organization_id", "facility_id"),
+)
+
+evidence_delivery_receipts = sa.Table(
+    "evidence_delivery_receipts",
+    metadata,
+    sa.Column("outbox_item_id", sa.String(39), primary_key=True),
+    sa.Column("organization_id", sa.String(36), nullable=False),
+    sa.Column("facility_id", sa.String(36), nullable=False),
+    sa.Column("site_agent_id", sa.String(38), nullable=False),
+    sa.Column("agent_installation_id", sa.String(37), nullable=False),
+    sa.Column("camera_id", sa.String(36), nullable=False),
+    sa.Column("event_id", sa.String(36), nullable=False),
+    sa.Column("evidence_id", sa.String(36), nullable=False),
+    sa.Column("operation_kind", sa.String(32), nullable=False),
+    sa.Column("payload_digest", sa.String(64), nullable=False),
+    sa.Column("verification_state", sa.String(16), nullable=False),
+    sa.Column("object_version_id", sa.String(1024), nullable=True),
+    sa.Column("failure_code", sa.String(64), nullable=True),
+    sa.Column("acknowledged_at", sa.DateTime(timezone=True), nullable=False),
+    *_record_columns(mutable=False),
+    sa.CheckConstraint(_opaque_id("outbox_item_id", "outbox_"), name="outbox_item_id"),
+    sa.CheckConstraint(_opaque_id("event_id", "evt_"), name="event_id"),
+    sa.CheckConstraint(_opaque_id("evidence_id", "evd_"), name="evidence_id"),
+    sa.CheckConstraint(_opaque_id("camera_id", "cam_"), name="camera_id"),
+    sa.CheckConstraint(
+        "operation_kind IN ('EVIDENCE_MANIFEST', 'EVIDENCE_UPLOAD_COMPLETION')",
+        name="operation_kind",
+    ),
+    sa.CheckConstraint("payload_digest ~ '^[0-9a-f]{64}$'", name="payload_digest"),
+    sa.CheckConstraint(
+        "((operation_kind = 'EVIDENCE_MANIFEST' AND verification_state = 'PENDING' "
+        "AND object_version_id IS NULL AND failure_code IS NULL) OR "
+        "(operation_kind = 'EVIDENCE_UPLOAD_COMPLETION' AND verification_state = 'VERIFIED' "
+        "AND object_version_id IS NOT NULL AND failure_code IS NULL) OR "
+        "(operation_kind = 'EVIDENCE_UPLOAD_COMPLETION' AND verification_state = 'FAILED' "
+        "AND object_version_id IS NULL AND failure_code IS NOT NULL))",
+        name="receipt_state",
+    ),
+    sa.CheckConstraint(
+        "object_version_id IS NULL OR (length(object_version_id) BETWEEN 1 AND 1024 "
+        "AND object_version_id !~ '[[:cntrl:]]')",
+        name="object_version_id",
+    ),
+    sa.CheckConstraint(
+        "failure_code IS NULL OR failure_code ~ '^[A-Z][A-Z0-9_]{0,63}$'",
+        name="failure_code",
+    ),
+    sa.CheckConstraint("schema_version > 0", name="schema_version"),
+    sa.ForeignKeyConstraint(["outbox_item_id"], ["idempotency_receipts.outbox_item_id"], ondelete="RESTRICT"),
+    sa.ForeignKeyConstraint(
+        ["agent_installation_id", "organization_id", "facility_id", "site_agent_id"],
+        ["agent_installations.agent_installation_id", "agent_installations.organization_id", "agent_installations.facility_id", "agent_installations.site_agent_id"],
+        ondelete="RESTRICT",
+    ),
+    sa.ForeignKeyConstraint(
+        ["camera_id", "organization_id", "facility_id"],
+        ["cameras.camera_id", "cameras.organization_id", "cameras.facility_id"],
+        ondelete="RESTRICT",
+    ),
+    sa.ForeignKeyConstraint(
+        ["event_id", "organization_id", "facility_id", "site_agent_id", "agent_installation_id", "camera_id"],
+        ["event_lifecycle_events.event_id", "event_lifecycle_events.organization_id", "event_lifecycle_events.facility_id", "event_lifecycle_events.site_agent_id", "event_lifecycle_events.agent_installation_id", "event_lifecycle_events.camera_id"],
+        ondelete="RESTRICT",
+    ),
+    sa.ForeignKeyConstraint(
+        ["evidence_id", "organization_id", "facility_id"],
+        ["evidence_manifests.evidence_id", "evidence_manifests.organization_id", "evidence_manifests.facility_id"],
+        ondelete="RESTRICT",
+    ),
 )
 
 audit_records = sa.Table(
@@ -1312,6 +1403,7 @@ __all__ = [
     "credential_delivery_receipts",
     "event_lifecycle_events",
     "event_lifecycle_receipts",
+    "evidence_delivery_receipts",
     "evidence_manifests",
     "facilities",
     "facility_role_assignments",

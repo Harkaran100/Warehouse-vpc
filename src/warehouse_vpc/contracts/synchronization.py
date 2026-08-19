@@ -72,7 +72,7 @@ class EventLifecycleAcknowledgement(ContractModel):
     event_id: EventId
     transition_version: int = Field(ge=1)
     lifecycle_status: Literal["OPEN", "RESOLVED", "OBSERVATION_LOST"]
-    evidence_status: Literal["AWAITING_EVIDENCE"] = "AWAITING_EVIDENCE"
+    evidence_status: Literal["AWAITING_EVIDENCE", "VERIFIED", "FAILED"] = "AWAITING_EVIDENCE"
     status: Literal["ACCEPTED"] = "ACCEPTED"
 
 
@@ -121,6 +121,17 @@ class EvidenceManifest(AuthenticatedAgentRequest):
         return self
 
 
+class EvidenceManifestAcknowledgement(ContractModel):
+    """Durable metadata acceptance for one authorized evidence upload."""
+
+    request_message_id: MessageId
+    outbox_item_id: OutboxItemId
+    evidence_id: EvidenceId
+    event_id: EventId
+    verification_state: Literal["PENDING"] = "PENDING"
+    status: Literal["ACCEPTED"] = "ACCEPTED"
+
+
 class EvidenceUploadCompletion(AuthenticatedAgentRequest):
     """A no-byte declaration that one exact immutable object upload completed."""
 
@@ -130,11 +141,25 @@ class EvidenceUploadCompletion(AuthenticatedAgentRequest):
     object_version_id: str = Field(min_length=1, max_length=1024)
 
 
+class EvidenceUploadCompletionAcknowledgement(ContractModel):
+    """Durable confirmation emitted only after exact-object verification."""
+
+    request_message_id: MessageId
+    outbox_item_id: OutboxItemId
+    evidence_id: EvidenceId
+    event_id: EventId
+    object_version_id: str = Field(min_length=1, max_length=1024)
+    verification_state: Literal["VERIFIED"] = "VERIFIED"
+    status: Literal["VERIFIED"] = "VERIFIED"
+
+
 __all__ = [
     "EventLifecycle",
     "EventLifecycleAcknowledgement",
     "EvidenceCaptureStatus",
     "EvidenceManifest",
+    "EvidenceManifestAcknowledgement",
     "EvidenceObjectKind",
     "EvidenceUploadCompletion",
+    "EvidenceUploadCompletionAcknowledgement",
 ]

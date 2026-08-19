@@ -76,7 +76,7 @@ An evidence manifest records:
 
 - exact organization, facility, and camera ownership;
 - object kind, opaque key, media type, byte size, and lowercase SHA-256;
-- `PENDING` or `VERIFIED` state;
+- `PENDING`, `VERIFIED`, or explicit P1-031 `FAILED` verification state;
 - the one verified S3 version ID and verification timestamp;
 - the 30-day object and 12-calendar-month metadata deadlines; and
 - forward-only deletion state and bounded failure code.

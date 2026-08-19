@@ -11,8 +11,10 @@ from warehouse_vpc.contracts.synchronization import (
     EventLifecycle,
     EventLifecycleAcknowledgement,
     EvidenceManifest,
+    EvidenceManifestAcknowledgement,
     EvidenceObjectKind,
     EvidenceUploadCompletion,
+    EvidenceUploadCompletionAcknowledgement,
 )
 from warehouse_vpc.contracts.trust import TRUST_CONTRACT_CATALOGUE
 
@@ -30,17 +32,27 @@ def test_redacted_synchronization_fixtures_are_typed_and_registered() -> None:
         fixture["event_lifecycle_acknowledgement"]
     )
     manifest = EvidenceManifest.model_validate(fixture["evidence_manifest"])
+    manifest_acknowledgement = EvidenceManifestAcknowledgement.model_validate(
+        fixture["evidence_manifest_acknowledgement"]
+    )
     completion = EvidenceUploadCompletion.model_validate(fixture["upload_completion"])
+    completion_acknowledgement = EvidenceUploadCompletionAcknowledgement.model_validate(
+        fixture["upload_completion_acknowledgement"]
+    )
 
     assert event.transition_version == 1
     assert acknowledgement.status == "ACCEPTED"
     assert manifest.object_kind is EvidenceObjectKind.EVENT_CLIP
     assert completion.evidence_id == manifest.evidence_id
+    assert manifest_acknowledgement.verification_state == "PENDING"
+    assert completion_acknowledgement.status == "VERIFIED"
     for name in (
         "event.lifecycle",
         "event.lifecycle_result",
         "evidence.manifest",
+        "evidence.manifest_result",
         "evidence.upload_completion",
+        "evidence.upload_completion_result",
     ):
         assert TRUST_CONTRACT_CATALOGUE.definition(name) is not None
 

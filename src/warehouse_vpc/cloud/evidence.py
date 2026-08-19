@@ -53,6 +53,7 @@ class EvidenceObjectKind(StrEnum):
 class EvidenceVerificationState(StrEnum):
     PENDING = "PENDING"
     VERIFIED = "VERIFIED"
+    FAILED = "FAILED"
 
 
 class EvidenceDeletionState(StrEnum):
@@ -105,6 +106,8 @@ class EvidenceManifestRecord:
     verification_state: EvidenceVerificationState
     object_version_id: str | None
     verified_at: datetime | None
+    verification_failed_at: datetime | None
+    verification_failure_code: str | None
     object_retain_until: datetime
     metadata_retain_until: datetime
     deletion_state: EvidenceDeletionState
@@ -159,6 +162,12 @@ def _evidence_manifest_record(row: RowMapping) -> EvidenceManifestRecord:
             str(row["object_version_id"]) if row["object_version_id"] is not None else None
         ),
         verified_at=row["verified_at"],
+        verification_failed_at=row["verification_failed_at"],
+        verification_failure_code=(
+            str(row["verification_failure_code"])
+            if row["verification_failure_code"] is not None
+            else None
+        ),
         object_retain_until=row["object_retain_until"],
         metadata_retain_until=row["metadata_retain_until"],
         deletion_state=EvidenceDeletionState(row["deletion_state"]),
