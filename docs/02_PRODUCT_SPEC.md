@@ -63,7 +63,11 @@ A single user MAY hold multiple roles.
 ## 6. Functional requirements
 
 ### 6.1 Facility and camera setup
-- **FR-001:** MUST allow an Org Administrator to create an organization and at least one facility.
+- **FR-001:** MUST provide a controlled internal onboarding operation that creates an
+  organization and assigns its first Organization Administrator. That
+  Organization Administrator MUST be able to create at least one facility. The
+  customer-facing application MUST NOT offer public or cross-tenant
+  organization creation.
 - **FR-002:** MUST allow a Site Administrator to register a fixed camera or recorded-video source.
 - **FR-003:** MUST test whether an authorized source is reachable and decodable.
 - **FR-003a:** RTSP credentials MUST be entered through the authenticated cloud UI, encrypted in transit and at rest, delivered only to the paired site agent, masked after entry, restricted to authorized administrators, audited when created or changed, and excluded from logs, errors, analytics, and support exports.

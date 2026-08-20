@@ -90,6 +90,9 @@ for example P1-035's authenticated health routes are specified in
 [`PHASE_01_PLATFORM_HEALTH_API.md`](PHASE_01_PLATFORM_HEALTH_API.md). This
 keeps the base authentication artifact free of unavailable infrastructure
 dependencies until P1-036 introduces a real UI client/composed API contract.
+The approved P1-036 browser-session, generated-client, and first-tenant
+onboarding boundaries are specified in
+[`PHASE_01_ADMINISTRATION_UI.md`](PHASE_01_ADMINISTRATION_UI.md).
 
 Every response carries a validated or newly generated `X-Correlation-ID`.
 Invalid caller-provided correlation values are replaced rather than reflected.

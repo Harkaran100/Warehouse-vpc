@@ -121,6 +121,37 @@ organization-claim and abuse controls.
 **Validation:** Public signup APIs are unavailable; expired/reused invitations,
 wrong-organization claims, revoked users, and concurrent acceptance are tested.
 
+### HD-004a — First organizations use controlled internal provisioning
+
+**Decision:** The first organization and its first Organization Administrator
+are created by a controlled internal onboarding operation. A customer-facing
+user never creates an arbitrary organization, and an administrator of one
+organization never gains authority to create another. Once provisioned, the
+first Organization Administrator signs in through the ordinary application and
+creates facilities, invites users, and administers that organization.
+
+**Alternatives considered:** Public organization creation conflicts with the
+approved invite-only model. Allowing any existing Organization Administrator to
+create a new organization would cross the tenant boundary. A global platform
+administrator role would add a new broad authority model before pilot evidence
+requires it.
+
+**Impact:** Cognito remains an invite-only identity provider and PostgreSQL
+remains the source of tenant authority. The onboarding operation is internal,
+auditable, and separate from customer administration UI. It must create the
+organization, map the initial Cognito identity, activate its membership, and
+grant exactly the initial Organization Administrator role through durable
+operation state and safe provider/database recovery; direct database edits are
+not an onboarding mechanism.
+
+**Reversal:** Moderate. Self-service tenant creation or a platform role requires
+an explicit future abuse, organization-claim, authorization, and audit design.
+
+**Validation:** P1-036a proves that one controlled request creates exactly one
+organization/initial administrator relationship, retries converge safely, and
+ordinary users or tenant administrators cannot invoke it. P1-036 proves the
+provisioned administrator can then create a facility through the normal UI.
+
 ### HD-005 — Password authentication for the first pilot; MFA follows
 
 **Decision:** The initial invited-user flow uses Cognito password

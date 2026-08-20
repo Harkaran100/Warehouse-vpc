@@ -3,7 +3,7 @@
 **Parent roadmap:** [`../ROADMAP.md`](../ROADMAP.md)
 **Version:** 1.0
 **Date:** 2026-08-13
-**Status:** Wave C active — P1-006–P1-019 complete
+**Status:** Wave E ready — P1-006–P1-035 complete; P1-036 and P1-036a next
 **Entry gate:** [`PHASE_00_V1_CLOSEOUT.md`](PHASE_00_V1_CLOSEOUT.md)
 **Governs:** Edge/cloud platform contracts and minimum administration foundation
 
@@ -903,6 +903,12 @@ Minimum flows:
 7. View bundle delivery/application/rejection status.
 8. View agent health and audit history permitted to the role.
 9. Revoke an agent or camera credential with explicit confirmation.
+
+The internal creation of the first organization and its initial Organization
+Administrator is not a customer administration UI flow. It is the controlled,
+audited P1-036a onboarding operation required by FR-001 and HD-004a. Once that
+initial authority exists, the ordinary P1-036 UI creates and administers
+facilities without database edits or developer-only scripts.
 
 Zone drawing, setup snapshots, procedure configuration, event review, reports,
 and SMS settings are Phase 2/3 work.

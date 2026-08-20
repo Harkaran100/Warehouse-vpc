@@ -114,6 +114,7 @@ Health:      P1-033 → P1-034 → P1-035
                                       ↓
 CONVERGENCE WAVE E
 UI:         P1-036 → P1-037 → P1-038
+Onboarding: P1-036 → P1-036a
 Retention:  P1-039
                                       ↓
 SERIAL CLOSEOUT GATE F
@@ -1231,14 +1232,59 @@ projection and makes no camera-stream-health claim. See
 **Commit:** `feat: add organization facility admin UI`
 **References:** FR-001–FR-002, NFR-023–NFR-026; Phase 1 P1-10
 
-Build sign-in/session handling, authorized organization selection, facility
-create/view, access-denied behavior, common UI states, and server-derived scope.
-Generate the TypeScript client from the checked-in FastAPI OpenAPI artifact and
-fail CI on generated-client drift; the UI must not maintain a second handwritten
-wire schema.
+Build the statically exported Next.js administration shell: Cognito SRP sign-in,
+in-memory browser session/refresh handling, sign-out and expiry behavior,
+authorized organization selection, facility create/list/view, access-denied
+behavior, common UI states, and server-derived scope. The UI has no Next.js
+server actions, route handlers, or independent authorization logic.
+
+Add the narrowly scoped human API/service endpoints required to discover the
+current user's authorized organization/facility coordinates and to create or
+read facilities. Every request re-evaluates current PostgreSQL authority;
+browser IDs, roles, capabilities, and selected scope are never authority.
+Facility creation is an atomic authorized/audited mutation. This ticket does
+not add arbitrary organization creation: P1-036a owns controlled first-tenant
+provisioning.
+
+Compose a deterministic checked-in **human** FastAPI OpenAPI artifact, generate
+the TypeScript browser client from it, and fail CI on both API-artifact and
+generated-client drift. Agent enrollment and mTLS-only endpoints never enter
+the browser client. Add the approved static-site/API deployment composition:
+private S3 behind CloudFront, API Gateway/Lambda, non-secret environment
+configuration, and same-origin production `/api/v1` requests rather than
+permissive browser CORS. The UI must not maintain a handwritten duplicate wire
+schema or persist access/refresh tokens in browser storage.
 
 **Acceptance:** A test administrator completes the flow through the UI; browser
-parameter manipulation cannot bypass server authorization.
+parameter manipulation cannot bypass server authorization; static output has no
+Node server dependency; generated API client/artifact drift fails CI; and a
+provisioned administrator can create and view a facility without a direct
+database edit or developer script. Pairing, camera metadata, credentials,
+configuration, health, audit history, revocation, zones, events, and reports
+retain their P1-037/P1-038 or later owners. See
+[`PHASE_01_ADMINISTRATION_UI.md`](../architecture/PHASE_01_ADMINISTRATION_UI.md).
+
+### P1-036a — Add controlled first-tenant provisioning
+
+**Depends on:** P1-008–P1-010, P1-036
+**Commit:** `feat: add controlled tenant bootstrap`
+**References:** FR-001, NFR-023–NFR-026; HD-004, HD-004a; Phase 1 P1-10
+
+Implement the internal, narrowly authorized onboarding operation that creates
+one organization and maps/grants its first Organization Administrator. It is
+not a public API and is not a customer administration screen. It uses a
+least-privilege internal deployment/operations authority, creates the Cognito
+identity and PostgreSQL organization, user mapping, active membership, and
+Organization Administrator role atomically or compensates safely on failure,
+and records a secret-safe audit trail. It is retry-safe and cannot be invoked by
+an unaffiliated user or by an administrator of another tenant.
+
+**Acceptance:** A controlled provision request converges to one organization and
+one initial administrator across retries/failures; it exposes no credential or
+tenant details; ordinary browser users cannot invoke it; and the provisioned
+administrator completes P1-036's ordinary facility flow. No public signup,
+self-service organization claim, global platform-administrator role, or direct
+database onboarding script is introduced.
 
 ### P1-037 — Add pairing and camera credential administration UI
 
@@ -1289,7 +1335,7 @@ founder approves the Phase 1 report.
 
 ### P1-040 — Run cross-component failure and compatibility verification
 
-**Depends on:** P1-023–P1-039
+**Depends on:** P1-023–P1-039, P1-036a
 **Commit:** `test: verify Phase 1 failure boundaries`
 **References:** Phase 1 Sections 12–14 and P1-12
 
@@ -1405,10 +1451,11 @@ merely difficult work.
 | P1-034 | D — health | Complete | P1-007, P1-008, P1-021, P1-033 |
 | P1-035 | D — health | Complete | P1-010, P1-025, P1-032, P1-034 |
 | P1-036 | E — administration UI | Pending | P1-008–P1-010 |
+| P1-036a | E — controlled onboarding | Pending | P1-008–P1-010, P1-036 |
 | P1-037 | E — setup UI | Pending | P1-022, P1-026–P1-028, P1-036 |
 | P1-038 | E — operations UI | Pending | P1-025, P1-035–P1-037 |
 | P1-039 | E — fixed retention | Pending | P1-010, P1-011, P1-031 |
-| P1-040 | F — serial failure gate | Pending | P1-023–P1-039 |
+| P1-040 | F — serial failure gate | Pending | P1-023–P1-039, P1-036a |
 | P1-041 | F — serial security gate | Pending | P1-040 |
 | P1-042 | F — serial E2E gate | Pending | P1-041 |
 | P1-043 | F — serial closeout | Pending | P1-042 |

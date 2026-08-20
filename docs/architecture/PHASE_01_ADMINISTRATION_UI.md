@@ -1,0 +1,148 @@
+# Phase 1 Administration UI and Tenant-Onboarding Boundary
+
+**Tickets:** P1-036, P1-036a
+**Status:** Approved for implementation
+**Last updated:** 2026-08-20
+**Depends on:** P1-008–P1-010; P1-036a additionally depends on P1-036
+
+## 1. Purpose and split of responsibility
+
+P1-036 turns the existing static Next.js placeholder into the first usable
+administration shell. It lets an already provisioned administrator sign in,
+select only server-authorized organization/facility scope, and create or view
+facilities. It establishes the generated browser-client boundary used by
+P1-037 and P1-038.
+
+P1-036a separately owns the security-sensitive action that must happen before
+an ordinary customer administrator can exist: controlled creation of one
+organization and its first Organization Administrator. This prevents a
+customer UI or tenant administrator from gaining global tenant-creation power.
+It records HD-004a and resolves FR-001 without public self-registration,
+cross-tenant creation, or a new global platform role.
+
+## 2. Browser and API architecture
+
+The approved architecture remains a statically exported Next.js/TypeScript
+application served from a private S3 origin through CloudFront. It is a browser
+client only: P1-036 must not add Next.js server actions, route handlers, a Node
+backend-for-frontend, or client-side authorization.
+
+The browser communicates with the FastAPI control API through the same
+production origin at `/api/v1`. CloudFront routes that path to the approved API
+Gateway/Lambda integration; it does not require a permissive CORS policy. Local
+development/test configuration may use an explicit non-secret API origin. The
+only browser configuration values are public deployment coordinates such as the
+Cognito region/user-pool/client identifiers and API origin. They contain no
+client secret, AWS credential, tenant ID, role, or durable authorization state.
+
+FastAPI/Pydantic remains the API authority. Cognito proves identity; PostgreSQL
+resolves active user status, membership, exact organization/facility scope, and
+permissions on every protected request. A selected organization, facility ID,
+rendered capability, browser route, or token claim never grants tenant
+authority.
+
+## 3. Sign-in and browser-session boundary
+
+The invite-only Cognito public app client permits SRP password authentication
+and bounded refresh. P1-036 uses that approved flow, then sends the Cognito
+**access token** as a bearer credential only to the control API. The API
+continues to reject a valid-looking token if Cognito or PostgreSQL reports the
+user disabled, revoked, expired, stale, unknown, or unauthorized.
+
+Access and refresh tokens live in application memory only. They must not be
+written to `localStorage`, `sessionStorage`, IndexedDB, cookies, URLs, rendered
+HTML, browser diagnostics, analytics, or error messages. A refresh may keep an
+open application session alive within the approved eight-hour maximum; a reload,
+new tab, or browser restart requires sign-in again. Sign-out discards all
+in-memory material. This intentional usability trade-off avoids a persistent
+browser bearer-token store while Phase 1 has no server-side session broker.
+
+The UI distinguishes loading, unauthenticated/expired, forbidden, retryable
+service failure, safe validation failure, and successful state. It never turns
+a forbidden response into a claim that a target exists or that a user should
+have access.
+
+## 4. P1-036 human API contract
+
+P1-036 adds these human-facing administration operations, all protected by the
+existing `AuthenticatedHumanSession` and current PostgreSQL policy:
+
+| Operation | Purpose | Required authority |
+|---|---|---|
+| `GET /api/v1/administration/context` | Return the current user's permitted organization/facility coordinates and display metadata for scope selection. | Active membership with a currently assigned supported role; response is server-derived presentation state only. |
+| `GET /api/v1/organizations/{organization_id}/facilities` | List only facilities the current user may see in the exact organization. | Organization Administrator sees the organization's facilities; Site Administrator sees only explicitly assigned facilities. |
+| `POST /api/v1/organizations/{organization_id}/facilities` | Create one facility from strict display-name/time-zone input. | `facility.create`, Organization Administrator only; mutation and audit commit together. |
+| `GET /api/v1/organizations/{organization_id}/facilities/{facility_id}` | Return one exact permitted facility. | `facility.read` at the exact organization/facility coordinate. |
+
+The repository already owns strict display-name, IANA-time-zone, opaque-ID,
+tenant-coordinate, pagination, and not-found behavior. P1-036 adds an
+administration service and HTTP adapter over those boundaries; it must not add
+unscoped queries. Wrong-tenant and nonexistent resource outcomes remain
+non-disclosing. Scope-context reads need not create noisy audit history, but
+facility creation and every later protected mutation use the P1-010 atomic
+protected-action/audit executor.
+
+The checked-in `contracts/openapi/human-api-v1.json` artifact changes from the
+current base-session-only description to the deterministic composed **human**
+API surface. The composition includes available human routes and excludes agent
+enrollment, MQTT, credential-delivery, and other installation/mTLS-only routes.
+P1-037 and P1-038 extend this artifact when they add their own human routes;
+they do not create a competing schema.
+
+P1-036 generates the TypeScript client under `web/src/generated/` from that
+artifact with an exact locked generator version. Source code outside that
+directory may configure its base URL and bearer-token callback, but may not
+redeclare request or response wire schemas. CI regenerates/checks the API
+artifact and client and fails on either drift.
+
+## 5. P1-036 user experience and exclusions
+
+The P1-036 shell contains only sign-in/sign-out/session-expiry/error views,
+server-derived organization selection, authorized facility list/detail views,
+and Organization-Administrator facility creation.
+
+It intentionally does not render pairing, agent status, camera registration,
+RTSP credential entry, configuration publication, health, audit history,
+revocation, zones, snapshots, event review, reporting, live camera behavior,
+or SMS settings. P1-037 owns pairing/camera/credential setup, P1-038 owns
+configuration/health/audit/revocation operations, and Phase 2 owns live camera
+setup and review workflows.
+
+## 6. P1-036a controlled first-tenant provisioning
+
+The initial tenant is not created in the browser. A narrowly scoped internal
+onboarding operation, invoked only by approved deployment/operations authority,
+creates the Cognito identity as needed and coordinates these durable records:
+
+1. organization;
+2. stable internal user mapping;
+3. active organization membership; and
+4. exactly one initial Organization Administrator role.
+
+It is idempotent: retries with the same controlled provisioning operation
+converge to the same tenant/administrator rather than create a second tenant or
+grant. Because Cognito and PostgreSQL do not share one transaction, P1-036a
+must use explicit durable operation state and safe compensation/recovery around
+the provider/database boundary. It appends a secret-safe audit record and never
+persists, returns, or logs temporary passwords, access tokens, refresh tokens,
+or provider exception details.
+
+There is no public tenant-creation endpoint, self-service organization claim,
+customer-visible global-admin role, or direct database onboarding script. A
+user without the internal authority—including an Organization Administrator of
+another tenant—cannot invoke or discover this operation.
+
+## 7. Verification and documentation gates
+
+P1-036 must add real PostgreSQL/API tests for allowed Organization Administrator
+access, exact Site Administrator visibility, wrong-tenant IDs, stale/revoked
+users, malformed inputs, safe errors, and atomic facility/audit rollback. It
+also adds deterministic OpenAPI/client drift checks, static-output checks,
+browser-flow tests, built-browser/generated-client secret scans, and AWS/CDK
+tests for the private static origin, approved API path composition, and absence
+of a broad CORS bypass.
+
+P1-036a must test first success, exact retry, provider/database recovery,
+concurrent requests, unauthorized/cross-tenant callers, audit atomicity, and
+the subsequent ordinary P1-036 facility flow. P1-040 cannot begin until
+P1-036a joins the completed Wave E surface.
