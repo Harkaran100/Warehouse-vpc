@@ -86,6 +86,12 @@ button:disabled {
   max-width: 30rem;
 }
 
+.selectors {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: 1rem;
+}
+
 .form label,
 .selector {
   color: #45606c;
@@ -118,6 +124,64 @@ select {
   gap: 1rem;
   padding-bottom: 0.75rem;
   border-bottom: 1px solid #e4eaed;
+}
+
+.setup-list,
+.camera-list {
+  display: grid;
+  gap: 0.9rem;
+  padding: 0;
+  list-style: none;
+}
+
+.setup-list li,
+.camera-list li {
+  display: grid;
+  gap: 0.7rem;
+  padding: 1rem 0;
+  border-top: 1px solid #e4eaed;
+}
+
+.setup-list li {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.setup-list div,
+.camera-list div,
+.one-time {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.setup-list span,
+.camera-list span,
+.one-time span {
+  color: #45606c;
+  overflow-wrap: anywhere;
+}
+
+.one-time {
+  margin: 1rem 0;
+  padding: 1rem;
+  border: 1px solid #7a9dab;
+  border-radius: 0.5rem;
+  background: #eef5f7;
+}
+
+code {
+  overflow-wrap: anywhere;
+  padding: 0.5rem;
+  background: #fff;
+}
+
+.credential-form {
+  max-width: 36rem;
+}
+
+.danger {
+  width: fit-content;
+  background: #8c2d24;
 }
 
 .facility-list span,

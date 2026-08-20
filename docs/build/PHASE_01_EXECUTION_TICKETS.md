@@ -1310,6 +1310,17 @@ camera connection test or setup snapshot is included.
 **Acceptance:** All Phase 1 setup flows work without direct database edits or
 developer scripts; no rendered or browser-inspectable state contains a secret.
 
+**Status:** Implemented and verified locally — added the facility-scoped setup
+projection and generated human API for logical agent creation, one-time
+challenge creation, pending-pairing confirmation, camera metadata registration,
+masked credential create/replace metadata, and explicit credential-revoke
+confirmation. The only one-time rendered bearer value is the approved pairing
+challenge; RTSP secrets, CSRs, certificates, provider references, and control
+endpoints never enter a browser read model. PostgreSQL authorization/audit,
+Docker pairing-status, HTTP filtering, static/browser, OpenAPI/client drift,
+and secret-boundary coverage pass. See
+[`PHASE_01_SETUP_UI.md`](../architecture/PHASE_01_SETUP_UI.md).
+
 ### P1-038 — Add configuration, health, audit, and revocation UI
 
 **Depends on:** P1-025, P1-035, P1-036–P1-037
@@ -1463,7 +1474,7 @@ merely difficult work.
 | P1-035 | D — health | Complete | P1-010, P1-025, P1-032, P1-034 |
 | P1-036 | E — administration UI | Implemented and verified | P1-008–P1-010 |
 | P1-036a | E — controlled onboarding | Implemented and verified | P1-008–P1-010, P1-036 |
-| P1-037 | E — setup UI | Pending | P1-022, P1-026–P1-028, P1-036 |
+| P1-037 | E — setup UI | Implemented and verified | P1-022, P1-026–P1-028, P1-036 |
 | P1-038 | E — operations UI | Pending | P1-025, P1-035–P1-037 |
 | P1-039 | E — fixed retention | Pending | P1-010, P1-011, P1-031 |
 | P1-040 | F — serial failure gate | Pending | P1-023–P1-039, P1-036a |

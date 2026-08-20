@@ -49,6 +49,82 @@
         "title": "AdministrationOrganizationResponse",
         "type": "object"
       },
+      "AgentInstallationId": {
+        "pattern": "^inst_[0-9a-f]{32}$",
+        "type": "string"
+      },
+      "AgentInstallationSetupResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_installation_id": {
+            "$ref": "#/components/schemas/AgentInstallationId"
+          },
+          "pairing_state": {
+            "title": "Pairing State",
+            "type": "string"
+          },
+          "site_agent_id": {
+            "$ref": "#/components/schemas/SiteAgentId"
+          }
+        },
+        "required": [
+          "agent_installation_id",
+          "site_agent_id",
+          "pairing_state"
+        ],
+        "title": "AgentInstallationSetupResponse",
+        "type": "object"
+      },
+      "CameraCreateRequest": {
+        "additionalProperties": false,
+        "description": "Safe camera registration metadata; schedules remain configuration-owned.",
+        "properties": {
+          "display_name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "frame_height": {
+            "anyOf": [
+              {
+                "maximum": 16384.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frame Height"
+          },
+          "frame_width": {
+            "anyOf": [
+              {
+                "maximum": 16384.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frame Width"
+          },
+          "time_zone": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Time Zone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "display_name",
+          "time_zone"
+        ],
+        "title": "CameraCreateRequest",
+        "type": "object"
+      },
       "CameraCredentialMetadata": {
         "additionalProperties": false,
         "description": "Safe credential metadata; no RTSP URI or plaintext secret is representable.",
@@ -91,6 +167,69 @@
       "CameraId": {
         "pattern": "^cam_[0-9a-f]{32}$",
         "type": "string"
+      },
+      "CameraSetupResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "camera_id": {
+            "$ref": "#/components/schemas/CameraId"
+          },
+          "credential": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CameraCredentialMetadata"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "frame_height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frame Height"
+          },
+          "frame_width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frame Width"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "time_zone": {
+            "title": "Time Zone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "camera_id",
+          "display_name",
+          "time_zone",
+          "frame_width",
+          "frame_height",
+          "status",
+          "credential"
+        ],
+        "title": "CameraSetupResponse",
+        "type": "object"
       },
       "ConfigurationDiagnosticsResponse": {
         "additionalProperties": false,
@@ -259,6 +398,27 @@
         "pattern": "^corr_[0-9a-f]{32}$",
         "type": "string"
       },
+      "CreatedPairingChallengeResponse": {
+        "additionalProperties": false,
+        "description": "One-time enrollment challenge. Never cache, log, or re-render after this response.",
+        "properties": {
+          "challenge": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Challenge",
+            "type": "string"
+          },
+          "expires_at": {
+            "$ref": "#/components/schemas/UtcDateTime"
+          }
+        },
+        "required": [
+          "challenge",
+          "expires_at"
+        ],
+        "title": "CreatedPairingChallengeResponse",
+        "type": "object"
+      },
       "CredentialId": {
         "pattern": "^cred_[0-9a-f]{32}$",
         "type": "string"
@@ -386,6 +546,47 @@
           "facility_id"
         ],
         "title": "FacilityScope",
+        "type": "object"
+      },
+      "FacilitySetupResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "cameras": {
+            "items": {
+              "$ref": "#/components/schemas/CameraSetupResponse"
+            },
+            "title": "Cameras",
+            "type": "array"
+          },
+          "installations": {
+            "items": {
+              "$ref": "#/components/schemas/AgentInstallationSetupResponse"
+            },
+            "title": "Installations",
+            "type": "array"
+          },
+          "pairing_challenges": {
+            "items": {
+              "$ref": "#/components/schemas/PairingChallengeStatusResponse"
+            },
+            "title": "Pairing Challenges",
+            "type": "array"
+          },
+          "site_agents": {
+            "items": {
+              "$ref": "#/components/schemas/SiteAgentSetupResponse"
+            },
+            "title": "Site Agents",
+            "type": "array"
+          }
+        },
+        "required": [
+          "cameras",
+          "site_agents",
+          "installations",
+          "pairing_challenges"
+        ],
+        "title": "FacilitySetupResponse",
         "type": "object"
       },
       "FieldIssue": {
@@ -529,6 +730,50 @@
           "last_successful_control_contact_at"
         ],
         "title": "OutboxDiagnosticsResponse",
+        "type": "object"
+      },
+      "PairingChallengeStatusResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_installation_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentInstallationId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "confirmation_expires_at": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UtcDateTime"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expires_at": {
+            "$ref": "#/components/schemas/UtcDateTime"
+          },
+          "site_agent_id": {
+            "$ref": "#/components/schemas/SiteAgentId"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "site_agent_id",
+          "status",
+          "expires_at",
+          "confirmation_expires_at",
+          "agent_installation_id"
+        ],
+        "title": "PairingChallengeStatusResponse",
         "type": "object"
       },
       "PlatformHealthResponse": {
@@ -734,6 +979,44 @@
           "retry_disposition"
         ],
         "title": "SafeContractError",
+        "type": "object"
+      },
+      "SiteAgentCreateRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "display_name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "display_name"
+        ],
+        "title": "SiteAgentCreateRequest",
+        "type": "object"
+      },
+      "SiteAgentId": {
+        "pattern": "^agent_[0-9a-f]{32}$",
+        "type": "string"
+      },
+      "SiteAgentSetupResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "site_agent_id": {
+            "$ref": "#/components/schemas/SiteAgentId"
+          }
+        },
+        "required": [
+          "site_agent_id",
+          "display_name"
+        ],
+        "title": "SiteAgentSetupResponse",
         "type": "object"
       },
       "UserId": {
@@ -1295,6 +1578,91 @@
         "summary": "Read one facility only after fresh current-state authorization"
       }
     },
+    "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/confirm": {
+      "post": {
+        "operationId": "confirmAgentPairing",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "pattern": "^org_[0-9a-f]{32}$",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fac_[0-9a-f]{32}$",
+              "title": "Facility Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "agent_installation_id",
+            "required": true,
+            "schema": {
+              "pattern": "^inst_[0-9a-f]{32}$",
+              "title": "Agent Installation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentInstallationSetupResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Explicitly confirm one pending installation pairing"
+      }
+    },
     "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agents/health": {
       "get": {
         "operationId": "listFacilityPlatformHealth",
@@ -1478,6 +1846,348 @@
           }
         ],
         "summary": "Get current authorized platform health for one agent"
+      }
+    },
+    "/api/v1/organizations/{organization_id}/facilities/{facility_id}/cameras": {
+      "post": {
+        "operationId": "createCamera",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "pattern": "^org_[0-9a-f]{32}$",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fac_[0-9a-f]{32}$",
+              "title": "Facility Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CameraCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CameraSetupResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Register one camera's non-secret facility metadata"
+      }
+    },
+    "/api/v1/organizations/{organization_id}/facilities/{facility_id}/setup": {
+      "get": {
+        "operationId": "getFacilitySetup",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "pattern": "^org_[0-9a-f]{32}$",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fac_[0-9a-f]{32}$",
+              "title": "Facility Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FacilitySetupResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read current authorized agent, pairing, camera, and safe credential setup"
+      }
+    },
+    "/api/v1/organizations/{organization_id}/facilities/{facility_id}/site-agents": {
+      "post": {
+        "operationId": "createSiteAgent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "pattern": "^org_[0-9a-f]{32}$",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fac_[0-9a-f]{32}$",
+              "title": "Facility Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SiteAgentCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteAgentSetupResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create one logical site agent within the authorized facility"
+      }
+    },
+    "/api/v1/organizations/{organization_id}/facilities/{facility_id}/site-agents/{site_agent_id}/pairing-challenges": {
+      "post": {
+        "operationId": "createPairingChallenge",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "pattern": "^org_[0-9a-f]{32}$",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fac_[0-9a-f]{32}$",
+              "title": "Facility Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site_agent_id",
+            "required": true,
+            "schema": {
+              "pattern": "^agent_[0-9a-f]{32}$",
+              "title": "Site Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedPairingChallengeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create one short-lived, single-use enrollment challenge"
       }
     },
     "/api/v1/session": {

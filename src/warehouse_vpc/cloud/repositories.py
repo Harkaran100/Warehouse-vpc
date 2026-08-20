@@ -447,15 +447,21 @@ class CameraRepository(_ScopedRepository):
         display_name: str,
         time_zone: str,
         *,
+        camera_id: str | None = None,
         frame_width: int | None = None,
         frame_height: int | None = None,
     ) -> CameraRecord:
         scope = self._facility_scope()
         width, height = _validate_dimensions(frame_width, frame_height)
+        identifier = (
+            _new_identity(IdentityKind.CAMERA)
+            if camera_id is None
+            else require_identity(camera_id, IdentityKind.CAMERA)
+        )
         statement = (
             sa.insert(cameras)
             .values(
-                camera_id=_new_identity(IdentityKind.CAMERA),
+                camera_id=identifier,
                 organization_id=scope.organization_id,
                 facility_id=scope.facility_id,
                 display_name=_normalize_display_name(display_name),
@@ -559,12 +565,17 @@ class CameraRepository(_ScopedRepository):
 class SiteAgentRepository(_ScopedRepository):
     """Manage logical site agents only inside one complete facility scope."""
 
-    def create(self, display_name: str) -> SiteAgentRecord:
+    def create(self, display_name: str, *, site_agent_id: str | None = None) -> SiteAgentRecord:
         scope = self._facility_scope()
+        identifier = (
+            _new_identity(IdentityKind.SITE_AGENT)
+            if site_agent_id is None
+            else require_identity(site_agent_id, IdentityKind.SITE_AGENT)
+        )
         statement = (
             sa.insert(site_agents)
             .values(
-                site_agent_id=_new_identity(IdentityKind.SITE_AGENT),
+                site_agent_id=identifier,
                 organization_id=scope.organization_id,
                 facility_id=scope.facility_id,
                 display_name=_normalize_display_name(display_name),

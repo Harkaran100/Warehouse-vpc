@@ -22,5 +22,12 @@ test("administration uses an ephemeral Cognito session and human-only generated 
   assert.match(consoleSource, /runtime-config\.json/);
   assert.match(generatedService, /getAdministrationContext/);
   assert.match(generatedService, /createFacility/);
+  assert.match(generatedService, /getFacilitySetup/);
+  assert.match(generatedService, /createPairingChallenge/);
+  assert.match(generatedService, /confirmAgentPairing/);
+  assert.match(generatedService, /createCameraCredential/);
+  assert.match(consoleSource, /type="password"/);
+  assert.match(consoleSource, /Revoke this camera credential/);
+  assert.match(consoleSource, /Confirm this pending installation/);
   assert.doesNotMatch(generatedService, /\/api\/v1\/agent\//);
 });

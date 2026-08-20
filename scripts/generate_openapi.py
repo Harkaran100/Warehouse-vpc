@@ -69,6 +69,7 @@ def render_openapi() -> bytes:
         administration_service=_SchemaOnlyAdministrationService(),  # type: ignore[arg-type]
         credential_service=_SchemaOnlyCredentialService(),  # type: ignore[arg-type]
         health_service=_SchemaOnlyHealthService(),  # type: ignore[arg-type]
+        setup_service=object(),  # type: ignore[arg-type]
     ).openapi()
     return (json.dumps(schema, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode()
 

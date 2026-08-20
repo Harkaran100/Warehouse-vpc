@@ -3,12 +3,19 @@
 /* tslint:disable */
 /* eslint-disable */
 import type { AdministrationContextResponse } from '../models/AdministrationContextResponse';
+import type { AgentInstallationSetupResponse } from '../models/AgentInstallationSetupResponse';
+import type { CameraCreateRequest } from '../models/CameraCreateRequest';
 import type { CameraCredentialMetadata } from '../models/CameraCredentialMetadata';
+import type { CameraSetupResponse } from '../models/CameraSetupResponse';
+import type { CreatedPairingChallengeResponse } from '../models/CreatedPairingChallengeResponse';
 import type { CredentialWriteRequest } from '../models/CredentialWriteRequest';
 import type { FacilityCreateRequest } from '../models/FacilityCreateRequest';
 import type { FacilityResponse } from '../models/FacilityResponse';
+import type { FacilitySetupResponse } from '../models/FacilitySetupResponse';
 import type { HumanSessionResponse } from '../models/HumanSessionResponse';
 import type { PlatformHealthResponse } from '../models/PlatformHealthResponse';
+import type { SiteAgentCreateRequest } from '../models/SiteAgentCreateRequest';
+import type { SiteAgentSetupResponse } from '../models/SiteAgentSetupResponse';
 import type { CancelablePromise } from '../core/CancelablePromise';
 import { OpenAPI } from '../core/OpenAPI';
 import { request as __request } from '../core/request';
@@ -199,6 +206,35 @@ export class DefaultService {
         });
     }
     /**
+     * Explicitly confirm one pending installation pairing
+     * @returns AgentInstallationSetupResponse Successful Response
+     * @throws ApiError
+     */
+    public static confirmAgentPairing({
+        organizationId,
+        facilityId,
+        agentInstallationId,
+    }: {
+        organizationId: string,
+        facilityId: string,
+        agentInstallationId: string,
+    }): CancelablePromise<AgentInstallationSetupResponse> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/confirm',
+            path: {
+                'organization_id': organizationId,
+                'facility_id': facilityId,
+                'agent_installation_id': agentInstallationId,
+            },
+            errors: {
+                401: `Unauthorized`,
+                403: `Forbidden`,
+                422: `Unprocessable Entity`,
+            },
+        });
+    }
+    /**
      * List current authorized agent/platform health for one facility
      * @returns PlatformHealthResponse Successful Response
      * @throws ApiError
@@ -256,6 +292,126 @@ export class DefaultService {
                 403: `Forbidden`,
                 404: `Not Found`,
                 422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Register one camera's non-secret facility metadata
+     * @returns CameraSetupResponse Successful Response
+     * @throws ApiError
+     */
+    public static createCamera({
+        organizationId,
+        facilityId,
+        requestBody,
+    }: {
+        organizationId: string,
+        facilityId: string,
+        requestBody: CameraCreateRequest,
+    }): CancelablePromise<CameraSetupResponse> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/api/v1/organizations/{organization_id}/facilities/{facility_id}/cameras',
+            path: {
+                'organization_id': organizationId,
+                'facility_id': facilityId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                401: `Unauthorized`,
+                403: `Forbidden`,
+                422: `Unprocessable Entity`,
+            },
+        });
+    }
+    /**
+     * Read current authorized agent, pairing, camera, and safe credential setup
+     * @returns FacilitySetupResponse Successful Response
+     * @throws ApiError
+     */
+    public static getFacilitySetup({
+        organizationId,
+        facilityId,
+        limit = 100,
+    }: {
+        organizationId: string,
+        facilityId: string,
+        limit?: number,
+    }): CancelablePromise<FacilitySetupResponse> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/api/v1/organizations/{organization_id}/facilities/{facility_id}/setup',
+            path: {
+                'organization_id': organizationId,
+                'facility_id': facilityId,
+            },
+            query: {
+                'limit': limit,
+            },
+            errors: {
+                401: `Unauthorized`,
+                403: `Forbidden`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Create one logical site agent within the authorized facility
+     * @returns SiteAgentSetupResponse Successful Response
+     * @throws ApiError
+     */
+    public static createSiteAgent({
+        organizationId,
+        facilityId,
+        requestBody,
+    }: {
+        organizationId: string,
+        facilityId: string,
+        requestBody: SiteAgentCreateRequest,
+    }): CancelablePromise<SiteAgentSetupResponse> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/api/v1/organizations/{organization_id}/facilities/{facility_id}/site-agents',
+            path: {
+                'organization_id': organizationId,
+                'facility_id': facilityId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                401: `Unauthorized`,
+                403: `Forbidden`,
+                422: `Unprocessable Entity`,
+            },
+        });
+    }
+    /**
+     * Create one short-lived, single-use enrollment challenge
+     * @returns CreatedPairingChallengeResponse Successful Response
+     * @throws ApiError
+     */
+    public static createPairingChallenge({
+        organizationId,
+        facilityId,
+        siteAgentId,
+    }: {
+        organizationId: string,
+        facilityId: string,
+        siteAgentId: string,
+    }): CancelablePromise<CreatedPairingChallengeResponse> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/api/v1/organizations/{organization_id}/facilities/{facility_id}/site-agents/{site_agent_id}/pairing-challenges',
+            path: {
+                'organization_id': organizationId,
+                'facility_id': facilityId,
+                'site_agent_id': siteAgentId,
+            },
+            errors: {
+                401: `Unauthorized`,
+                403: `Forbidden`,
+                422: `Unprocessable Entity`,
             },
         });
     }

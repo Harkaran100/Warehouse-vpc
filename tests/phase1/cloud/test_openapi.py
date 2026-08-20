@@ -68,6 +68,7 @@ def test_checked_in_openapi_is_deterministic_and_current() -> None:
         administration_service=_SchemaAdministrationService(),  # type: ignore[arg-type]
         credential_service=_SchemaCredentialService(),  # type: ignore[arg-type]
         health_service=_SchemaHealthService(),  # type: ignore[arg-type]
+        setup_service=object(),  # type: ignore[arg-type]
     ).openapi()
     assert OPENAPI_ARTIFACT.read_bytes() == _render(schema)
 
@@ -79,6 +80,11 @@ def test_openapi_has_one_versioned_authenticated_human_surface_without_agent_aut
         "/api/v1/administration/context",
         "/api/v1/organizations/{organization_id}/facilities",
         "/api/v1/organizations/{organization_id}/facilities/{facility_id}",
+        "/api/v1/organizations/{organization_id}/facilities/{facility_id}/setup",
+        "/api/v1/organizations/{organization_id}/facilities/{facility_id}/site-agents",
+        "/api/v1/organizations/{organization_id}/facilities/{facility_id}/site-agents/{site_agent_id}/pairing-challenges",
+        "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/confirm",
+        "/api/v1/organizations/{organization_id}/facilities/{facility_id}/cameras",
         "/api/v1/facilities/{facility_id}/cameras/{camera_id}/credential",
         "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agents/health",
         "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agents/{agent_installation_id}/health",

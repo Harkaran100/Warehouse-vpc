@@ -399,6 +399,43 @@ class CameraCredentialService:
             mutation=mutation,
         )
 
+    def list_metadata(
+        self,
+        *,
+        session: AuthenticatedHumanSession,
+        scope: FacilityScope,
+        camera_ids: tuple[str, ...],
+    ) -> tuple[CameraCredentialMetadata, ...]:
+        """Return current safe metadata for a bounded, already-authorized camera list."""
+
+        validated_camera_ids = tuple(
+            require_identity(camera_id, IdentityKind.CAMERA) for camera_id in camera_ids
+        )
+        if not validated_camera_ids:
+            return ()
+
+        def mutation(transaction: CloudRepositoryTransaction) -> tuple[CameraCredentialMetadata, ...]:
+            rows = transaction._execute(
+                sa.select(camera_credentials)
+                .where(
+                    camera_credentials.c.camera_id.in_(validated_camera_ids),
+                    camera_credentials.c.organization_id == scope.organization_id,
+                    camera_credentials.c.facility_id == scope.facility_id,
+                    camera_credentials.c.status == "ACTIVE",
+                )
+                .order_by(camera_credentials.c.camera_id)
+            ).mappings()
+            return tuple(_metadata(row) for row in rows)
+
+        return self._executor.execute(
+            session=session,
+            scope=scope,
+            action=HumanAction.CAMERA_READ,
+            target=AuditTarget("facility", scope.facility_id),
+            payload=AuditPayload.create(),
+            mutation=mutation,
+        )
+
 
 def _metadata(row: sa.RowMapping) -> CameraCredentialMetadata:
     return CameraCredentialMetadata(

@@ -36,6 +36,7 @@ This directory records the company and product definition, canonical VPD semanti
 | `architecture/PHASE_01_SECURITY_VERIFICATION_MATRIX.md` | Which focused test, fault/security gate, synthetic canary, isolation rule, and evidence closes each Phase 1 threat? |
 | `architecture/PHASE_01_HUMAN_AUTHENTICATION.md` | How are Cognito access tokens verified and mapped to safe internal human sessions without trusting browser tenant claims? |
 | `architecture/PHASE_01_ADMINISTRATION_UI.md` | How do the static administration UI, generated human API client, and controlled first-tenant onboarding remain scope-safe? |
+| `architecture/PHASE_01_SETUP_UI.md` | How do authorized administrators pair site agents and register cameras/RTSP credentials without exposing secrets? |
 | `architecture/PHASE_01_DEVELOPMENT_HOST_RUNTIME.md` | How does the supported macOS/MPS development host install, run, report, and safely remove the Phase 1 edge runtime? |
 
 ## Authority order

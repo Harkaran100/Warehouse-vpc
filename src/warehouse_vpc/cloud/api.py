@@ -37,13 +37,23 @@ from warehouse_vpc.cloud.credentials import (
 from warehouse_vpc.cloud.health_diagnostics import PlatformHealthDiagnostics, PlatformHealthService
 from warehouse_vpc.cloud.pairing import (
     ConfirmedPairing,
+    CreatedPairingChallenge,
     PairingError,
     PendingPairing,
 )
 from warehouse_vpc.cloud.repositories import (
+    AgentInstallationRecord,
+    CameraRecord,
     FacilityRecord,
     RepositoryNotFoundError,
     RepositoryPersistenceError,
+    SiteAgentRecord,
+)
+from warehouse_vpc.cloud.setup import (
+    FacilitySetup,
+    FacilitySetupService,
+    PairingChallengeStatus,
+    SetupInputError,
 )
 from warehouse_vpc.contracts.catalogue import ContractDirection
 from warehouse_vpc.contracts.credentials import (
@@ -54,10 +64,12 @@ from warehouse_vpc.contracts.credentials import (
 from warehouse_vpc.contracts.envelope import ContractEnvelope, OperationReference
 from warehouse_vpc.contracts.errors import ErrorCode, SafeContractError
 from warehouse_vpc.contracts.identity import (
+    AgentInstallationId,
     CameraId,
     FacilityId,
     IdentityKind,
     OrganizationId,
+    SiteAgentId,
     UserId,
     new_identity,
 )
@@ -151,6 +163,110 @@ class CredentialWriteRequest(BaseModel):
     organization_id: OrganizationId
     username_hint: str
     rtsp_uri: SecretStr
+
+
+class CameraCreateRequest(BaseModel):
+    """Safe camera registration metadata; schedules remain configuration-owned."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    display_name: str = Field(min_length=1, max_length=200)
+    time_zone: str = Field(min_length=1, max_length=255)
+    frame_width: int | None = Field(default=None, ge=1, le=16_384)
+    frame_height: int | None = Field(default=None, ge=1, le=16_384)
+
+
+class SiteAgentCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    display_name: str = Field(min_length=1, max_length=200)
+
+
+class CameraSetupResponse(ContractModel):
+    camera_id: CameraId
+    display_name: str
+    time_zone: str
+    frame_width: int | None
+    frame_height: int | None
+    status: str
+    credential: CameraCredentialMetadata | None
+
+    @classmethod
+    def from_record(
+        cls,
+        record: CameraRecord,
+        credential: CameraCredentialMetadata | None,
+    ) -> "CameraSetupResponse":
+        return cls(
+            camera_id=record.camera_id,
+            display_name=record.display_name,
+            time_zone=record.time_zone,
+            frame_width=record.frame_width,
+            frame_height=record.frame_height,
+            status=record.status.value,
+            credential=credential,
+        )
+
+
+class SiteAgentSetupResponse(ContractModel):
+    site_agent_id: SiteAgentId
+    display_name: str
+
+    @classmethod
+    def from_record(cls, record: SiteAgentRecord) -> "SiteAgentSetupResponse":
+        return cls(site_agent_id=record.site_agent_id, display_name=record.display_name)
+
+
+class AgentInstallationSetupResponse(ContractModel):
+    agent_installation_id: AgentInstallationId
+    site_agent_id: SiteAgentId
+    pairing_state: str
+
+    @classmethod
+    def from_record(cls, record: AgentInstallationRecord) -> "AgentInstallationSetupResponse":
+        return cls(
+            agent_installation_id=record.agent_installation_id,
+            site_agent_id=record.site_agent_id,
+            pairing_state=record.pairing_state.value,
+        )
+
+
+class PairingChallengeStatusResponse(ContractModel):
+    site_agent_id: SiteAgentId
+    status: str
+    expires_at: UtcDateTime
+    confirmation_expires_at: UtcDateTime | None
+    agent_installation_id: AgentInstallationId | None
+
+    @classmethod
+    def from_status(cls, status: PairingChallengeStatus) -> "PairingChallengeStatusResponse":
+        return cls(
+            site_agent_id=status.site_agent_id,
+            status=status.status,
+            expires_at=status.expires_at,
+            confirmation_expires_at=status.confirmation_expires_at,
+            agent_installation_id=status.agent_installation_id,
+        )
+
+
+class FacilitySetupResponse(ContractModel):
+    cameras: tuple[CameraSetupResponse, ...]
+    site_agents: tuple[SiteAgentSetupResponse, ...]
+    installations: tuple[AgentInstallationSetupResponse, ...]
+    pairing_challenges: tuple[PairingChallengeStatusResponse, ...]
+
+
+class CreatedPairingChallengeResponse(ContractModel):
+    """One-time enrollment challenge. Never cache, log, or re-render after this response."""
+
+    challenge: str = Field(repr=False, min_length=1, max_length=128)
+    expires_at: UtcDateTime
+
+    @classmethod
+    def from_created(
+        cls, created: CreatedPairingChallenge
+    ) -> "CreatedPairingChallengeResponse":
+        return cls(challenge=created.challenge, expires_at=created.expires_at)
 
 
 class ConfigurationDiagnosticsResponse(ContractModel):
@@ -286,6 +402,7 @@ def create_cloud_api(
     credential_delivery_service: CredentialDeliveryService | None = None,
     health_service: PlatformHealthService | None = None,
     administration_service: AdministrationService | None = None,
+    setup_service: FacilitySetupService | None = None,
 ) -> FastAPI:
     """Create one modular cloud API, optionally including unauthenticated enrollment.
 
@@ -362,10 +479,20 @@ def create_cloud_api(
         del error
         return _safe_response(request, ErrorCode.INVALID_REQUEST, 422)
 
+    @app.exception_handler(PairingError)
+    async def pairing_error_handler(request: Request, error: PairingError) -> JSONResponse:
+        del error
+        return _safe_response(request, ErrorCode.INVALID_REQUEST, 422)
+
     @app.exception_handler(AdministrationInputError)
     async def administration_input_error_handler(
         request: Request, error: AdministrationInputError
     ) -> JSONResponse:
+        del error
+        return _safe_response(request, ErrorCode.INVALID_REQUEST, 422)
+
+    @app.exception_handler(SetupInputError)
+    async def setup_input_error_handler(request: Request, error: SetupInputError) -> JSONResponse:
         del error
         return _safe_response(request, ErrorCode.INVALID_REQUEST, 422)
 
@@ -515,6 +642,152 @@ def create_cloud_api(
                     facility_id=facility_id,
                 )
             )
+
+    if setup_service is not None:
+
+        def setup_response(
+            setup: FacilitySetup,
+            *,
+            session: AuthenticatedHumanSession,
+            scope: FacilityScope,
+        ) -> FacilitySetupResponse:
+            credentials = (
+                ()
+                if credential_service is None
+                else credential_service.list_metadata(
+                    session=session,
+                    scope=scope,
+                    camera_ids=tuple(camera.camera_id for camera in setup.cameras),
+                )
+            )
+            credential_by_camera = {credential.camera_id: credential for credential in credentials}
+            return FacilitySetupResponse(
+                cameras=tuple(
+                    CameraSetupResponse.from_record(
+                        camera, credential_by_camera.get(camera.camera_id)
+                    )
+                    for camera in setup.cameras
+                ),
+                site_agents=tuple(
+                    SiteAgentSetupResponse.from_record(agent) for agent in setup.site_agents
+                ),
+                installations=tuple(
+                    AgentInstallationSetupResponse.from_record(installation)
+                    for installation in setup.installations
+                ),
+                pairing_challenges=tuple(
+                    PairingChallengeStatusResponse.from_status(challenge)
+                    for challenge in setup.pairing_challenges
+                ),
+            )
+
+        @app.get(
+            "/api/v1/organizations/{organization_id}/facilities/{facility_id}/setup",
+            operation_id="getFacilitySetup",
+            response_model=FacilitySetupResponse,
+            responses={401: {"model": SafeContractError}, 403: {"model": SafeContractError}},
+            summary="Read current authorized agent, pairing, camera, and safe credential setup",
+        )
+        def get_facility_setup(
+            organization_id: OrganizationId,
+            facility_id: FacilityId,
+            session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+            limit: Annotated[int, Query(ge=1, le=200)] = 100,
+        ) -> FacilitySetupResponse:
+            scope = FacilityScope(organization_id=organization_id, facility_id=facility_id)
+            return setup_response(
+                setup_service.overview(session=session, scope=scope, limit=limit),
+                session=session,
+                scope=scope,
+            )
+
+        @app.post(
+            "/api/v1/organizations/{organization_id}/facilities/{facility_id}/site-agents",
+            operation_id="createSiteAgent",
+            response_model=SiteAgentSetupResponse,
+            responses={401: {"model": SafeContractError}, 403: {"model": SafeContractError}, 422: {"model": SafeContractError}},
+            summary="Create one logical site agent within the authorized facility",
+        )
+        def create_site_agent(
+            organization_id: OrganizationId,
+            facility_id: FacilityId,
+            request: SiteAgentCreateRequest,
+            session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+        ) -> SiteAgentSetupResponse:
+            record = setup_service.create_site_agent(
+                session=session,
+                scope=FacilityScope(organization_id=organization_id, facility_id=facility_id),
+                display_name=request.display_name,
+            )
+            return SiteAgentSetupResponse.from_record(record)
+
+        @app.post(
+            "/api/v1/organizations/{organization_id}/facilities/{facility_id}/site-agents/{site_agent_id}/pairing-challenges",
+            operation_id="createPairingChallenge",
+            response_model=CreatedPairingChallengeResponse,
+            responses={401: {"model": SafeContractError}, 403: {"model": SafeContractError}, 422: {"model": SafeContractError}},
+            summary="Create one short-lived, single-use enrollment challenge",
+        )
+        def create_pairing_challenge(
+            organization_id: OrganizationId,
+            facility_id: FacilityId,
+            site_agent_id: SiteAgentId,
+            session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+        ) -> CreatedPairingChallengeResponse:
+            return CreatedPairingChallengeResponse.from_created(
+                setup_service.create_pairing_challenge(
+                    session=session,
+                    scope=FacilityScope(organization_id=organization_id, facility_id=facility_id),
+                    site_agent_id=site_agent_id,
+                )
+            )
+
+        @app.post(
+            "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/confirm",
+            operation_id="confirmAgentPairing",
+            response_model=AgentInstallationSetupResponse,
+            responses={401: {"model": SafeContractError}, 403: {"model": SafeContractError}, 422: {"model": SafeContractError}},
+            summary="Explicitly confirm one pending installation pairing",
+        )
+        def confirm_agent_pairing(
+            organization_id: OrganizationId,
+            facility_id: FacilityId,
+            agent_installation_id: AgentInstallationId,
+            session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+        ) -> AgentInstallationSetupResponse:
+            confirmed = setup_service.confirm_pairing(
+                session=session,
+                scope=FacilityScope(organization_id=organization_id, facility_id=facility_id),
+                agent_installation_id=agent_installation_id,
+            )
+            return AgentInstallationSetupResponse(
+                agent_installation_id=confirmed.assigned_scope.agent_installation_id,
+                site_agent_id=confirmed.assigned_scope.site_agent_id,
+                pairing_state="PAIRED",
+            )
+
+        @app.post(
+            "/api/v1/organizations/{organization_id}/facilities/{facility_id}/cameras",
+            operation_id="createCamera",
+            response_model=CameraSetupResponse,
+            responses={401: {"model": SafeContractError}, 403: {"model": SafeContractError}, 422: {"model": SafeContractError}},
+            summary="Register one camera's non-secret facility metadata",
+        )
+        def create_camera(
+            organization_id: OrganizationId,
+            facility_id: FacilityId,
+            request: CameraCreateRequest,
+            session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+        ) -> CameraSetupResponse:
+            record = setup_service.create_camera(
+                session=session,
+                scope=FacilityScope(organization_id=organization_id, facility_id=facility_id),
+                display_name=request.display_name,
+                time_zone=request.time_zone,
+                frame_width=request.frame_width,
+                frame_height=request.frame_height,
+            )
+            return CameraSetupResponse.from_record(record, None)
 
     if pairing_service is not None:
 
@@ -819,6 +1092,7 @@ def create_human_api(
     administration_service: AdministrationService | None = None,
     credential_service: CameraCredentialService | None = None,
     health_service: PlatformHealthService | None = None,
+    setup_service: FacilitySetupService | None = None,
 ) -> FastAPI:
     """Create the current human-only API surface with an injected authenticator."""
 
@@ -827,6 +1101,7 @@ def create_human_api(
         administration_service=administration_service,
         credential_service=credential_service,
         health_service=health_service,
+        setup_service=setup_service,
     )
 
 
@@ -838,6 +1113,7 @@ def create_lambda_handler(
     credential_delivery_service: CredentialDeliveryService | None = None,
     health_service: PlatformHealthService | None = None,
     administration_service: AdministrationService | None = None,
+    setup_service: FacilitySetupService | None = None,
 ) -> Any:
     """Create the thin API Gateway/Lambda adapter around the modular cloud app."""
 
@@ -849,6 +1125,7 @@ def create_lambda_handler(
             credential_delivery_service=credential_delivery_service,
             health_service=health_service,
             administration_service=administration_service,
+            setup_service=setup_service,
         ),
         lifespan="off",
     )
@@ -860,14 +1137,22 @@ __all__ = [
     "CORRELATION_HEADER",
     "AdministrationContextResponse",
     "AdministrationOrganizationResponse",
+    "AgentInstallationSetupResponse",
+    "CameraCreateRequest",
+    "CameraSetupResponse",
     "ConfigurationDiagnosticsResponse",
+    "CreatedPairingChallengeResponse",
     "CredentialWriteRequest",
     "EnrollmentPairingService",
     "FacilityCreateRequest",
     "FacilityResponse",
+    "FacilitySetupResponse",
     "HumanSessionResponse",
     "OutboxDiagnosticsResponse",
+    "PairingChallengeStatusResponse",
     "PlatformHealthResponse",
+    "SiteAgentCreateRequest",
+    "SiteAgentSetupResponse",
     "create_cloud_api",
     "create_human_api",
     "create_lambda_handler",

@@ -11,13 +11,18 @@ import {
   DefaultService,
   OpenAPI,
   type AdministrationOrganizationResponse,
+  type CameraSetupResponse,
+  type CreatedPairingChallengeResponse,
   type FacilityResponse,
+  type FacilitySetupResponse,
 } from "../generated/human-api";
 
 type ConsoleState = {
   readonly facilities: FacilityResponse[];
   readonly organizations: AdministrationOrganizationResponse[];
+  readonly selectedFacilityId: string;
   readonly selectedOrganizationId: string;
+  readonly setup: FacilitySetupResponse | undefined;
 };
 
 function safeMessage(error: unknown): string {
@@ -28,6 +33,15 @@ function safeMessage(error: unknown): string {
     }
   }
   return "The request could not be completed. Please try again.";
+}
+
+function formatTime(value: string): string {
+  return new Date(value).toLocaleString();
+}
+
+function configureHumanApi(session: CognitoBrowserSession): void {
+  OpenAPI.BASE = window.location.origin;
+  OpenAPI.TOKEN = () => session.accessToken();
 }
 
 export default function AdministrationConsole() {
@@ -55,24 +69,43 @@ export default function AdministrationConsole() {
   const [state, setState] = useState<ConsoleState>();
   const [status, setStatus] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [oneTimeChallenge, setOneTimeChallenge] = useState<CreatedPairingChallengeResponse>();
 
-  async function loadConsole(selectedOrganizationId?: string): Promise<void> {
+  async function loadConsole(
+    selectedOrganizationId?: string,
+    selectedFacilityId?: string,
+  ): Promise<void> {
     if (session === undefined) {
       return;
     }
-    OpenAPI.BASE = window.location.origin;
-    OpenAPI.TOKEN = () => session.accessToken();
+    configureHumanApi(session);
     const context = await DefaultService.getAdministrationContext();
     const organizations = context.organizations;
-    const selected = selectedOrganizationId ?? organizations[0]?.organization_id;
-    const facilities = selected === undefined
+    const selectedOrganization = selectedOrganizationId ?? organizations[0]?.organization_id;
+    const facilities = selectedOrganization === undefined
       ? []
-      : await DefaultService.listAuthorizedFacilities({ organizationId: selected });
+      : await DefaultService.listAuthorizedFacilities({ organizationId: selectedOrganization });
+    const selectedFacility = selectedFacilityId ?? facilities[0]?.facility_id;
+    const setup = selectedOrganization === undefined || selectedFacility === undefined
+      ? undefined
+      : await DefaultService.getFacilitySetup({
+        organizationId: selectedOrganization,
+        facilityId: selectedFacility,
+      });
     setState({
       facilities,
       organizations,
-      selectedOrganizationId: selected ?? "",
+      selectedOrganizationId: selectedOrganization ?? "",
+      selectedFacilityId: selectedFacility ?? "",
+      setup,
     });
+  }
+
+  async function refreshSetup(): Promise<void> {
+    if (state === undefined) {
+      return;
+    }
+    await loadConsole(state.selectedOrganizationId, state.selectedFacilityId);
   }
 
   async function onSignIn(event: FormEvent<HTMLFormElement>): Promise<void> {
@@ -102,8 +135,25 @@ export default function AdministrationConsole() {
   async function selectOrganization(organizationId: string): Promise<void> {
     setBusy(true);
     setStatus(undefined);
+    setOneTimeChallenge(undefined);
     try {
       await loadConsole(organizationId);
+    } catch (error) {
+      setStatus(safeMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function selectFacility(facilityId: string): Promise<void> {
+    if (state === undefined) {
+      return;
+    }
+    setBusy(true);
+    setStatus(undefined);
+    setOneTimeChallenge(undefined);
+    try {
+      await loadConsole(state.selectedOrganizationId, facilityId);
     } catch (error) {
       setStatus(safeMessage(error));
     } finally {
@@ -131,6 +181,181 @@ export default function AdministrationConsole() {
       });
       event.currentTarget.reset();
       await loadConsole(state.selectedOrganizationId);
+    } catch (error) {
+      setStatus(safeMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onCreateSiteAgent(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    if (state === undefined || state.selectedFacilityId === "") {
+      return;
+    }
+    const displayName = new FormData(event.currentTarget).get("display_name");
+    if (typeof displayName !== "string") {
+      return;
+    }
+    setBusy(true);
+    setStatus(undefined);
+    try {
+      await DefaultService.createSiteAgent({
+        organizationId: state.selectedOrganizationId,
+        facilityId: state.selectedFacilityId,
+        requestBody: { display_name: displayName },
+      });
+      event.currentTarget.reset();
+      await refreshSetup();
+    } catch (error) {
+      setStatus(safeMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onCreatePairingChallenge(siteAgentId: string): Promise<void> {
+    if (state === undefined || state.selectedFacilityId === "") {
+      return;
+    }
+    setBusy(true);
+    setStatus(undefined);
+    setOneTimeChallenge(undefined);
+    try {
+      const challenge = await DefaultService.createPairingChallenge({
+        organizationId: state.selectedOrganizationId,
+        facilityId: state.selectedFacilityId,
+        siteAgentId,
+      });
+      setOneTimeChallenge(challenge);
+      await refreshSetup();
+    } catch (error) {
+      setStatus(safeMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onConfirmPairing(agentInstallationId: string): Promise<void> {
+    if (state === undefined || state.selectedFacilityId === "") {
+      return;
+    }
+    if (!window.confirm("Confirm this pending installation for the selected facility?")) {
+      return;
+    }
+    setBusy(true);
+    setStatus(undefined);
+    try {
+      await DefaultService.confirmAgentPairing({
+        organizationId: state.selectedOrganizationId,
+        facilityId: state.selectedFacilityId,
+        agentInstallationId,
+      });
+      await refreshSetup();
+    } catch (error) {
+      setStatus(safeMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onCreateCamera(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    if (state === undefined || state.selectedFacilityId === "") {
+      return;
+    }
+    const form = new FormData(event.currentTarget);
+    const displayName = form.get("display_name");
+    const timeZone = form.get("time_zone");
+    const width = form.get("frame_width");
+    const height = form.get("frame_height");
+    if (typeof displayName !== "string" || typeof timeZone !== "string") {
+      return;
+    }
+    const frameWidth = typeof width === "string" && width !== "" ? Number(width) : undefined;
+    const frameHeight = typeof height === "string" && height !== "" ? Number(height) : undefined;
+    setBusy(true);
+    setStatus(undefined);
+    try {
+      await DefaultService.createCamera({
+        organizationId: state.selectedOrganizationId,
+        facilityId: state.selectedFacilityId,
+        requestBody: {
+          display_name: displayName,
+          time_zone: timeZone,
+          frame_width: frameWidth,
+          frame_height: frameHeight,
+        },
+      });
+      event.currentTarget.reset();
+      await refreshSetup();
+    } catch (error) {
+      setStatus(safeMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onWriteCredential(
+    event: FormEvent<HTMLFormElement>,
+    camera: CameraSetupResponse,
+  ): Promise<void> {
+    event.preventDefault();
+    if (state === undefined || state.selectedFacilityId === "") {
+      return;
+    }
+    const form = new FormData(event.currentTarget);
+    const usernameHint = form.get("username_hint");
+    const rtspUri = form.get("rtsp_uri");
+    if (typeof usernameHint !== "string" || typeof rtspUri !== "string") {
+      return;
+    }
+    setBusy(true);
+    setStatus(undefined);
+    try {
+      const requestBody = {
+        organization_id: state.selectedOrganizationId,
+        username_hint: usernameHint,
+        rtsp_uri: rtspUri,
+      };
+      if (camera.credential === null) {
+        await DefaultService.createCameraCredential({
+          facilityId: state.selectedFacilityId,
+          cameraId: camera.camera_id,
+          requestBody,
+        });
+      } else {
+        await DefaultService.replaceCameraCredential({
+          facilityId: state.selectedFacilityId,
+          cameraId: camera.camera_id,
+          requestBody,
+        });
+      }
+      event.currentTarget.reset();
+      await refreshSetup();
+    } catch (error) {
+      setStatus(safeMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onRevokeCredential(camera: CameraSetupResponse): Promise<void> {
+    if (state === undefined || state.selectedFacilityId === "" || camera.credential === null) {
+      return;
+    }
+    if (!window.confirm("Revoke this camera credential? The paired agent will lose access.")) {
+      return;
+    }
+    setBusy(true);
+    setStatus(undefined);
+    try {
+      await DefaultService.revokeCameraCredential({
+        facilityId: state.selectedFacilityId,
+        cameraId: camera.camera_id,
+        organizationId: state.selectedOrganizationId,
+      });
+      await refreshSetup();
     } catch (error) {
       setStatus(safeMessage(error));
     } finally {
@@ -171,21 +396,42 @@ export default function AdministrationConsole() {
   const selectedOrganization = state.organizations.find(
     (organization) => organization.organization_id === state.selectedOrganizationId,
   );
+  const setup = state.setup;
   return (
     <main className="shell">
       <header className="header">
-        <div><p className="eyebrow">Warehouse VPC</p><h1>Facilities</h1></div>
-        <button className="secondary" onClick={() => { session?.signOut(); setState(undefined); }} type="button">Sign out</button>
+        <div><p className="eyebrow">Warehouse VPC</p><h1>Facility setup</h1></div>
+        <button className="secondary" onClick={() => { session?.signOut(); setOneTimeChallenge(undefined); setState(undefined); }} type="button">Sign out</button>
       </header>
-      <label className="selector">Organization
-        <select aria-label="Organization" disabled={busy} onChange={(event) => void selectOrganization(event.target.value)} value={state.selectedOrganizationId}>
-          {state.organizations.map((organization) => <option key={organization.organization_id} value={organization.organization_id}>{organization.display_name}</option>)}
-        </select>
-      </label>
-      <section className="panel"><h2>Authorized facilities</h2>
-        {state.facilities.length === 0 ? <p>No facilities are currently available for this organization.</p> : <ul className="facility-list">{state.facilities.map((facility) => <li key={facility.facility_id}><strong>{facility.display_name}</strong><span>{facility.time_zone}</span></li>)}</ul>}
-      </section>
+      <div className="selectors">
+        <label className="selector">Organization
+          <select aria-label="Organization" disabled={busy} onChange={(event) => void selectOrganization(event.target.value)} value={state.selectedOrganizationId}>
+            {state.organizations.map((organization) => <option key={organization.organization_id} value={organization.organization_id}>{organization.display_name}</option>)}
+          </select>
+        </label>
+        <label className="selector">Facility
+          <select aria-label="Facility" disabled={busy || state.facilities.length === 0} onChange={(event) => void selectFacility(event.target.value)} value={state.selectedFacilityId}>
+            {state.facilities.map((facility) => <option key={facility.facility_id} value={facility.facility_id}>{facility.display_name} — {facility.time_zone}</option>)}
+          </select>
+        </label>
+      </div>
       {selectedOrganization?.is_organization_administrator ? <section className="panel"><h2>Create facility</h2><form className="form" onSubmit={onCreateFacility}><label>Facility name<input name="display_name" required maxLength={200} /></label><label>IANA time zone<input defaultValue="America/Toronto" name="time_zone" required maxLength={255} /></label><button disabled={busy} type="submit">Create facility</button></form></section> : null}
+      {setup === undefined ? <section className="panel"><h2>No accessible facility</h2><p>Create a facility or ask an administrator to assign one.</p></section> : <>
+        <section className="panel"><h2>Site agent pairing</h2><p>Create a logical site agent, create one 15-minute enrollment challenge, then explicitly confirm the installation after it submits the challenge.</p><form className="form" onSubmit={onCreateSiteAgent}><label>Site agent name<input name="display_name" required maxLength={200} /></label><button disabled={busy} type="submit">Create site agent</button></form>
+          <ul className="setup-list">{setup.site_agents.map((agent) => <li key={agent.site_agent_id}><div><strong>{agent.display_name}</strong><span>{agent.site_agent_id}</span></div><button disabled={busy} onClick={() => void onCreatePairingChallenge(agent.site_agent_id)} type="button">Create enrollment challenge</button></li>)}</ul>
+          {setup.site_agents.length === 0 ? <p>No site agents are registered for this facility.</p> : null}
+          {oneTimeChallenge !== undefined ? <div className="one-time"><strong>Copy this enrollment challenge now.</strong><code>{oneTimeChallenge.challenge}</code><span>Expires {formatTime(oneTimeChallenge.expires_at)}. It will not be shown again after this page is refreshed.</span><button className="secondary" onClick={() => setOneTimeChallenge(undefined)} type="button">Hide challenge</button></div> : null}
+          <h3>Pairing status</h3><ul className="setup-list">{setup.pairing_challenges.map((challenge) => {
+            const installationId = challenge.agent_installation_id;
+            return <li key={`${challenge.site_agent_id}-${challenge.expires_at}`}><div><strong>{challenge.status}</strong><span>{challenge.site_agent_id} · expires {formatTime(challenge.confirmation_expires_at ?? challenge.expires_at)}</span>{installationId !== null ? <span>{installationId}</span> : null}</div>{challenge.status === "PENDING" && installationId !== null ? <button disabled={busy} onClick={() => void onConfirmPairing(installationId)} type="button">Confirm installation</button> : null}</li>;
+          })}</ul>
+          <ul className="setup-list">{setup.installations.map((installation) => <li key={installation.agent_installation_id}><div><strong>{installation.pairing_state}</strong><span>{installation.agent_installation_id} · {installation.site_agent_id}</span></div></li>)}</ul>
+        </section>
+        <section className="panel"><h2>Cameras and credentials</h2><p>Register non-secret camera metadata here. RTSP credentials are write-only: after creation or replacement, only masked metadata is available.</p><form className="form" onSubmit={onCreateCamera}><label>Camera name<input name="display_name" required maxLength={200} /></label><label>IANA time zone<input defaultValue="America/Toronto" name="time_zone" required maxLength={255} /></label><label>Frame width (optional)<input min="1" max="16384" name="frame_width" type="number" /></label><label>Frame height (optional)<input min="1" max="16384" name="frame_height" type="number" /></label><button disabled={busy} type="submit">Register camera</button></form>
+          <ul className="camera-list">{setup.cameras.map((camera) => <li key={camera.camera_id}><div><strong>{camera.display_name}</strong><span>{camera.status} · {camera.time_zone} · {camera.frame_width ?? "unknown"}×{camera.frame_height ?? "unknown"}</span><span>{camera.camera_id}</span></div>{camera.credential !== null ? <p>Credential version {camera.credential.credential_version}, user hint {camera.credential.username_hint}, rotated {formatTime(camera.credential.rotated_at)}</p> : <p>No active credential.</p>}<form className="form credential-form" onSubmit={(event) => void onWriteCredential(event, camera)}><label>Username hint<input defaultValue={camera.credential?.username_hint ?? ""} name="username_hint" required maxLength={64} /></label><label>RTSP URI<input autoComplete="new-password" name="rtsp_uri" required type="password" /></label><button disabled={busy} type="submit">{camera.credential === null ? "Save credential" : "Replace credential"}</button></form>{camera.credential !== null ? <button className="danger" disabled={busy} onClick={() => void onRevokeCredential(camera)} type="button">Revoke credential</button> : null}</li>)}</ul>
+          {setup.cameras.length === 0 ? <p>No cameras are registered for this facility.</p> : null}
+        </section>
+      </>}
       {status !== undefined ? <p className="notice" role="status">{status}</p> : null}
     </main>
   );
