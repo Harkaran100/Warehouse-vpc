@@ -176,6 +176,14 @@ test("human identity is invite-only with bounded revocable password sessions", (
       },
     },
     UsernameAttributes: ["email"],
+    Schema: Match.arrayWith([
+      {
+        AttributeDataType: "String",
+        Mutable: false,
+        Name: "tenant_bootstrap_operation_id",
+        StringAttributeConstraints: { MaxLength: "35", MinLength: "35" },
+      },
+    ]),
     UserPoolName: "warehouse-vpc-test-humans",
   });
   template.hasResourceProperties("AWS::Cognito::UserPoolClient", {
@@ -194,6 +202,33 @@ test("human identity is invite-only with bounded revocable password sessions", (
     },
     ClientName: "warehouse-vpc-test-human-api",
   });
+});
+
+test("tenant bootstrap is a direct IAM-only operation with no browser entry point", () => {
+  const app = new App();
+  const template = Template.fromStack(
+    new Phase1FoundationStack(app, "TenantBootstrapTest", {
+      tenantBootstrapFunctionArn:
+        "arn:aws:lambda:us-east-1:123456789012:function:tenant-bootstrap",
+      tenantBootstrapOperatorRoleArn:
+        "arn:aws:iam::123456789012:role/warehouse-vpc-tenant-bootstrap-operator",
+    }),
+  );
+
+  template.hasResourceProperties("AWS::Lambda::Permission", {
+    Action: "lambda:InvokeFunction",
+    FunctionName: "arn:aws:lambda:us-east-1:123456789012:function:tenant-bootstrap",
+    Principal: "arn:aws:iam::123456789012:role/warehouse-vpc-tenant-bootstrap-operator",
+  });
+  template.resourceCountIs("AWS::ApiGatewayV2::Api", 0);
+  assert.throws(
+    () =>
+      new Phase1FoundationStack(new App(), "IncompleteTenantBootstrap", {
+        tenantBootstrapFunctionArn:
+          "arn:aws:lambda:us-east-1:123456789012:function:tenant-bootstrap",
+      }),
+    /tenantBootstrapFunctionArn and tenantBootstrapOperatorRoleArn/,
+  );
 });
 
 test("pilot identity is deletion-protected while disposable environments are not", () => {

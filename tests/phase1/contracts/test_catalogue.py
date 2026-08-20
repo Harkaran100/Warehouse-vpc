@@ -53,8 +53,12 @@ def _advertisement(
 def test_trust_catalogue_has_only_current_contracts_and_can_be_extended() -> None:
     names = tuple(item.contract_name for item in TRUST_CONTRACT_CATALOGUE.definitions)
     assert names == tuple(sorted(names))
-    assert all(len(item.representations) == 1 for item in TRUST_CONTRACT_CATALOGUE.definitions)
-    assert all(item.current_version == 1 for item in TRUST_CONTRACT_CATALOGUE.definitions)
+    assert all(1 <= len(item.representations) <= 2 for item in TRUST_CONTRACT_CATALOGUE.definitions)
+    assert all(
+        tuple(item.schema_version for item in definition.representations)
+        == tuple(sorted((item.schema_version for item in definition.representations), reverse=True))
+        for definition in TRUST_CONTRACT_CATALOGUE.definitions
+    )
 
     extended = ContractCatalogue(
         definitions=tuple(

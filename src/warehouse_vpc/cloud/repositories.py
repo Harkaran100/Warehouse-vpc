@@ -831,6 +831,61 @@ class CloudRepositoryStore:
         if failure is not None:
             raise failure from None
 
+    @contextmanager
+    def tenant_bootstrap_transaction(self) -> Iterator[Connection]:
+        """Open the one internal transaction allowed before a tenant exists.
+
+        P1-036a is deliberately unable to use ordinary tenant-scoped
+        repositories: its purpose is to create the first organization and its
+        first authority.  The onboarding service is the sole caller and locks
+        a pre-reserved durable operation before it writes any tenant record.
+        This is not a general cross-tenant repository escape hatch.
+        """
+
+        self._require_open()
+        connection = acquire_connection(self._engine, self._database)
+        failure: RepositoryError | None = None
+        try:
+            with connection.begin():
+                yield connection
+        except IntegrityError:
+            failure = RepositoryConflictError(_CONFLICT_MESSAGE)
+        except DBAPIError:
+            failure = RepositoryPersistenceError(_PERSISTENCE_MESSAGE)
+        finally:
+            connection.close()
+        if failure is not None:
+            raise failure from None
+
+    @contextmanager
+    def tenant_bootstrap_provisioning_lock(self, operation_id: str) -> Iterator[None]:
+        """Serialize external identity work for one first-tenant operation.
+
+        The lock is intentionally separate from write transactions: provider
+        calls cannot run while a PostgreSQL transaction is open, but retries
+        and concurrent operators must not issue multiple invitation messages
+        before the durable operation reaches its terminal state.
+        """
+
+        self._require_open()
+        validated_operation_id = require_identity(operation_id, IdentityKind.OPERATION)
+        connection = acquire_connection(self._engine, self._database)
+        try:
+            connection.execute(
+                sa.text("SELECT pg_advisory_lock(hashtext(:operation_id))"),
+                {"operation_id": validated_operation_id},
+            )
+            yield
+        finally:
+            try:
+                connection.execute(
+                    sa.text("SELECT pg_advisory_unlock(hashtext(:operation_id))"),
+                    {"operation_id": validated_operation_id},
+                )
+                connection.commit()
+            finally:
+                connection.close()
+
     def list_active_human_memberships(
         self,
         user_id: str,

@@ -38,6 +38,16 @@ export class HumanIdentity extends Construct {
       standardAttributes: {
         email: { required: true, mutable: true },
       },
+      // P1-036a's internal workflow uses this opaque, immutable marker only
+      // to recover a Cognito account after a provider/database interruption.
+      // It is not tenant authority and is never supplied by the browser.
+      customAttributes: {
+        tenant_bootstrap_operation_id: new cognito.StringAttribute({
+          mutable: false,
+          minLen: 35,
+          maxLen: 35,
+        }),
+      },
       deletionProtection: isPilot,
       removalPolicy: isPilot ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY,
     });

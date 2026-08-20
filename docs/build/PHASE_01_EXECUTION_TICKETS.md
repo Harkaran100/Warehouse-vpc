@@ -1291,6 +1291,12 @@ administrator completes P1-036's ordinary facility flow. No public signup,
 self-service organization claim, global platform-administrator role, or direct
 database onboarding script is introduced.
 
+**Status:** Implemented and verified locally — durable PostgreSQL recovery,
+provider-adapter, direct-IAM-only handler, audit, concurrency, migration, and
+ordinary P1-036 facility-flow coverage pass. Real AWS IAM/Cognito/Lambda and
+CloudTrail validation before pilot use is recorded in
+[`PHASE_01_ADMINISTRATION_UI.md`](../architecture/PHASE_01_ADMINISTRATION_UI.md).
+
 ### P1-037 — Add pairing and camera credential administration UI
 
 **Depends on:** P1-022, P1-026–P1-028, P1-036
@@ -1456,7 +1462,7 @@ merely difficult work.
 | P1-034 | D — health | Complete | P1-007, P1-008, P1-021, P1-033 |
 | P1-035 | D — health | Complete | P1-010, P1-025, P1-032, P1-034 |
 | P1-036 | E — administration UI | Implemented and verified | P1-008–P1-010 |
-| P1-036a | E — controlled onboarding | Pending | P1-008–P1-010, P1-036 |
+| P1-036a | E — controlled onboarding | Implemented and verified | P1-008–P1-010, P1-036 |
 | P1-037 | E — setup UI | Pending | P1-022, P1-026–P1-028, P1-036 |
 | P1-038 | E — operations UI | Pending | P1-025, P1-035–P1-037 |
 | P1-039 | E — fixed retention | Pending | P1-010, P1-011, P1-031 |

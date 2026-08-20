@@ -177,9 +177,11 @@ def _rows(database_url: str, table: str) -> list[sa.RowMapping]:
 
 def test_permission_catalogue_is_finite_immutable_and_least_privilege() -> None:
     assert ROLE_ACTIONS[HumanRole.ORGANIZATION_ADMINISTRATOR] == (
-        frozenset(HumanAction) - {HumanAction.MEMBERSHIP_ACCEPT_INVITATION}
+        frozenset(HumanAction)
+        - {HumanAction.MEMBERSHIP_ACCEPT_INVITATION, HumanAction.TENANT_BOOTSTRAP}
     )
     assert HumanAction.CAMERA_READ in ROLE_ACTIONS[HumanRole.SITE_ADMINISTRATOR]
+    assert HumanAction.TENANT_BOOTSTRAP not in ROLE_ACTIONS[HumanRole.SITE_ADMINISTRATOR]
     assert HumanAction.MEMBERSHIP_INVITE not in ROLE_ACTIONS[HumanRole.SITE_ADMINISTRATOR]
     assert HumanAction.RETENTION_UPDATE not in ROLE_ACTIONS[HumanRole.SITE_ADMINISTRATOR]
     with pytest.raises(TypeError):

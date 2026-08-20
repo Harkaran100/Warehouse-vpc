@@ -64,6 +64,10 @@ class HumanAction(StrEnum):
     HEALTH_READ = "health.read"
     AUDIT_READ = "audit.read"
     RETENTION_UPDATE = "retention.update"
+    # This action is persisted for P1-036a audit history but is intentionally
+    # absent from every browser-authorized role.  AWS IAM, not a human session,
+    # authorizes the internal bootstrap invocation.
+    TENANT_BOOTSTRAP = "tenant.bootstrap"
 
 
 _SITE_ADMINISTRATOR_ACTIONS = frozenset(
@@ -129,7 +133,8 @@ _FACILITY_SCOPE_ONLY_ACTIONS = frozenset(
     }
 )
 _ORGANIZATION_ADMINISTRATOR_ACTIONS = frozenset(HumanAction) - {
-    HumanAction.MEMBERSHIP_ACCEPT_INVITATION
+    HumanAction.MEMBERSHIP_ACCEPT_INVITATION,
+    HumanAction.TENANT_BOOTSTRAP,
 }
 ROLE_ACTIONS = MappingProxyType(
     {

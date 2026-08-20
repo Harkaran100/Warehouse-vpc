@@ -1,7 +1,7 @@
 # Phase 1 Administration UI and Tenant-Onboarding Boundary
 
 **Tickets:** P1-036, P1-036a
-**Status:** P1-036 implemented and verified; P1-036a remains pending
+**Status:** P1-036 and P1-036a implemented and verified locally
 **Last updated:** 2026-08-20
 **Depends on:** P1-008–P1-010; P1-036a additionally depends on P1-036
 
@@ -133,6 +133,49 @@ customer-visible global-admin role, or direct database onboarding script. A
 user without the internal authority—including an Organization Administrator of
 another tenant—cannot invoke or discover this operation.
 
+### 6.1 Implemented operation, recovery, and authority boundary
+
+The deployment packages `TenantBootstrapService` behind a direct-invocation
+Lambda handler. It is not registered with FastAPI, API Gateway, the browser
+OpenAPI artifact, CloudFront, or a Cognito group. The deployment supplies both
+`WAREHOUSE_VPC_TENANT_BOOTSTRAP_FUNCTION_ARN` and
+`WAREHOUSE_VPC_TENANT_BOOTSTRAP_OPERATOR_ROLE_ARN`; CDK adds a Lambda resource
+permission for that exact operational IAM role and no browser-facing path. The
+deployment validation must also inspect the imported Lambda resource policy and
+account IAM policies for broader `lambda:InvokeFunction` grants; an allow
+statement cannot override a separate broad IAM allow. The bootstrap Lambda
+runtime needs only Cognito `AdminCreateUser`, `AdminGetUser`, and `ListUsers`
+for its configured pool plus its existing PostgreSQL access. CloudTrail records
+the exact IAM operations principal. No application role or tenant administrator
+receives the invocation permission.
+
+The direct event has exactly an opaque `operation_id`, organization display
+name, and initial-administrator email. Its result contains only the operation
+ID and terminal status—never an email, temporary password, access/refresh
+token, Cognito subject, organization ID, or internal user ID.
+
+`tenant_bootstrap_operations` is the durable recovery record. It stores a
+digest of normalized input, preallocated opaque organization and user IDs,
+organization display name, provider identity once known, and state. It never
+stores the recipient email or a credential. A PostgreSQL advisory lock
+serializes an operation without keeping a database transaction open during a
+Cognito call. Cognito's immutable
+`custom:tenant_bootstrap_operation_id` marker lets a retry recover only the
+account created for that operation.
+
+The sequence reserves the operation; creates or recovers the marked identity
+with delivery suppressed; atomically writes the organization, internal user,
+active membership, Organization Administrator assignment, and audit record;
+then sends the Cognito invitation. A retry after a lost delivery response can
+send another invitation, but cannot create another tenant, mapping, membership,
+or grant.
+
+The application audit row uses a per-operation non-login internal actor with
+no membership or role, not the newly invited customer administrator. This is a
+truthful application audit identity; CloudTrail retains the precise IAM caller.
+It introduces neither a platform-administrator role nor an authenticable
+global user.
+
 ## 7. Verification and documentation gates
 
 P1-036 must add real PostgreSQL/API tests for allowed Organization Administrator
@@ -143,8 +186,8 @@ browser-flow tests, built-browser/generated-client secret scans, and AWS/CDK
 tests for the private static origin, approved API path composition, and absence
 of a broad CORS bypass.
 
-P1-036a must test first success, exact retry, provider/database recovery,
-concurrent requests, unauthorized/cross-tenant callers, audit atomicity, and
+P1-036a verifies first success, exact retry, provider/database recovery,
+concurrent requests, IAM-only/non-browser reachability, audit atomicity, and
 the subsequent ordinary P1-036 facility flow. P1-040 cannot begin until
 P1-036a joins the completed Wave E surface.
 
@@ -175,5 +218,12 @@ Before pilot use, deploy this composition with the real human Lambda and
 invite-provisioned Cognito account, then verify SRP sign-in, refresh during one
 open browser session, forced re-login after reload, API Gateway/Lambda token
 validation, and CloudFront `/api/v1` routing. This is an AWS integration
-validation prerequisite, not an unaddressed local code defect. P1-036a remains
-required to create the first customer organization and its first administrator.
+validation prerequisite, not an unaddressed local code defect.
+
+Before the first customer tenant, also deploy the P1-036a direct-invocation
+Lambda with its exact operator-role resource permission and least-privilege
+Cognito/database runtime policy. Validate a real suppressed-create, database
+commit, invitation delivery, lost-response retry, CloudTrail identity, and the
+new administrator's ordinary P1-036 facility flow. This is the remaining AWS
+pilot validation prerequisite for P1-036a, not a remaining local recovery
+defect.

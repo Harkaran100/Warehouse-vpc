@@ -5,6 +5,7 @@ import { EvidenceStorage } from "./evidence-storage.js";
 import { HumanIdentity } from "./human-identity.js";
 import { AgentRequestTransport } from "./agent-request-transport.js";
 import { HumanAdministrationDelivery } from "./human-administration-delivery.js";
+import { TenantBootstrapDelivery } from "./tenant-bootstrap-delivery.js";
 import {
   PlatformObservability,
   type PlatformEnvironment,
@@ -19,6 +20,10 @@ export interface Phase1FoundationStackProps extends StackProps {
   readonly humanApiFunctionArn?: string;
   /** Prebuilt static Next export supplied by the deployment pipeline. */
   readonly humanWebAssetPath?: string;
+  /** ARN of the deployment-packaged P1-036a direct-invocation Lambda. */
+  readonly tenantBootstrapFunctionArn?: string;
+  /** IAM role ARN of the narrowly approved deployment/operations caller. */
+  readonly tenantBootstrapOperatorRoleArn?: string;
 }
 
 /** Phase 1 foundation composed from ticket-owned infrastructure constructs. */
@@ -53,6 +58,23 @@ export class Phase1FoundationStack extends Stack {
         humanApiFunctionArn: props.humanApiFunctionArn,
         identity: humanIdentity,
         webAssetPath: props.humanWebAssetPath,
+      });
+    }
+    if (
+      (props.tenantBootstrapFunctionArn === undefined) !==
+      (props.tenantBootstrapOperatorRoleArn === undefined)
+    ) {
+      throw new Error(
+        "tenantBootstrapFunctionArn and tenantBootstrapOperatorRoleArn must be configured together",
+      );
+    }
+    if (
+      props.tenantBootstrapFunctionArn !== undefined &&
+      props.tenantBootstrapOperatorRoleArn !== undefined
+    ) {
+      new TenantBootstrapDelivery(this, "TenantBootstrapDelivery", {
+        functionArn: props.tenantBootstrapFunctionArn,
+        operatorRoleArn: props.tenantBootstrapOperatorRoleArn,
       });
     }
   }
