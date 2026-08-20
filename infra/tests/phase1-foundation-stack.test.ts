@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 import { App, aws_logs as logs } from "aws-cdk-lib";
@@ -6,6 +7,8 @@ import { Match, Template } from "aws-cdk-lib/assertions";
 
 import { Phase1FoundationStack } from "../lib/phase1-foundation-stack.js";
 import { retentionFor } from "../lib/platform-observability.js";
+
+const WEB_SOURCE_PATH = fileURLToPath(new URL("../../web", import.meta.url));
 
 test("the foundation provisions bounded observability without unrelated resources", () => {
   const app = new App();
@@ -271,5 +274,51 @@ test("an invalid operational recipient fails synthesis", () => {
         operationalEmail: "not-an-email",
       }),
     /operationalEmail/,
+  );
+});
+
+test("administration delivery is private, same-origin, and explicitly deployment configured", () => {
+  const app = new App();
+  const template = Template.fromStack(
+    new Phase1FoundationStack(app, "HumanAdministrationDeliveryTest", {
+      environmentMode: "test",
+      humanApiFunctionArn: "arn:aws:lambda:us-east-1:123456789012:function:human-api",
+      humanWebAssetPath: WEB_SOURCE_PATH,
+    }),
+  );
+
+  template.resourceCountIs("AWS::ApiGatewayV2::Api", 1);
+  template.resourceCountIs("AWS::CloudFront::Distribution", 1);
+  template.hasResourceProperties("AWS::S3::Bucket", {
+    PublicAccessBlockConfiguration: {
+      BlockPublicAcls: true,
+      BlockPublicPolicy: true,
+      IgnorePublicAcls: true,
+      RestrictPublicBuckets: true,
+    },
+    VersioningConfiguration: { Status: "Enabled" },
+  });
+  template.hasResourceProperties("AWS::CloudFront::Distribution", {
+    DistributionConfig: {
+      CacheBehaviors: [
+        Match.objectLike({
+          PathPattern: "/api/v1/*",
+          ViewerProtocolPolicy: "https-only",
+        }),
+      ],
+      DefaultCacheBehavior: Match.objectLike({ ViewerProtocolPolicy: "redirect-to-https" }),
+    },
+  });
+  template.resourceCountIs("Custom::CDKBucketDeployment", 1);
+  const rendered = JSON.stringify(template.toJSON());
+  assert.equal(rendered.includes("Access-Control-Allow-Origin"), false);
+});
+
+test("administration delivery rejects half-configured deployment inputs", () => {
+  assert.throws(
+    () => new Phase1FoundationStack(new App(), "InvalidHumanDelivery", {
+      humanApiFunctionArn: "arn:aws:lambda:us-east-1:123456789012:function:human-api",
+    }),
+    /humanApiFunctionArn and humanWebAssetPath/,
   );
 });

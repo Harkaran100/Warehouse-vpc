@@ -76,6 +76,8 @@ jobs:
         run: npm run lint
       - name: Type-check
         run: npm run typecheck
+      - name: Install browser test runtime
+        run: npx playwright install --with-deps chromium
       - name: Test
         run: npm test
       - name: Audit locked Node dependencies

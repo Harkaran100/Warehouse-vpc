@@ -1,9 +1,293 @@
 {
   "components": {
     "schemas": {
+      "AdministrationContextResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "organizations": {
+            "items": {
+              "$ref": "#/components/schemas/AdministrationOrganizationResponse"
+            },
+            "title": "Organizations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "organizations"
+        ],
+        "title": "AdministrationContextResponse",
+        "type": "object"
+      },
+      "AdministrationOrganizationResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "assigned_facility_ids": {
+            "items": {
+              "$ref": "#/components/schemas/FacilityId"
+            },
+            "title": "Assigned Facility Ids",
+            "type": "array"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "is_organization_administrator": {
+            "title": "Is Organization Administrator",
+            "type": "boolean"
+          },
+          "organization_id": {
+            "$ref": "#/components/schemas/OrganizationId"
+          }
+        },
+        "required": [
+          "organization_id",
+          "display_name",
+          "is_organization_administrator",
+          "assigned_facility_ids"
+        ],
+        "title": "AdministrationOrganizationResponse",
+        "type": "object"
+      },
+      "CameraCredentialMetadata": {
+        "additionalProperties": false,
+        "description": "Safe credential metadata; no RTSP URI or plaintext secret is representable.",
+        "properties": {
+          "camera_id": {
+            "$ref": "#/components/schemas/CameraId"
+          },
+          "credential_id": {
+            "$ref": "#/components/schemas/CredentialId"
+          },
+          "credential_version": {
+            "minimum": 1.0,
+            "title": "Credential Version",
+            "type": "integer"
+          },
+          "rotated_at": {
+            "$ref": "#/components/schemas/UtcDateTime"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/FacilityScope"
+          },
+          "username_hint": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Username Hint",
+            "type": "string"
+          }
+        },
+        "required": [
+          "credential_id",
+          "scope",
+          "camera_id",
+          "credential_version",
+          "username_hint",
+          "rotated_at"
+        ],
+        "title": "CameraCredentialMetadata",
+        "type": "object"
+      },
+      "CameraId": {
+        "pattern": "^cam_[0-9a-f]{32}$",
+        "type": "string"
+      },
+      "ConfigurationDiagnosticsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "acknowledged_at": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UtcDateTime"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "acknowledged_bundle_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acknowledged Bundle Id"
+          },
+          "acknowledged_content_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acknowledged Content Digest"
+          },
+          "acknowledgement_error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acknowledgement Error Code"
+          },
+          "acknowledgement_result": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acknowledgement Result"
+          },
+          "reported_bundle_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reported Bundle Id"
+          },
+          "reported_content_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reported Content Digest"
+          },
+          "reported_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reported Status"
+          },
+          "selected_at": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UtcDateTime"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "selected_bundle_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Bundle Id"
+          },
+          "selected_content_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Content Digest"
+          },
+          "selected_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Version"
+          },
+          "selection_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selection Reason"
+          }
+        },
+        "required": [
+          "selected_bundle_id",
+          "selected_version",
+          "selected_content_digest",
+          "selected_at",
+          "selection_reason",
+          "acknowledged_bundle_id",
+          "acknowledged_content_digest",
+          "acknowledgement_result",
+          "acknowledgement_error_code",
+          "acknowledged_at",
+          "reported_bundle_id",
+          "reported_content_digest",
+          "reported_status"
+        ],
+        "title": "ConfigurationDiagnosticsResponse",
+        "type": "object"
+      },
       "CorrelationId": {
         "pattern": "^corr_[0-9a-f]{32}$",
         "type": "string"
+      },
+      "CredentialId": {
+        "pattern": "^cred_[0-9a-f]{32}$",
+        "type": "string"
+      },
+      "CredentialWriteRequest": {
+        "additionalProperties": false,
+        "description": "Write-only request; `SecretStr` prevents accidental model representation.",
+        "properties": {
+          "organization_id": {
+            "$ref": "#/components/schemas/OrganizationId"
+          },
+          "rtsp_uri": {
+            "format": "password",
+            "title": "Rtsp Uri",
+            "type": "string",
+            "writeOnly": true
+          },
+          "username_hint": {
+            "title": "Username Hint",
+            "type": "string"
+          }
+        },
+        "required": [
+          "organization_id",
+          "username_hint",
+          "rtsp_uri"
+        ],
+        "title": "CredentialWriteRequest",
+        "type": "object"
       },
       "ErrorCode": {
         "enum": [
@@ -24,6 +308,85 @@
         ],
         "title": "ErrorCode",
         "type": "string"
+      },
+      "FacilityCreateRequest": {
+        "additionalProperties": false,
+        "description": "Strict human facility creation input; authority is never client supplied.",
+        "properties": {
+          "display_name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "time_zone": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Time Zone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "display_name",
+          "time_zone"
+        ],
+        "title": "FacilityCreateRequest",
+        "type": "object"
+      },
+      "FacilityId": {
+        "pattern": "^fac_[0-9a-f]{32}$",
+        "type": "string"
+      },
+      "FacilityResponse": {
+        "additionalProperties": false,
+        "description": "One server-authorized facility projection for the administration UI.",
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "facility_id": {
+            "$ref": "#/components/schemas/FacilityId"
+          },
+          "organization_id": {
+            "$ref": "#/components/schemas/OrganizationId"
+          },
+          "time_zone": {
+            "title": "Time Zone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "organization_id",
+          "facility_id",
+          "display_name",
+          "time_zone"
+        ],
+        "title": "FacilityResponse",
+        "type": "object"
+      },
+      "FacilityScope": {
+        "additionalProperties": false,
+        "properties": {
+          "facility_id": {
+            "$ref": "#/components/schemas/FacilityId"
+          },
+          "organization_id": {
+            "$ref": "#/components/schemas/OrganizationId"
+          },
+          "scope_kind": {
+            "const": "facility",
+            "default": "facility",
+            "title": "Scope Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "organization_id",
+          "facility_id"
+        ],
+        "title": "FacilityScope",
+        "type": "object"
       },
       "FieldIssue": {
         "additionalProperties": false,
@@ -58,6 +421,19 @@
         "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*|\\[[0-9]{1,4}\\])*$",
         "type": "string"
       },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
       "HumanSessionResponse": {
         "additionalProperties": false,
         "description": "Authenticated identity metadata; never authority or bearer-token material.",
@@ -82,6 +458,238 @@
           "authenticated_at"
         ],
         "title": "HumanSessionResponse",
+        "type": "object"
+      },
+      "OrganizationId": {
+        "pattern": "^org_[0-9a-f]{32}$",
+        "type": "string"
+      },
+      "OutboxDiagnosticsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "last_successful_control_contact_at": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UtcDateTime"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_successful_sync_at": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UtcDateTime"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "oldest_age_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldest Age Seconds"
+          },
+          "pending_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pending Count"
+          },
+          "quarantine_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quarantine Count"
+          }
+        },
+        "required": [
+          "pending_count",
+          "oldest_age_seconds",
+          "quarantine_count",
+          "last_successful_sync_at",
+          "last_successful_control_contact_at"
+        ],
+        "title": "OutboxDiagnosticsResponse",
+        "type": "object"
+      },
+      "PlatformHealthResponse": {
+        "additionalProperties": false,
+        "description": "Current agent/platform health only; this is not camera-stream health.",
+        "properties": {
+          "accelerator": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accelerator"
+          },
+          "agent_installation_id": {
+            "title": "Agent Installation Id",
+            "type": "string"
+          },
+          "clock_offset_milliseconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clock Offset Milliseconds"
+          },
+          "configuration": {
+            "$ref": "#/components/schemas/ConfigurationDiagnosticsResponse"
+          },
+          "disk_free_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disk Free Bytes"
+          },
+          "disk_total_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disk Total Bytes"
+          },
+          "facility_id": {
+            "$ref": "#/components/schemas/FacilityId"
+          },
+          "health_state": {
+            "title": "Health State",
+            "type": "string"
+          },
+          "issue_codes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Issue Codes",
+            "type": "array"
+          },
+          "last_observation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Observation Id"
+          },
+          "last_observation_sequence": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Observation Sequence"
+          },
+          "last_observed_at": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UtcDateTime"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_received_at": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UtcDateTime"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "organization_id": {
+            "$ref": "#/components/schemas/OrganizationId"
+          },
+          "outbox": {
+            "$ref": "#/components/schemas/OutboxDiagnosticsResponse"
+          },
+          "pairing_state": {
+            "title": "Pairing State",
+            "type": "string"
+          },
+          "process_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Process State"
+          },
+          "site_agent_id": {
+            "title": "Site Agent Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "organization_id",
+          "facility_id",
+          "agent_installation_id",
+          "site_agent_id",
+          "pairing_state",
+          "health_state",
+          "last_observation_id",
+          "last_observation_sequence",
+          "last_observed_at",
+          "last_received_at",
+          "configuration",
+          "outbox",
+          "disk_free_bytes",
+          "disk_total_bytes",
+          "process_state",
+          "accelerator",
+          "clock_offset_milliseconds",
+          "issue_codes"
+        ],
+        "title": "PlatformHealthResponse",
         "type": "object"
       },
       "RetryDisposition": {
@@ -134,6 +742,46 @@
       },
       "UtcDateTime": {
         "type": "string"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -151,6 +799,687 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/administration/context": {
+      "get": {
+        "operationId": "getAdministrationContext",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdministrationContextResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Return only the signed-in human's current permitted administration scope"
+      }
+    },
+    "/api/v1/facilities/{facility_id}/cameras/{camera_id}/credential": {
+      "delete": {
+        "operationId": "revokeCameraCredential",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fac_[0-9a-f]{32}$",
+              "title": "Facility Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "camera_id",
+            "required": true,
+            "schema": {
+              "pattern": "^cam_[0-9a-f]{32}$",
+              "title": "Camera Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "pattern": "^org_[0-9a-f]{32}$",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Revoke a credential and remove its paired-agent authority"
+      },
+      "post": {
+        "operationId": "createCameraCredential",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fac_[0-9a-f]{32}$",
+              "title": "Facility Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "camera_id",
+            "required": true,
+            "schema": {
+              "pattern": "^cam_[0-9a-f]{32}$",
+              "title": "Camera Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CredentialWriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CameraCredentialMetadata"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create a write-only masked RTSP credential"
+      },
+      "put": {
+        "operationId": "replaceCameraCredential",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fac_[0-9a-f]{32}$",
+              "title": "Facility Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "camera_id",
+            "required": true,
+            "schema": {
+              "pattern": "^cam_[0-9a-f]{32}$",
+              "title": "Camera Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CredentialWriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CameraCredentialMetadata"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Replace a write-only masked RTSP credential"
+      }
+    },
+    "/api/v1/organizations/{organization_id}/facilities": {
+      "get": {
+        "operationId": "listAuthorizedFacilities",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "pattern": "^org_[0-9a-f]{32}$",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FacilityResponse"
+                  },
+                  "title": "Response Listauthorizedfacilities",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List facilities currently authorized for one selected organization"
+      },
+      "post": {
+        "operationId": "createFacility",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "pattern": "^org_[0-9a-f]{32}$",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FacilityCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FacilityResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create one facility under current organization-administrator authority"
+      }
+    },
+    "/api/v1/organizations/{organization_id}/facilities/{facility_id}": {
+      "get": {
+        "operationId": "getAuthorizedFacility",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "pattern": "^org_[0-9a-f]{32}$",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fac_[0-9a-f]{32}$",
+              "title": "Facility Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FacilityResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read one facility only after fresh current-state authorization"
+      }
+    },
+    "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agents/health": {
+      "get": {
+        "operationId": "listFacilityPlatformHealth",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "pattern": "^org_[0-9a-f]{32}$",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fac_[0-9a-f]{32}$",
+              "title": "Facility Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PlatformHealthResponse"
+                  },
+                  "title": "Response Listfacilityplatformhealth",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List current authorized agent/platform health for one facility"
+      }
+    },
+    "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agents/{agent_installation_id}/health": {
+      "get": {
+        "operationId": "getAgentPlatformHealth",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "pattern": "^org_[0-9a-f]{32}$",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fac_[0-9a-f]{32}$",
+              "title": "Facility Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "agent_installation_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Installation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformHealthResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get current authorized platform health for one agent"
+      }
+    },
     "/api/v1/session": {
       "get": {
         "operationId": "getAuthenticatedSession",

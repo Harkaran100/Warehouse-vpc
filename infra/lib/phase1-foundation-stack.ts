@@ -4,6 +4,7 @@ import type { Construct } from "constructs";
 import { EvidenceStorage } from "./evidence-storage.js";
 import { HumanIdentity } from "./human-identity.js";
 import { AgentRequestTransport } from "./agent-request-transport.js";
+import { HumanAdministrationDelivery } from "./human-administration-delivery.js";
 import {
   PlatformObservability,
   type PlatformEnvironment,
@@ -14,6 +15,10 @@ export interface Phase1FoundationStackProps extends StackProps {
   readonly operationalEmail?: string;
   /** ARN of the deployment-packaged P1-021 Python ingress Lambda. */
   readonly agentRequestIngressFunctionArn?: string;
+  /** ARN of the deployment-packaged human HTTP Lambda. */
+  readonly humanApiFunctionArn?: string;
+  /** Prebuilt static Next export supplied by the deployment pipeline. */
+  readonly humanWebAssetPath?: string;
 }
 
 /** Phase 1 foundation composed from ticket-owned infrastructure constructs. */
@@ -28,11 +33,26 @@ export class Phase1FoundationStack extends Stack {
       environment,
       operationalEmail: props.operationalEmail,
     });
-    new HumanIdentity(this, "HumanIdentity", { environment });
+    const humanIdentity = new HumanIdentity(this, "HumanIdentity", { environment });
     this.evidenceStorage = new EvidenceStorage(this, "EvidenceStorage", { environment });
     if (props.agentRequestIngressFunctionArn !== undefined) {
       new AgentRequestTransport(this, "AgentRequestTransport", {
         ingressFunctionArn: props.agentRequestIngressFunctionArn,
+      });
+    }
+    if (
+      (props.humanApiFunctionArn === undefined) !== (props.humanWebAssetPath === undefined)
+    ) {
+      throw new Error(
+        "humanApiFunctionArn and humanWebAssetPath must be configured together for administration delivery",
+      );
+    }
+    if (props.humanApiFunctionArn !== undefined && props.humanWebAssetPath !== undefined) {
+      new HumanAdministrationDelivery(this, "HumanAdministrationDelivery", {
+        environment,
+        humanApiFunctionArn: props.humanApiFunctionArn,
+        identity: humanIdentity,
+        webAssetPath: props.humanWebAssetPath,
       });
     }
   }

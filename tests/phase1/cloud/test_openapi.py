@@ -16,18 +16,73 @@ class _SchemaAuthenticator:
         raise AssertionError("OpenAPI generation must not authenticate")
 
 
+class _SchemaAdministrationService:
+    def context(self, **kwargs: object) -> tuple[object, ...]:
+        del kwargs
+        raise AssertionError("OpenAPI generation must not execute administration services")
+
+    def list_facilities(self, **kwargs: object) -> tuple[object, ...]:
+        del kwargs
+        raise AssertionError("OpenAPI generation must not execute administration services")
+
+    def create_facility(self, **kwargs: object) -> object:
+        del kwargs
+        raise AssertionError("OpenAPI generation must not execute administration services")
+
+    def get_facility(self, **kwargs: object) -> object:
+        del kwargs
+        raise AssertionError("OpenAPI generation must not execute administration services")
+
+
+class _SchemaCredentialService:
+    def create(self, **kwargs: object) -> object:
+        del kwargs
+        raise AssertionError("OpenAPI generation must not execute credential services")
+
+    def replace(self, **kwargs: object) -> object:
+        del kwargs
+        raise AssertionError("OpenAPI generation must not execute credential services")
+
+    def revoke(self, **kwargs: object) -> None:
+        del kwargs
+        raise AssertionError("OpenAPI generation must not execute credential services")
+
+
+class _SchemaHealthService:
+    def get(self, **kwargs: object) -> object:
+        del kwargs
+        raise AssertionError("OpenAPI generation must not execute health services")
+
+    def list_for_facility(self, **kwargs: object) -> tuple[object, ...]:
+        del kwargs
+        raise AssertionError("OpenAPI generation must not execute health services")
+
+
 def _render(schema: dict[str, object]) -> bytes:
     return (json.dumps(schema, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode()
 
 
 def test_checked_in_openapi_is_deterministic_and_current() -> None:
-    schema = create_human_api(_SchemaAuthenticator()).openapi()
+    schema = create_human_api(
+        _SchemaAuthenticator(),
+        administration_service=_SchemaAdministrationService(),  # type: ignore[arg-type]
+        credential_service=_SchemaCredentialService(),  # type: ignore[arg-type]
+        health_service=_SchemaHealthService(),  # type: ignore[arg-type]
+    ).openapi()
     assert OPENAPI_ARTIFACT.read_bytes() == _render(schema)
 
 
-def test_openapi_has_one_versioned_authenticated_surface_without_tenant_authority() -> None:
+def test_openapi_has_one_versioned_authenticated_human_surface_without_agent_authority() -> None:
     schema = json.loads(OPENAPI_ARTIFACT.read_text())
-    assert set(schema["paths"]) == {"/api/v1/session"}
+    assert set(schema["paths"]) == {
+        "/api/v1/session",
+        "/api/v1/administration/context",
+        "/api/v1/organizations/{organization_id}/facilities",
+        "/api/v1/organizations/{organization_id}/facilities/{facility_id}",
+        "/api/v1/facilities/{facility_id}/cameras/{camera_id}/credential",
+        "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agents/health",
+        "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agents/{agent_installation_id}/health",
+    }
     operation = schema["paths"]["/api/v1/session"]["get"]
     assert operation["operationId"] == "getAuthenticatedSession"
     assert operation["security"] == [{"HTTPBearer": []}]
@@ -35,6 +90,5 @@ def test_openapi_has_one_versioned_authenticated_surface_without_tenant_authorit
 
     rendered = OPENAPI_ARTIFACT.read_text().lower()
     assert "access_token" not in rendered
-    assert "organization_id" not in rendered
-    assert "facility_id" not in rendered
+    assert "/api/v1/agent/" not in rendered
     assert "/signup" not in rendered

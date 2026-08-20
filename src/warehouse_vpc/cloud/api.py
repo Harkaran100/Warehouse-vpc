@@ -9,9 +9,14 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from mangum import Mangum
-from pydantic import BaseModel, ConfigDict, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from starlette.responses import Response
 
+from warehouse_vpc.cloud.administration import (
+    AdministrationInputError,
+    AdministrationOrganizationContext,
+    AdministrationService,
+)
 from warehouse_vpc.cloud.auth import (
     AuthenticatedHumanSession,
     AuthenticationServiceUnavailable,
@@ -35,7 +40,11 @@ from warehouse_vpc.cloud.pairing import (
     PairingError,
     PendingPairing,
 )
-from warehouse_vpc.cloud.repositories import RepositoryNotFoundError
+from warehouse_vpc.cloud.repositories import (
+    FacilityRecord,
+    RepositoryNotFoundError,
+    RepositoryPersistenceError,
+)
 from warehouse_vpc.contracts.catalogue import ContractDirection
 from warehouse_vpc.contracts.credentials import (
     CameraCredentialMetadata,
@@ -79,6 +88,47 @@ class HumanSessionResponse(ContractModel):
     issued_at: UtcDateTime
     expires_at: UtcDateTime
     authenticated_at: UtcDateTime
+
+
+class FacilityResponse(ContractModel):
+    """One server-authorized facility projection for the administration UI."""
+
+    organization_id: OrganizationId
+    facility_id: FacilityId
+    display_name: str
+    time_zone: str
+
+
+class FacilityCreateRequest(BaseModel):
+    """Strict human facility creation input; authority is never client supplied."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    display_name: str = Field(min_length=1, max_length=200)
+    time_zone: str = Field(min_length=1, max_length=255)
+
+
+class AdministrationOrganizationResponse(ContractModel):
+    organization_id: OrganizationId
+    display_name: str
+    is_organization_administrator: bool
+    assigned_facility_ids: tuple[FacilityId, ...]
+
+    @classmethod
+    def from_context(
+        cls,
+        context: AdministrationOrganizationContext,
+    ) -> "AdministrationOrganizationResponse":
+        return cls(
+            organization_id=context.organization_id,
+            display_name=context.display_name,
+            is_organization_administrator=context.is_organization_administrator,
+            assigned_facility_ids=context.assigned_facility_ids,
+        )
+
+
+class AdministrationContextResponse(ContractModel):
+    organizations: tuple[AdministrationOrganizationResponse, ...]
 
 
 class EnrollmentPairingService(Protocol):
@@ -235,6 +285,7 @@ def create_cloud_api(
     credential_service: CameraCredentialService | None = None,
     credential_delivery_service: CredentialDeliveryService | None = None,
     health_service: PlatformHealthService | None = None,
+    administration_service: AdministrationService | None = None,
 ) -> FastAPI:
     """Create one modular cloud API, optionally including unauthenticated enrollment.
 
@@ -299,8 +350,22 @@ def create_cloud_api(
         del error
         return _safe_response(request, ErrorCode.NOT_FOUND, 404)
 
+    @app.exception_handler(RepositoryPersistenceError)
+    async def repository_unavailable_handler(
+        request: Request, error: RepositoryPersistenceError
+    ) -> JSONResponse:
+        del error
+        return _safe_response(request, ErrorCode.SERVICE_UNAVAILABLE, 503)
+
     @app.exception_handler(CredentialError)
     async def credential_error_handler(request: Request, error: CredentialError) -> JSONResponse:
+        del error
+        return _safe_response(request, ErrorCode.INVALID_REQUEST, 422)
+
+    @app.exception_handler(AdministrationInputError)
+    async def administration_input_error_handler(
+        request: Request, error: AdministrationInputError
+    ) -> JSONResponse:
         del error
         return _safe_response(request, ErrorCode.INVALID_REQUEST, 422)
 
@@ -343,6 +408,113 @@ def create_cloud_api(
             expires_at=session.expires_at,
             authenticated_at=session.authenticated_at,
         )
+
+    if administration_service is not None:
+
+        def facility_response(record: FacilityRecord) -> FacilityResponse:
+            return FacilityResponse(
+                organization_id=record.organization_id,
+                facility_id=record.facility_id,
+                display_name=record.display_name,
+                time_zone=record.time_zone,
+            )
+
+        @app.get(
+            "/api/v1/administration/context",
+            operation_id="getAdministrationContext",
+            response_model=AdministrationContextResponse,
+            responses={
+                401: {"model": SafeContractError},
+                503: {"model": SafeContractError},
+            },
+            summary="Return only the signed-in human's current permitted administration scope",
+        )
+        def get_administration_context(
+            session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+        ) -> AdministrationContextResponse:
+            return AdministrationContextResponse(
+                organizations=tuple(
+                    AdministrationOrganizationResponse.from_context(context)
+                    for context in administration_service.context(session=session)
+                )
+            )
+
+        @app.get(
+            "/api/v1/organizations/{organization_id}/facilities",
+            operation_id="listAuthorizedFacilities",
+            response_model=list[FacilityResponse],
+            responses={
+                401: {"model": SafeContractError},
+                403: {"model": SafeContractError},
+                422: {"model": SafeContractError},
+                503: {"model": SafeContractError},
+            },
+            summary="List facilities currently authorized for one selected organization",
+        )
+        def list_authorized_facilities(
+            organization_id: OrganizationId,
+            session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+            limit: Annotated[int, Query(ge=1, le=200)] = 100,
+        ) -> list[FacilityResponse]:
+            return [
+                facility_response(record)
+                for record in administration_service.list_facilities(
+                    session=session,
+                    organization_id=organization_id,
+                    limit=limit,
+                )
+            ]
+
+        @app.post(
+            "/api/v1/organizations/{organization_id}/facilities",
+            operation_id="createFacility",
+            response_model=FacilityResponse,
+            responses={
+                401: {"model": SafeContractError},
+                403: {"model": SafeContractError},
+                422: {"model": SafeContractError},
+                503: {"model": SafeContractError},
+            },
+            summary="Create one facility under current organization-administrator authority",
+        )
+        def create_facility(
+            organization_id: OrganizationId,
+            request: FacilityCreateRequest,
+            session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+        ) -> FacilityResponse:
+            return facility_response(
+                administration_service.create_facility(
+                    session=session,
+                    organization_id=organization_id,
+                    display_name=request.display_name,
+                    time_zone=request.time_zone,
+                )
+            )
+
+        @app.get(
+            "/api/v1/organizations/{organization_id}/facilities/{facility_id}",
+            operation_id="getAuthorizedFacility",
+            response_model=FacilityResponse,
+            responses={
+                401: {"model": SafeContractError},
+                403: {"model": SafeContractError},
+                404: {"model": SafeContractError},
+                503: {"model": SafeContractError},
+            },
+            summary="Read one facility only after fresh current-state authorization",
+        )
+        def get_authorized_facility(
+            organization_id: OrganizationId,
+            facility_id: FacilityId,
+            session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+        ) -> FacilityResponse:
+            return facility_response(
+                administration_service.get_facility(
+                    session=session,
+                    organization_id=organization_id,
+                    facility_id=facility_id,
+                )
+            )
 
     if pairing_service is not None:
 
@@ -641,10 +813,21 @@ def _enrollment_result(
     )
 
 
-def create_human_api(authenticator: HumanSessionAuthenticator) -> FastAPI:
+def create_human_api(
+    authenticator: HumanSessionAuthenticator,
+    *,
+    administration_service: AdministrationService | None = None,
+    credential_service: CameraCredentialService | None = None,
+    health_service: PlatformHealthService | None = None,
+) -> FastAPI:
     """Create the current human-only API surface with an injected authenticator."""
 
-    return create_cloud_api(authenticator)
+    return create_cloud_api(
+        authenticator,
+        administration_service=administration_service,
+        credential_service=credential_service,
+        health_service=health_service,
+    )
 
 
 def create_lambda_handler(
@@ -654,6 +837,7 @@ def create_lambda_handler(
     credential_service: CameraCredentialService | None = None,
     credential_delivery_service: CredentialDeliveryService | None = None,
     health_service: PlatformHealthService | None = None,
+    administration_service: AdministrationService | None = None,
 ) -> Any:
     """Create the thin API Gateway/Lambda adapter around the modular cloud app."""
 
@@ -664,6 +848,7 @@ def create_lambda_handler(
             credential_service=credential_service,
             credential_delivery_service=credential_delivery_service,
             health_service=health_service,
+            administration_service=administration_service,
         ),
         lifespan="off",
     )
@@ -673,9 +858,13 @@ __all__ = [
     "API_TITLE",
     "API_VERSION",
     "CORRELATION_HEADER",
+    "AdministrationContextResponse",
+    "AdministrationOrganizationResponse",
     "ConfigurationDiagnosticsResponse",
     "CredentialWriteRequest",
     "EnrollmentPairingService",
+    "FacilityCreateRequest",
+    "FacilityResponse",
     "HumanSessionResponse",
     "OutboxDiagnosticsResponse",
     "PlatformHealthResponse",

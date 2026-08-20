@@ -19,6 +19,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from warehouse_vpc.cloud.database import (
     CloudDatabaseConfig,
+    CloudDatabaseUnavailable,
     acquire_connection,
     create_cloud_engine,
 )
@@ -26,8 +27,12 @@ from warehouse_vpc.cloud.schema import (
     agent_installations,
     cameras,
     facilities,
+    facility_role_assignments,
+    organization_memberships,
+    organization_role_assignments,
     organizations,
     site_agents,
+    users,
 )
 from warehouse_vpc.contracts.identity import IdentityKind, new_identity, require_identity
 from warehouse_vpc.contracts.scope import FacilityScope, OrganizationScope
@@ -106,6 +111,22 @@ class FacilityRecord:
     created_at: datetime
     updated_at: datetime
     schema_version: int
+
+
+@dataclass(frozen=True, slots=True)
+class ActiveHumanMembershipRecord:
+    """One active organization membership and its current bounded authority.
+
+    This deliberately supports only discovery of the caller's own active
+    organizations and explicitly assigned facilities.  It is not a general
+    cross-tenant repository query: all rows are anchored to one validated
+    internal user identity and active membership state.
+    """
+
+    organization_id: str
+    organization_display_name: str
+    is_organization_administrator: bool
+    facility_ids: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -342,12 +363,23 @@ class OrganizationRepository(_ScopedRepository):
 class FacilityRepository(_ScopedRepository):
     """Create under an organization or access one exact facility."""
 
-    def create(self, display_name: str, time_zone: str) -> FacilityRecord:
+    def create(
+        self,
+        display_name: str,
+        time_zone: str,
+        *,
+        facility_id: str | None = None,
+    ) -> FacilityRecord:
         scope = self._organization_scope()
+        resolved_facility_id = (
+            _new_identity(IdentityKind.FACILITY)
+            if facility_id is None
+            else require_identity(facility_id, IdentityKind.FACILITY)
+        )
         statement = (
             sa.insert(facilities)
             .values(
-                facility_id=_new_identity(IdentityKind.FACILITY),
+                facility_id=resolved_facility_id,
                 organization_id=scope.organization_id,
                 display_name=_normalize_display_name(display_name),
                 time_zone=_validate_time_zone(time_zone),
@@ -799,6 +831,104 @@ class CloudRepositoryStore:
         if failure is not None:
             raise failure from None
 
+    def list_active_human_memberships(
+        self,
+        user_id: str,
+    ) -> tuple[ActiveHumanMembershipRecord, ...]:
+        """Return only the authenticated user's current discoverable scope.
+
+        A signed-in person can belong to more than one organization, so this
+        narrow read cannot begin with one tenant coordinate.  It is anchored
+        to the internal user identity, requires active user and membership
+        rows, and reveals only organizations where that user currently holds
+        an organization-admin role or an explicit site-admin assignment.
+        """
+
+        self._require_open()
+        validated_user_id = require_identity(user_id, IdentityKind.USER)
+        is_organization_administrator = sa.exists(
+            sa.select(organization_role_assignments.c.user_id).where(
+                organization_role_assignments.c.organization_id
+                == organization_memberships.c.organization_id,
+                organization_role_assignments.c.user_id == validated_user_id,
+            )
+        )
+        has_facility_assignment = sa.exists(
+            sa.select(facility_role_assignments.c.facility_id).where(
+                facility_role_assignments.c.organization_id
+                == organization_memberships.c.organization_id,
+                facility_role_assignments.c.user_id == validated_user_id,
+            )
+        )
+        organizations_statement = (
+            sa.select(
+                organizations.c.organization_id,
+                organizations.c.display_name,
+                is_organization_administrator.label("is_organization_administrator"),
+            )
+            .select_from(
+                organization_memberships.join(
+                    organizations,
+                    organizations.c.organization_id == organization_memberships.c.organization_id,
+                ).join(users, users.c.user_id == organization_memberships.c.user_id)
+            )
+            .where(
+                organization_memberships.c.user_id == validated_user_id,
+                organization_memberships.c.status == "ACTIVE",
+                users.c.status == "ACTIVE",
+                sa.or_(is_organization_administrator, has_facility_assignment),
+            )
+            .order_by(organizations.c.organization_id)
+        )
+        facilities_statement = (
+            sa.select(
+                facility_role_assignments.c.organization_id,
+                facility_role_assignments.c.facility_id,
+            )
+            .select_from(
+                facility_role_assignments.join(
+                    organization_memberships,
+                    sa.and_(
+                        organization_memberships.c.organization_id
+                        == facility_role_assignments.c.organization_id,
+                        organization_memberships.c.user_id == facility_role_assignments.c.user_id,
+                    ),
+                ).join(users, users.c.user_id == facility_role_assignments.c.user_id)
+            )
+            .where(
+                facility_role_assignments.c.user_id == validated_user_id,
+                organization_memberships.c.status == "ACTIVE",
+                users.c.status == "ACTIVE",
+            )
+            .order_by(
+                facility_role_assignments.c.organization_id,
+                facility_role_assignments.c.facility_id,
+            )
+        )
+        try:
+            connection = acquire_connection(self._engine, self._database)
+            try:
+                facility_ids_by_organization: dict[str, list[str]] = {}
+                for row in connection.execute(facilities_statement).mappings():
+                    facility_ids_by_organization.setdefault(str(row["organization_id"]), []).append(
+                        str(row["facility_id"])
+                    )
+                return tuple(
+                    ActiveHumanMembershipRecord(
+                        organization_id=str(row["organization_id"]),
+                        organization_display_name=str(row["display_name"]),
+                        is_organization_administrator=bool(row["is_organization_administrator"]),
+                        facility_ids=tuple(
+                            facility_ids_by_organization.get(str(row["organization_id"]), [])
+                        ),
+                    )
+                    for row in connection.execute(organizations_statement).mappings()
+                )
+            finally:
+                connection.close()
+        except (CloudDatabaseUnavailable, DBAPIError) as error:
+            raise RepositoryPersistenceError(_PERSISTENCE_MESSAGE) from error
+
     @contextmanager
     def pairing_provisioning_lock(self, installation_id: str) -> Iterator[None]:
         """Serialize external certificate provisioning for one opaque installation.
@@ -850,6 +980,7 @@ class CloudRepositoryStore:
 
 __all__ = [
     "MAX_LIST_LIMIT",
+    "ActiveHumanMembershipRecord",
     "AgentInstallationRecord",
     "AgentInstallationRepository",
     "CameraRecord",

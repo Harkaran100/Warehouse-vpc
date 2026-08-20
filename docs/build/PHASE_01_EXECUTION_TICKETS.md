@@ -1264,6 +1264,11 @@ configuration, health, audit history, revocation, zones, events, and reports
 retain their P1-037/P1-038 or later owners. See
 [`PHASE_01_ADMINISTRATION_UI.md`](../architecture/PHASE_01_ADMINISTRATION_UI.md).
 
+**Status:** Implemented and verified locally — PostgreSQL authorization/audit,
+OpenAPI/client drift, static/browser, and CDK composition coverage pass. Real
+AWS Cognito/API Gateway/CloudFront pilot validation is tracked as the documented
+operational follow-up in the architecture record.
+
 ### P1-036a — Add controlled first-tenant provisioning
 
 **Depends on:** P1-008–P1-010, P1-036
@@ -1450,7 +1455,7 @@ merely difficult work.
 | P1-033 | D — health | Complete | P1-016, P1-021, P1-022 |
 | P1-034 | D — health | Complete | P1-007, P1-008, P1-021, P1-033 |
 | P1-035 | D — health | Complete | P1-010, P1-025, P1-032, P1-034 |
-| P1-036 | E — administration UI | Pending | P1-008–P1-010 |
+| P1-036 | E — administration UI | Implemented and verified | P1-008–P1-010 |
 | P1-036a | E — controlled onboarding | Pending | P1-008–P1-010, P1-036 |
 | P1-037 | E — setup UI | Pending | P1-022, P1-026–P1-028, P1-036 |
 | P1-038 | E — operations UI | Pending | P1-025, P1-035–P1-037 |

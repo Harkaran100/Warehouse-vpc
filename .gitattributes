@@ -1,0 +1,4 @@
+# The pinned OpenAPI generator deterministically emits an extra final blank
+# line in model files.  Keep the generated artifact reproducible while
+# excluding that non-semantic formatting from Git's whitespace check.
+web/src/generated/human-api/** whitespace=-blank-at-eof

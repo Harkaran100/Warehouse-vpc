@@ -1,7 +1,7 @@
 # Phase 1 Administration UI and Tenant-Onboarding Boundary
 
 **Tickets:** P1-036, P1-036a
-**Status:** Approved for implementation
+**Status:** P1-036 implemented and verified; P1-036a remains pending
 **Last updated:** 2026-08-20
 **Depends on:** P1-008–P1-010; P1-036a additionally depends on P1-036
 
@@ -90,7 +90,8 @@ P1-037 and P1-038 extend this artifact when they add their own human routes;
 they do not create a competing schema.
 
 P1-036 generates the TypeScript client under `web/src/generated/` from that
-artifact with an exact locked generator version. Source code outside that
+artifact with the exact locked `openapi-typescript-codegen` 0.31.0 generator.
+Source code outside that
 directory may configure its base URL and bearer-token callback, but may not
 redeclare request or response wire schemas. CI regenerates/checks the API
 artifact and client and fails on either drift.
@@ -146,3 +147,33 @@ P1-036a must test first success, exact retry, provider/database recovery,
 concurrent requests, unauthorized/cross-tenant callers, audit atomicity, and
 the subsequent ordinary P1-036 facility flow. P1-040 cannot begin until
 P1-036a joins the completed Wave E surface.
+
+## 8. Implemented P1-036 composition and operational follow-up
+
+The implemented service uses the existing exact-scope repositories and P1-010
+protected-action executor. Its only cross-organization query is a
+purpose-limited current-user discovery read: it is anchored to the validated
+internal user ID and returns active memberships only where that user has an
+active Organization Administrator role or explicit Site Administrator facility
+assignment. Every follow-on facility read or write opens an ordinary scoped
+transaction and re-evaluates PostgreSQL authority.
+
+Facility creation supplies a generated facility target to the atomic executor,
+so the facility row and successful audit record commit or roll back together.
+The audit payload carries the classified facility identity only; user-entered
+display names and time zones are not copied into audit telemetry.
+
+`HumanAdministrationDelivery` is opt-in deployment composition. A deployment
+must supply both `WAREHOUSE_VPC_HUMAN_API_FUNCTION_ARN` and
+`WAREHOUSE_VPC_HUMAN_WEB_ASSET_PATH` (the built `web/out` directory), or neither
+one. It creates a private/versioned S3 static origin, CloudFront origin access
+control, a same-origin `/api/v1/*` CloudFront behavior to HTTP API/Lambda, and a
+deploy-time `runtime-config.json` containing only the Cognito region, user-pool
+ID, and public client ID. It deliberately creates no permissive CORS policy.
+
+Before pilot use, deploy this composition with the real human Lambda and
+invite-provisioned Cognito account, then verify SRP sign-in, refresh during one
+open browser session, forced re-login after reload, API Gateway/Lambda token
+validation, and CloudFront `/api/v1` routing. This is an AWS integration
+validation prerequisite, not an unaddressed local code defect. P1-036a remains
+required to create the first customer organization and its first administrator.

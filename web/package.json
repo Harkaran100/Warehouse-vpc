@@ -4,21 +4,26 @@
   "private": true,
   "scripts": {
     "build": "next build",
+    "generate:human-api": "openapi --input ../contracts/openapi/human-api-v1.json --output src/generated/human-api --client fetch --useOptions --useUnionTypes",
+    "generate:human-api:check": "npm run generate:human-api && git diff --exit-code -- src/generated/human-api",
     "lint": "eslint .",
-    "test": "node --test tests/*.test.mjs",
+    "test": "npm run generate:human-api:check && npm run build && node --test tests/*.test.mjs && playwright test",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "amazon-cognito-identity-js": "6.3.20",
     "next": "16.3.0",
     "react": "19.2.8",
     "react-dom": "19.2.8"
   },
   "devDependencies": {
+    "@playwright/test": "1.62.1",
     "@types/node": "24.13.3",
     "@types/react": "19.2.18",
     "@types/react-dom": "19.2.4",
     "eslint": "9.39.5",
     "eslint-config-next": "16.3.0",
+    "openapi-typescript-codegen": "0.31.0",
     "typescript": "6.0.3"
   }
 }

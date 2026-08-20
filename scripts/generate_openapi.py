@@ -19,8 +19,57 @@ class _SchemaOnlyAuthenticator:
         raise RuntimeError("the schema-only authenticator must never execute")
 
 
+class _SchemaOnlyAdministrationService:
+    """Route dependency used only to render the non-executing OpenAPI surface."""
+
+    def context(self, *, session: AuthenticatedHumanSession) -> tuple[object, ...]:
+        del session
+        raise RuntimeError("the schema-only administration service must never execute")
+
+    def list_facilities(self, **kwargs: object) -> tuple[object, ...]:
+        del kwargs
+        raise RuntimeError("the schema-only administration service must never execute")
+
+    def create_facility(self, **kwargs: object) -> object:
+        del kwargs
+        raise RuntimeError("the schema-only administration service must never execute")
+
+    def get_facility(self, **kwargs: object) -> object:
+        del kwargs
+        raise RuntimeError("the schema-only administration service must never execute")
+
+
+class _SchemaOnlyCredentialService:
+    def create(self, **kwargs: object) -> object:
+        del kwargs
+        raise RuntimeError("the schema-only credential service must never execute")
+
+    def replace(self, **kwargs: object) -> object:
+        del kwargs
+        raise RuntimeError("the schema-only credential service must never execute")
+
+    def revoke(self, **kwargs: object) -> None:
+        del kwargs
+        raise RuntimeError("the schema-only credential service must never execute")
+
+
+class _SchemaOnlyHealthService:
+    def get(self, **kwargs: object) -> object:
+        del kwargs
+        raise RuntimeError("the schema-only health service must never execute")
+
+    def list_for_facility(self, **kwargs: object) -> tuple[object, ...]:
+        del kwargs
+        raise RuntimeError("the schema-only health service must never execute")
+
+
 def render_openapi() -> bytes:
-    schema = create_human_api(_SchemaOnlyAuthenticator()).openapi()
+    schema = create_human_api(
+        _SchemaOnlyAuthenticator(),
+        administration_service=_SchemaOnlyAdministrationService(),  # type: ignore[arg-type]
+        credential_service=_SchemaOnlyCredentialService(),  # type: ignore[arg-type]
+        health_service=_SchemaOnlyHealthService(),  # type: ignore[arg-type]
+    ).openapi()
     return (json.dumps(schema, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode()
 
 

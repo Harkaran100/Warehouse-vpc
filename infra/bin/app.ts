@@ -8,6 +8,8 @@ const app = new App();
 const supportedEnvironments = new Set<PlatformEnvironment>(["development", "test", "pilot"]);
 const configuredEnvironment = process.env.WAREHOUSE_VPC_ENVIRONMENT ?? "development";
 const configuredOperationalEmail = process.env.WAREHOUSE_VPC_OPERATIONAL_EMAIL?.trim() || undefined;
+const configuredHumanApiFunctionArn = process.env.WAREHOUSE_VPC_HUMAN_API_FUNCTION_ARN?.trim() || undefined;
+const configuredHumanWebAssetPath = process.env.WAREHOUSE_VPC_HUMAN_WEB_ASSET_PATH?.trim() || undefined;
 if (!supportedEnvironments.has(configuredEnvironment as PlatformEnvironment)) {
   throw new Error("WAREHOUSE_VPC_ENVIRONMENT must be development, test, or pilot");
 }
@@ -15,4 +17,6 @@ if (!supportedEnvironments.has(configuredEnvironment as PlatformEnvironment)) {
 new Phase1FoundationStack(app, "WarehouseVpcPhase1Scaffold", {
   environmentMode: configuredEnvironment as PlatformEnvironment,
   operationalEmail: configuredOperationalEmail,
+  humanApiFunctionArn: configuredHumanApiFunctionArn,
+  humanWebAssetPath: configuredHumanWebAssetPath,
 });

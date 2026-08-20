@@ -9,11 +9,11 @@ body {
   margin: 0;
 }
 
-main {
+.shell {
   box-sizing: border-box;
-  max-width: 48rem;
+  max-width: 62rem;
   min-height: 100vh;
-  padding: 20vh 2rem 4rem;
+  padding: 5rem 2rem 4rem;
   margin: 0 auto;
 }
 
@@ -26,6 +26,103 @@ h1 {
 p {
   max-width: 42rem;
   line-height: 1.6;
+}
+
+h2 {
+  margin-top: 0;
+  font-size: 1.2rem;
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+  border: 0;
+  border-radius: 0.4rem;
+  padding: 0.65rem 1rem;
+  background: #163f52;
+  color: #fff;
+  font-weight: 700;
+}
+
+button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 2rem;
+}
+
+.header h1 {
+  margin-bottom: 0;
+}
+
+.secondary {
+  background: #e4eaed;
+  color: #172126;
+}
+
+.panel {
+  margin: 1.25rem 0;
+  padding: 1.5rem;
+  border: 1px solid #d6dfe3;
+  border-radius: 0.75rem;
+  background: #fff;
+}
+
+.form,
+.selector {
+  display: grid;
+  gap: 0.8rem;
+  max-width: 30rem;
+}
+
+.form label,
+.selector {
+  color: #45606c;
+  font-weight: 700;
+}
+
+input,
+select {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 0.3rem;
+  padding: 0.65rem;
+  border: 1px solid #91a6b0;
+  border-radius: 0.35rem;
+  background: #fff;
+  color: #172126;
+}
+
+.facility-list {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+
+.facility-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid #e4eaed;
+}
+
+.facility-list span,
+.notice {
+  color: #45606c;
 }
 
 .eyebrow {
