@@ -1,4 +1,5 @@
 """L4-05: overlay zones + detections on one frame and report membership."""
+import argparse
 import sys
 from pathlib import Path
 
@@ -20,7 +21,15 @@ OUT = ROOT / "data/events/zone_overlay.jpg"
 TARGET_FRAME = 40  # sample a frame likely to contain activity
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--output",
+        default=str(OUT),
+        help="overlay destination (default: data/events/zone_overlay.jpg)",
+    )
+    args = parser.parse_args(argv)
+    output = Path(args.output)
     cam = load_ingestion_config(CAMERA_CONFIG)
     if cam.source_type != "file":
         raise RuntimeError(
@@ -86,14 +95,14 @@ def main() -> int:
         for z in inside_zones:
             membership[z.zone_id] += 1
 
-    Path(OUT).parent.mkdir(parents=True, exist_ok=True)
-    if not cv2.imwrite(OUT, img):
-        print(f"ERROR: failed to write {OUT}", file=sys.stderr)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    if not cv2.imwrite(str(output), img):
+        print(f"ERROR: failed to write {output}", file=sys.stderr)
         return 1
     print(f"Frame {TARGET_FRAME}: {len(dets)} detection(s)")
     for zid, n in membership.items():
         print(f"  zone '{zid}': {n} detection(s) inside")
-    print(f"Overlay saved → {OUT}")
+    print(f"Overlay saved → {output}")
     return 0
 
 

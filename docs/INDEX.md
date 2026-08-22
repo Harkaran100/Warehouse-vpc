@@ -41,6 +41,7 @@ This directory records the company and product definition, canonical VPD semanti
 | `architecture/PHASE_01_RETENTION_ENFORCEMENT.md` | How are fixed evidence deadlines executed, reconciled, retried, and cleaned up without policy overrides? |
 | `architecture/PHASE_01_FAILURE_VERIFICATION.md` | How does the P1-040 gate run all durable-boundary and compatibility tests without skipped cloud coverage? |
 | `architecture/PHASE_01_SECURITY_VERIFICATION.md` | How does the P1-041 gate re-run all security controls with fresh dependency and secret scans? |
+| `architecture/PHASE_01_FOUNDATION_E2E.md` | How does P1-042 prove the approved 15-step foundation scenario and complete Phase 0 regressions on the supported host? |
 | `architecture/PHASE_01_DEVELOPMENT_HOST_RUNTIME.md` | How does the supported macOS/MPS development host install, run, report, and safely remove the Phase 1 edge runtime? |
 
 ## Authority order

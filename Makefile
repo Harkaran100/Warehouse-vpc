@@ -8,8 +8,8 @@ EDGE_RUNTIME_DETECTOR_CONFIG ?= $(CURDIR)/config/detector.json
 
 .PHONY: bootstrap python-sync node-sync repair-python-visibility cloud-migrate \
 	lint lint-python lint-node typecheck typecheck-python typecheck-node \
-	test test-phase0 test-phase1 test-cloud test-edge test-contracts test-shared \
-	test-web test-infra test-phase1-failure test-phase1-security phase1-env phase1-env-verify phase1-env-clean build synth \
+	test test-phase0 test-phase0-regression test-phase1 test-cloud test-edge test-contracts test-shared \
+	test-web test-infra test-phase1-failure test-phase1-security test-phase1-foundation-scenario test-phase1-e2e phase1-env phase1-env-verify phase1-env-clean build synth \
 	audit-python audit-node scan-secrets gitleaks-self-test scan-generated-artifacts \
 	check-ci-security openapi-check openapi-write security-scan check \
 	edge-runtime-install edge-runtime-capabilities edge-runtime-status \
@@ -96,6 +96,16 @@ test-phase0:
 	@mkdir -p build/reports
 	$(PYTHON) -m pytest tests/test_*.py --junitxml=build/reports/pytest-phase0.xml
 
+# P1-042 re-executes every Phase 0 boundary on the supported macOS/MPS host.
+# The script creates one private, ignored run directory under build and never
+# writes evidence, review state, or runtime state into tracked data paths.
+test-phase0-regression:
+	$(MAKE) --no-print-directory repair-python-visibility
+	@mkdir -p build/reports
+	$(PYTHON) -m pytest tests/test_*.py -m 'not integration' --junitxml=build/reports/pytest-phase0-unit.xml
+	$(PYTHON) -m pytest tests/test_agent.py -m integration --junitxml=build/reports/pytest-phase0-mps.xml
+	$(PYTHON) scripts/phase1_e2e_host.py --artifact-root build/phase1-e2e
+
 test-phase1: test-cloud test-edge test-contracts test-web test-infra
 
 # P1-040 is the failure/compatibility gate.  It deliberately requires an
@@ -123,6 +133,42 @@ test-phase1-security:
 	@find build/reports -maxdepth 1 -type f -name '*.xml' -delete
 	$(MAKE) --no-print-directory test-phase1-failure RUN_ID="$${RUN_ID}"
 	$(MAKE) --no-print-directory security-scan
+
+# P1-042 maps the approved 15-step foundation scenario to the owning,
+# integration-grade tests in order. These tests use run-scoped PostgreSQL and
+# AWS-emulator state where required; the development-host and Phase 0 paths run
+# below in test-phase1-e2e.
+test-phase1-foundation-scenario:
+	$(MAKE) --no-print-directory repair-python-visibility
+	@test -n "$${RUN_ID}" || (echo "RUN_ID from make phase1-env is required" >&2; exit 2)
+	@mkdir -p build/reports
+	$(PYTHON) -m pytest \
+		tests/phase1/cloud/test_tenant_bootstrap.py::test_bootstrap_converges_to_one_audited_tenant_and_ordinary_facility_flow \
+		tests/phase1/cloud/test_pairing.py::test_confirmed_pairing_is_single_use_idempotent_and_audited \
+		tests/phase1/cloud/test_setup.py::test_setup_service_reuses_scoped_domain_records_and_never_retains_challenge_plaintext \
+		tests/phase1/cloud/test_credentials.py::test_create_replace_is_authorized_masked_and_never_persists_plaintext \
+		tests/phase1/cloud/test_configuration_polling.py::test_credential_delivery_pins_one_version_to_a_retried_paired_operation \
+		tests/phase1/cloud/test_configuration_polling.py::test_configuration_acknowledgement_is_idempotent_and_projects_only_exact_applied_state \
+		tests/phase1/cloud/test_configuration_publication.py::test_unresolved_or_incompatible_bundle_cannot_publish \
+		tests/phase1/edge/test_phase0_outbox.py::test_adaptation_creates_complete_event_evidence_and_outbox_set \
+		tests/phase1/cloud/test_event_ingest.py::test_evidence_delivery_authorizes_one_manifest_then_verifies_one_exact_object \
+		tests/phase1/edge/test_outbox_sync.py::test_lost_put_response_reconciles_before_any_second_upload \
+		tests/phase1/cloud/test_health.py::test_server_time_projects_stale_offline_and_revoked_once \
+		tests/phase1/edge/test_trust_lifecycle.py::test_rotation_stages_keychain_material_then_records_only_a_digest \
+		tests/phase1/cloud/test_pairing.py::test_revocation_fails_closed_before_provider_reconciliation \
+		tests/phase1/cloud/test_agent_auth.py::test_forged_revoked_and_cross_facility_requests_are_safe_and_audited \
+		tests/phase1/shared/test_observability_canary.py::test_runtime_canary_traverses_every_implemented_output_channel \
+		--phase1-run-id "$${RUN_ID}" --junitxml=build/reports/pytest-phase1-foundation-scenario.xml
+
+# The final engineering gate combines the documented 15-step platform evidence
+# with all Phase 0 unit, real-MPS, public-script, damaged-source, shutdown, and
+# recorded-video regressions. P1-041 remains a completed prerequisite and is
+# deliberately not re-run here, avoiding duplicated dependency/secret scans.
+test-phase1-e2e:
+	$(MAKE) --no-print-directory repair-python-visibility
+	@test -n "$${RUN_ID}" || (echo "RUN_ID from make phase1-env is required" >&2; exit 2)
+	$(MAKE) --no-print-directory test-phase1-foundation-scenario RUN_ID="$${RUN_ID}"
+	$(MAKE) --no-print-directory test-phase0-regression
 
 test-cloud:
 	$(MAKE) --no-print-directory repair-python-visibility

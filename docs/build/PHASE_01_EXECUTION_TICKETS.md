@@ -1436,6 +1436,15 @@ where needed.
 **Acceptance:** The Phase 1 scenario and complete Phase 0 regression matrix pass
 with traceable versions, commands, artifacts, and no continuous-video transfer.
 
+**Status:** Implemented and verified locally — `make test-phase1-e2e` requires
+the P1-006 run-scoped environment and executes the ordered 15-step foundation
+scenario through its owning integration tests, then the complete Phase 0 unit,
+real-MPS, public layer-script, recorded-video, damaged-source, and shutdown
+regressions. The supported-host runner creates only ignored private `build/`
+evidence and proves the MPS-only unpaired runtime lifecycle without opening a
+camera stream. See
+[`PHASE_01_FOUNDATION_E2E.md`](../architecture/PHASE_01_FOUNDATION_E2E.md).
+
 ### P1-043 — Produce and approve the Phase 1 closeout report
 
 **Depends on:** P1-042
@@ -1517,7 +1526,7 @@ merely difficult work.
 | P1-039 | E — fixed retention | Implemented and verified | P1-010, P1-011, P1-031 |
 | P1-040 | F — serial failure gate | Implemented and verified | P1-023–P1-039, P1-036a |
 | P1-041 | F — serial security gate | Implemented and verified | P1-040 |
-| P1-042 | F — serial E2E gate | Pending | P1-041 |
+| P1-042 | F — serial E2E gate | Implemented and verified | P1-041 |
 | P1-043 | F — serial closeout | Pending | P1-042 |
 
 ## 14. Phase boundary reminder
