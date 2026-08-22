@@ -1409,6 +1409,18 @@ dispositions.
 **Acceptance:** Canary secrets appear nowhere, continuous-video upload is absent
 by design/test, and no open critical/high security finding remains.
 
+**Status:** Implemented and verified locally — `make test-phase1-security`
+requires the P1-006 run-scoped environment, re-executes the complete P1-040
+durable-boundary suite, and then performs fresh locked Python and Node dependency
+audits, repository and generated-artifact secret scans, and CI workflow security
+checks. The existing feature-owned adversarial tests cover tenant/ID isolation,
+replay and revocation, pairing abuse, plaintext/canary boundaries including
+support exports, bounded event-only evidence uploads, exact object authorization,
+retention, metadata safety, health, and privacy boundaries. The one local
+generated-test-report hygiene finding is resolved; no Critical or High security
+finding is open and no exception was accepted. See
+[`PHASE_01_SECURITY_VERIFICATION.md`](../architecture/PHASE_01_SECURITY_VERIFICATION.md).
+
 ### P1-042 — Pass the development-host E2E and Phase 0 regressions
 
 **Depends on:** P1-041
@@ -1504,7 +1516,7 @@ merely difficult work.
 | P1-038 | E — operations UI | Implemented and verified | P1-025, P1-035–P1-037 |
 | P1-039 | E — fixed retention | Implemented and verified | P1-010, P1-011, P1-031 |
 | P1-040 | F — serial failure gate | Implemented and verified | P1-023–P1-039, P1-036a |
-| P1-041 | F — serial security gate | Pending | P1-040 |
+| P1-041 | F — serial security gate | Implemented and verified | P1-040 |
 | P1-042 | F — serial E2E gate | Pending | P1-041 |
 | P1-043 | F — serial closeout | Pending | P1-042 |
 

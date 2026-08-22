@@ -9,7 +9,7 @@ EDGE_RUNTIME_DETECTOR_CONFIG ?= $(CURDIR)/config/detector.json
 .PHONY: bootstrap python-sync node-sync repair-python-visibility cloud-migrate \
 	lint lint-python lint-node typecheck typecheck-python typecheck-node \
 	test test-phase0 test-phase1 test-cloud test-edge test-contracts test-shared \
-	test-web test-infra test-phase1-failure phase1-env phase1-env-verify phase1-env-clean build synth \
+	test-web test-infra test-phase1-failure test-phase1-security phase1-env phase1-env-verify phase1-env-clean build synth \
 	audit-python audit-node scan-secrets gitleaks-self-test scan-generated-artifacts \
 	check-ci-security openapi-check openapi-write security-scan check \
 	edge-runtime-install edge-runtime-capabilities edge-runtime-status \
@@ -109,6 +109,20 @@ test-phase1-failure:
 	$(PYTHON) -m pytest tests/phase1/edge tests/phase1/contracts tests/phase1/shared --junitxml=build/reports/pytest-phase1-failure-local.xml
 	$(NPM) run test --workspace @warehouse-vpc/web
 	$(NPM) run test --workspace @warehouse-vpc/infra
+
+# P1-041 is the serial security gate. It reuses P1-040's complete,
+# run-scoped verification before running fresh supply-chain, repository,
+# generated-artifact, and CI-workflow security scans. Keeping RUN_ID mandatory
+# prevents security evidence from omitting durable cloud authorization tests.
+# The generated-artifact scan includes JUnit output, so discard only stale
+# generated XML reports before the gate creates the evidence it will scan.
+test-phase1-security:
+	$(MAKE) --no-print-directory repair-python-visibility
+	@test -n "$${RUN_ID}" || (echo "RUN_ID from make phase1-env is required" >&2; exit 2)
+	@mkdir -p build/reports
+	@find build/reports -maxdepth 1 -type f -name '*.xml' -delete
+	$(MAKE) --no-print-directory test-phase1-failure RUN_ID="$${RUN_ID}"
+	$(MAKE) --no-print-directory security-scan
 
 test-cloud:
 	$(MAKE) --no-print-directory repair-python-visibility
