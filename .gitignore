@@ -36,6 +36,7 @@ data/*.db
 
 # OS / editor
 .DS_Store
+web/test-results/
 .vscode/
 .idea/
 *.swp

@@ -1389,6 +1389,12 @@ Fix only issues within approved Phase 1 scope; raise architecture changes.
 **Acceptance:** Every required failure has the documented durable state and no
 open critical/high data-integrity defect remains.
 
+**Status:** Implemented and verified locally — `make test-phase1-failure`
+requires a run-scoped P1-006 environment and executes the complete cloud,
+edge, contract, shared, web, and infrastructure suites without silently
+skipping durable cloud coverage. See
+[`PHASE_01_FAILURE_VERIFICATION.md`](../architecture/PHASE_01_FAILURE_VERIFICATION.md).
+
 ### P1-041 — Complete the Phase 1 security verification
 
 **Depends on:** P1-040
@@ -1497,7 +1503,7 @@ merely difficult work.
 | P1-037 | E — setup UI | Implemented and verified | P1-022, P1-026–P1-028, P1-036 |
 | P1-038 | E — operations UI | Implemented and verified | P1-025, P1-035–P1-037 |
 | P1-039 | E — fixed retention | Implemented and verified | P1-010, P1-011, P1-031 |
-| P1-040 | F — serial failure gate | Pending | P1-023–P1-039, P1-036a |
+| P1-040 | F — serial failure gate | Implemented and verified | P1-023–P1-039, P1-036a |
 | P1-041 | F — serial security gate | Pending | P1-040 |
 | P1-042 | F — serial E2E gate | Pending | P1-041 |
 | P1-043 | F — serial closeout | Pending | P1-042 |

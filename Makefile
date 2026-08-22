@@ -9,7 +9,7 @@ EDGE_RUNTIME_DETECTOR_CONFIG ?= $(CURDIR)/config/detector.json
 .PHONY: bootstrap python-sync node-sync repair-python-visibility cloud-migrate \
 	lint lint-python lint-node typecheck typecheck-python typecheck-node \
 	test test-phase0 test-phase1 test-cloud test-edge test-contracts test-shared \
-	test-web test-infra phase1-env phase1-env-verify phase1-env-clean build synth \
+	test-web test-infra test-phase1-failure phase1-env phase1-env-verify phase1-env-clean build synth \
 	audit-python audit-node scan-secrets gitleaks-self-test scan-generated-artifacts \
 	check-ci-security openapi-check openapi-write security-scan check \
 	edge-runtime-install edge-runtime-capabilities edge-runtime-status \
@@ -97,6 +97,18 @@ test-phase0:
 	$(PYTHON) -m pytest tests/test_*.py --junitxml=build/reports/pytest-phase0.xml
 
 test-phase1: test-cloud test-edge test-contracts test-web test-infra
+
+# P1-040 is the failure/compatibility gate.  It deliberately requires an
+# already-created, run-scoped Docker environment so PostgreSQL/S3 emulator
+# tests cannot silently skip their durable-boundary coverage.
+test-phase1-failure:
+	$(MAKE) --no-print-directory repair-python-visibility
+	@test -n "$${RUN_ID}" || (echo "RUN_ID from make phase1-env is required" >&2; exit 2)
+	@mkdir -p build/reports
+	$(PYTHON) -m pytest tests/phase1/cloud --phase1-run-id "$${RUN_ID}" --junitxml=build/reports/pytest-phase1-failure-cloud.xml
+	$(PYTHON) -m pytest tests/phase1/edge tests/phase1/contracts tests/phase1/shared --junitxml=build/reports/pytest-phase1-failure-local.xml
+	$(NPM) run test --workspace @warehouse-vpc/web
+	$(NPM) run test --workspace @warehouse-vpc/infra
 
 test-cloud:
 	$(MAKE) --no-print-directory repair-python-visibility

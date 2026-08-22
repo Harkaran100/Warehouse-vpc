@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "build": "next build",
-    "generate:human-api": "openapi --input ../contracts/openapi/human-api-v1.json --output src/generated/human-api --client fetch --useOptions --useUnionTypes",
+    "generate:human-api": "rm -rf src/generated/human-api && openapi --input ../contracts/openapi/human-api-v1.json --output src/generated/human-api --client fetch --useOptions --useUnionTypes",
     "generate:human-api:check": "npm run generate:human-api && git diff --exit-code -- src/generated/human-api",
     "lint": "eslint .",
     "test": "npm run generate:human-api:check && npm run build && node --test tests/*.test.mjs && playwright test",
