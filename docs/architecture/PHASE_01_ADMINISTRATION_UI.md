@@ -1,7 +1,7 @@
 # Phase 1 Administration UI and Tenant-Onboarding Boundary
 
-**Tickets:** P1-036, P1-036a, P1-037
-**Status:** P1-036, P1-036a, and P1-037 implemented and verified locally
+**Tickets:** P1-036, P1-036a, P1-037, P1-038
+**Status:** P1-036 through P1-038 implemented and verified locally
 **Last updated:** 2026-08-20
 **Depends on:** P1-008–P1-010; P1-036a additionally depends on P1-036
 

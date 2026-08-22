@@ -75,6 +75,74 @@
         "title": "AgentInstallationSetupResponse",
         "type": "object"
       },
+      "AgentRevocationResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "operation_id": {
+            "title": "Operation Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation_id",
+          "complete"
+        ],
+        "title": "AgentRevocationResponse",
+        "type": "object"
+      },
+      "AuditRecordResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "actor_user_id": {
+            "title": "Actor User Id",
+            "type": "string"
+          },
+          "occurred_at": {
+            "$ref": "#/components/schemas/UtcDateTime-Output"
+          },
+          "operation_id": {
+            "title": "Operation Id",
+            "type": "string"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "title": "Payload",
+            "type": "object"
+          },
+          "resource_id": {
+            "title": "Resource Id",
+            "type": "string"
+          },
+          "resource_type": {
+            "title": "Resource Type",
+            "type": "string"
+          },
+          "result": {
+            "title": "Result",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation_id",
+          "actor_user_id",
+          "action",
+          "resource_type",
+          "resource_id",
+          "result",
+          "payload",
+          "occurred_at"
+        ],
+        "title": "AuditRecordResponse",
+        "type": "object"
+      },
       "CameraCreateRequest": {
         "additionalProperties": false,
         "description": "Safe camera registration metadata; schedules remain configuration-owned.",
@@ -141,7 +209,7 @@
             "type": "integer"
           },
           "rotated_at": {
-            "$ref": "#/components/schemas/UtcDateTime"
+            "$ref": "#/components/schemas/UtcDateTime-Output"
           },
           "scope": {
             "$ref": "#/components/schemas/FacilityScope"
@@ -231,13 +299,67 @@
         "title": "CameraSetupResponse",
         "type": "object"
       },
+      "ConfigurationBundleOperationsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "camera_ids": {
+            "items": {
+              "$ref": "#/components/schemas/CameraId"
+            },
+            "title": "Camera Ids",
+            "type": "array"
+          },
+          "configuration_bundle_id": {
+            "title": "Configuration Bundle Id",
+            "type": "string"
+          },
+          "configuration_version": {
+            "title": "Configuration Version",
+            "type": "integer"
+          },
+          "content_digest": {
+            "title": "Content Digest",
+            "type": "string"
+          },
+          "credential_ids": {
+            "items": {
+              "$ref": "#/components/schemas/CredentialId"
+            },
+            "title": "Credential Ids",
+            "type": "array"
+          },
+          "is_rollback_eligible": {
+            "title": "Is Rollback Eligible",
+            "type": "boolean"
+          },
+          "is_selected": {
+            "title": "Is Selected",
+            "type": "boolean"
+          },
+          "published_at": {
+            "$ref": "#/components/schemas/UtcDateTime-Output"
+          }
+        },
+        "required": [
+          "configuration_bundle_id",
+          "configuration_version",
+          "content_digest",
+          "camera_ids",
+          "credential_ids",
+          "published_at",
+          "is_selected",
+          "is_rollback_eligible"
+        ],
+        "title": "ConfigurationBundleOperationsResponse",
+        "type": "object"
+      },
       "ConfigurationDiagnosticsResponse": {
         "additionalProperties": false,
         "properties": {
           "acknowledged_at": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/UtcDateTime"
+                "$ref": "#/components/schemas/UtcDateTime-Output"
               },
               {
                 "type": "null"
@@ -324,7 +446,7 @@
           "selected_at": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/UtcDateTime"
+                "$ref": "#/components/schemas/UtcDateTime-Output"
               },
               {
                 "type": "null"
@@ -394,6 +516,122 @@
         "title": "ConfigurationDiagnosticsResponse",
         "type": "object"
       },
+      "ConfigurationOperationsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "acknowledgement_received_at": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UtcDateTime-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent_installation_id": {
+            "title": "Agent Installation Id",
+            "type": "string"
+          },
+          "application_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Application Status"
+          },
+          "bundles": {
+            "items": {
+              "$ref": "#/components/schemas/ConfigurationBundleOperationsResponse"
+            },
+            "title": "Bundles",
+            "type": "array"
+          },
+          "delivery_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery Status"
+          },
+          "latest_stale_acknowledgement_received_at": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UtcDateTime-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "selected_bundle_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Bundle Id"
+          },
+          "site_agent_id": {
+            "title": "Site Agent Id",
+            "type": "string"
+          },
+          "stale_acknowledgement_count": {
+            "title": "Stale Acknowledgement Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "agent_installation_id",
+          "site_agent_id",
+          "selected_bundle_id",
+          "delivery_status",
+          "application_status",
+          "acknowledgement_received_at",
+          "stale_acknowledgement_count",
+          "latest_stale_acknowledgement_received_at",
+          "bundles"
+        ],
+        "title": "ConfigurationOperationsResponse",
+        "type": "object"
+      },
+      "ConfigurationPublishRequest": {
+        "additionalProperties": false,
+        "description": "Browser input for the fixed Phase 1 non-live configuration shape.",
+        "properties": {
+          "camera_ids": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CameraId"
+            },
+            "maxItems": 128,
+            "title": "Camera Ids",
+            "type": "array"
+          },
+          "credential_ids": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CredentialId"
+            },
+            "maxItems": 128,
+            "title": "Credential Ids",
+            "type": "array"
+          }
+        },
+        "title": "ConfigurationPublishRequest",
+        "type": "object"
+      },
       "CorrelationId": {
         "pattern": "^corr_[0-9a-f]{32}$",
         "type": "string"
@@ -409,7 +647,7 @@
             "type": "string"
           },
           "expires_at": {
-            "$ref": "#/components/schemas/UtcDateTime"
+            "$ref": "#/components/schemas/UtcDateTime-Output"
           }
         },
         "required": [
@@ -640,13 +878,13 @@
         "description": "Authenticated identity metadata; never authority or bearer-token material.",
         "properties": {
           "authenticated_at": {
-            "$ref": "#/components/schemas/UtcDateTime"
+            "$ref": "#/components/schemas/UtcDateTime-Output"
           },
           "expires_at": {
-            "$ref": "#/components/schemas/UtcDateTime"
+            "$ref": "#/components/schemas/UtcDateTime-Output"
           },
           "issued_at": {
-            "$ref": "#/components/schemas/UtcDateTime"
+            "$ref": "#/components/schemas/UtcDateTime-Output"
           },
           "user_id": {
             "$ref": "#/components/schemas/UserId"
@@ -671,7 +909,7 @@
           "last_successful_control_contact_at": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/UtcDateTime"
+                "$ref": "#/components/schemas/UtcDateTime-Output"
               },
               {
                 "type": "null"
@@ -681,7 +919,7 @@
           "last_successful_sync_at": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/UtcDateTime"
+                "$ref": "#/components/schemas/UtcDateTime-Output"
               },
               {
                 "type": "null"
@@ -748,7 +986,7 @@
           "confirmation_expires_at": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/UtcDateTime"
+                "$ref": "#/components/schemas/UtcDateTime-Output"
               },
               {
                 "type": "null"
@@ -756,7 +994,7 @@
             ]
           },
           "expires_at": {
-            "$ref": "#/components/schemas/UtcDateTime"
+            "$ref": "#/components/schemas/UtcDateTime-Output"
           },
           "site_agent_id": {
             "$ref": "#/components/schemas/SiteAgentId"
@@ -871,7 +1109,7 @@
           "last_observed_at": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/UtcDateTime"
+                "$ref": "#/components/schemas/UtcDateTime-Output"
               },
               {
                 "type": "null"
@@ -881,7 +1119,7 @@
           "last_received_at": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/UtcDateTime"
+                "$ref": "#/components/schemas/UtcDateTime-Output"
               },
               {
                 "type": "null"
@@ -1023,7 +1261,11 @@
         "pattern": "^usr_[0-9a-f]{32}$",
         "type": "string"
       },
-      "UtcDateTime": {
+      "UtcDateTime-Input": {
+        "format": "date-time",
+        "type": "string"
+      },
+      "UtcDateTime-Output": {
         "type": "string"
       },
       "ValidationError": {
@@ -1578,6 +1820,374 @@
         "summary": "Read one facility only after fresh current-state authorization"
       }
     },
+    "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}": {
+      "delete": {
+        "operationId": "revokeAgentInstallation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "pattern": "^org_[0-9a-f]{32}$",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fac_[0-9a-f]{32}$",
+              "title": "Facility Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "agent_installation_id",
+            "required": true,
+            "schema": {
+              "pattern": "^inst_[0-9a-f]{32}$",
+              "title": "Agent Installation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRevocationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Revoke one agent installation and immediately remove cloud authority"
+      }
+    },
+    "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/configuration": {
+      "get": {
+        "operationId": "getAgentConfigurationOperations",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "pattern": "^org_[0-9a-f]{32}$",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fac_[0-9a-f]{32}$",
+              "title": "Facility Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "agent_installation_id",
+            "required": true,
+            "schema": {
+              "pattern": "^inst_[0-9a-f]{32}$",
+              "title": "Agent Installation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationOperationsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read truthful selected, applied, rejected, and stale non-live configuration state"
+      },
+      "post": {
+        "operationId": "publishAgentConfiguration",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "pattern": "^org_[0-9a-f]{32}$",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fac_[0-9a-f]{32}$",
+              "title": "Facility Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "agent_installation_id",
+            "required": true,
+            "schema": {
+              "pattern": "^inst_[0-9a-f]{32}$",
+              "title": "Agent Installation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigurationPublishRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationBundleOperationsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Publish one immutable Phase 1 non-live configuration bundle"
+      }
+    },
+    "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/configuration/{configuration_bundle_id}/rollback": {
+      "post": {
+        "operationId": "rollbackAgentConfiguration",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "pattern": "^org_[0-9a-f]{32}$",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fac_[0-9a-f]{32}$",
+              "title": "Facility Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "agent_installation_id",
+            "required": true,
+            "schema": {
+              "pattern": "^inst_[0-9a-f]{32}$",
+              "title": "Agent Installation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "configuration_bundle_id",
+            "required": true,
+            "schema": {
+              "pattern": "^cfg_[0-9a-f]{32}$",
+              "title": "Configuration Bundle Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationBundleOperationsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Select one older previously applied immutable configuration bundle"
+      }
+    },
     "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/confirm": {
       "post": {
         "operationId": "confirmAgentPairing",
@@ -1846,6 +2456,129 @@
           }
         ],
         "summary": "Get current authorized platform health for one agent"
+      }
+    },
+    "/api/v1/organizations/{organization_id}/facilities/{facility_id}/audit": {
+      "get": {
+        "operationId": "listFacilityAudit",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "pattern": "^org_[0-9a-f]{32}$",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fac_[0-9a-f]{32}$",
+              "title": "Facility Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before_occurred_at",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/UtcDateTime-Input"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before Occurred At"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before_operation_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before Operation Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AuditRecordResponse"
+                  },
+                  "title": "Response Listfacilityaudit",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List bounded, facility-scoped, secret-safe audit history"
       }
     },
     "/api/v1/organizations/{organization_id}/facilities/{facility_id}/cameras": {

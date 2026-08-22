@@ -4,9 +4,14 @@
 /* eslint-disable */
 import type { AdministrationContextResponse } from '../models/AdministrationContextResponse';
 import type { AgentInstallationSetupResponse } from '../models/AgentInstallationSetupResponse';
+import type { AgentRevocationResponse } from '../models/AgentRevocationResponse';
+import type { AuditRecordResponse } from '../models/AuditRecordResponse';
 import type { CameraCreateRequest } from '../models/CameraCreateRequest';
 import type { CameraCredentialMetadata } from '../models/CameraCredentialMetadata';
 import type { CameraSetupResponse } from '../models/CameraSetupResponse';
+import type { ConfigurationBundleOperationsResponse } from '../models/ConfigurationBundleOperationsResponse';
+import type { ConfigurationOperationsResponse } from '../models/ConfigurationOperationsResponse';
+import type { ConfigurationPublishRequest } from '../models/ConfigurationPublishRequest';
 import type { CreatedPairingChallengeResponse } from '../models/CreatedPairingChallengeResponse';
 import type { CredentialWriteRequest } from '../models/CredentialWriteRequest';
 import type { FacilityCreateRequest } from '../models/FacilityCreateRequest';
@@ -16,6 +21,7 @@ import type { HumanSessionResponse } from '../models/HumanSessionResponse';
 import type { PlatformHealthResponse } from '../models/PlatformHealthResponse';
 import type { SiteAgentCreateRequest } from '../models/SiteAgentCreateRequest';
 import type { SiteAgentSetupResponse } from '../models/SiteAgentSetupResponse';
+import type { UtcDateTime_Input } from '../models/UtcDateTime_Input';
 import type { CancelablePromise } from '../core/CancelablePromise';
 import { OpenAPI } from '../core/OpenAPI';
 import { request as __request } from '../core/request';
@@ -206,6 +212,130 @@ export class DefaultService {
         });
     }
     /**
+     * Revoke one agent installation and immediately remove cloud authority
+     * @returns AgentRevocationResponse Successful Response
+     * @throws ApiError
+     */
+    public static revokeAgentInstallation({
+        organizationId,
+        facilityId,
+        agentInstallationId,
+    }: {
+        organizationId: string,
+        facilityId: string,
+        agentInstallationId: string,
+    }): CancelablePromise<AgentRevocationResponse> {
+        return __request(OpenAPI, {
+            method: 'DELETE',
+            url: '/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}',
+            path: {
+                'organization_id': organizationId,
+                'facility_id': facilityId,
+                'agent_installation_id': agentInstallationId,
+            },
+            errors: {
+                401: `Unauthorized`,
+                403: `Forbidden`,
+                422: `Unprocessable Entity`,
+            },
+        });
+    }
+    /**
+     * Read truthful selected, applied, rejected, and stale non-live configuration state
+     * @returns ConfigurationOperationsResponse Successful Response
+     * @throws ApiError
+     */
+    public static getAgentConfigurationOperations({
+        organizationId,
+        facilityId,
+        agentInstallationId,
+    }: {
+        organizationId: string,
+        facilityId: string,
+        agentInstallationId: string,
+    }): CancelablePromise<ConfigurationOperationsResponse> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/configuration',
+            path: {
+                'organization_id': organizationId,
+                'facility_id': facilityId,
+                'agent_installation_id': agentInstallationId,
+            },
+            errors: {
+                401: `Unauthorized`,
+                403: `Forbidden`,
+                404: `Not Found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Publish one immutable Phase 1 non-live configuration bundle
+     * @returns ConfigurationBundleOperationsResponse Successful Response
+     * @throws ApiError
+     */
+    public static publishAgentConfiguration({
+        organizationId,
+        facilityId,
+        agentInstallationId,
+        requestBody,
+    }: {
+        organizationId: string,
+        facilityId: string,
+        agentInstallationId: string,
+        requestBody: ConfigurationPublishRequest,
+    }): CancelablePromise<ConfigurationBundleOperationsResponse> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/configuration',
+            path: {
+                'organization_id': organizationId,
+                'facility_id': facilityId,
+                'agent_installation_id': agentInstallationId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                401: `Unauthorized`,
+                403: `Forbidden`,
+                422: `Unprocessable Entity`,
+            },
+        });
+    }
+    /**
+     * Select one older previously applied immutable configuration bundle
+     * @returns ConfigurationBundleOperationsResponse Successful Response
+     * @throws ApiError
+     */
+    public static rollbackAgentConfiguration({
+        organizationId,
+        facilityId,
+        agentInstallationId,
+        configurationBundleId,
+    }: {
+        organizationId: string,
+        facilityId: string,
+        agentInstallationId: string,
+        configurationBundleId: string,
+    }): CancelablePromise<ConfigurationBundleOperationsResponse> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/configuration/{configuration_bundle_id}/rollback',
+            path: {
+                'organization_id': organizationId,
+                'facility_id': facilityId,
+                'agent_installation_id': agentInstallationId,
+                'configuration_bundle_id': configurationBundleId,
+            },
+            errors: {
+                401: `Unauthorized`,
+                403: `Forbidden`,
+                422: `Unprocessable Entity`,
+            },
+        });
+    }
+    /**
      * Explicitly confirm one pending installation pairing
      * @returns AgentInstallationSetupResponse Successful Response
      * @throws ApiError
@@ -292,6 +422,43 @@ export class DefaultService {
                 403: `Forbidden`,
                 404: `Not Found`,
                 422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * List bounded, facility-scoped, secret-safe audit history
+     * @returns AuditRecordResponse Successful Response
+     * @throws ApiError
+     */
+    public static listFacilityAudit({
+        organizationId,
+        facilityId,
+        limit = 100,
+        beforeOccurredAt,
+        beforeOperationId,
+    }: {
+        organizationId: string,
+        facilityId: string,
+        limit?: number,
+        beforeOccurredAt?: (UtcDateTime_Input | null),
+        beforeOperationId?: (string | null),
+    }): CancelablePromise<Array<AuditRecordResponse>> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/api/v1/organizations/{organization_id}/facilities/{facility_id}/audit',
+            path: {
+                'organization_id': organizationId,
+                'facility_id': facilityId,
+            },
+            query: {
+                'limit': limit,
+                'before_occurred_at': beforeOccurredAt,
+                'before_operation_id': beforeOperationId,
+            },
+            errors: {
+                401: `Unauthorized`,
+                403: `Forbidden`,
+                422: `Unprocessable Entity`,
             },
         });
     }

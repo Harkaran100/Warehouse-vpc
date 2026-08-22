@@ -120,6 +120,12 @@ from warehouse_vpc.cloud.object_store import (
     PresignedObjectGrant,
     S3EvidenceObjectStore,
 )
+from warehouse_vpc.cloud.operations import (
+    ConfigurationBundleOperationsView,
+    ConfigurationOperationsView,
+    OperationsAdministrationService,
+    OperationsInputError,
+)
 from warehouse_vpc.cloud.repositories import (
     CameraStatus,
     CloudRepositoryStore,
@@ -167,7 +173,9 @@ __all__ = [
     "CognitoHumanSessionAuthenticator",
     "ConfigurationAcknowledgementError",
     "ConfigurationAcknowledgementService",
+    "ConfigurationBundleOperationsView",
     "ConfigurationDiagnostics",
+    "ConfigurationOperationsView",
     "ConfigurationPollingError",
     "ConfigurationPollingService",
     "ConfigurationPublicationError",
@@ -204,6 +212,8 @@ __all__ = [
     "ObjectStorageNotFoundError",
     "ObjectStorageUnavailable",
     "ObjectStoreConfig",
+    "OperationsAdministrationService",
+    "OperationsInputError",
     "OutboxDiagnostics",
     "PlatformHealthDiagnostics",
     "PlatformHealthService",

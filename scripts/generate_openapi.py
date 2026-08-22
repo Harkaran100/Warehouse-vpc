@@ -63,6 +63,28 @@ class _SchemaOnlyHealthService:
         raise RuntimeError("the schema-only health service must never execute")
 
 
+class _SchemaOnlyOperationsService:
+    def configuration_view(self, **kwargs: object) -> object:
+        del kwargs
+        raise RuntimeError("the schema-only operations service must never execute")
+
+    def publish_configuration(self, **kwargs: object) -> object:
+        del kwargs
+        raise RuntimeError("the schema-only operations service must never execute")
+
+    def rollback_configuration(self, **kwargs: object) -> object:
+        del kwargs
+        raise RuntimeError("the schema-only operations service must never execute")
+
+    def list_audit(self, **kwargs: object) -> tuple[object, ...]:
+        del kwargs
+        raise RuntimeError("the schema-only operations service must never execute")
+
+    def revoke_agent(self, **kwargs: object) -> object:
+        del kwargs
+        raise RuntimeError("the schema-only operations service must never execute")
+
+
 def render_openapi() -> bytes:
     schema = create_human_api(
         _SchemaOnlyAuthenticator(),
@@ -70,6 +92,7 @@ def render_openapi() -> bytes:
         credential_service=_SchemaOnlyCredentialService(),  # type: ignore[arg-type]
         health_service=_SchemaOnlyHealthService(),  # type: ignore[arg-type]
         setup_service=object(),  # type: ignore[arg-type]
+        operations_service=_SchemaOnlyOperationsService(),  # type: ignore[arg-type]
     ).openapi()
     return (json.dumps(schema, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode()
 

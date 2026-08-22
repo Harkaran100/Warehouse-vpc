@@ -2,9 +2,9 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
-import type { UtcDateTime } from './UtcDateTime';
+import type { UtcDateTime_Output } from './UtcDateTime_Output';
 export type ConfigurationDiagnosticsResponse = {
-    acknowledged_at: (UtcDateTime | null);
+    acknowledged_at: (UtcDateTime_Output | null);
     acknowledged_bundle_id: (string | null);
     acknowledged_content_digest: (string | null);
     acknowledgement_error_code: (string | null);
@@ -12,7 +12,7 @@ export type ConfigurationDiagnosticsResponse = {
     reported_bundle_id: (string | null);
     reported_content_digest: (string | null);
     reported_status: (string | null);
-    selected_at: (UtcDateTime | null);
+    selected_at: (UtcDateTime_Output | null);
     selected_bundle_id: (string | null);
     selected_content_digest: (string | null);
     selected_version: (number | null);

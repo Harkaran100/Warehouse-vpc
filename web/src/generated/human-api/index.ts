@@ -11,11 +11,16 @@ export type { AdministrationContextResponse } from './models/AdministrationConte
 export type { AdministrationOrganizationResponse } from './models/AdministrationOrganizationResponse';
 export type { AgentInstallationId } from './models/AgentInstallationId';
 export type { AgentInstallationSetupResponse } from './models/AgentInstallationSetupResponse';
+export type { AgentRevocationResponse } from './models/AgentRevocationResponse';
+export type { AuditRecordResponse } from './models/AuditRecordResponse';
 export type { CameraCreateRequest } from './models/CameraCreateRequest';
 export type { CameraCredentialMetadata } from './models/CameraCredentialMetadata';
 export type { CameraId } from './models/CameraId';
 export type { CameraSetupResponse } from './models/CameraSetupResponse';
+export type { ConfigurationBundleOperationsResponse } from './models/ConfigurationBundleOperationsResponse';
 export type { ConfigurationDiagnosticsResponse } from './models/ConfigurationDiagnosticsResponse';
+export type { ConfigurationOperationsResponse } from './models/ConfigurationOperationsResponse';
+export type { ConfigurationPublishRequest } from './models/ConfigurationPublishRequest';
 export type { CorrelationId } from './models/CorrelationId';
 export type { CreatedPairingChallengeResponse } from './models/CreatedPairingChallengeResponse';
 export type { CredentialId } from './models/CredentialId';
@@ -41,7 +46,8 @@ export type { SiteAgentCreateRequest } from './models/SiteAgentCreateRequest';
 export type { SiteAgentId } from './models/SiteAgentId';
 export type { SiteAgentSetupResponse } from './models/SiteAgentSetupResponse';
 export type { UserId } from './models/UserId';
-export type { UtcDateTime } from './models/UtcDateTime';
+export type { UtcDateTime_Input } from './models/UtcDateTime_Input';
+export type { UtcDateTime_Output } from './models/UtcDateTime_Output';
 export type { ValidationError } from './models/ValidationError';
 
 export { DefaultService } from './services/DefaultService';

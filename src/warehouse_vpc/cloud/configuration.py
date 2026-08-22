@@ -580,48 +580,63 @@ class ConfigurationAcknowledgementService:
         with self._store.transaction(
             FacilityScope(organization_id=scope.organization_id, facility_id=scope.facility_id)
         ) as transaction:
-            selected = transaction._execute(
-                sa.select(configuration_bundles)
-                .join(
-                    configuration_current_selections,
-                    configuration_current_selections.c.selected_configuration_bundle_id
-                    == configuration_bundles.c.configuration_bundle_id,
-                )
-                .where(
-                    configuration_current_selections.c.agent_installation_id
-                    == scope.agent_installation_id,
-                    configuration_current_selections.c.organization_id == scope.organization_id,
-                    configuration_current_selections.c.facility_id == scope.facility_id,
-                    configuration_current_selections.c.site_agent_id == scope.site_agent_id,
-                )
-            ).mappings().one_or_none()
-            if selected is None:
-                return None
-            latest = transaction._execute(
-                sa.select(configuration_acknowledgements)
-                .where(
-                    configuration_acknowledgements.c.agent_installation_id
-                    == scope.agent_installation_id,
-                    configuration_acknowledgements.c.configuration_bundle_id
-                    == selected["configuration_bundle_id"],
-                )
-                .order_by(configuration_acknowledgements.c.received_at.desc())
-                .limit(1)
-            ).mappings().one_or_none()
-            stale = transaction._execute(
-                sa.select(
-                    sa.func.count(),
-                    sa.func.max(configuration_acknowledgements.c.received_at),
-                ).where(
-                    configuration_acknowledgements.c.organization_id == scope.organization_id,
-                    configuration_acknowledgements.c.facility_id == scope.facility_id,
-                    configuration_acknowledgements.c.site_agent_id == scope.site_agent_id,
-                    configuration_acknowledgements.c.agent_installation_id
-                    == scope.agent_installation_id,
-                    configuration_acknowledgements.c.configuration_bundle_id
-                    != selected["configuration_bundle_id"],
-                )
-            ).one()
+            return self.status_in_transaction(transaction, scope)
+
+    def status_in_transaction(
+        self,
+        transaction: CloudRepositoryTransaction,
+        scope: AgentInstallationScope,
+    ) -> ConfigurationStatus | None:
+        """Read the existing status projection from an already-scoped transaction."""
+
+        facility_scope = FacilityScope(
+            organization_id=scope.organization_id,
+            facility_id=scope.facility_id,
+        )
+        if transaction.scope != facility_scope:
+            raise ConfigurationAcknowledgementError("configuration status scope is invalid")
+        selected = transaction._execute(
+            sa.select(configuration_bundles)
+            .join(
+                configuration_current_selections,
+                configuration_current_selections.c.selected_configuration_bundle_id
+                == configuration_bundles.c.configuration_bundle_id,
+            )
+            .where(
+                configuration_current_selections.c.agent_installation_id
+                == scope.agent_installation_id,
+                configuration_current_selections.c.organization_id == scope.organization_id,
+                configuration_current_selections.c.facility_id == scope.facility_id,
+                configuration_current_selections.c.site_agent_id == scope.site_agent_id,
+            )
+        ).mappings().one_or_none()
+        if selected is None:
+            return None
+        latest = transaction._execute(
+            sa.select(configuration_acknowledgements)
+            .where(
+                configuration_acknowledgements.c.agent_installation_id
+                == scope.agent_installation_id,
+                configuration_acknowledgements.c.configuration_bundle_id
+                == selected["configuration_bundle_id"],
+            )
+            .order_by(configuration_acknowledgements.c.received_at.desc())
+            .limit(1)
+        ).mappings().one_or_none()
+        stale = transaction._execute(
+            sa.select(
+                sa.func.count(),
+                sa.func.max(configuration_acknowledgements.c.received_at),
+            ).where(
+                configuration_acknowledgements.c.organization_id == scope.organization_id,
+                configuration_acknowledgements.c.facility_id == scope.facility_id,
+                configuration_acknowledgements.c.site_agent_id == scope.site_agent_id,
+                configuration_acknowledgements.c.agent_installation_id
+                == scope.agent_installation_id,
+                configuration_acknowledgements.c.configuration_bundle_id
+                != selected["configuration_bundle_id"],
+            )
+        ).one()
         bundle = ConfigurationBundle.model_validate(selected["bundle_document"])
         stale_count = int(stale[0])
         latest_stale_at = None if stale[1] is None else require_utc_datetime(stale[1])

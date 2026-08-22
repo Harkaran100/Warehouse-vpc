@@ -11,10 +11,13 @@ import {
   DefaultService,
   OpenAPI,
   type AdministrationOrganizationResponse,
+  type AuditRecordResponse,
   type CameraSetupResponse,
+  type ConfigurationOperationsResponse,
   type CreatedPairingChallengeResponse,
   type FacilityResponse,
   type FacilitySetupResponse,
+  type PlatformHealthResponse,
 } from "../generated/human-api";
 
 type ConsoleState = {
@@ -23,6 +26,9 @@ type ConsoleState = {
   readonly selectedFacilityId: string;
   readonly selectedOrganizationId: string;
   readonly setup: FacilitySetupResponse | undefined;
+  readonly configuration: readonly ConfigurationOperationsResponse[];
+  readonly health: readonly PlatformHealthResponse[];
+  readonly audit: readonly AuditRecordResponse[];
 };
 
 function safeMessage(error: unknown): string {
@@ -88,16 +94,28 @@ export default function AdministrationConsole() {
     const selectedFacility = selectedFacilityId ?? facilities[0]?.facility_id;
     const setup = selectedOrganization === undefined || selectedFacility === undefined
       ? undefined
-      : await DefaultService.getFacilitySetup({
-        organizationId: selectedOrganization,
-        facilityId: selectedFacility,
-      });
+      : await DefaultService.getFacilitySetup({ organizationId: selectedOrganization, facilityId: selectedFacility });
+    const installations = setup?.installations ?? [];
+    const [health, audit, configuration] = selectedOrganization === undefined || selectedFacility === undefined
+      ? [[], [], []] as const
+      : await Promise.all([
+        DefaultService.listFacilityPlatformHealth({ organizationId: selectedOrganization, facilityId: selectedFacility }),
+        DefaultService.listFacilityAudit({ organizationId: selectedOrganization, facilityId: selectedFacility, limit: 50 }),
+        Promise.all(installations.map((installation) => DefaultService.getAgentConfigurationOperations({
+          organizationId: selectedOrganization,
+          facilityId: selectedFacility,
+          agentInstallationId: installation.agent_installation_id,
+        }))),
+      ]);
     setState({
       facilities,
       organizations,
       selectedOrganizationId: selectedOrganization ?? "",
       selectedFacilityId: selectedFacility ?? "",
       setup,
+      configuration,
+      health,
+      audit,
     });
   }
 
@@ -363,6 +381,53 @@ export default function AdministrationConsole() {
     }
   }
 
+  async function onPublishConfiguration(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    if (state === undefined || state.selectedFacilityId === "") return;
+    const form = new FormData(event.currentTarget);
+    const installationId = form.get("agent_installation_id");
+    if (typeof installationId !== "string" || installationId === "") return;
+    const cameraIds = form.getAll("camera_id").filter((value): value is string => typeof value === "string");
+    const credentialIds = form.getAll("credential_id").filter((value): value is string => typeof value === "string");
+    setBusy(true); setStatus(undefined);
+    try {
+      await DefaultService.publishAgentConfiguration({
+        organizationId: state.selectedOrganizationId,
+        facilityId: state.selectedFacilityId,
+        agentInstallationId: installationId,
+        requestBody: { camera_ids: [...cameraIds].sort(), credential_ids: [...credentialIds].sort() },
+      });
+      await refreshSetup();
+    } catch (error) { setStatus(safeMessage(error)); } finally { setBusy(false); }
+  }
+
+  async function onRollbackConfiguration(installationId: string, bundleId: string): Promise<void> {
+    if (state === undefined || state.selectedFacilityId === "") return;
+    if (!window.confirm("Select this older applied configuration as the desired bundle? The agent must validate it again.")) return;
+    setBusy(true); setStatus(undefined);
+    try {
+      await DefaultService.rollbackAgentConfiguration({
+        organizationId: state.selectedOrganizationId, facilityId: state.selectedFacilityId,
+        agentInstallationId: installationId, configurationBundleId: bundleId,
+      });
+      await refreshSetup();
+    } catch (error) { setStatus(safeMessage(error)); } finally { setBusy(false); }
+  }
+
+  async function onRevokeAgent(installationId: string): Promise<void> {
+    if (state === undefined || state.selectedFacilityId === "") return;
+    if (!window.confirm("Revoke this agent installation? Cloud configuration, credential, upload, and heartbeat access will stop immediately.")) return;
+    setBusy(true); setStatus(undefined);
+    try {
+      const result = await DefaultService.revokeAgentInstallation({
+        organizationId: state.selectedOrganizationId, facilityId: state.selectedFacilityId,
+        agentInstallationId: installationId,
+      });
+      setStatus(result.complete ? "Agent authority was revoked." : "Agent authority was revoked; provider certificate cleanup is pending reconciliation.");
+      await refreshSetup();
+    } catch (error) { setStatus(safeMessage(error)); } finally { setBusy(false); }
+  }
+
   if (config === undefined) {
     return <main className="shell"><p className="eyebrow">Warehouse VPC</p><p>Loading administration deployment…</p></main>;
   }
@@ -431,6 +496,9 @@ export default function AdministrationConsole() {
           <ul className="camera-list">{setup.cameras.map((camera) => <li key={camera.camera_id}><div><strong>{camera.display_name}</strong><span>{camera.status} · {camera.time_zone} · {camera.frame_width ?? "unknown"}×{camera.frame_height ?? "unknown"}</span><span>{camera.camera_id}</span></div>{camera.credential !== null ? <p>Credential version {camera.credential.credential_version}, user hint {camera.credential.username_hint}, rotated {formatTime(camera.credential.rotated_at)}</p> : <p>No active credential.</p>}<form className="form credential-form" onSubmit={(event) => void onWriteCredential(event, camera)}><label>Username hint<input defaultValue={camera.credential?.username_hint ?? ""} name="username_hint" required maxLength={64} /></label><label>RTSP URI<input autoComplete="new-password" name="rtsp_uri" required type="password" /></label><button disabled={busy} type="submit">{camera.credential === null ? "Save credential" : "Replace credential"}</button></form>{camera.credential !== null ? <button className="danger" disabled={busy} onClick={() => void onRevokeCredential(camera)} type="button">Revoke credential</button> : null}</li>)}</ul>
           {setup.cameras.length === 0 ? <p>No cameras are registered for this facility.</p> : null}
         </section>
+        <section className="panel"><h2>Non-live configuration</h2><p>Publish immutable Phase 1 configuration only. Published state is not edge-active until the exact agent acknowledgement arrives.</p><form className="form" onSubmit={onPublishConfiguration}><label>Paired installation<select name="agent_installation_id" required>{setup.installations.filter((item) => item.pairing_state === "PAIRED").map((item) => <option key={item.agent_installation_id} value={item.agent_installation_id}>{item.agent_installation_id}</option>)}</select></label><fieldset><legend>Cameras</legend>{setup.cameras.map((camera) => <label key={camera.camera_id}><input name="camera_id" type="checkbox" value={camera.camera_id} />{camera.display_name}</label>)}</fieldset><fieldset><legend>Active credential references</legend>{setup.cameras.filter((camera) => camera.credential !== null).map((camera) => <label key={camera.camera_id}><input name="credential_id" type="checkbox" value={camera.credential?.credential_id} />{camera.display_name} · {camera.credential?.credential_id}</label>)}</fieldset><button disabled={busy || !setup.installations.some((item) => item.pairing_state === "PAIRED")} type="submit">Publish non-live bundle</button></form>{state.configuration.map((configuration) => <div className="operations-item" key={configuration.agent_installation_id}><h3>{configuration.agent_installation_id}</h3><p>Desired: {configuration.selected_bundle_id ?? "none"} · {configuration.delivery_status ?? "not published"} · acknowledgement: {configuration.application_status ?? "pending"}</p><p>Stale acknowledgements: {configuration.stale_acknowledgement_count}</p><ul className="setup-list">{configuration.bundles.map((bundle) => <li key={bundle.configuration_bundle_id}><div><strong>v{bundle.configuration_version}{bundle.is_selected ? " · selected" : ""}</strong><span>{bundle.configuration_bundle_id}</span><span>{bundle.content_digest}</span></div>{bundle.is_rollback_eligible ? <button disabled={busy} onClick={() => void onRollbackConfiguration(configuration.agent_installation_id, bundle.configuration_bundle_id)} type="button">Rollback to this applied bundle</button> : null}</li>)}</ul></div>)}</section>
+        <section className="panel"><h2>Agent platform health</h2><p>These are current agent/platform facts, not a claim that a camera stream is connected.</p><ul className="setup-list">{state.health.map((item) => <li key={item.agent_installation_id}><div><strong>{item.health_state} · {item.pairing_state}</strong><span>{item.agent_installation_id} · pending outbox {item.outbox.pending_count ?? "unknown"} · quarantine {item.outbox.quarantine_count ?? "unknown"}</span><span>Last observed {item.last_observed_at === null ? "never" : formatTime(item.last_observed_at)}</span></div>{item.pairing_state !== "REVOKED" ? <button className="danger" disabled={busy} onClick={() => void onRevokeAgent(item.agent_installation_id)} type="button">Revoke agent</button> : null}</li>)}</ul>{state.health.length === 0 ? <p>No agent health observations are available.</p> : null}</section>
+        <section className="panel"><h2>Facility audit history</h2><ul className="setup-list">{state.audit.map((record) => <li key={record.operation_id}><div><strong>{record.action} · {record.result}</strong><span>{record.resource_type} · {record.resource_id}</span><span>{formatTime(record.occurred_at)}</span></div></li>)}</ul>{state.audit.length === 0 ? <p>No permitted audit records are available.</p> : null}</section>
       </>}
       {status !== undefined ? <p className="notice" role="status">{status}</p> : null}
     </main>

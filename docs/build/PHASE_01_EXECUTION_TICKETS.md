@@ -1334,6 +1334,17 @@ credential revocation flows. Exclude zones, events, reports, and SMS settings.
 **Acceptance:** A test user completes every P1-10 flow and sees the exact edge
 acknowledgement/health truth rather than optimistic UI state.
 
+**Status:** Implemented and verified locally — the existing immutable
+configuration publication/reconciliation, current health, audit, credential,
+and trust-lifecycle services are composed through strict human API routes and
+the generated static client. The UI publishes only `NON_LIVE` schema-v1
+configuration, distinguishes selected/delivered/applied/rejected/stale state,
+offers only previously applied rollback targets, shows bounded platform facts
+and facility audit history, and requires explicit agent-revocation confirmation.
+It does not add RTSP, zones, evidence, reports, SMS, agent rotation, reset, or
+background provider reconciliation. See
+[`PHASE_01_OPERATIONS_UI.md`](../architecture/PHASE_01_OPERATIONS_UI.md).
+
 ### P1-039 — Enforce fixed retention and evidence-access auditing
 
 **Depends on:** P1-010–P1-011, P1-031
@@ -1475,7 +1486,7 @@ merely difficult work.
 | P1-036 | E — administration UI | Implemented and verified | P1-008–P1-010 |
 | P1-036a | E — controlled onboarding | Implemented and verified | P1-008–P1-010, P1-036 |
 | P1-037 | E — setup UI | Implemented and verified | P1-022, P1-026–P1-028, P1-036 |
-| P1-038 | E — operations UI | Pending | P1-025, P1-035–P1-037 |
+| P1-038 | E — operations UI | Implemented and verified | P1-025, P1-035–P1-037 |
 | P1-039 | E — fixed retention | Pending | P1-010, P1-011, P1-031 |
 | P1-040 | F — serial failure gate | Pending | P1-023–P1-039, P1-036a |
 | P1-041 | F — serial security gate | Pending | P1-040 |

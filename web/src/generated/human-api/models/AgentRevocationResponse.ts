@@ -2,4 +2,8 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
-export type UtcDateTime = string;
+export type AgentRevocationResponse = {
+    complete: boolean;
+    operation_id: string;
+};
+

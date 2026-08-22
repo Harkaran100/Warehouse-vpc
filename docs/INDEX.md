@@ -37,6 +37,7 @@ This directory records the company and product definition, canonical VPD semanti
 | `architecture/PHASE_01_HUMAN_AUTHENTICATION.md` | How are Cognito access tokens verified and mapped to safe internal human sessions without trusting browser tenant claims? |
 | `architecture/PHASE_01_ADMINISTRATION_UI.md` | How do the static administration UI, generated human API client, and controlled first-tenant onboarding remain scope-safe? |
 | `architecture/PHASE_01_SETUP_UI.md` | How do authorized administrators pair site agents and register cameras/RTSP credentials without exposing secrets? |
+| `architecture/PHASE_01_OPERATIONS_UI.md` | How does the administration UI expose non-live configuration, health, audit, rollback, and agent revocation without inventing new authority? |
 | `architecture/PHASE_01_DEVELOPMENT_HOST_RUNTIME.md` | How does the supported macOS/MPS development host install, run, report, and safely remove the Phase 1 edge runtime? |
 
 ## Authority order

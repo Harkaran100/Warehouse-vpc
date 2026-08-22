@@ -10,11 +10,13 @@ import sqlalchemy as sa
 from warehouse_vpc.cloud.auth import AuthenticatedHumanSession
 from warehouse_vpc.cloud.authorization import AuthorizationDeniedError
 from warehouse_vpc.cloud.configuration import (
+    ConfigurationAcknowledgementService,
     ConfigurationPublicationError,
     ConfigurationPublicationService,
 )
 from warehouse_vpc.cloud.database import CloudDatabaseConfig, create_cloud_engine
 from warehouse_vpc.cloud.migrations import upgrade_database
+from warehouse_vpc.cloud.operations import OperationsAdministrationService
 from warehouse_vpc.cloud.repositories import CloudRepositoryStore
 from warehouse_vpc.cloud.schema import camera_credentials, configuration_bundles, metadata
 from warehouse_vpc.contracts.configuration import ConfigurationCompatibility, ConfigurationDraft
@@ -172,6 +174,12 @@ def _service(store: CloudRepositoryStore) -> ConfigurationPublicationService:
     return ConfigurationPublicationService(store, now=lambda: NOW)
 
 
+class _UnusedAuthenticator:
+    def authenticate(self, **kwargs: object) -> object:
+        del kwargs
+        raise AssertionError("configuration status does not authenticate an edge request")
+
+
 def test_publish_is_authorized_immutable_and_exact_duplicate_is_defined(
     store: CloudRepositoryStore,
     isolated_cloud_database_url: str,
@@ -209,6 +217,41 @@ def test_versions_are_monotonic_per_installation(store: CloudRepositoryStore) ->
     second = service.publish(session=_session(), scope=_scope(), draft=_draft(camera_ids=(CAM_A,)))
 
     assert (first.bundle.configuration_version, second.bundle.configuration_version) == (1, 2)
+
+
+def test_operations_composes_existing_publication_and_scoped_audit_without_new_state(
+    store: CloudRepositoryStore,
+) -> None:
+    operations = OperationsAdministrationService(
+        store,
+        _service(store),
+        ConfigurationAcknowledgementService(store, _UnusedAuthenticator()),  # type: ignore[arg-type]
+        object(),  # type: ignore[arg-type]
+        object(),  # type: ignore[arg-type]
+    )
+    published = operations.publish_configuration(
+        session=_session(),
+        scope=_scope(),
+        agent_installation_id=INST_A,
+        camera_ids=(CAM_A,),
+        credential_ids=(),
+    )
+    assert published.bundle.configuration_version == 1
+    view = operations.configuration_view(
+        session=_session(), scope=_scope(), agent_installation_id=INST_A
+    )
+    assert view.selected_bundle_id == published.bundle.configuration_bundle_id
+    assert view.delivery_status == "AVAILABLE_TO_AGENT"
+    assert [item.configuration_bundle_id for item in view.bundles] == [
+        published.bundle.configuration_bundle_id
+    ]
+    audit = operations.list_audit(session=_session(), scope=_scope(), limit=10, before=None)
+    assert {item.action for item in audit} >= {
+        "configuration.publish",
+        "configuration.read",
+    }
+    following_audit = operations.list_audit(session=_session(), scope=_scope(), limit=10, before=None)
+    assert "audit.read" in {item.action for item in following_audit}
 
 
 def test_active_same_facility_credential_reference_can_publish(store: CloudRepositoryStore) -> None:

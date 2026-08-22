@@ -17,6 +17,7 @@ from warehouse_vpc.cloud.administration import (
     AdministrationOrganizationContext,
     AdministrationService,
 )
+from warehouse_vpc.cloud.audit import AuditCursor, AuditRecord
 from warehouse_vpc.cloud.auth import (
     AuthenticatedHumanSession,
     AuthenticationServiceUnavailable,
@@ -24,6 +25,10 @@ from warehouse_vpc.cloud.auth import (
     SessionAuthenticationError,
 )
 from warehouse_vpc.cloud.authorization import AuthorizationDeniedError
+from warehouse_vpc.cloud.configuration import (
+    ConfigurationAcknowledgementError,
+    ConfigurationPublicationError,
+)
 from warehouse_vpc.cloud.credential_delivery import (
     CredentialDeliveryAuthenticationError,
     CredentialDeliveryError,
@@ -35,6 +40,12 @@ from warehouse_vpc.cloud.credentials import (
     RtspCredentialSubmission,
 )
 from warehouse_vpc.cloud.health_diagnostics import PlatformHealthDiagnostics, PlatformHealthService
+from warehouse_vpc.cloud.operations import (
+    ConfigurationBundleOperationsView,
+    ConfigurationOperationsView,
+    OperationsAdministrationService,
+    OperationsInputError,
+)
 from warehouse_vpc.cloud.pairing import (
     ConfirmedPairing,
     CreatedPairingChallenge,
@@ -55,6 +66,7 @@ from warehouse_vpc.cloud.setup import (
     PairingChallengeStatus,
     SetupInputError,
 )
+from warehouse_vpc.cloud.trust_lifecycle import TrustLifecycleError
 from warehouse_vpc.contracts.catalogue import ContractDirection
 from warehouse_vpc.contracts.credentials import (
     CameraCredentialMetadata,
@@ -66,6 +78,8 @@ from warehouse_vpc.contracts.errors import ErrorCode, SafeContractError
 from warehouse_vpc.contracts.identity import (
     AgentInstallationId,
     CameraId,
+    ConfigurationBundleId,
+    CredentialId,
     FacilityId,
     IdentityKind,
     OrganizationId,
@@ -364,6 +378,94 @@ class PlatformHealthResponse(ContractModel):
         )
 
 
+class ConfigurationPublishRequest(BaseModel):
+    """Browser input for the fixed Phase 1 non-live configuration shape."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    camera_ids: tuple[CameraId, ...] = Field(default=(), max_length=128)
+    credential_ids: tuple[CredentialId, ...] = Field(default=(), max_length=128)
+
+
+class ConfigurationBundleOperationsResponse(ContractModel):
+    configuration_bundle_id: str
+    configuration_version: int
+    content_digest: str
+    camera_ids: tuple[CameraId, ...]
+    credential_ids: tuple[CredentialId, ...]
+    published_at: UtcDateTime
+    is_selected: bool
+    is_rollback_eligible: bool
+
+    @classmethod
+    def from_view(cls, view: ConfigurationBundleOperationsView) -> "ConfigurationBundleOperationsResponse":
+        return cls(
+            configuration_bundle_id=view.configuration_bundle_id,
+            configuration_version=view.configuration_version,
+            content_digest=view.content_digest,
+            camera_ids=view.camera_ids,
+            credential_ids=view.credential_ids,
+            published_at=view.published_at,
+            is_selected=view.is_selected,
+            is_rollback_eligible=view.is_rollback_eligible,
+        )
+
+
+class ConfigurationOperationsResponse(ContractModel):
+    agent_installation_id: str
+    site_agent_id: str
+    selected_bundle_id: str | None
+    delivery_status: str | None
+    application_status: str | None
+    acknowledgement_received_at: UtcDateTime | None
+    stale_acknowledgement_count: int
+    latest_stale_acknowledgement_received_at: UtcDateTime | None
+    bundles: tuple[ConfigurationBundleOperationsResponse, ...]
+
+    @classmethod
+    def from_view(cls, view: ConfigurationOperationsView) -> "ConfigurationOperationsResponse":
+        return cls(
+            agent_installation_id=view.agent_installation_id,
+            site_agent_id=view.site_agent_id,
+            selected_bundle_id=view.selected_bundle_id,
+            delivery_status=view.delivery_status,
+            application_status=view.application_status,
+            acknowledgement_received_at=view.acknowledgement_received_at,
+            stale_acknowledgement_count=view.stale_acknowledgement_count,
+            latest_stale_acknowledgement_received_at=view.latest_stale_acknowledgement_received_at,
+            bundles=tuple(ConfigurationBundleOperationsResponse.from_view(item) for item in view.bundles),
+        )
+
+
+class AuditRecordResponse(ContractModel):
+    operation_id: str
+    actor_user_id: str
+    action: str
+    resource_type: str
+    resource_id: str
+    result: str
+    payload: dict[str, object]
+    occurred_at: UtcDateTime
+
+    @classmethod
+    def from_record(cls, record: AuditRecord) -> "AuditRecordResponse":
+        return cls(
+            operation_id=record.operation_id,
+            actor_user_id=record.actor_user_id,
+            action=record.action.value,
+            resource_type=record.target.resource_type,
+            resource_id=record.target.resource_id,
+            result=record.result.value,
+            payload=record.payload.as_json(),
+            occurred_at=record.occurred_at,
+        )
+
+
+class AgentRevocationResponse(ContractModel):
+    operation_id: str
+    complete: bool
+
+
 _bearer = HTTPBearer(
     auto_error=False,
     bearerFormat="Cognito access token",
@@ -403,6 +505,7 @@ def create_cloud_api(
     health_service: PlatformHealthService | None = None,
     administration_service: AdministrationService | None = None,
     setup_service: FacilitySetupService | None = None,
+    operations_service: OperationsAdministrationService | None = None,
 ) -> FastAPI:
     """Create one modular cloud API, optionally including unauthenticated enrollment.
 
@@ -493,6 +596,20 @@ def create_cloud_api(
 
     @app.exception_handler(SetupInputError)
     async def setup_input_error_handler(request: Request, error: SetupInputError) -> JSONResponse:
+        del error
+        return _safe_response(request, ErrorCode.INVALID_REQUEST, 422)
+
+    @app.exception_handler(OperationsInputError)
+    async def operations_input_error_handler(
+        request: Request, error: OperationsInputError
+    ) -> JSONResponse:
+        del error
+        return _safe_response(request, ErrorCode.INVALID_REQUEST, 422)
+
+    @app.exception_handler(ConfigurationPublicationError)
+    @app.exception_handler(ConfigurationAcknowledgementError)
+    @app.exception_handler(TrustLifecycleError)
+    async def operations_domain_error_handler(request: Request, error: Exception) -> JSONResponse:
         del error
         return _safe_response(request, ErrorCode.INVALID_REQUEST, 422)
 
@@ -1071,6 +1188,147 @@ def create_cloud_api(
             )
             return PlatformHealthResponse.from_diagnostics(diagnostics)
 
+    if operations_service is not None:
+
+        def operations_scope(organization_id: OrganizationId, facility_id: FacilityId) -> FacilityScope:
+            return FacilityScope(organization_id=organization_id, facility_id=facility_id)
+
+        @app.get(
+            "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/configuration",
+            operation_id="getAgentConfigurationOperations",
+            response_model=ConfigurationOperationsResponse,
+            responses={401: {"model": SafeContractError}, 403: {"model": SafeContractError}, 404: {"model": SafeContractError}},
+            summary="Read truthful selected, applied, rejected, and stale non-live configuration state",
+        )
+        def get_agent_configuration_operations(
+            organization_id: OrganizationId,
+            facility_id: FacilityId,
+            agent_installation_id: AgentInstallationId,
+            session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+        ) -> ConfigurationOperationsResponse:
+            return ConfigurationOperationsResponse.from_view(
+                operations_service.configuration_view(
+                    session=session,
+                    scope=operations_scope(organization_id, facility_id),
+                    agent_installation_id=agent_installation_id,
+                )
+            )
+
+        @app.post(
+            "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/configuration",
+            operation_id="publishAgentConfiguration",
+            response_model=ConfigurationBundleOperationsResponse,
+            responses={401: {"model": SafeContractError}, 403: {"model": SafeContractError}, 422: {"model": SafeContractError}},
+            summary="Publish one immutable Phase 1 non-live configuration bundle",
+        )
+        def publish_agent_configuration(
+            organization_id: OrganizationId,
+            facility_id: FacilityId,
+            agent_installation_id: AgentInstallationId,
+            request: ConfigurationPublishRequest,
+            session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+        ) -> ConfigurationBundleOperationsResponse:
+            published = operations_service.publish_configuration(
+                session=session,
+                scope=operations_scope(organization_id, facility_id),
+                agent_installation_id=agent_installation_id,
+                camera_ids=request.camera_ids,
+                credential_ids=request.credential_ids,
+            )
+            bundle = published.bundle
+            return ConfigurationBundleOperationsResponse(
+                configuration_bundle_id=bundle.configuration_bundle_id,
+                configuration_version=bundle.configuration_version,
+                content_digest=bundle.content_digest,
+                camera_ids=bundle.draft.camera_ids,
+                credential_ids=bundle.draft.credential_ids,
+                published_at=published.published_at,
+                is_selected=True,
+                is_rollback_eligible=False,
+            )
+
+        @app.post(
+            "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/configuration/{configuration_bundle_id}/rollback",
+            operation_id="rollbackAgentConfiguration",
+            response_model=ConfigurationBundleOperationsResponse,
+            responses={401: {"model": SafeContractError}, 403: {"model": SafeContractError}, 422: {"model": SafeContractError}},
+            summary="Select one older previously applied immutable configuration bundle",
+        )
+        def rollback_agent_configuration(
+            organization_id: OrganizationId,
+            facility_id: FacilityId,
+            agent_installation_id: AgentInstallationId,
+            configuration_bundle_id: ConfigurationBundleId,
+            session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+        ) -> ConfigurationBundleOperationsResponse:
+            bundle = operations_service.rollback_configuration(
+                session=session,
+                scope=operations_scope(organization_id, facility_id),
+                agent_installation_id=agent_installation_id,
+                target_configuration_bundle_id=configuration_bundle_id,
+            )
+            view = operations_service.configuration_view(
+                session=session,
+                scope=operations_scope(organization_id, facility_id),
+                agent_installation_id=agent_installation_id,
+            )
+            selected = next(
+                item for item in view.bundles if item.configuration_bundle_id == bundle.configuration_bundle_id
+            )
+            return ConfigurationBundleOperationsResponse.from_view(selected)
+
+        @app.get(
+            "/api/v1/organizations/{organization_id}/facilities/{facility_id}/audit",
+            operation_id="listFacilityAudit",
+            response_model=list[AuditRecordResponse],
+            responses={401: {"model": SafeContractError}, 403: {"model": SafeContractError}, 422: {"model": SafeContractError}},
+            summary="List bounded, facility-scoped, secret-safe audit history",
+        )
+        def list_facility_audit(
+            organization_id: OrganizationId,
+            facility_id: FacilityId,
+            session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+            limit: Annotated[int, Query(ge=1, le=200)] = 100,
+            before_occurred_at: UtcDateTime | None = None,
+            before_operation_id: str | None = None,
+        ) -> list[AuditRecordResponse]:
+            if (before_occurred_at is None) != (before_operation_id is None):
+                raise OperationsInputError("The audit cursor is invalid.")
+            before = (
+                None
+                if before_occurred_at is None or before_operation_id is None
+                else AuditCursor(occurred_at=before_occurred_at, operation_id=before_operation_id)
+            )
+            return [
+                AuditRecordResponse.from_record(record)
+                for record in operations_service.list_audit(
+                    session=session,
+                    scope=operations_scope(organization_id, facility_id),
+                    limit=limit,
+                    before=before,
+                )
+            ]
+
+        @app.delete(
+            "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}",
+            operation_id="revokeAgentInstallation",
+            response_model=AgentRevocationResponse,
+            responses={401: {"model": SafeContractError}, 403: {"model": SafeContractError}, 422: {"model": SafeContractError}},
+            summary="Revoke one agent installation and immediately remove cloud authority",
+        )
+        def revoke_agent_installation(
+            organization_id: OrganizationId,
+            facility_id: FacilityId,
+            agent_installation_id: AgentInstallationId,
+            session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+        ) -> AgentRevocationResponse:
+            result = operations_service.revoke_agent(
+                session=session,
+                scope=operations_scope(organization_id, facility_id),
+                agent_installation_id=agent_installation_id,
+            )
+            return AgentRevocationResponse(operation_id=result.operation_id, complete=result.complete)
+
     return app
 
 
@@ -1093,6 +1351,7 @@ def create_human_api(
     credential_service: CameraCredentialService | None = None,
     health_service: PlatformHealthService | None = None,
     setup_service: FacilitySetupService | None = None,
+    operations_service: OperationsAdministrationService | None = None,
 ) -> FastAPI:
     """Create the current human-only API surface with an injected authenticator."""
 
@@ -1102,6 +1361,7 @@ def create_human_api(
         credential_service=credential_service,
         health_service=health_service,
         setup_service=setup_service,
+        operations_service=operations_service,
     )
 
 
@@ -1114,6 +1374,7 @@ def create_lambda_handler(
     health_service: PlatformHealthService | None = None,
     administration_service: AdministrationService | None = None,
     setup_service: FacilitySetupService | None = None,
+    operations_service: OperationsAdministrationService | None = None,
 ) -> Any:
     """Create the thin API Gateway/Lambda adapter around the modular cloud app."""
 
@@ -1126,6 +1387,7 @@ def create_lambda_handler(
             health_service=health_service,
             administration_service=administration_service,
             setup_service=setup_service,
+            operations_service=operations_service,
         ),
         lifespan="off",
     )
