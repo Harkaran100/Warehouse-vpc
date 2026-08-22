@@ -3,7 +3,7 @@
 **Parent roadmap:** [`../ROADMAP.md`](../ROADMAP.md)
 **Version:** 1.0
 **Date:** 2026-08-13
-**Status:** Wave E underway — P1-006–P1-037 complete; P1-038–P1-039 remain
+**Status:** Wave E complete — P1-006–P1-039 implemented and verified locally; P1-040 closeout gate remains
 **Entry gate:** [`PHASE_00_V1_CLOSEOUT.md`](PHASE_00_V1_CLOSEOUT.md)
 **Governs:** Edge/cloud platform contracts and minimum administration foundation
 

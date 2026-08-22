@@ -869,6 +869,31 @@ class CloudRepositoryStore:
             raise failure from None
 
     @contextmanager
+    def retention_transaction(self) -> Iterator[Connection]:
+        """Open the one internal transaction used by the P1-039 maintenance runner.
+
+        Retention must find due records across tenants, but it has no browser,
+        agent, or caller-supplied scope.  This narrow method is deliberately
+        reserved for the trusted scheduled deletion service; every mutation it
+        makes still carries an exact organization and facility predicate.
+        """
+
+        self._require_open()
+        connection = acquire_connection(self._engine, self._database)
+        failure: RepositoryError | None = None
+        try:
+            with connection.begin():
+                yield connection
+        except IntegrityError:
+            failure = RepositoryConflictError(_CONFLICT_MESSAGE)
+        except DBAPIError:
+            failure = RepositoryPersistenceError(_PERSISTENCE_MESSAGE)
+        finally:
+            connection.close()
+        if failure is not None:
+            raise failure from None
+
+    @contextmanager
     def tenant_bootstrap_provisioning_lock(self, operation_id: str) -> Iterator[None]:
         """Serialize external identity work for one first-tenant operation.
 

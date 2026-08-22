@@ -1182,11 +1182,6 @@ evidence_delivery_receipts = sa.Table(
         ["event_lifecycle_events.event_id", "event_lifecycle_events.organization_id", "event_lifecycle_events.facility_id", "event_lifecycle_events.site_agent_id", "event_lifecycle_events.agent_installation_id", "event_lifecycle_events.camera_id"],
         ondelete="RESTRICT",
     ),
-    sa.ForeignKeyConstraint(
-        ["evidence_id", "organization_id", "facility_id"],
-        ["evidence_manifests.evidence_id", "evidence_manifests.organization_id", "evidence_manifests.facility_id"],
-        ondelete="RESTRICT",
-    ),
 )
 
 audit_records = sa.Table(

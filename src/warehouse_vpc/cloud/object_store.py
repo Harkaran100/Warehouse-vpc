@@ -336,6 +336,86 @@ class S3EvidenceObjectStore:
             ),
         )
 
+    def delete_all_versions(self, spec: StoredObjectSpec) -> None:
+        """Delete only versions and delete markers for one validated evidence key."""
+
+        key_marker: str | None = None
+        version_marker: str | None = None
+        seen_markers: set[tuple[str | None, str | None]] = set()
+        while True:
+            marker = (key_marker, version_marker)
+            if marker in seen_markers:
+                raise ObjectStorageUnavailable("Evidence object storage returned invalid metadata.")
+            seen_markers.add(marker)
+            params: dict[str, Any] = {"Bucket": self._config.bucket, "Prefix": spec.object_key}
+            if key_marker is not None:
+                params["KeyMarker"] = key_marker
+            if version_marker is not None:
+                params["VersionIdMarker"] = version_marker
+            try:
+                response = self._client.list_object_versions(**params)
+            except (BotoCoreError, ClientError):
+                raise ObjectStorageUnavailable("Evidence object storage is unavailable.") from None
+            if not isinstance(response, dict):
+                raise ObjectStorageUnavailable("Evidence object storage returned invalid metadata.")
+            versions: list[dict[str, str]] = []
+            for response_field in ("Versions", "DeleteMarkers"):
+                entries = response.get(response_field, [])
+                if not isinstance(entries, list):
+                    raise ObjectStorageUnavailable(
+                        "Evidence object storage returned invalid metadata."
+                    )
+                for entry in entries:
+                    if not isinstance(entry, dict):
+                        raise ObjectStorageUnavailable(
+                            "Evidence object storage returned invalid metadata."
+                        )
+                    key = entry.get("Key")
+                    version_id = entry.get("VersionId")
+                    if key != spec.object_key or not isinstance(version_id, str) or not version_id:
+                        raise ObjectStorageUnavailable(
+                            "Evidence object storage returned invalid metadata."
+                        )
+                    versions.append({"Key": spec.object_key, "VersionId": version_id})
+            if versions:
+                try:
+                    deleted = self._client.delete_objects(
+                        Bucket=self._config.bucket,
+                        Delete={"Objects": versions, "Quiet": True},
+                    )
+                except (BotoCoreError, ClientError):
+                    raise ObjectStorageUnavailable(
+                        "Evidence object storage is unavailable."
+                    ) from None
+                confirmed = deleted.get("Deleted") if isinstance(deleted, dict) else None
+                if (
+                    not isinstance(deleted, dict)
+                    or deleted.get("Errors")
+                    or not isinstance(confirmed, list)
+                    or {
+                        (entry.get("Key"), entry.get("VersionId"))
+                        for entry in confirmed
+                        if isinstance(entry, dict)
+                    }
+                    != {(entry["Key"], entry["VersionId"]) for entry in versions}
+                ):
+                    raise ObjectStorageUnavailable("Evidence object storage is unavailable.")
+            if response.get("IsTruncated") is False:
+                return
+            if response.get("IsTruncated") is not True:
+                raise ObjectStorageUnavailable("Evidence object storage returned invalid metadata.")
+            next_key = response.get("NextKeyMarker")
+            next_version = response.get("NextVersionIdMarker")
+            if (
+                not isinstance(next_key, str)
+                or not next_key
+                or not isinstance(next_version, str)
+                or not next_version
+            ):
+                raise ObjectStorageUnavailable("Evidence object storage returned invalid metadata.")
+            key_marker = next_key
+            version_marker = next_version
+
     def _presign(
         self,
         *,

@@ -135,6 +135,10 @@ from warehouse_vpc.cloud.repositories import (
     RepositoryPersistenceError,
     RepositoryScopeError,
 )
+from warehouse_vpc.cloud.retention import (
+    EvidenceRetentionService,
+    RetentionRunResult,
+)
 
 __all__ = [
     "DEFAULT_OFFLINE_AFTER",
@@ -194,6 +198,7 @@ __all__ = [
     "EvidenceObjectKind",
     "EvidenceObjectService",
     "EvidencePlaybackService",
+    "EvidenceRetentionService",
     "EvidenceVerificationError",
     "EvidenceVerificationFailure",
     "EvidenceVerificationState",
@@ -227,6 +232,7 @@ __all__ = [
     "RepositoryPersistenceError",
     "RepositoryScopeError",
     "RetentionPolicyRecord",
+    "RetentionRunResult",
     "RtspCredentialSubmission",
     "S3EvidenceObjectStore",
     "SessionAuthenticationError",

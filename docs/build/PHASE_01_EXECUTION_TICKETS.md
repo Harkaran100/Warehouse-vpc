@@ -1361,6 +1361,15 @@ is introduced.
 disagreement is visible and retryable; evidence access is audited; and policy
 customization is explicitly unavailable.
 
+**Status:** Implemented and verified locally — the trusted scheduled retention
+service claims only due immutable manifests, deletes all S3 versions and delete
+markers for their exact validated opaque keys, records bounded retry-visible
+storage failure, and purges only confirmed-deleted metadata after its fixed
+deadline. Existing protected, audited evidence playback remains the sole human
+access path. P1-031 delivery receipts remain append-only history but no longer
+block 12-month manifest cleanup. See
+[`PHASE_01_RETENTION_ENFORCEMENT.md`](../architecture/PHASE_01_RETENTION_ENFORCEMENT.md).
+
 ## 11. Serial Closeout Gate F
 
 No Phase 2 live RTSP work begins until all four closeout tickets pass and the
@@ -1487,7 +1496,7 @@ merely difficult work.
 | P1-036a | E — controlled onboarding | Implemented and verified | P1-008–P1-010, P1-036 |
 | P1-037 | E — setup UI | Implemented and verified | P1-022, P1-026–P1-028, P1-036 |
 | P1-038 | E — operations UI | Implemented and verified | P1-025, P1-035–P1-037 |
-| P1-039 | E — fixed retention | Pending | P1-010, P1-011, P1-031 |
+| P1-039 | E — fixed retention | Implemented and verified | P1-010, P1-011, P1-031 |
 | P1-040 | F — serial failure gate | Pending | P1-023–P1-039, P1-036a |
 | P1-041 | F — serial security gate | Pending | P1-040 |
 | P1-042 | F — serial E2E gate | Pending | P1-041 |

@@ -112,8 +112,21 @@ def test_fresh_migration_creates_only_ratified_foundation_tables(
         revision = connection.scalar(sa.text("SELECT version_num FROM alembic_version"))
 
     assert tables == set(FOUNDATION_TABLE_NAMES) | {"alembic_version"}
-    assert revision == "p1_036a_001"
+    assert revision == "p1_039_001"
     assert not tables & {"events", "evidence", "health", "bundles", "acknowledgements"}
+
+
+def test_p1_039_releases_expired_manifest_metadata_without_removing_receipts(
+    isolated_cloud_database_url: str,
+) -> None:
+    upgrade_database(CloudDatabaseConfig(database_url=isolated_cloud_database_url))
+
+    with _database_connection(isolated_cloud_database_url) as connection:
+        foreign_keys = sa.inspect(connection).get_foreign_keys("evidence_delivery_receipts")
+
+    assert all(
+        foreign_key["referred_table"] != "evidence_manifests" for foreign_key in foreign_keys
+    )
 
 
 def test_every_supported_forward_revision_upgrades_cleanly(
@@ -148,6 +161,7 @@ def test_every_supported_forward_revision_upgrades_cleanly(
         "p1_031_001": {"evidence_delivery_receipts"},
         "p1_034_001": {"agent_health_current", "agent_health_transitions"},
         "p1_036a_001": {"tenant_bootstrap_operations"},
+        "p1_039_001": set(),
     }
     accumulated = {"alembic_version"}
     for revision, added_tables in expected_by_revision.items():
@@ -228,7 +242,7 @@ def test_concurrent_migration_attempts_are_serialized(
     assert results == [None, None]
     with _database_connection(isolated_cloud_database_url) as connection:
         assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == (
-            "p1_036a_001"
+            "p1_039_001"
         )
 
 
@@ -265,7 +279,7 @@ def test_unknown_revision_and_downgrade_fail_without_schema_damage(
 
     with _database_connection(isolated_cloud_database_url) as connection:
         assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == (
-            "p1_036a_001"
+            "p1_039_001"
         )
         assert set(FOUNDATION_TABLE_NAMES) <= set(sa.inspect(connection).get_table_names())
 
