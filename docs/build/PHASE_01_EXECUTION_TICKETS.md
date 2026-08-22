@@ -1461,6 +1461,13 @@ condition is evidenced, no critical/high gate finding remains, and Phase 2 is
 marked ready without implying live RTSP is already implemented. Any release tag
 or remote action remains separately authorized.
 
+**Status:** Complete — founder approval recorded 2026-08-22. The
+[`PHASE_01_CLOSEOUT_REPORT.md`](../audits/PHASE_01_CLOSEOUT_REPORT.md) records
+the audited implementation, decisions, contracts, environment, migrations,
+verification gates, limitations, Phase 2 owners, cost posture, and recommendation.
+Phase 2 planning is authorized; Phase 2 implementation, live RTSP, any release
+tag, and remote release action remain separately unauthorized.
+
 ## 12. Decision checkpoints
 
 The following checkpoints require founder review even when their ticket's code
@@ -1527,7 +1534,7 @@ merely difficult work.
 | P1-040 | F — serial failure gate | Implemented and verified | P1-023–P1-039, P1-036a |
 | P1-041 | F — serial security gate | Implemented and verified | P1-040 |
 | P1-042 | F — serial E2E gate | Implemented and verified | P1-041 |
-| P1-043 | F — serial closeout | Pending | P1-042 |
+| P1-043 | F — serial closeout | Complete — founder approved 2026-08-22 | P1-042 |
 
 ## 14. Phase boundary reminder
 

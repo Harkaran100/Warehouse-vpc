@@ -4,23 +4,13 @@ A computer vision system that monitors warehouse operations through existing fix
 
 > v1 runs on Apple Silicon (MPS backend). See [`docs/build/LAYER_01_DEV_ENVIRONMENT.md`](docs/build/LAYER_01_DEV_ENVIRONMENT.md) for setup.
 
-**Status:** The nine-layer recorded-video v1 and Phase 0 closeout are complete.
-Phase 1 serial Gate A (P1-001–P1-005) is complete. The approved threat model and
-verification matrix govern parallel foundation work; the P1-006 isolated local
-service environment, P1-007 cloud schema, P1-008 tenant-scoped repositories,
-P1-009 authenticated human sessions, P1-010 RBAC/audit foundations, P1-012 edge
-operational schema, P1-011 evidence storage/retention foundations, and P1-017
-observability foundations are complete. P1-013 now separates the edge supervisor
-lifecycle from the recorded-video execution adapter. P1-014 now adds one
-protected local installation identity, process-level single-instance ownership,
-and a scoped factory-reset boundary for that supervisor. P1-015 now adapts
-recorded-video event/evidence records into transactional local Phase 1 outbox
-work without enabling cloud delivery. P1-016 now adds explicit local restart,
-disk-reserve, corruption, retained-outbox, and bounded-health-buffer diagnostics
-without deleting retained work.
-P1-018 now packages those edge boundaries as a manually operated, MPS-only
-development-host runtime with explicit host/device reporting, bounded local
-logs and diagnostics, and safe uninstall separation from future re-enrollment.
+**Status:** The recorded-video v1 and Phase 0 closeout are complete. Phase 1's
+secure edge/cloud platform foundation (P1-001–P1-042) is implemented and
+verified locally, including failure, security, supported-host, and Phase 0
+regression gates. Its closeout is formally approved; detailed Phase 2 planning
+is authorized, but Phase 2 live-RTSP implementation is not yet authorized or
+implemented. See
+[`docs/audits/PHASE_01_CLOSEOUT_REPORT.md`](docs/audits/PHASE_01_CLOSEOUT_REPORT.md).
 
 ---
 

@@ -2,7 +2,7 @@
 
 **Product:** Warehouse Visual Procedure Compiler
 **Date:** 2026-08-06
-**Status:** Approved high-level sequence; each phase requires its own build plan
+**Status:** Approved high-level sequence; Phase 1 closeout formally approved 2026-08-22; each future phase requires its own build plan
 
 This roadmap defines the intended order, outcome, dependencies, and exit gate
 for the warehouse product beyond the v1 prototype. It is deliberately not a
@@ -221,6 +221,11 @@ versioned configuration and health data through an outbound-only connection,
 without transmitting continuous video; the foundation runs reproducibly on the
 existing development host and does not encode macOS/MPS into portable core
 contracts.
+
+**Closeout status:** The evidence-backed Phase 1 closeout report is formally
+approved at [`audits/PHASE_01_CLOSEOUT_REPORT.md`](audits/PHASE_01_CLOSEOUT_REPORT.md).
+Detailed Phase 2 planning is authorized; Phase 2 implementation requires its
+own approved build plan.
 
 ---
 

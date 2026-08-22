@@ -2,8 +2,8 @@
 
 **Baseline date:** 2026-08-06
 **Document version:** 1.0
-**Updated:** 2026-08-13
-**Status:** Founding baseline + approved roadmap + Phase 0 closeout + approved lean Phase 1 plans + Phase 1 Gate A complete
+**Updated:** 2026-08-22
+**Status:** Founding baseline + approved roadmap + Phase 0 closeout + formally approved Phase 1 closeout
 
 This directory records the company and product definition, canonical VPD semantics, approved high-level architecture, and phased product roadmap. Detailed implementation architecture is created one phase at a time.
 
@@ -42,6 +42,7 @@ This directory records the company and product definition, canonical VPD semanti
 | `architecture/PHASE_01_FAILURE_VERIFICATION.md` | How does the P1-040 gate run all durable-boundary and compatibility tests without skipped cloud coverage? |
 | `architecture/PHASE_01_SECURITY_VERIFICATION.md` | How does the P1-041 gate re-run all security controls with fresh dependency and secret scans? |
 | `architecture/PHASE_01_FOUNDATION_E2E.md` | How does P1-042 prove the approved 15-step foundation scenario and complete Phase 0 regressions on the supported host? |
+| `audits/PHASE_01_CLOSEOUT_REPORT.md` | What Phase 1 evidence supports the founder's gate decision before Phase 2? |
 | `architecture/PHASE_01_DEVELOPMENT_HOST_RUNTIME.md` | How does the supported macOS/MPS development host install, run, report, and safely remove the Phase 1 edge runtime? |
 
 ## Authority order
