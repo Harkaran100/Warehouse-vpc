@@ -3,7 +3,7 @@
 **Parent roadmap:** [`../ROADMAP.md`](../ROADMAP.md)
 **Version:** 0.6-draft
 **Date:** 2026-08-23
-**Status:** Founder decisions approved and detailed execution-ticket backlog drafted; Phase 2 implementation and live-camera connection remain separately unauthorized
+**Status:** Founder decisions approved; P2-001 technical security-design gate complete; remaining execution tickets planned and live-camera connection separately gated
 **Entry gate:** [`PHASE_01_CLOSEOUT_REPORT.md`](../audits/PHASE_01_CLOSEOUT_REPORT.md)
 **Decision register:** [`../architecture/PHASE_02_DECISION_REGISTER.md`](../architecture/PHASE_02_DECISION_REGISTER.md)
 **Governs:** A single fixed-camera, live, shadow-only vertical slice on the existing development host

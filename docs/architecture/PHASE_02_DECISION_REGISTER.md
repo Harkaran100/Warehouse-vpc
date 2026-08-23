@@ -3,7 +3,7 @@
 **Planning checkpoint:** Founder-decision closeout before P2-001 technical security design
 **Version:** 0.6-draft
 **Date:** 2026-08-23
-**Status:** Discovery complete; all currently required Phase 2 founder decisions approved and the execution-ticket backlog drafted; Phase 2 implementation and live-camera connection remain separately unauthorized
+**Status:** Discovery complete; all currently required Phase 2 founder decisions approved, P2-001 technical security design complete, remaining execution tickets planned, and live-camera connection separately gated
 **Parent plan:** [`../build/PHASE_02_LIVE_VERTICAL_SLICE.md`](../build/PHASE_02_LIVE_VERTICAL_SLICE.md)
 **Phase 1 closeout:** [`../audits/PHASE_01_CLOSEOUT_REPORT.md`](../audits/PHASE_01_CLOSEOUT_REPORT.md)
 **Phase 1 decision register:** [`PHASE_01_DECISION_REGISTER.md`](PHASE_01_DECISION_REGISTER.md)

@@ -4,7 +4,7 @@
 **Decision register:** [PHASE_02_DECISION_REGISTER.md](../architecture/PHASE_02_DECISION_REGISTER.md)
 **Version:** 0.1-draft
 **Date:** 2026-08-23
-**Status:** Detailed execution backlog drafted and independently scope-reviewed. This document does not by itself authorize Phase 2 implementation, an AWS deployment, or a live-camera connection.
+**Status:** P2-001 security-design gate complete; remaining tickets planned. This document does not authorize an AWS deployment or a live-camera connection.
 **Scope:** One authorized fixed-camera, shadow-only live vertical slice on the approved Apple Silicon/macOS/MPS development host.
 
 ## 1. Purpose
@@ -257,6 +257,19 @@ conditions in parent-plan Section 8 have an explicit test/gate; the scope
 exclusions are mechanically testable where code could otherwise violate them;
 and no live endpoint, credential, footage, account identifier, or code is
 introduced.
+
+**Completion note (2026-08-23):** Added the scoped Phase 2 threat model and
+security verification matrix. They cover the one-camera data flow, live-source
+and overlay trust boundaries, twenty-one threats, exact future control/test/gate
+ownership, synthetic canaries, safe aggregate evidence, and mechanically
+testable negative guarantees. The documents distinguish the approved HD2
+decisions from unverified implementation claims. No source endpoint, credential,
+footage, account identifier, AWS deployment, camera connection, or runtime code
+was introduced. P2-002 and P2-003 may now begin independently; live feature
+work remains gated on P2-003 and P2-004, and a real source remains gated on
+P2-027. See
+[`PHASE_02_THREAT_MODEL.md`](../architecture/PHASE_02_THREAT_MODEL.md) and
+[`PHASE_02_SECURITY_VERIFICATION_MATRIX.md`](../architecture/PHASE_02_SECURITY_VERIFICATION_MATRIX.md).
 
 ### P2-002 — Establish the controlled AWS development-account posture
 
@@ -1177,12 +1190,12 @@ task.
 
 Update the matching row in the same commit that completes a ticket. A ticket is
 Blocked only for a named unmet dependency, external gate, or new founder
-decision—not because implementation is difficult. At this planning stage all
-tickets are Planned.
+decision—not because implementation is difficult. P2-001 is complete; every
+other ticket remains Planned until its own acceptance evidence is merged.
 
 | Ticket | Wave/lane | Status | Depends on |
 |---|---|---|---|
-| P2-001 | A — live security design | Planned | P1 closeout, approved HD2 decisions |
+| P2-001 | A — live security design | Complete | P1 closeout, approved HD2 decisions |
 | P2-002 | A — AWS account controls | Planned | P2-001 |
 | P2-003 | A — isolated test harness | Planned | P2-001 |
 | P2-004 | A — live contract core | Planned | P2-001, P2-003 |
