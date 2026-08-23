@@ -7,9 +7,9 @@ A computer vision system that monitors warehouse operations through existing fix
 **Status:** The recorded-video v1 and Phase 0 closeout are complete. Phase 1's
 secure edge/cloud platform foundation (P1-001–P1-042) is implemented and
 verified locally, including failure, security, supported-host, and Phase 0
-regression gates. Its closeout is formally approved; detailed Phase 2 planning
-is authorized, but Phase 2 live-RTSP implementation is not yet authorized or
-implemented. See
+regression gates. Its closeout is formally approved; detailed Phase 2 planning,
+founder decisions, and a dependency-aware execution backlog are complete.
+Phase 2 live-RTSP implementation is not yet authorized or implemented. See
 [`docs/audits/PHASE_01_CLOSEOUT_REPORT.md`](docs/audits/PHASE_01_CLOSEOUT_REPORT.md).
 
 ---
@@ -149,6 +149,8 @@ All product and engineering documentation lives in [`docs/`](docs/):
 | [`docs/build/PHASE_00_V1_CLOSEOUT.md`](docs/build/PHASE_00_V1_CLOSEOUT.md) | Detailed v1 audit and closeout plan |
 | [`docs/build/PHASE_01_PLATFORM_FOUNDATION.md`](docs/build/PHASE_01_PLATFORM_FOUNDATION.md) | Detailed edge/cloud platform foundation plan |
 | [`docs/build/PHASE_01_EXECUTION_TICKETS.md`](docs/build/PHASE_01_EXECUTION_TICKETS.md) | Commit-sized Phase 1 dependency and parallel-work backlog |
+| [`docs/build/PHASE_02_LIVE_VERTICAL_SLICE.md`](docs/build/PHASE_02_LIVE_VERTICAL_SLICE.md) | Founder-approved one-camera live vertical-slice plan |
+| [`docs/build/PHASE_02_EXECUTION_TICKETS.md`](docs/build/PHASE_02_EXECUTION_TICKETS.md) | Commit-sized Phase 2 dependency, verification, and controlled-camera backlog |
 | [`docs/architecture/PHASE_01_THREAT_MODEL.md`](docs/architecture/PHASE_01_THREAT_MODEL.md) | Phase 1 assets, boundaries, threats, controls, and risk gates |
 | [`docs/architecture/PHASE_01_SECURITY_VERIFICATION_MATRIX.md`](docs/architecture/PHASE_01_SECURITY_VERIFICATION_MATRIX.md) | Threat-to-ticket test ownership, canaries, isolation, scans, and gate evidence |
 | [`docs/architecture/PHASE_01_AUTHORIZATION_AND_AUDIT.md`](docs/architecture/PHASE_01_AUTHORIZATION_AND_AUDIT.md) | Current-state RBAC, invitation lifecycle, and atomic append-only audit boundary |

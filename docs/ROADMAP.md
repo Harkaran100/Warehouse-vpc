@@ -231,12 +231,25 @@ own approved build plan.
 
 ## Phase 2 — One-Camera Live Vertical Slice
 
+**Detailed plan (founder-approved):**
+[`build/PHASE_02_LIVE_VERTICAL_SLICE.md`](build/PHASE_02_LIVE_VERTICAL_SLICE.md)
+
+**Decision register (approved):**
+[`architecture/PHASE_02_DECISION_REGISTER.md`](architecture/PHASE_02_DECISION_REGISTER.md)
+
+**Execution backlog (drafted):**
+[build/PHASE_02_EXECUTION_TICKETS.md](build/PHASE_02_EXECUTION_TICKETS.md)
+
 **Outcome:** Run one real RTSP camera through setup, shadow monitoring, evidence
 upload, review, and reporting from the web UI.
 
 - Run the first development slice on the existing macOS/MPS host and measure
   sustained inference throughput, decode behavior, thermals, memory, storage,
   and end-to-end latency before making a hardware purchase.
+- Use an opt-in, development-host-only inference overlay to inspect detections,
+  tracks, confidence, and zone context during controlled calibration; it is
+  disabled by default and never becomes a browser, network, recording, or
+  production-runtime feature.
 - Harden RTSP ingestion for bounded latency, reconnection, stale frames,
   resolution changes, credential redaction, and explicit health states.
 - Record coverage gaps; never count unobserved time as normal or infer an event
@@ -246,13 +259,19 @@ upload, review, and reporting from the web UI.
 - Provide UI flows to register/test a camera, view an approved setup snapshot,
   draw and validate zones, configure the restricted-zone template, preview the
   exact rule, publish immutable versions, and start shadow mode.
-- Upload only triggered clips, overlays, snapshots, and event metadata.
+- Upload only triggered event clips, their bounded metadata, explicitly requested
+  setup snapshots, and event metadata. The local developer overlay never uploads.
 - Provide the web review queue, evidence playback, labels, and a minimal scoped
   report.
 
 **Gate:** One external-style camera can run continuously in shadow mode and be
 configured and reviewed through the UI without editing JSON or invoking a
 developer script.
+
+**Planning status:** Discovery and founder decisions are complete. The detailed
+execution backlog now sequences the required AWS-account, local-test, cloud,
+edge, UI, verification, iPhone-lab, and fixed-camera work. Phase 2
+implementation and live-camera connection remain separately unauthorized.
 
 ---
 

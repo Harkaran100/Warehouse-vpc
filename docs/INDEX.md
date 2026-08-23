@@ -2,8 +2,8 @@
 
 **Baseline date:** 2026-08-06
 **Document version:** 1.0
-**Updated:** 2026-08-22
-**Status:** Founding baseline + approved roadmap + Phase 0 closeout + formally approved Phase 1 closeout
+**Updated:** 2026-08-23
+**Status:** Founding baseline + approved roadmap + Phase 0/1 closeouts + Phase 2 founder-approved live-slice plan with a drafted execution backlog awaiting execution authorization
 
 This directory records the company and product definition, canonical VPD semantics, approved high-level architecture, and phased product roadmap. Detailed implementation architecture is created one phase at a time.
 
@@ -18,7 +18,10 @@ This directory records the company and product definition, canonical VPD semanti
 | `build/PHASE_00_V1_CLOSEOUT.md` | How will the recorded-video v1 be audited, corrected, verified, and closed? |
 | `build/PHASE_01_PLATFORM_FOUNDATION.md` | How will the minimum secure edge/cloud foundation be built without premature hardware or fleet work? |
 | `build/PHASE_01_EXECUTION_TICKETS.md` | In what commit-sized order will Phase 1 be executed, and where may work proceed in parallel? |
+| `build/PHASE_02_LIVE_VERTICAL_SLICE.md` | How will one authorized RTSP camera become a bounded, shadow-only live workflow without bypassing Phase 1 controls? |
+| `build/PHASE_02_EXECUTION_TICKETS.md` | In what commit-sized order will Phase 2 establish its account, contracts, cloud/edge workflow, UI, verification, and controlled camera exercises? |
 | `architecture/PHASE_01_DECISION_REGISTER.md` | Which P1-001 founder and technical architecture decisions were approved, and why? |
+| `architecture/PHASE_02_DECISION_REGISTER.md` | Which founder decisions approve the Phase 2 one-camera live slice and constrain its later execution tickets? |
 | `architecture/IDENTITY_AND_DELIVERY_RETRY.md` | Which identities survive processing, sessions, evidence finalization, and at-least-once delivery retries? |
 | `architecture/PHASE_01_CONTRACT_IDENTITY_CORE.md` | What exact identity, canonicalization, envelope, timestamp, size, and safe-error rules govern Phase 1 contracts? |
 | `architecture/PHASE_01_TRUST_CONTRACT_POLICY.md` | How do enrollment, schema/capability negotiation, authenticated requests, and replay classification work without coupling contracts to AWS or storage? |
@@ -45,6 +48,11 @@ This directory records the company and product definition, canonical VPD semanti
 | `audits/PHASE_01_CLOSEOUT_REPORT.md` | What Phase 1 evidence supports the founder's gate decision before Phase 2? |
 | `architecture/PHASE_01_DEVELOPMENT_HOST_RUNTIME.md` | How does the supported macOS/MPS development host install, run, report, and safely remove the Phase 1 edge runtime? |
 
+## Phase 2 execution backlog
+
+The detailed Phase 2 dependency, verification, and controlled-camera backlog is
+[PHASE_02_EXECUTION_TICKETS.md](build/PHASE_02_EXECUTION_TICKETS.md).
+
 ## Authority order
 
 If two documents conflict, use this order:
@@ -65,7 +73,6 @@ The following artifacts are intentionally created inside their owning phase rath
 - Database migrations and wire-contract schemas
 - API specification and Phase 1 administration UI flows
 - Phase 3 pilot-server specification based on measured one-camera behavior
-- Detailed Phase 2 live-RTSP vertical-slice plan
 - Full security and compliance program
 - Investor presentation
 - Five-year financial forecast
