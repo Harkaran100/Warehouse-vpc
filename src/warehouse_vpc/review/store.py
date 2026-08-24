@@ -13,6 +13,7 @@ import sqlite3
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any, cast
 
 from warehouse_vpc.evidence.model import EvidenceRecord
 from warehouse_vpc.review.model import ReviewLabel
@@ -21,6 +22,7 @@ from warehouse_vpc.zones.model import LocationProfile
 
 CURRENT_SCHEMA_VERSION = 5
 EvidenceChecker = Callable[[str], str | None]
+RecordPayload = dict[str, Any]
 
 _TABLE_DDL = (
     """CREATE TABLE IF NOT EXISTS location_profiles (
@@ -627,13 +629,13 @@ class ReviewStore:
     def _resolved_exit_timestamp(record: EvidenceRecord) -> float | None:
         """Populate the legacy exit column only for a genuine resolution."""
         if record.event_status.value == "RESOLVED":
-            return record.event_status_timestamp_s
+            return cast(float, record.event_status_timestamp_s)
         return None
 
     @staticmethod
     def _validate_lifecycle_advance(
-        previous: dict,
-        current: dict,
+        previous: RecordPayload,
+        current: RecordPayload,
         event_id: str,
     ) -> None:
         """Reject identity collisions and backwards lifecycle transitions."""
@@ -732,7 +734,7 @@ class ReviewStore:
         self,
         *,
         exclude_event_ids: set[str] | None = None,
-    ) -> dict | None:
+    ) -> RecordPayload | None:
         """Return the oldest unlabelled event and its current evidence availability."""
         rows = self._con.execute(
             """
@@ -840,7 +842,7 @@ class ReviewStore:
     # Summary
     # ------------------------------------------------------------------
 
-    def summary(self) -> dict:
+    def summary(self) -> dict[str, int]:
         """Return high-level counts used by Layer 8 reporting."""
         (total,) = self._con.execute(
             """
@@ -865,7 +867,11 @@ class ReviewStore:
               AND e.evidence_status IN ('COMPLETE', 'TRUNCATED')
             """
         ).fetchone()
-        return {"total": total, "reviewed": reviewed, "correct": correct}
+        return {
+            "total": cast(int, total),
+            "reviewed": cast(int, reviewed),
+            "correct": cast(int, correct),
+        }
 
     def close(self) -> None:
         self._con.close()
