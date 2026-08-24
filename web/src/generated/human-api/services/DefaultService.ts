@@ -14,10 +14,15 @@ import type { ConfigurationOperationsResponse } from '../models/ConfigurationOpe
 import type { ConfigurationPublishRequest } from '../models/ConfigurationPublishRequest';
 import type { CreatedPairingChallengeResponse } from '../models/CreatedPairingChallengeResponse';
 import type { CredentialWriteRequest } from '../models/CredentialWriteRequest';
+import type { EvidencePlaybackGrantResponse } from '../models/EvidencePlaybackGrantResponse';
 import type { FacilityCreateRequest } from '../models/FacilityCreateRequest';
 import type { FacilityResponse } from '../models/FacilityResponse';
 import type { FacilitySetupResponse } from '../models/FacilitySetupResponse';
 import type { HumanSessionResponse } from '../models/HumanSessionResponse';
+import type { LiveEventReviewResponse } from '../models/LiveEventReviewResponse';
+import type { LiveReviewCandidateResponse } from '../models/LiveReviewCandidateResponse';
+import type { LiveReviewReportResponse } from '../models/LiveReviewReportResponse';
+import type { LiveReviewSubmitRequest } from '../models/LiveReviewSubmitRequest';
 import type { PlatformHealthResponse } from '../models/PlatformHealthResponse';
 import type { SiteAgentCreateRequest } from '../models/SiteAgentCreateRequest';
 import type { SiteAgentSetupResponse } from '../models/SiteAgentSetupResponse';
@@ -489,6 +494,150 @@ export class DefaultService {
                 401: `Unauthorized`,
                 403: `Forbidden`,
                 422: `Unprocessable Entity`,
+            },
+        });
+    }
+    /**
+     * List only verified scoped live candidates eligible for human review
+     * @returns LiveReviewCandidateResponse Successful Response
+     * @throws ApiError
+     */
+    public static listLiveReviewCandidates({
+        organizationId,
+        facilityId,
+        cameraId,
+        procedureId,
+        limit = 100,
+    }: {
+        organizationId: string,
+        facilityId: string,
+        cameraId: string,
+        procedureId: string,
+        limit?: number,
+    }): CancelablePromise<Array<LiveReviewCandidateResponse>> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/api/v1/organizations/{organization_id}/facilities/{facility_id}/cameras/{camera_id}/live-review-candidates',
+            path: {
+                'organization_id': organizationId,
+                'facility_id': facilityId,
+                'camera_id': cameraId,
+            },
+            query: {
+                'procedure_id': procedureId,
+                'limit': limit,
+            },
+            errors: {
+                401: `Unauthorized`,
+                403: `Forbidden`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Create an audited exact-version playback grant for one eligible live candidate
+     * @returns EvidencePlaybackGrantResponse Successful Response
+     * @throws ApiError
+     */
+    public static createLiveReviewPlaybackGrant({
+        organizationId,
+        facilityId,
+        cameraId,
+        eventId,
+    }: {
+        organizationId: string,
+        facilityId: string,
+        cameraId: string,
+        eventId: string,
+    }): CancelablePromise<EvidencePlaybackGrantResponse> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/api/v1/organizations/{organization_id}/facilities/{facility_id}/cameras/{camera_id}/live-review-candidates/{event_id}/playback-grant',
+            path: {
+                'organization_id': organizationId,
+                'facility_id': facilityId,
+                'camera_id': cameraId,
+                'event_id': eventId,
+            },
+            errors: {
+                401: `Unauthorized`,
+                403: `Forbidden`,
+                404: `Not Found`,
+                422: `Unprocessable Entity`,
+            },
+        });
+    }
+    /**
+     * Append one idempotent two-step judgement to a verified scoped live candidate
+     * @returns LiveEventReviewResponse Successful Response
+     * @throws ApiError
+     */
+    public static submitLiveEventReview({
+        organizationId,
+        facilityId,
+        cameraId,
+        eventId,
+        requestBody,
+    }: {
+        organizationId: string,
+        facilityId: string,
+        cameraId: string,
+        eventId: string,
+        requestBody: LiveReviewSubmitRequest,
+    }): CancelablePromise<LiveEventReviewResponse> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/api/v1/organizations/{organization_id}/facilities/{facility_id}/cameras/{camera_id}/live-review-candidates/{event_id}/reviews',
+            path: {
+                'organization_id': organizationId,
+                'facility_id': facilityId,
+                'camera_id': cameraId,
+                'event_id': eventId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                401: `Unauthorized`,
+                403: `Forbidden`,
+                404: `Not Found`,
+                422: `Unprocessable Entity`,
+            },
+        });
+    }
+    /**
+     * Read a bounded one-camera shadow review report without performance claims
+     * @returns LiveReviewReportResponse Successful Response
+     * @throws ApiError
+     */
+    public static getLiveReviewReport({
+        organizationId,
+        facilityId,
+        cameraId,
+        procedureId,
+        gapLimit = 100,
+    }: {
+        organizationId: string,
+        facilityId: string,
+        cameraId: string,
+        procedureId: string,
+        gapLimit?: number,
+    }): CancelablePromise<LiveReviewReportResponse> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/api/v1/organizations/{organization_id}/facilities/{facility_id}/cameras/{camera_id}/live-review-report',
+            path: {
+                'organization_id': organizationId,
+                'facility_id': facilityId,
+                'camera_id': cameraId,
+            },
+            query: {
+                'procedure_id': procedureId,
+                'gap_limit': gapLimit,
+            },
+            errors: {
+                401: `Unauthorized`,
+                403: `Forbidden`,
+                422: `Validation Error`,
             },
         });
     }

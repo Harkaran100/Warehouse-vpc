@@ -1,6 +1,7 @@
 """Versioned cloud HTTP boundaries for human sessions and edge enrollment."""
 
 from collections.abc import Awaitable, Callable
+from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import Annotated, Any, Protocol
 
@@ -53,11 +54,20 @@ from warehouse_vpc.cloud.live_configurations import (
     LiveShadowPreview,
     PublishedLiveShadowConfiguration,
 )
+from warehouse_vpc.cloud.live_review import (
+    LiveEventReview,
+    LiveReviewCandidate,
+    LiveReviewError,
+    LiveReviewReport,
+    LiveReviewService,
+    LiveReviewSubmission,
+)
 from warehouse_vpc.cloud.location_profiles import (
     CameraLocationProfileService,
     LocationProfileError,
     LocationProfileRecord,
 )
+from warehouse_vpc.cloud.object_store import PresignedObjectGrant
 from warehouse_vpc.cloud.operations import (
     ConfigurationBundleOperationsView,
     ConfigurationOperationsView,
@@ -103,6 +113,7 @@ from warehouse_vpc.contracts.identity import (
     CameraId,
     ConfigurationBundleId,
     CredentialId,
+    EventId,
     EvidenceId,
     FacilityId,
     IdentityKind,
@@ -139,6 +150,7 @@ from warehouse_vpc.contracts.trust import (
     validate_envelope_policy,
 )
 from warehouse_vpc.observability import Correlation, bind_correlation, safe_error
+from warehouse_vpc.review.model import IncorrectCause, PrimaryLabel
 
 API_TITLE = "Warehouse VPC Human API"
 API_VERSION = "1.0.0"
@@ -609,6 +621,116 @@ class CameraOperationResponse(ContractModel):
         )
 
 
+class LiveReviewSubmitRequest(BaseModel):
+    """Bounded two-step review input; reviewer and scope are server-derived."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    review_operation_id: OperationId
+    primary_label: PrimaryLabel
+    incorrect_cause: IncorrectCause | None = None
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class LiveReviewCandidateResponse(ContractModel):
+    event_id: EventId
+    evidence_id: EvidenceId
+    camera_id: CameraId
+    agent_installation_id: AgentInstallationId
+    stream_session_id: str
+    configuration_bundle_id: ConfigurationBundleId
+    configuration_content_digest: str
+    confirmation_operation_id: OperationId
+    procedure_id: str
+    procedure_version: int
+    location_profile_id: str
+    location_profile_version: int
+    template_id: str
+    zone_id: str
+    entity_category: str
+    rule_text: str
+    severity: str
+    occurred_at: UtcDateTime
+    evidence_state: str
+    reviewed: bool
+
+    @classmethod
+    def from_candidate(cls, candidate: LiveReviewCandidate) -> "LiveReviewCandidateResponse":
+        return cls(**asdict(candidate))
+
+
+class LiveEventReviewResponse(ContractModel):
+    review_operation_id: OperationId
+    event_id: EventId
+    evidence_id: EvidenceId
+    reviewer_user_id: UserId
+    primary_label: PrimaryLabel
+    incorrect_cause: IncorrectCause | None
+    note: str | None
+    reviewed_at: UtcDateTime
+    duplicate: bool
+
+    @classmethod
+    def from_review(cls, review: LiveEventReview) -> "LiveEventReviewResponse":
+        return cls(**asdict(review))
+
+
+class EvidencePlaybackGrantResponse(ContractModel):
+    """One short-lived exact-version GET grant; no storage key is exposed."""
+
+    evidence_id: EvidenceId
+    operation: str
+    expires_at: UtcDateTime
+    required_headers: dict[str, str]
+    url: str
+
+    @classmethod
+    def from_grant(cls, grant: PresignedObjectGrant) -> "EvidencePlaybackGrantResponse":
+        return cls(
+            evidence_id=grant.evidence_id, operation=grant.operation, expires_at=grant.expires_at,
+            required_headers=dict(grant.required_headers), url=grant.url,
+        )
+
+
+class LiveReviewCoverageGapResponse(ContractModel):
+    gap_operation_id: OperationId
+    started_at: UtcDateTime
+    ended_at: UtcDateTime | None
+    reason: str
+
+
+class LiveReviewReportResponse(ContractModel):
+    camera_id: CameraId
+    procedure_id: str
+    candidate_count: int
+    reviewed_count: int
+    unreviewed_count: int
+    verified_evidence_count: int
+    awaiting_evidence_count: int
+    failed_evidence_count: int
+    coverage_gaps: tuple[LiveReviewCoverageGapResponse, ...]
+    interpretation: str
+
+    @classmethod
+    def from_report(cls, report: LiveReviewReport) -> "LiveReviewReportResponse":
+        return cls(
+            camera_id=report.camera_id, procedure_id=report.procedure_id,
+            candidate_count=report.candidate_count, reviewed_count=report.reviewed_count,
+            unreviewed_count=report.unreviewed_count,
+            verified_evidence_count=report.verified_evidence_count,
+            awaiting_evidence_count=report.awaiting_evidence_count,
+            failed_evidence_count=report.failed_evidence_count,
+            coverage_gaps=tuple(
+                LiveReviewCoverageGapResponse(
+                    gap_operation_id=gap.gap_operation_id, started_at=gap.started_at,
+                    ended_at=gap.ended_at, reason=gap.reason,
+                )
+                for gap in report.coverage_gaps
+            ),
+            interpretation=report.interpretation,
+        )
+
+
 class ConfigurationBundleOperationsResponse(ContractModel):
     configuration_bundle_id: str
     configuration_version: int
@@ -732,6 +854,7 @@ def create_cloud_api(
     location_profile_service: CameraLocationProfileService | None = None,
     live_shadow_configuration_service: LiveShadowConfigurationService | None = None,
     camera_operation_service: CameraOperationProjectionService | None = None,
+    live_review_service: LiveReviewService | None = None,
 ) -> FastAPI:
     """Create one modular cloud API, optionally including unauthenticated enrollment.
 
@@ -857,6 +980,11 @@ def create_cloud_api(
     async def camera_operation_error_handler(
         request: Request, error: CameraOperationError
     ) -> JSONResponse:
+        del error
+        return _safe_response(request, ErrorCode.INVALID_REQUEST, 422)
+
+    @app.exception_handler(LiveReviewError)
+    async def live_review_error_handler(request: Request, error: LiveReviewError) -> JSONResponse:
         del error
         return _safe_response(request, ErrorCode.INVALID_REQUEST, 422)
 
@@ -1957,6 +2085,116 @@ def create_cloud_api(
                 )
             )
 
+    if live_review_service is not None:
+
+        @app.get(
+            "/api/v1/organizations/{organization_id}/facilities/{facility_id}/cameras/{camera_id}/live-review-candidates",
+            operation_id="listLiveReviewCandidates",
+            response_model=tuple[LiveReviewCandidateResponse, ...],
+            responses={401: {"model": SafeContractError}, 403: {"model": SafeContractError}},
+            summary="List only verified scoped live candidates eligible for human review",
+        )
+        def list_live_review_candidates(
+            organization_id: OrganizationId,
+            facility_id: FacilityId,
+            camera_id: CameraId,
+            procedure_id: Annotated[str, Query(min_length=1, max_length=128)],
+            session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+            limit: Annotated[int, Query(ge=1, le=200)] = 100,
+        ) -> tuple[LiveReviewCandidateResponse, ...]:
+            return tuple(
+                LiveReviewCandidateResponse.from_candidate(candidate)
+                for candidate in live_review_service.list_candidates(
+                    session=session,
+                    scope=FacilityScope(organization_id=organization_id, facility_id=facility_id),
+                    camera_id=camera_id,
+                    procedure_id=procedure_id,
+                    limit=limit,
+                )
+            )
+
+        @app.post(
+            "/api/v1/organizations/{organization_id}/facilities/{facility_id}/cameras/{camera_id}/live-review-candidates/{event_id}/reviews",
+            operation_id="submitLiveEventReview",
+            response_model=LiveEventReviewResponse,
+            responses={401: {"model": SafeContractError}, 403: {"model": SafeContractError}, 404: {"model": SafeContractError}, 422: {"model": SafeContractError}},
+            summary="Append one idempotent two-step judgement to a verified scoped live candidate",
+        )
+        def submit_live_event_review(
+            organization_id: OrganizationId,
+            facility_id: FacilityId,
+            camera_id: CameraId,
+            event_id: EventId,
+            request: LiveReviewSubmitRequest,
+            session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+        ) -> LiveEventReviewResponse:
+            try:
+                submission = LiveReviewSubmission(
+                    review_operation_id=request.review_operation_id,
+                    primary_label=request.primary_label,
+                    incorrect_cause=request.incorrect_cause,
+                    note=request.note,
+                )
+            except (TypeError, ValueError) as error:
+                raise LiveReviewError("review submission is invalid") from error
+            return LiveEventReviewResponse.from_review(
+                live_review_service.submit(
+                    session=session,
+                    scope=FacilityScope(organization_id=organization_id, facility_id=facility_id),
+                    camera_id=camera_id,
+                    event_id=event_id,
+                    submission=submission,
+                )
+            )
+
+        @app.post(
+            "/api/v1/organizations/{organization_id}/facilities/{facility_id}/cameras/{camera_id}/live-review-candidates/{event_id}/playback-grant",
+            operation_id="createLiveReviewPlaybackGrant",
+            response_model=EvidencePlaybackGrantResponse,
+            responses={401: {"model": SafeContractError}, 403: {"model": SafeContractError}, 404: {"model": SafeContractError}, 422: {"model": SafeContractError}},
+            summary="Create an audited exact-version playback grant for one eligible live candidate",
+        )
+        def create_live_review_playback_grant(
+            organization_id: OrganizationId,
+            facility_id: FacilityId,
+            camera_id: CameraId,
+            event_id: EventId,
+            session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+        ) -> EvidencePlaybackGrantResponse:
+            return EvidencePlaybackGrantResponse.from_grant(
+                live_review_service.create_playback_grant(
+                    session=session,
+                    scope=FacilityScope(organization_id=organization_id, facility_id=facility_id),
+                    camera_id=camera_id,
+                    event_id=event_id,
+                )
+            )
+
+        @app.get(
+            "/api/v1/organizations/{organization_id}/facilities/{facility_id}/cameras/{camera_id}/live-review-report",
+            operation_id="getLiveReviewReport",
+            response_model=LiveReviewReportResponse,
+            responses={401: {"model": SafeContractError}, 403: {"model": SafeContractError}},
+            summary="Read a bounded one-camera shadow review report without performance claims",
+        )
+        def get_live_review_report(
+            organization_id: OrganizationId,
+            facility_id: FacilityId,
+            camera_id: CameraId,
+            procedure_id: Annotated[str, Query(min_length=1, max_length=128)],
+            session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+            gap_limit: Annotated[int, Query(ge=1, le=200)] = 100,
+        ) -> LiveReviewReportResponse:
+            return LiveReviewReportResponse.from_report(
+                live_review_service.report(
+                    session=session,
+                    scope=FacilityScope(organization_id=organization_id, facility_id=facility_id),
+                    camera_id=camera_id,
+                    procedure_id=procedure_id,
+                    gap_limit=gap_limit,
+                )
+            )
+
     return app
 
 
@@ -1984,6 +2222,7 @@ def create_human_api(
     location_profile_service: CameraLocationProfileService | None = None,
     live_shadow_configuration_service: LiveShadowConfigurationService | None = None,
     camera_operation_service: CameraOperationProjectionService | None = None,
+    live_review_service: LiveReviewService | None = None,
 ) -> FastAPI:
     """Create the current human-only API surface with an injected authenticator."""
 
@@ -1998,6 +2237,7 @@ def create_human_api(
         location_profile_service=location_profile_service,
         live_shadow_configuration_service=live_shadow_configuration_service,
         camera_operation_service=camera_operation_service,
+        live_review_service=live_review_service,
     )
 
 
@@ -2015,6 +2255,7 @@ def create_lambda_handler(
     location_profile_service: CameraLocationProfileService | None = None,
     live_shadow_configuration_service: LiveShadowConfigurationService | None = None,
     camera_operation_service: CameraOperationProjectionService | None = None,
+    live_review_service: LiveReviewService | None = None,
 ) -> Any:
     """Create the thin API Gateway/Lambda adapter around the modular cloud app."""
 
@@ -2032,6 +2273,7 @@ def create_lambda_handler(
             location_profile_service=location_profile_service,
             live_shadow_configuration_service=live_shadow_configuration_service,
             camera_operation_service=camera_operation_service,
+            live_review_service=live_review_service,
         ),
         lifespan="off",
     )
@@ -2053,10 +2295,16 @@ __all__ = [
     "CreatedPairingChallengeResponse",
     "CredentialWriteRequest",
     "EnrollmentPairingService",
+    "EvidencePlaybackGrantResponse",
     "FacilityCreateRequest",
     "FacilityResponse",
     "FacilitySetupResponse",
     "HumanSessionResponse",
+    "LiveEventReviewResponse",
+    "LiveReviewCandidateResponse",
+    "LiveReviewCoverageGapResponse",
+    "LiveReviewReportResponse",
+    "LiveReviewSubmitRequest",
     "LiveShadowConfigurationResponse",
     "LiveShadowConfirmationResponse",
     "LiveShadowControlRequest",

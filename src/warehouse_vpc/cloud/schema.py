@@ -793,6 +793,66 @@ live_event_evidence_provenance = sa.Table(
     ),
 )
 
+# P2-018 adds a human judgement without changing any event, evidence, or live
+# configuration record.  The facts needed to explain a review stay in the
+# immutable provenance row; this table records exactly one append-only result.
+live_event_reviews = sa.Table(
+    "live_event_reviews",
+    metadata,
+    sa.Column("review_operation_id", sa.String(35), primary_key=True),
+    sa.Column("event_id", sa.String(36), nullable=False, unique=True),
+    sa.Column("evidence_id", sa.String(36), nullable=False),
+    sa.Column("organization_id", sa.String(36), nullable=False),
+    sa.Column("facility_id", sa.String(36), nullable=False),
+    sa.Column("camera_id", sa.String(36), nullable=False),
+    sa.Column("configuration_bundle_id", sa.String(36), nullable=False),
+    sa.Column("stream_session_id", sa.String(39), nullable=False),
+    sa.Column("procedure_id", sa.String(128), nullable=False),
+    sa.Column("reviewer_user_id", sa.String(36), nullable=False),
+    sa.Column("primary_label", sa.String(16), nullable=False),
+    sa.Column("incorrect_cause", sa.String(32), nullable=True),
+    sa.Column("note", sa.String(2000), nullable=True),
+    sa.Column("reviewed_at", sa.DateTime(timezone=True), nullable=False),
+    *_record_columns(mutable=False),
+    sa.CheckConstraint(_opaque_id("review_operation_id", "op_"), name="review_id"),
+    sa.CheckConstraint(_opaque_id("event_id", "evt_"), name="event_id"),
+    sa.CheckConstraint(_opaque_id("evidence_id", "evd_"), name="evidence_id"),
+    sa.CheckConstraint(_opaque_id("camera_id", "cam_"), name="camera_id"),
+    sa.CheckConstraint(_opaque_id("configuration_bundle_id", "cfg_"), name="bundle_id"),
+    sa.CheckConstraint(_opaque_id("stream_session_id", "stream_"), name="stream_id"),
+    sa.CheckConstraint(_opaque_id("reviewer_user_id", "usr_"), name="reviewer_id"),
+    sa.CheckConstraint("primary_label IN ('CORRECT', 'INCORRECT')", name="primary_label"),
+    sa.CheckConstraint(
+        "(primary_label = 'CORRECT' AND incorrect_cause IS NULL) OR "
+        "(primary_label = 'INCORRECT' AND incorrect_cause IN "
+        "('WRONG_BOUNDARY', 'VALID_EXCEPTION', 'NOT_OBSERVABLE', 'MODEL_ERROR'))",
+        name="two_step_label",
+    ),
+    sa.CheckConstraint(
+        "note IS NULL OR (length(btrim(note)) BETWEEN 1 AND 2000 "
+        "AND note !~ '[[:cntrl:]]' AND note !~ '<' AND note !~ '>')",
+        name="plain_note",
+    ),
+    sa.CheckConstraint("reviewed_at >= created_at", name="reviewed_order"),
+    sa.CheckConstraint("schema_version > 0", name="schema_version"),
+    sa.ForeignKeyConstraint(["event_id"], ["event_lifecycle_events.event_id"], ondelete="RESTRICT"),
+    sa.ForeignKeyConstraint(["evidence_id"], ["evidence_manifests.evidence_id"], ondelete="RESTRICT"),
+    sa.ForeignKeyConstraint(["reviewer_user_id"], ["users.user_id"], ondelete="RESTRICT"),
+    sa.ForeignKeyConstraint(
+        ["camera_id", "organization_id", "facility_id"],
+        ["cameras.camera_id", "cameras.organization_id", "cameras.facility_id"],
+        ondelete="RESTRICT",
+    ),
+)
+sa.Index(
+    "ix_live_event_reviews_scope_camera_procedure",
+    live_event_reviews.c.organization_id,
+    live_event_reviews.c.facility_id,
+    live_event_reviews.c.camera_id,
+    live_event_reviews.c.procedure_id,
+    live_event_reviews.c.reviewed_at.desc(),
+)
+
 event_lifecycle_receipts = sa.Table(
     "event_lifecycle_receipts",
     metadata,
@@ -2305,10 +2365,11 @@ __all__ = [
     "facilities",
     "facility_role_assignments",
     "idempotency_receipts",
+    "live_event_evidence_provenance",
+    "live_event_reviews",
     "live_shadow_configuration_bundles",
     "live_shadow_configuration_confirmations",
     "live_shadow_configuration_current_selections",
-    "live_event_evidence_provenance",
     "metadata",
     "organization_memberships",
     "organization_role_assignments",

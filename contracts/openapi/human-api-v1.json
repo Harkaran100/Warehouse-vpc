@@ -299,6 +299,10 @@
         "title": "CameraSetupResponse",
         "type": "object"
       },
+      "ConfigurationBundleId": {
+        "pattern": "^cfg_[0-9a-f]{32}$",
+        "type": "string"
+      },
       "ConfigurationBundleOperationsResponse": {
         "additionalProperties": false,
         "properties": {
@@ -707,6 +711,50 @@
         "title": "ErrorCode",
         "type": "string"
       },
+      "EventId": {
+        "pattern": "^evt_[0-9a-f]{32}$",
+        "type": "string"
+      },
+      "EvidenceId": {
+        "pattern": "^evd_[0-9a-f]{32}$",
+        "type": "string"
+      },
+      "EvidencePlaybackGrantResponse": {
+        "additionalProperties": false,
+        "description": "One short-lived exact-version GET grant; no storage key is exposed.",
+        "properties": {
+          "evidence_id": {
+            "$ref": "#/components/schemas/EvidenceId"
+          },
+          "expires_at": {
+            "$ref": "#/components/schemas/UtcDateTime-Output"
+          },
+          "operation": {
+            "title": "Operation",
+            "type": "string"
+          },
+          "required_headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Required Headers",
+            "type": "object"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "evidence_id",
+          "operation",
+          "expires_at",
+          "required_headers",
+          "url"
+        ],
+        "title": "EvidencePlaybackGrantResponse",
+        "type": "object"
+      },
       "FacilityCreateRequest": {
         "additionalProperties": false,
         "description": "Strict human facility creation input; authority is never client supplied.",
@@ -898,6 +946,317 @@
         ],
         "title": "HumanSessionResponse",
         "type": "object"
+      },
+      "IncorrectCause": {
+        "enum": [
+          "WRONG_BOUNDARY",
+          "VALID_EXCEPTION",
+          "NOT_OBSERVABLE",
+          "MODEL_ERROR"
+        ],
+        "title": "IncorrectCause",
+        "type": "string"
+      },
+      "LiveEventReviewResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "duplicate": {
+            "title": "Duplicate",
+            "type": "boolean"
+          },
+          "event_id": {
+            "$ref": "#/components/schemas/EventId"
+          },
+          "evidence_id": {
+            "$ref": "#/components/schemas/EvidenceId"
+          },
+          "incorrect_cause": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IncorrectCause"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "primary_label": {
+            "$ref": "#/components/schemas/PrimaryLabel"
+          },
+          "review_operation_id": {
+            "$ref": "#/components/schemas/OperationId"
+          },
+          "reviewed_at": {
+            "$ref": "#/components/schemas/UtcDateTime-Output"
+          },
+          "reviewer_user_id": {
+            "$ref": "#/components/schemas/UserId"
+          }
+        },
+        "required": [
+          "review_operation_id",
+          "event_id",
+          "evidence_id",
+          "reviewer_user_id",
+          "primary_label",
+          "incorrect_cause",
+          "note",
+          "reviewed_at",
+          "duplicate"
+        ],
+        "title": "LiveEventReviewResponse",
+        "type": "object"
+      },
+      "LiveReviewCandidateResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_installation_id": {
+            "$ref": "#/components/schemas/AgentInstallationId"
+          },
+          "camera_id": {
+            "$ref": "#/components/schemas/CameraId"
+          },
+          "configuration_bundle_id": {
+            "$ref": "#/components/schemas/ConfigurationBundleId"
+          },
+          "configuration_content_digest": {
+            "title": "Configuration Content Digest",
+            "type": "string"
+          },
+          "confirmation_operation_id": {
+            "$ref": "#/components/schemas/OperationId"
+          },
+          "entity_category": {
+            "title": "Entity Category",
+            "type": "string"
+          },
+          "event_id": {
+            "$ref": "#/components/schemas/EventId"
+          },
+          "evidence_id": {
+            "$ref": "#/components/schemas/EvidenceId"
+          },
+          "evidence_state": {
+            "title": "Evidence State",
+            "type": "string"
+          },
+          "location_profile_id": {
+            "title": "Location Profile Id",
+            "type": "string"
+          },
+          "location_profile_version": {
+            "title": "Location Profile Version",
+            "type": "integer"
+          },
+          "occurred_at": {
+            "$ref": "#/components/schemas/UtcDateTime-Output"
+          },
+          "procedure_id": {
+            "title": "Procedure Id",
+            "type": "string"
+          },
+          "procedure_version": {
+            "title": "Procedure Version",
+            "type": "integer"
+          },
+          "reviewed": {
+            "title": "Reviewed",
+            "type": "boolean"
+          },
+          "rule_text": {
+            "title": "Rule Text",
+            "type": "string"
+          },
+          "severity": {
+            "title": "Severity",
+            "type": "string"
+          },
+          "stream_session_id": {
+            "title": "Stream Session Id",
+            "type": "string"
+          },
+          "template_id": {
+            "title": "Template Id",
+            "type": "string"
+          },
+          "zone_id": {
+            "title": "Zone Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "evidence_id",
+          "camera_id",
+          "agent_installation_id",
+          "stream_session_id",
+          "configuration_bundle_id",
+          "configuration_content_digest",
+          "confirmation_operation_id",
+          "procedure_id",
+          "procedure_version",
+          "location_profile_id",
+          "location_profile_version",
+          "template_id",
+          "zone_id",
+          "entity_category",
+          "rule_text",
+          "severity",
+          "occurred_at",
+          "evidence_state",
+          "reviewed"
+        ],
+        "title": "LiveReviewCandidateResponse",
+        "type": "object"
+      },
+      "LiveReviewCoverageGapResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "ended_at": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UtcDateTime-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "gap_operation_id": {
+            "$ref": "#/components/schemas/OperationId"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "started_at": {
+            "$ref": "#/components/schemas/UtcDateTime-Output"
+          }
+        },
+        "required": [
+          "gap_operation_id",
+          "started_at",
+          "ended_at",
+          "reason"
+        ],
+        "title": "LiveReviewCoverageGapResponse",
+        "type": "object"
+      },
+      "LiveReviewReportResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "awaiting_evidence_count": {
+            "title": "Awaiting Evidence Count",
+            "type": "integer"
+          },
+          "camera_id": {
+            "$ref": "#/components/schemas/CameraId"
+          },
+          "candidate_count": {
+            "title": "Candidate Count",
+            "type": "integer"
+          },
+          "coverage_gaps": {
+            "items": {
+              "$ref": "#/components/schemas/LiveReviewCoverageGapResponse"
+            },
+            "title": "Coverage Gaps",
+            "type": "array"
+          },
+          "failed_evidence_count": {
+            "title": "Failed Evidence Count",
+            "type": "integer"
+          },
+          "interpretation": {
+            "title": "Interpretation",
+            "type": "string"
+          },
+          "procedure_id": {
+            "title": "Procedure Id",
+            "type": "string"
+          },
+          "reviewed_count": {
+            "title": "Reviewed Count",
+            "type": "integer"
+          },
+          "unreviewed_count": {
+            "title": "Unreviewed Count",
+            "type": "integer"
+          },
+          "verified_evidence_count": {
+            "title": "Verified Evidence Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "camera_id",
+          "procedure_id",
+          "candidate_count",
+          "reviewed_count",
+          "unreviewed_count",
+          "verified_evidence_count",
+          "awaiting_evidence_count",
+          "failed_evidence_count",
+          "coverage_gaps",
+          "interpretation"
+        ],
+        "title": "LiveReviewReportResponse",
+        "type": "object"
+      },
+      "LiveReviewSubmitRequest": {
+        "additionalProperties": false,
+        "description": "Bounded two-step review input; reviewer and scope are server-derived.",
+        "properties": {
+          "incorrect_cause": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IncorrectCause"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "primary_label": {
+            "$ref": "#/components/schemas/PrimaryLabel"
+          },
+          "review_operation_id": {
+            "$ref": "#/components/schemas/OperationId"
+          }
+        },
+        "required": [
+          "review_operation_id",
+          "primary_label"
+        ],
+        "title": "LiveReviewSubmitRequest",
+        "type": "object"
+      },
+      "OperationId": {
+        "pattern": "^op_[0-9a-f]{32}$",
+        "type": "string"
       },
       "OrganizationId": {
         "pattern": "^org_[0-9a-f]{32}$",
@@ -1174,6 +1533,14 @@
         ],
         "title": "PlatformHealthResponse",
         "type": "object"
+      },
+      "PrimaryLabel": {
+        "enum": [
+          "CORRECT",
+          "INCORRECT"
+        ],
+        "title": "PrimaryLabel",
+        "type": "string"
       },
       "RetryDisposition": {
         "enum": [
@@ -2664,6 +3031,446 @@
           }
         ],
         "summary": "Register one camera's non-secret facility metadata"
+      }
+    },
+    "/api/v1/organizations/{organization_id}/facilities/{facility_id}/cameras/{camera_id}/live-review-candidates": {
+      "get": {
+        "operationId": "listLiveReviewCandidates",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "pattern": "^org_[0-9a-f]{32}$",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fac_[0-9a-f]{32}$",
+              "title": "Facility Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "camera_id",
+            "required": true,
+            "schema": {
+              "pattern": "^cam_[0-9a-f]{32}$",
+              "title": "Camera Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "procedure_id",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Procedure Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LiveReviewCandidateResponse"
+                  },
+                  "title": "Response Listlivereviewcandidates",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List only verified scoped live candidates eligible for human review"
+      }
+    },
+    "/api/v1/organizations/{organization_id}/facilities/{facility_id}/cameras/{camera_id}/live-review-candidates/{event_id}/playback-grant": {
+      "post": {
+        "operationId": "createLiveReviewPlaybackGrant",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "pattern": "^org_[0-9a-f]{32}$",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fac_[0-9a-f]{32}$",
+              "title": "Facility Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "camera_id",
+            "required": true,
+            "schema": {
+              "pattern": "^cam_[0-9a-f]{32}$",
+              "title": "Camera Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "pattern": "^evt_[0-9a-f]{32}$",
+              "title": "Event Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidencePlaybackGrantResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create an audited exact-version playback grant for one eligible live candidate"
+      }
+    },
+    "/api/v1/organizations/{organization_id}/facilities/{facility_id}/cameras/{camera_id}/live-review-candidates/{event_id}/reviews": {
+      "post": {
+        "operationId": "submitLiveEventReview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "pattern": "^org_[0-9a-f]{32}$",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fac_[0-9a-f]{32}$",
+              "title": "Facility Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "camera_id",
+            "required": true,
+            "schema": {
+              "pattern": "^cam_[0-9a-f]{32}$",
+              "title": "Camera Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "pattern": "^evt_[0-9a-f]{32}$",
+              "title": "Event Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveReviewSubmitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveEventReviewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Append one idempotent two-step judgement to a verified scoped live candidate"
+      }
+    },
+    "/api/v1/organizations/{organization_id}/facilities/{facility_id}/cameras/{camera_id}/live-review-report": {
+      "get": {
+        "operationId": "getLiveReviewReport",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "pattern": "^org_[0-9a-f]{32}$",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fac_[0-9a-f]{32}$",
+              "title": "Facility Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "camera_id",
+            "required": true,
+            "schema": {
+              "pattern": "^cam_[0-9a-f]{32}$",
+              "title": "Camera Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "procedure_id",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Procedure Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "gap_limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Gap Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveReviewReportResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read a bounded one-camera shadow review report without performance claims"
       }
     },
     "/api/v1/organizations/{organization_id}/facilities/{facility_id}/setup": {

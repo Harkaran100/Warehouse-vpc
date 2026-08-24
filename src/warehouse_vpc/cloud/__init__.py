@@ -114,6 +114,15 @@ from warehouse_vpc.cloud.live_configuration_polling import (
     LiveConfigurationPollingError,
     LiveConfigurationPollingService,
 )
+from warehouse_vpc.cloud.live_review import (
+    CoverageGapSummary,
+    LiveEventReview,
+    LiveReviewCandidate,
+    LiveReviewError,
+    LiveReviewReport,
+    LiveReviewService,
+    LiveReviewSubmission,
+)
 from warehouse_vpc.cloud.live_status_reporting import (
     LiveStatusReportingError,
     LiveStatusReportingService,
@@ -197,6 +206,7 @@ __all__ = [
     "ConfigurationPublicationError",
     "ConfigurationPublicationService",
     "ConfigurationStatus",
+    "CoverageGapSummary",
     "CredentialDeliveryAuthenticationError",
     "CredentialDeliveryError",
     "CredentialDeliveryService",
@@ -226,6 +236,12 @@ __all__ = [
     "InvitationStatus",
     "LiveConfigurationPollingError",
     "LiveConfigurationPollingService",
+    "LiveEventReview",
+    "LiveReviewCandidate",
+    "LiveReviewError",
+    "LiveReviewReport",
+    "LiveReviewService",
+    "LiveReviewSubmission",
     "LiveStatusReportingError",
     "LiveStatusReportingService",
     "ObjectStorageConfigurationError",

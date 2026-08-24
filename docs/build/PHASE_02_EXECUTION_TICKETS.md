@@ -995,6 +995,16 @@ concurrent review, append-only history, unsafe-note rendering, grant/audit
 behavior, report denominator, gap inclusion, and no-claim wording tests pass;
 old events remain immutable; and no secret/URL/frame is exposed.
 
+**Completion note (2026-08-24):** Added one immutable review result per live
+event, using the existing authorization, audit, verified-evidence, retention,
+and exact version-specific playback-grant boundaries. The scoped queue joins
+only P2-017 provenance with verified retained evidence; the report retains a
+truthful denominator for awaiting, verified, and failed evidence plus P2-016
+coverage gaps. Review retries converge through a caller operation identity,
+while conflicting or unsafe plain-text input is rejected without changing
+event/evidence/configuration history. The established OpenAPI artifact and
+generated client expose only bounded server-authorized review/report actions.
+
 ## 9. UI Convergence Wave D — bounded human workflows
 
 The web tickets extend the existing static administration UI and generated human
@@ -1383,7 +1393,7 @@ is merged.
 | P2-015 | C — live control/recovery bridge | Complete | P2-007, P2-009, P2-011 |
 | P2-016 | C — camera state/coverage reporting | Complete | P2-008, P2-011, P2-015 |
 | P2-017 | C — live event/evidence delivery | Complete | P2-012, P2-015 |
-| P2-018 | C — cloud review/report | Planned | P2-008, P2-017 |
+| P2-018 | C — cloud review/report | Complete | P2-008, P2-017 |
 | P2-019 | D — setup UI | Planned | P2-014 |
 | P2-020 | D — profile/configuration UI | Planned | P2-006, P2-007, P2-019 |
 | P2-021 | D — operations UI | Planned | P2-015, P2-016, P2-020 |

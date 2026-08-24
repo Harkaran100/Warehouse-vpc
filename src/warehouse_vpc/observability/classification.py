@@ -76,6 +76,7 @@ FIELD_POLICIES: Mapping[str, FieldPolicy] = MappingProxyType(
         "site_agent_id": _policy(DataClassification.CUSTOMER_SENSITIVE, _NON_METRIC),
         "agent_installation_id": _policy(DataClassification.CUSTOMER_SENSITIVE, _NON_METRIC),
         "camera_id": _policy(DataClassification.CUSTOMER_SENSITIVE, _NON_METRIC),
+        "procedure_id": _policy(DataClassification.OPERATIONAL_SENSITIVE, _NON_METRIC),
         "event_id": _policy(DataClassification.CUSTOMER_SENSITIVE, _NON_METRIC),
         "evidence_id": _policy(DataClassification.CUSTOMER_SENSITIVE, _NON_METRIC),
         "outbox_item_id": _policy(DataClassification.CUSTOMER_SENSITIVE, _NON_METRIC),
