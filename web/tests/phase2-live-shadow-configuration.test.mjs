@@ -31,5 +31,9 @@ test("P2 profile and live-shadow UI uses generated, separate bounded workflows",
     consoleSource.indexOf("async function onRequestLiveShadowControl"),
   );
   assert.doesNotMatch(publishFlowSource, /requestLiveShadowControl/);
-  assert.doesNotMatch(consoleSource, /<video|MediaDevices|getUserMedia/i);
+  const configurationSection = consoleSource.slice(
+    consoleSource.indexOf('<section className="panel">\n          <h2>Zone profiles'),
+    consoleSource.indexOf('<section className="panel">\n          <h2>Live camera operations'),
+  );
+  assert.doesNotMatch(configurationSection, /<video|MediaDevices|getUserMedia/i);
 });

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("P2 scaffold preserves a browser surface without a video element", async ({ page }) => {
+test("P2 signed-out shell does not expose an evidence-video surface", async ({ page }) => {
   await page.goto("/");
 
   await expect(page.locator("video")).toHaveCount(0);

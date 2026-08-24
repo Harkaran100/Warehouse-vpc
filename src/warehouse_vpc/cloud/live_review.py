@@ -244,6 +244,50 @@ class LiveReviewService:
             mutation=write,
         )
 
+    def list_reviews(
+        self,
+        *,
+        session: AuthenticatedHumanSession,
+        scope: FacilityScope,
+        camera_id: str,
+        procedure_id: str,
+        limit: int = 100,
+    ) -> tuple[LiveEventReview, ...]:
+        """Read immutable scoped review results without requiring retained media."""
+
+        camera, procedure = _scope_inputs(camera_id, procedure_id, limit)
+
+        def read(transaction: CloudRepositoryTransaction) -> tuple[LiveEventReview, ...]:
+            rows = transaction._execute(
+                sa.select(live_event_reviews)
+                .join(
+                    live_event_evidence_provenance,
+                    live_event_evidence_provenance.c.event_id == live_event_reviews.c.event_id,
+                )
+                .where(
+                    live_event_reviews.c.organization_id == scope.organization_id,
+                    live_event_reviews.c.facility_id == scope.facility_id,
+                    live_event_reviews.c.camera_id == camera,
+                    live_event_reviews.c.procedure_id == procedure,
+                    live_event_evidence_provenance.c.organization_id == scope.organization_id,
+                    live_event_evidence_provenance.c.facility_id == scope.facility_id,
+                    live_event_evidence_provenance.c.camera_id == camera,
+                    live_event_evidence_provenance.c.procedure_id == procedure,
+                )
+                .order_by(live_event_reviews.c.reviewed_at.desc(), live_event_reviews.c.event_id.desc())
+                .limit(limit)
+            ).mappings()
+            return tuple(_review_from_row(row, duplicate=False) for row in rows)
+
+        return self._executor.execute(
+            session=session,
+            scope=scope,
+            action=HumanAction.LIVE_EVENT_REVIEW_READ,
+            target=AuditTarget("camera", camera),
+            payload=AuditPayload.create({"camera_id": camera, "procedure_id": procedure}),
+            mutation=read,
+        )
+
     def create_playback_grant(
         self,
         *,

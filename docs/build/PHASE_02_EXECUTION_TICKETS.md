@@ -1153,10 +1153,24 @@ or a local developer overlay. It cannot alter original events/configuration or
 hide unreviewed/gap denominators.
 
 **Acceptance:** Browser tests cover scope isolation, expired/revoked playback
-grant handling, verified-evidence-only rendering, correct/incorrect/cause/note
-flow, immutable original event, report counts/gaps/unreviewed visibility,
-accessible failure states, safe plain-text note rendering, generated-client
-drift, and absence of browser video or secret state.
+grant handling, verified-evidence-only exact event playback,
+correct/incorrect/cause/note flow, immutable original event, report
+counts/gaps/unreviewed visibility, accessible failure states, safe plain-text
+note rendering, generated-client drift, and absence of a live camera, browser
+source data, or secret state.
+
+**Completion note (2026-08-24):** Extended the existing static administration
+console and generated human client with the P2-018 scoped queue, report, submit,
+and exact playback-grant operations. Added the narrow P2-018 immutable
+review-history read so completed results survive a browser refresh; it reuses
+the established store, audit executor, review table, and `live-event-review.read`
+action, with no migration or parallel review model. The console derives scopes
+from the existing confirmed live-shadow configuration, shows report denominators
+and gaps without a performance claim, filters rendering to `VERIFIED` evidence,
+and permits one user-requested, non-autoplay exact event clip only after a
+short-lived grant that has no required headers. Playback grants remain page-memory
+only and are cleared on expiry, failure, selection change, and sign-out. Review
+notes are bounded plain text and original events/configurations remain immutable.
 
 ## 10. Serial Verification and Live-Exercise Gate E
 
@@ -1442,7 +1456,7 @@ is merged.
 | P2-019 | D — setup UI | Complete | P2-014 |
 | P2-020 | D — profile/configuration UI | Complete | P2-006, P2-007, P2-019 |
 | P2-021 | D — operations UI | Complete | P2-015, P2-016, P2-020 |
-| P2-022 | D — review/report UI | Planned | P2-018, P2-019 |
+| P2-022 | D — review/report UI | Complete | P2-018, P2-019 |
 | P2-023 | E — failure/compatibility gate | Planned | P2-005–P2-022 |
 | P2-024 | E — security/privacy gate | Planned | P2-023 |
 | P2-025 | E — local vertical-slice E2E | Planned | P2-024 |

@@ -105,6 +105,9 @@ def test_review_queue_requires_verified_live_evidence_and_complete_provenance(
     assert queued[0].evidence_id == f"evd_{'a' * 32}"
     assert queued[0].stream_session_id == f"stream_{'a' * 32}"
     assert queued[0].configuration_bundle_id == f"cfg_{'a' * 32}"
+    assert service.list_reviews(
+        session=_session(), scope=_scope(), camera_id=CAMERA, procedure_id="W-SAF-004"
+    ) == ()
 
 
 def test_review_is_two_step_idempotent_concurrent_and_append_only(
@@ -124,6 +127,12 @@ def test_review_is_two_step_idempotent_concurrent_and_append_only(
         assert transaction._execute(sa.select(sa.func.count()).select_from(live_event_reviews)).scalar_one() == 1
         original = transaction._execute(sa.select(event_lifecycle_events.c.evidence_status)).scalar_one()
     assert original == "VERIFIED"
+    history = service.list_reviews(
+        session=_session(), scope=_scope(), camera_id=CAMERA, procedure_id="W-SAF-004"
+    )
+    assert [(review.event_id, review.note, review.duplicate) for review in history] == [
+        (event, "Forklift blocks the zone boundary.", False)
+    ]
     with pytest.raises(RepositoryConflictError), cloud_store.transaction(_scope()) as transaction:
         transaction._execute(sa.update(live_event_reviews).values(note="rewritten"))
 
@@ -187,6 +196,8 @@ def test_api_denies_disabled_scope_substitution_and_exposes_only_exact_playback(
     )
     assert review_response.status_code == 200
     assert review_response.json()["event_id"] == event
+    history = client.get(f"{base}/live-reviews?procedure_id=W-SAF-004", headers=headers)
+    assert history.status_code == 200 and history.json()[0]["event_id"] == event
     wrong_camera = f"cam_{'b' * 32}"
     assert client.post(f"/api/v1/organizations/{ORG}/facilities/{FAC}/cameras/{wrong_camera}/live-review-candidates/{event}/playback-grant", headers=headers).status_code == 404
     grant = client.post(f"{base}/live-review-candidates/{event}/playback-grant", headers=headers)
@@ -195,6 +206,7 @@ def test_api_denies_disabled_scope_substitution_and_exposes_only_exact_playback(
     with cloud_store.transaction(FacilityScope(organization_id=ORG, facility_id=FAC)) as transaction:
         transaction._execute(sa.update(users).values(status="DISABLED"))
     assert client.get(f"{base}/live-review-candidates?procedure_id=W-SAF-004", headers=headers).status_code == 403
+    assert client.get(f"{base}/live-reviews?procedure_id=W-SAF-004", headers=headers).status_code == 403
     with cloud_store.transaction(_scope()) as transaction:
         actions = transaction._execute(sa.select(audit_records.c.action)).scalars().all()
     assert {"live-event-review.read", "live-event-review.submit", "evidence.read"} <= set(actions)

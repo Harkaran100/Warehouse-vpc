@@ -22,6 +22,10 @@ test("P2 camera setup uses generated bounded-operation and verified-snapshot pat
   assert.match(consoleSource, /Request one setup snapshot/);
   assert.match(consoleSource, /View verified setup snapshot/);
   assert.match(consoleSource, /alt="Verified setup snapshot"/);
-  assert.doesNotMatch(consoleSource, /<video|MediaDevices|getUserMedia/i);
+  const setupSection = consoleSource.slice(
+    consoleSource.indexOf('<section className="panel"><h2>Live camera setup</h2>'),
+    consoleSource.indexOf('<section className="panel">\n          <h2>Zone profiles'),
+  );
+  assert.doesNotMatch(setupSection, /<video|MediaDevices|getUserMedia/i);
   assert.doesNotMatch(consoleSource, /name="operation_id"|name="successful_source_test_operation_id"/);
 });

@@ -26,5 +26,9 @@ test("P2 operations UI reads server projections and requests audited desired sta
   assert.match(consoleSource, /Open coverage gap/);
   assert.match(consoleSource, /No edge observation has been received\. Coverage is unknown, not normal coverage\./);
   assert.match(consoleSource, /PAUSED is deliberate and never auto-resumes/);
-  assert.doesNotMatch(consoleSource, /<video|MediaDevices|getUserMedia|rtsp:\/\//i);
+  const operationsSection = consoleSource.slice(
+    consoleSource.indexOf('<section className="panel">\n          <h2>Live camera operations'),
+    consoleSource.indexOf('<section className="panel">\n          <h2>Verified event review'),
+  );
+  assert.doesNotMatch(operationsSection, /<video|MediaDevices|getUserMedia|rtsp:\/\//i);
 });

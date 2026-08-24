@@ -22,6 +22,9 @@ import {
   type CreatedPairingChallengeResponse,
   type FacilityResponse,
   type FacilitySetupResponse,
+  type LiveEventReviewResponse,
+  type LiveReviewCandidateResponse,
+  type LiveReviewReportResponse,
   type LiveShadowConfigurationResponse,
   type LiveShadowConfirmationResponse,
   type LiveShadowPreviewResponse,
@@ -30,6 +33,8 @@ import {
   type LocationProfileZone,
   type PlatformHealthResponse,
   type PixelPoint,
+  type IncorrectCause,
+  type PrimaryLabel,
 } from "../generated/human-api";
 
 type ConsoleState = {
@@ -42,6 +47,7 @@ type ConsoleState = {
   readonly health: readonly PlatformHealthResponse[];
   readonly liveShadowConfigurations: Readonly<Record<string, readonly LiveShadowConfigurationResponse[]>>;
   readonly liveOperations: readonly LiveOperationView[];
+  readonly liveReviews: readonly LiveReviewView[];
   readonly locationProfiles: Readonly<Record<string, readonly LocationProfileResponse[]>>;
   readonly audit: readonly AuditRecordResponse[];
 };
@@ -107,6 +113,34 @@ type LiveShadowControlView = {
   readonly error?: string;
   readonly operationId: string;
   readonly response?: LiveShadowConfigurationResponse;
+};
+
+type LiveReviewView = {
+  readonly cameraId: string;
+  readonly procedureId: string;
+  readonly candidates: readonly LiveReviewCandidateResponse[];
+  readonly candidatesError?: string;
+  readonly history: readonly LiveEventReviewResponse[];
+  readonly historyError?: string;
+  readonly report?: LiveReviewReportResponse;
+  readonly reportError?: string;
+};
+
+type ReviewDraft = {
+  readonly cameraId: string;
+  readonly eventId: string;
+  readonly incorrectCause?: IncorrectCause;
+  readonly note: string;
+  readonly operationId?: string;
+  readonly primaryLabel: PrimaryLabel;
+  readonly response?: LiveEventReviewResponse;
+  readonly error?: string;
+};
+
+type ReviewPlaybackGrant = {
+  readonly eventId: string;
+  readonly expiresAt: string;
+  readonly url: string;
 };
 
 const liveShadowProcedure = {
@@ -237,6 +271,29 @@ function observedStateExplanation(observedState: CameraOperationResponse["observ
   return explanations[observedState];
 }
 
+async function readLiveReview(
+  organizationId: string,
+  facilityId: string,
+  cameraId: string,
+  procedureId: string,
+): Promise<LiveReviewView> {
+  const [candidates, history, report] = await Promise.allSettled([
+    DefaultService.listLiveReviewCandidates({ organizationId, facilityId, cameraId, procedureId }),
+    DefaultService.listLiveEventReviews({ organizationId, facilityId, cameraId, procedureId }),
+    DefaultService.getLiveReviewReport({ organizationId, facilityId, cameraId, procedureId }),
+  ]);
+  return {
+    cameraId,
+    procedureId,
+    candidates: candidates.status === "fulfilled" ? candidates.value : [],
+    candidatesError: candidates.status === "rejected" ? safeMessage(candidates.reason) : undefined,
+    history: history.status === "fulfilled" ? history.value : [],
+    historyError: history.status === "rejected" ? safeMessage(history.reason) : undefined,
+    report: report.status === "fulfilled" ? report.value : undefined,
+    reportError: report.status === "rejected" ? safeMessage(report.reason) : undefined,
+  };
+}
+
 export default function AdministrationConsole() {
   const [config, setConfig] = useState<CognitoBrowserConfig | null>();
   useEffect(() => {
@@ -271,6 +328,8 @@ export default function AdministrationConsole() {
   const [activeDraftZoneId, setActiveDraftZoneId] = useState<string>();
   const [liveShadowFlows, setLiveShadowFlows] = useState<readonly LiveShadowFlow[]>([]);
   const [liveShadowControls, setLiveShadowControls] = useState<readonly LiveShadowControlView[]>([]);
+  const [reviewDrafts, setReviewDrafts] = useState<readonly ReviewDraft[]>([]);
+  const [reviewPlaybackGrants, setReviewPlaybackGrants] = useState<readonly ReviewPlaybackGrant[]>([]);
 
   async function loadConsole(
     selectedOrganizationId?: string,
@@ -329,6 +388,23 @@ export default function AdministrationConsole() {
         )];
       }),
     );
+    const reviewTargets = new Map<string, { cameraId: string; procedureId: string }>();
+    for (const [, configurations] of liveShadowEntries) {
+      for (const configuration of configurations) {
+        const semantic = configuration.bundle.semantic_configuration;
+        const cameraId = semantic.scope.camera_id;
+        const procedureId = semantic.procedure.procedure_id;
+        reviewTargets.set(`${cameraId}-${procedureId}`, { cameraId, procedureId });
+      }
+    }
+    const liveReviews = await Promise.all(
+      [...reviewTargets.values()].map((target) => readLiveReview(
+        selectedOrganization ?? "",
+        selectedFacility ?? "",
+        target.cameraId,
+        target.procedureId,
+      )),
+    );
     setState({
       facilities,
       organizations,
@@ -340,6 +416,7 @@ export default function AdministrationConsole() {
       locationProfiles: Object.fromEntries(locationProfileEntries),
       liveShadowConfigurations: Object.fromEntries(liveShadowEntries),
       liveOperations,
+      liveReviews,
       audit,
     });
   }
@@ -522,6 +599,37 @@ export default function AdministrationConsole() {
       next,
     ]);
   }, []);
+
+  const replaceReviewDraft = useCallback((next: ReviewDraft): void => {
+    setReviewDrafts((current) => [
+      ...current.filter((item) => item.eventId !== next.eventId),
+      next,
+    ]);
+  }, []);
+
+  function reviewDraftFor(cameraId: string, eventId: string): ReviewDraft {
+    return reviewDrafts.find((item) => item.eventId === eventId) ?? {
+      cameraId,
+      eventId,
+      note: "",
+      primaryLabel: "CORRECT",
+    };
+  }
+
+  function updateReviewDraft(
+    cameraId: string,
+    eventId: string,
+    update: Partial<Pick<ReviewDraft, "incorrectCause" | "note" | "primaryLabel">>,
+  ): void {
+    const current = reviewDraftFor(cameraId, eventId);
+    replaceReviewDraft({
+      ...current,
+      ...update,
+      error: undefined,
+      operationId: undefined,
+      response: undefined,
+    });
+  }
 
   function sourceTestForSnapshot(snapshot: SetupOperationView): SetupOperationView | undefined {
     return setupOperations.find((item) => (
@@ -822,6 +930,88 @@ export default function AdministrationConsole() {
     }
   }
 
+  async function onSubmitLiveReview(
+    event: FormEvent<HTMLFormElement>,
+    cameraId: string,
+    eventId: string,
+  ): Promise<void> {
+    event.preventDefault();
+    if (state === undefined) return;
+    const draft = reviewDraftFor(cameraId, eventId);
+    const note = draft.note.trim();
+    if (draft.primaryLabel === "INCORRECT" && draft.incorrectCause === undefined) {
+      replaceReviewDraft({ ...draft, error: "Select one incorrect cause before submitting the review." });
+      return;
+    }
+    if (note.length > 2000 || /[<>]/.test(note) || /(?:https?|ftp):\/\/\S+/i.test(note)) {
+      replaceReviewDraft({ ...draft, error: "Review notes must be bounded plain text without links or markup." });
+      return;
+    }
+    const reviewOperationId = draft.operationId ?? newOperationId();
+    const request: ReviewDraft = {
+      ...draft,
+      incorrectCause: draft.primaryLabel === "INCORRECT" ? draft.incorrectCause : undefined,
+      note,
+      operationId: reviewOperationId,
+    };
+    setBusy(true);
+    setStatus(undefined);
+    replaceReviewDraft(request);
+    try {
+      const response = await DefaultService.submitLiveEventReview({
+        organizationId: state.selectedOrganizationId,
+        facilityId: state.selectedFacilityId,
+        cameraId,
+        eventId,
+        requestBody: {
+          review_operation_id: reviewOperationId,
+          primary_label: request.primaryLabel,
+          incorrect_cause: request.incorrectCause ?? null,
+          note: request.note === "" ? null : request.note,
+        },
+      });
+      replaceReviewDraft({ ...request, error: undefined, response });
+      try {
+        await refreshSetup();
+      } catch (error) {
+        setStatus(`The review was recorded, but refreshed review state is unavailable: ${safeMessage(error)}`);
+      }
+    } catch (error) {
+      replaceReviewDraft({ ...request, error: safeMessage(error) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onRequestLiveReviewPlayback(
+    candidate: LiveReviewCandidateResponse,
+  ): Promise<void> {
+    if (state === undefined || candidate.evidence_state !== "VERIFIED") return;
+    setBusy(true);
+    setStatus(undefined);
+    try {
+      const grant = await DefaultService.createLiveReviewPlaybackGrant({
+        organizationId: state.selectedOrganizationId,
+        facilityId: state.selectedFacilityId,
+        cameraId: candidate.camera_id,
+        eventId: candidate.event_id,
+      });
+      if (Object.keys(grant.required_headers).length > 0) {
+        setStatus("The verified evidence playback grant requires headers this browser cannot safely apply.");
+        return;
+      }
+      setReviewPlaybackGrants((current) => [
+        ...current.filter((item) => item.eventId !== candidate.event_id),
+        { eventId: candidate.event_id, expiresAt: grant.expires_at, url: grant.url },
+      ]);
+    } catch {
+      setStatus("The verified evidence is unavailable or its playback grant has expired or been revoked.");
+      setReviewPlaybackGrants((current) => current.filter((item) => item.eventId !== candidate.event_id));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   useEffect(() => {
     if (state === undefined) return;
     const pending = setupOperations.filter(isPendingSetupOperation);
@@ -845,6 +1035,20 @@ export default function AdministrationConsole() {
     }, Math.max(0, nextExpiry - Date.now()) + 100);
     return () => window.clearTimeout(timer);
   }, [snapshotPlaybackGrants]);
+
+  useEffect(() => {
+    if (reviewPlaybackGrants.length === 0) return;
+    const nextExpiry = Math.min(
+      ...reviewPlaybackGrants.map((grant) => new Date(grant.expiresAt).getTime()),
+    );
+    const timer = window.setTimeout(() => {
+      const now = Date.now();
+      setReviewPlaybackGrants((current) => current.filter(
+        (grant) => new Date(grant.expiresAt).getTime() > now,
+      ));
+    }, Math.max(0, nextExpiry - Date.now()) + 100);
+    return () => window.clearTimeout(timer);
+  }, [reviewPlaybackGrants]);
 
   async function onSignIn(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -880,6 +1084,8 @@ export default function AdministrationConsole() {
     setActiveDraftZoneId(undefined);
     setLiveShadowFlows([]);
     setLiveShadowControls([]);
+    setReviewDrafts([]);
+    setReviewPlaybackGrants([]);
     try {
       await loadConsole(organizationId);
     } catch (error) {
@@ -902,6 +1108,8 @@ export default function AdministrationConsole() {
     setActiveDraftZoneId(undefined);
     setLiveShadowFlows([]);
     setLiveShadowControls([]);
+    setReviewDrafts([]);
+    setReviewPlaybackGrants([]);
     try {
       await loadConsole(state.selectedOrganizationId, facilityId);
     } catch (error) {
@@ -1201,7 +1409,7 @@ export default function AdministrationConsole() {
     <main className="shell">
       <header className="header">
         <div><p className="eyebrow">Warehouse VPC</p><h1>Facility setup</h1></div>
-        <button className="secondary" onClick={() => { session?.signOut(); setOneTimeChallenge(undefined); setSetupOperations([]); setSnapshotPlaybackGrants([]); setProfileDraft(undefined); setActiveDraftZoneId(undefined); setLiveShadowFlows([]); setLiveShadowControls([]); setState(undefined); }} type="button">Sign out</button>
+        <button className="secondary" onClick={() => { session?.signOut(); setOneTimeChallenge(undefined); setSetupOperations([]); setSnapshotPlaybackGrants([]); setProfileDraft(undefined); setActiveDraftZoneId(undefined); setLiveShadowFlows([]); setLiveShadowControls([]); setReviewDrafts([]); setReviewPlaybackGrants([]); setState(undefined); }} type="button">Sign out</button>
       </header>
       <div className="selectors">
         <label className="selector">Organization
@@ -1349,6 +1557,52 @@ export default function AdministrationConsole() {
               <h4>Explicit coverage gaps</h4>
               {view.gaps.length === 0 ? <p>No recorded coverage gaps are available. This does not imply normal coverage without a current acknowledged MONITORING observation.</p> : <ul className="setup-list">{view.gaps.map((gap) => <li key={gap.gap_operation_id}><div><strong>{gap.gap.ended_at === null || gap.gap.ended_at === undefined ? "Open gap" : "Closed gap"} · {gap.gap.reason}</strong><span>Started {formatTime(gap.gap.started_at)} · ended {gap.gap.ended_at === null || gap.gap.ended_at === undefined ? "not yet ended" : formatTime(gap.gap.ended_at)}</span><span>Prior stream session {gap.gap.prior_stream_session_id ?? "none"}</span></div></li>)}</ul>}
               {view.gapsError !== undefined ? <p className="notice" role="status">Coverage-gap history unavailable: {view.gapsError}</p> : null}
+            </div>;
+          })}</div>}
+        </section>
+        <section className="panel">
+          <h2>Verified event review and one-camera report</h2>
+          <p>Review only verified, retained event evidence through a short-lived exact-version grant. This is not a live-camera view: original events and configurations remain immutable, and the report does not make a model-performance, capacity, compliance, or activation claim.</p>
+          {state.liveReviews.length === 0 ? <p>Publish a confirmed live-shadow configuration before a scoped review queue and report can be read.</p> : <div className="profile-history">{state.liveReviews.map((view) => {
+            const verifiedCandidates = view.candidates.filter((candidate) => candidate.evidence_state === "VERIFIED");
+            return <div className="profile-card" key={`${view.cameraId}-${view.procedureId}`}>
+              <h3>Camera {view.cameraId} · {view.procedureId}</h3>
+              {view.report === undefined ? null : <>
+                <p>{view.report.interpretation}</p>
+                <p>Review denominator: {view.report.candidate_count} candidate(s) · {view.report.reviewed_count} reviewed · {view.report.unreviewed_count} unreviewed.</p>
+                <p>Evidence state: {view.report.verified_evidence_count} verified · {view.report.awaiting_evidence_count} awaiting evidence · {view.report.failed_evidence_count} failed evidence.</p>
+              </>}
+              {view.reportError !== undefined ? <p className="notice" role="status">Review report unavailable: {view.reportError}</p> : null}
+              <h4>Verified evidence eligible for review</h4>
+              {verifiedCandidates.length === 0 ? <p>No verified retained event evidence is currently eligible for review.</p> : <div className="profile-workflow">{verifiedCandidates.map((candidate) => {
+                const draft = reviewDraftFor(candidate.camera_id, candidate.event_id);
+                const playbackGrant = reviewPlaybackGrants.find((item) => item.eventId === candidate.event_id);
+                const priorReview = view.history.find((item) => item.event_id === candidate.event_id);
+                return <div className="profile-card" key={candidate.event_id}>
+                  <h5>Event {candidate.event_id}</h5>
+                  <p>Verified evidence {candidate.evidence_id} · occurred {formatTime(candidate.occurred_at)} · severity {candidate.severity}.</p>
+                  <p>Immutable provenance: session {candidate.stream_session_id} · configuration {candidate.configuration_bundle_id} · confirmation {candidate.confirmation_operation_id} · profile {candidate.location_profile_id} v{candidate.location_profile_version} · zone {candidate.zone_id}.</p>
+                  <p>Procedure v{candidate.procedure_version} · template {candidate.template_id} · entity {candidate.entity_category} · rule {candidate.rule_text}.</p>
+                  <button className="secondary" disabled={busy} onClick={() => void onRequestLiveReviewPlayback(candidate)} type="button">View verified event evidence</button>
+                  {playbackGrant !== undefined ? <div className="verified-event-evidence"><p>Exact evidence grant expires {formatTime(playbackGrant.expiresAt)}.</p><video aria-label="Verified event evidence" controls preload="metadata" onError={() => { setReviewPlaybackGrants((current) => current.filter((item) => item.eventId !== candidate.event_id)); setStatus("The verified event evidence grant expired, was revoked, or is unavailable."); }} src={playbackGrant.url} /></div> : null}
+                  {candidate.reviewed ? <p>Already reviewed. The immutable result is shown in the append-only review history below{priorReview === undefined ? "." : ` as ${priorReview.primary_label}.`}</p> : <form className="form" onSubmit={(event) => void onSubmitLiveReview(event, candidate.camera_id, candidate.event_id)}>
+                    <label>Review result<select aria-label={`Review result for ${candidate.event_id}`} disabled={busy} onChange={(event) => updateReviewDraft(candidate.camera_id, candidate.event_id, { primaryLabel: event.target.value as PrimaryLabel, incorrectCause: event.target.value === "INCORRECT" ? draft.incorrectCause : undefined })} value={draft.primaryLabel}><option value="CORRECT">Correct</option><option value="INCORRECT">Incorrect</option></select></label>
+                    {draft.primaryLabel === "INCORRECT" ? <label>Incorrect cause<select aria-label={`Incorrect cause for ${candidate.event_id}`} disabled={busy} onChange={(event) => updateReviewDraft(candidate.camera_id, candidate.event_id, { incorrectCause: event.target.value === "" ? undefined : event.target.value as IncorrectCause })} required value={draft.incorrectCause ?? ""}><option value="">Select one cause</option><option value="WRONG_BOUNDARY">Wrong boundary</option><option value="VALID_EXCEPTION">Valid exception</option><option value="NOT_OBSERVABLE">Not observable</option><option value="MODEL_ERROR">Model error</option></select></label> : null}
+                    <label>Optional plain-text note<textarea aria-label={`Review note for ${candidate.event_id}`} disabled={busy} maxLength={2000} onChange={(event) => updateReviewDraft(candidate.camera_id, candidate.event_id, { note: event.target.value })} value={draft.note} /></label>
+                    <button disabled={busy} type="submit">Submit immutable review</button>
+                    {draft.response !== undefined ? <p role="status">Review {draft.response.review_operation_id} recorded {formatTime(draft.response.reviewed_at)}.</p> : null}
+                    {draft.error !== undefined ? <p className="notice" role="status">{draft.error}{draft.operationId !== undefined ? " Retry the unchanged review to preserve its operation identity." : ""}</p> : null}
+                    {draft.error !== undefined && draft.operationId !== undefined ? <button className="secondary" disabled={busy} type="submit">Retry same immutable review</button> : null}
+                  </form>}
+                </div>;
+              })}</div>}
+              {view.candidatesError !== undefined ? <p className="notice" role="status">Review queue unavailable: {view.candidatesError}</p> : null}
+              <h4>Append-only review history</h4>
+              {view.history.length === 0 ? <p>No immutable review result is recorded for this scoped procedure.</p> : <ul className="setup-list">{view.history.map((review) => <li key={review.review_operation_id}><div><strong>{review.primary_label}{review.incorrect_cause === null ? "" : ` · ${review.incorrect_cause}`}</strong><span>Event {review.event_id} · evidence {review.evidence_id}</span><span>Reviewed {formatTime(review.reviewed_at)} · {review.review_operation_id}</span>{review.note === null ? null : <span>Note: {review.note}</span>}</div></li>)}</ul>}
+              {view.historyError !== undefined ? <p className="notice" role="status">Review history unavailable: {view.historyError}</p> : null}
+              <h4>Explicit coverage gaps included in this report</h4>
+              {view.report === undefined || view.report.coverage_gaps.length === 0 ? <p>No reportable coverage gaps are available. This does not remove the report’s unreviewed or evidence-state denominators.</p> : <ul className="setup-list">{view.report.coverage_gaps.map((gap) => <li key={gap.gap_operation_id}><div><strong>{gap.ended_at === null ? "Open gap" : "Closed gap"} · {gap.reason}</strong><span>Started {formatTime(gap.started_at)} · ended {gap.ended_at === null ? "not yet ended" : formatTime(gap.ended_at)}</span></div></li>)}</ul>}
+              <button className="secondary" disabled={busy} onClick={() => void refreshSetup()} type="button">Refresh review queue and report</button>
             </div>;
           })}</div>}
         </section>

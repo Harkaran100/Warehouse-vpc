@@ -1006,6 +1006,43 @@ export class DefaultService {
         });
     }
     /**
+     * List immutable scoped live-event review results newest first
+     * @returns LiveEventReviewResponse Successful Response
+     * @throws ApiError
+     */
+    public static listLiveEventReviews({
+        organizationId,
+        facilityId,
+        cameraId,
+        procedureId,
+        limit = 100,
+    }: {
+        organizationId: string,
+        facilityId: string,
+        cameraId: string,
+        procedureId: string,
+        limit?: number,
+    }): CancelablePromise<Array<LiveEventReviewResponse>> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/api/v1/organizations/{organization_id}/facilities/{facility_id}/cameras/{camera_id}/live-reviews',
+            path: {
+                'organization_id': organizationId,
+                'facility_id': facilityId,
+                'camera_id': cameraId,
+            },
+            query: {
+                'procedure_id': procedureId,
+                'limit': limit,
+            },
+            errors: {
+                401: `Unauthorized`,
+                403: `Forbidden`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
      * List immutable camera location-profile revisions newest first
      * @returns LocationProfileResponse Successful Response
      * @throws ApiError

@@ -2156,6 +2156,32 @@ def create_cloud_api(
                 )
             )
 
+        @app.get(
+            "/api/v1/organizations/{organization_id}/facilities/{facility_id}/cameras/{camera_id}/live-reviews",
+            operation_id="listLiveEventReviews",
+            response_model=tuple[LiveEventReviewResponse, ...],
+            responses={401: {"model": SafeContractError}, 403: {"model": SafeContractError}},
+            summary="List immutable scoped live-event review results newest first",
+        )
+        def list_live_event_reviews(
+            organization_id: OrganizationId,
+            facility_id: FacilityId,
+            camera_id: CameraId,
+            procedure_id: Annotated[str, Query(min_length=1, max_length=128)],
+            session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+            limit: Annotated[int, Query(ge=1, le=200)] = 100,
+        ) -> tuple[LiveEventReviewResponse, ...]:
+            return tuple(
+                LiveEventReviewResponse.from_review(review)
+                for review in live_review_service.list_reviews(
+                    session=session,
+                    scope=FacilityScope(organization_id=organization_id, facility_id=facility_id),
+                    camera_id=camera_id,
+                    procedure_id=procedure_id,
+                    limit=limit,
+                )
+            )
+
         @app.post(
             "/api/v1/organizations/{organization_id}/facilities/{facility_id}/cameras/{camera_id}/live-review-candidates/{event_id}/reviews",
             operation_id="submitLiveEventReview",
