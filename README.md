@@ -155,6 +155,7 @@ All product and engineering documentation lives in [`docs/`](docs/):
 | [`docs/architecture/PHASE_01_SECURITY_VERIFICATION_MATRIX.md`](docs/architecture/PHASE_01_SECURITY_VERIFICATION_MATRIX.md) | Threat-to-ticket test ownership, canaries, isolation, scans, and gate evidence |
 | [`docs/architecture/PHASE_02_THREAT_MODEL.md`](docs/architecture/PHASE_02_THREAT_MODEL.md) | One-camera live-workflow assets, boundaries, threats, controls, and risk gates |
 | [`docs/architecture/PHASE_02_SECURITY_VERIFICATION_MATRIX.md`](docs/architecture/PHASE_02_SECURITY_VERIFICATION_MATRIX.md) | Phase 2 threat-to-ticket verification, negative guarantees, canaries, and safe evidence rules |
+| [`docs/architecture/PHASE_02_AWS_INTEGRATION_CONTROLS.md`](docs/architecture/PHASE_02_AWS_INTEGRATION_CONTROLS.md) | Controlled AWS development-account access, cost, tagging, and later real-cloud verification rules |
 | [`docs/architecture/PHASE_01_AUTHORIZATION_AND_AUDIT.md`](docs/architecture/PHASE_01_AUTHORIZATION_AND_AUDIT.md) | Current-state RBAC, invitation lifecycle, and atomic append-only audit boundary |
 | [`docs/architecture/PHASE_01_EVIDENCE_STORAGE_AND_RETENTION.md`](docs/architecture/PHASE_01_EVIDENCE_STORAGE_AND_RETENTION.md) | Private versioned evidence storage, exact upload verification, playback, and fixed-retention state |
 | [`docs/architecture/PHASE_01_EDGE_SUPERVISOR.md`](docs/architecture/PHASE_01_EDGE_SUPERVISOR.md) | Edge service lifecycle, bounded shutdown, and recorded-video execution-adapter boundary |

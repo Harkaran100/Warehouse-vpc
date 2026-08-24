@@ -1,4 +1,4 @@
-import { Stack, type StackProps } from "aws-cdk-lib";
+import { Stack, Tags, type StackProps } from "aws-cdk-lib";
 import type { Construct } from "constructs";
 
 import { EvidenceStorage } from "./evidence-storage.js";
@@ -34,6 +34,13 @@ export class Phase1FoundationStack extends Stack {
     super(scope, id, props);
 
     const environment = props.environmentMode ?? "development";
+    // These stable, non-sensitive tags let the controlled Phase 2 development
+    // account attribute resources without committing an account ID or a human
+    // operator identity. The private account-control record names the current
+    // accountable operator.
+    Tags.of(this).add("warehouse-vpc:environment", environment);
+    Tags.of(this).add("warehouse-vpc:owner", "warehouse-vpc");
+    Tags.of(this).add("warehouse-vpc:phase", "phase-2");
     new PlatformObservability(this, "Observability", {
       environment,
       operationalEmail: props.operationalEmail,

@@ -307,6 +307,17 @@ cover any repository-side deployment guard added by this ticket; and no real
 deployment, camera connection, credential, or account-specific value is
 committed.
 
+**Completion note (2026-08-23):** Added the controlled-account runbook,
+non-sensitive development resource tags, and focused infrastructure synthesis
+coverage. The account owner privately evidenced the designated-account
+checklist, including recovery/MFA, temporary local CLI authentication, the
+approved region, billing-alert posture, and no permanent access key. The local
+infrastructure test, lint, typecheck, and synthesis gates passed; the repository
+secret scan passed. No deployment, real camera connection, credential, account
+identifier, billing data, or footage was introduced. P2-026 remains responsible
+for the separate narrowly scoped OIDC deployment role and any real-cloud
+verification.
+
 ### P2-003 — Scaffold the isolated Phase 2 verification environment
 
 **Depends on:** P2-001
@@ -1190,13 +1201,14 @@ task.
 
 Update the matching row in the same commit that completes a ticket. A ticket is
 Blocked only for a named unmet dependency, external gate, or new founder
-decision—not because implementation is difficult. P2-001 is complete; every
-other ticket remains Planned until its own acceptance evidence is merged.
+decision—not because implementation is difficult. P2-001 and P2-002 are
+complete; every other ticket remains Planned until its own acceptance evidence
+is merged.
 
 | Ticket | Wave/lane | Status | Depends on |
 |---|---|---|---|
 | P2-001 | A — live security design | Complete | P1 closeout, approved HD2 decisions |
-| P2-002 | A — AWS account controls | Planned | P2-001 |
+| P2-002 | A — AWS account controls | Complete | P2-001 |
 | P2-003 | A — isolated test harness | Planned | P2-001 |
 | P2-004 | A — live contract core | Planned | P2-001, P2-003 |
 | P2-005 | B — cloud setup operations | Planned | P2-004 |
