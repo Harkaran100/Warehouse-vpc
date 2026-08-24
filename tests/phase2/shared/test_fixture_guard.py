@@ -1,0 +1,32 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from tests.phase2.shared.fixture_guard import assert_phase2_fixture_safety
+
+
+def _fixture_repository(tmp_path: Path, content: str, suffix: str = ".py") -> Path:
+    target = tmp_path / "tests" / "phase2" / "cloud" / f"fixture{suffix}"
+    target.parent.mkdir(parents=True)
+    target.write_text(content, encoding="utf-8")
+    return tmp_path
+
+
+@pytest.mark.parametrize(
+    ("content", "suffix", "message"),
+    [
+        ('SOURCE = "' + "rtsp" + '://camera.invalid/live"\n', ".py", "live source URI"),
+        ('KEY = "' + "AK" + "IA" + "0123456789ABCDEF" + '"\n', ".py", "credential material"),
+        ("synthetic bytes", ".mp4", "video fixture"),
+        ('SOURCE = "' + "https" + '://camera.invalid/live"\n', ".py", "non-loopback endpoint"),
+    ],
+)
+def test_fixture_guard_rejects_real_material(
+    tmp_path: Path, content: str, suffix: str, message: str
+) -> None:
+    repository = _fixture_repository(tmp_path, content, suffix)
+
+    with pytest.raises(pytest.fail.Exception, match=message):
+        assert_phase2_fixture_safety(repository)

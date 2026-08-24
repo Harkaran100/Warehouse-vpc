@@ -112,6 +112,17 @@ exact verify/cleanup commands. See
 [`docs/build/P1_006_ISOLATED_ENVIRONMENT.md`](docs/build/P1_006_ISOLATED_ENVIRONMENT.md)
 for boundaries and recovery guidance.
 
+Phase 2 has a separate synthetic-only scaffold and local service lifecycle:
+
+```sh
+make test-phase2
+make phase2-env
+```
+
+It uses no real AWS account or camera. See
+[`docs/build/P2_003_ISOLATED_VERIFICATION.md`](docs/build/P2_003_ISOLATED_VERIFICATION.md)
+for the exact test taxonomy, run-scoped verification, and cleanup commands.
+
 ---
 
 ## Running the pipeline
@@ -156,6 +167,7 @@ All product and engineering documentation lives in [`docs/`](docs/):
 | [`docs/architecture/PHASE_02_THREAT_MODEL.md`](docs/architecture/PHASE_02_THREAT_MODEL.md) | One-camera live-workflow assets, boundaries, threats, controls, and risk gates |
 | [`docs/architecture/PHASE_02_SECURITY_VERIFICATION_MATRIX.md`](docs/architecture/PHASE_02_SECURITY_VERIFICATION_MATRIX.md) | Phase 2 threat-to-ticket verification, negative guarantees, canaries, and safe evidence rules |
 | [`docs/architecture/PHASE_02_AWS_INTEGRATION_CONTROLS.md`](docs/architecture/PHASE_02_AWS_INTEGRATION_CONTROLS.md) | Controlled AWS development-account access, cost, tagging, and later real-cloud verification rules |
+| [`docs/build/P2_003_ISOLATED_VERIFICATION.md`](docs/build/P2_003_ISOLATED_VERIFICATION.md) | Synthetic-only Phase 2 test taxonomy, deterministic helpers, and isolated local service-run rules |
 | [`docs/architecture/PHASE_01_AUTHORIZATION_AND_AUDIT.md`](docs/architecture/PHASE_01_AUTHORIZATION_AND_AUDIT.md) | Current-state RBAC, invitation lifecycle, and atomic append-only audit boundary |
 | [`docs/architecture/PHASE_01_EVIDENCE_STORAGE_AND_RETENTION.md`](docs/architecture/PHASE_01_EVIDENCE_STORAGE_AND_RETENTION.md) | Private versioned evidence storage, exact upload verification, playback, and fixed-retention state |
 | [`docs/architecture/PHASE_01_EDGE_SUPERVISOR.md`](docs/architecture/PHASE_01_EDGE_SUPERVISOR.md) | Edge service lifecycle, bounded shutdown, and recorded-video execution-adapter boundary |

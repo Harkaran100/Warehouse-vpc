@@ -8,6 +8,7 @@
     "lint": "eslint .",
     "synth": "cdk synth --quiet",
     "test": "tsx --test tests/*.test.ts",
+    "test:phase2": "tsx --test tests/phase2-*.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

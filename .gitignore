@@ -4,6 +4,7 @@ __pycache__/
 *.pyo
 .venv/
 .phase1/
+.phase2/
 .pytest_cache/
 .ruff_cache/
 *.egg-info/

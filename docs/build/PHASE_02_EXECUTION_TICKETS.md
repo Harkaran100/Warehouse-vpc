@@ -348,6 +348,17 @@ dependencies; the required Phase 2 directory structure exists; P0/P1 focused
 targets still pass unchanged; and an accidental real endpoint, credential, or
 camera fixture is rejected by tests/guards.
 
+**Completion note (2026-08-23):** Added the Phase 2 test taxonomy, deterministic
+in-memory clock/frame/source helpers, non-routable credential/URI canaries, and
+fixture-tree guard. The local runner reuses P1-006's pinned Docker wrapper and
+emulator choices while using a distinct `.phase2` state root, P2-003 Compose
+project, private generated settings, manifest, and exact cleanup path. Added
+focused Make targets and browser/infra scaffolds. The full P2 target passed; a
+real local PostgreSQL/Moto create→verify→cleanup cycle passed and left no run
+state; the existing P0/P1 suites, lint, cross-platform typecheck, build/synth,
+and generated-artifact scan passed. No AWS authentication/deployment, RTSP
+connection, camera fixture, credential, or footage was introduced.
+
 ### P2-004 — Define the compatible live contract core
 
 **Depends on:** P2-001, P2-003
@@ -1201,7 +1212,7 @@ task.
 
 Update the matching row in the same commit that completes a ticket. A ticket is
 Blocked only for a named unmet dependency, external gate, or new founder
-decision—not because implementation is difficult. P2-001 and P2-002 are
+decision—not because implementation is difficult. P2-001 through P2-003 are
 complete; every other ticket remains Planned until its own acceptance evidence
 is merged.
 
@@ -1209,7 +1220,7 @@ is merged.
 |---|---|---|---|
 | P2-001 | A — live security design | Complete | P1 closeout, approved HD2 decisions |
 | P2-002 | A — AWS account controls | Complete | P2-001 |
-| P2-003 | A — isolated test harness | Planned | P2-001 |
+| P2-003 | A — isolated test harness | Complete | P2-001 |
 | P2-004 | A — live contract core | Planned | P2-001, P2-003 |
 | P2-005 | B — cloud setup operations | Planned | P2-004 |
 | P2-006 | B — cloud profile/zone | Planned | P2-004, P2-005 |

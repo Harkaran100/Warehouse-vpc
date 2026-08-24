@@ -10,6 +10,7 @@ EDGE_RUNTIME_DETECTOR_CONFIG ?= $(CURDIR)/config/detector.json
 	lint lint-python lint-node typecheck typecheck-python typecheck-node \
 	test test-phase0 test-phase0-regression test-phase1 test-cloud test-edge test-contracts test-shared \
 	test-web test-infra test-phase1-failure test-phase1-security test-phase1-foundation-scenario test-phase1-e2e phase1-env phase1-env-verify phase1-env-clean build synth \
+	test-phase2 test-phase2-contracts test-phase2-cloud test-phase2-edge test-phase2-shared test-phase2-web test-phase2-infra phase2-env phase2-env-verify phase2-env-clean \
 	audit-python audit-node scan-secrets gitleaks-self-test scan-generated-artifacts \
 	check-ci-security openapi-check openapi-write security-scan check \
 	edge-runtime-install edge-runtime-capabilities edge-runtime-status \
@@ -205,6 +206,49 @@ phase1-env-verify:
 phase1-env-clean:
 	$(MAKE) --no-print-directory repair-python-visibility
 	PATH="$(HOME)/.docker/bin:$(PATH)" $(PYTHON) scripts/phase1_environment.py cleanup
+
+# P2-003 keeps future live-workflow tests separate from Phase 1. These targets
+# use only fake frames/sources and the local PostgreSQL/Moto environment; they
+# neither authenticate to AWS nor open an RTSP connection.
+test-phase2: test-phase2-contracts test-phase2-cloud test-phase2-edge test-phase2-shared test-phase2-web test-phase2-infra
+
+test-phase2-contracts:
+	$(MAKE) --no-print-directory repair-python-visibility
+	@mkdir -p build/reports
+	$(PYTHON) -m pytest tests/phase2/contracts --junitxml=build/reports/pytest-phase2-contracts.xml
+
+test-phase2-cloud:
+	$(MAKE) --no-print-directory repair-python-visibility
+	@mkdir -p build/reports
+	$(PYTHON) -m pytest tests/phase2/cloud --junitxml=build/reports/pytest-phase2-cloud.xml
+
+test-phase2-edge:
+	$(MAKE) --no-print-directory repair-python-visibility
+	@mkdir -p build/reports
+	$(PYTHON) -m pytest tests/phase2/edge --junitxml=build/reports/pytest-phase2-edge.xml
+
+test-phase2-shared:
+	$(MAKE) --no-print-directory repair-python-visibility
+	@mkdir -p build/reports
+	$(PYTHON) -m pytest tests/phase2/shared --junitxml=build/reports/pytest-phase2-shared.xml
+
+test-phase2-web:
+	$(NPM) run test:phase2 --workspace @warehouse-vpc/web
+
+test-phase2-infra:
+	$(NPM) run test:phase2 --workspace @warehouse-vpc/infra
+
+phase2-env:
+	$(MAKE) --no-print-directory repair-python-visibility
+	PATH="$(HOME)/.docker/bin:$(PATH)" $(PYTHON) scripts/phase2_environment.py up
+
+phase2-env-verify:
+	$(MAKE) --no-print-directory repair-python-visibility
+	PATH="$(HOME)/.docker/bin:$(PATH)" $(PYTHON) scripts/phase2_environment.py verify
+
+phase2-env-clean:
+	$(MAKE) --no-print-directory repair-python-visibility
+	PATH="$(HOME)/.docker/bin:$(PATH)" $(PYTHON) scripts/phase2_environment.py cleanup
 
 build:
 	$(NPM) run build
