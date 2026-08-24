@@ -25,6 +25,7 @@ from warehouse_vpc.contracts.canonical import (
 from warehouse_vpc.contracts.identity import IdentityKind, require_identity
 from warehouse_vpc.contracts.live import (
     CameraObservedState,
+    ClockSafetyCondition,
     CoverageGapReason,
     DesiredLiveState,
     LiveShadowConfigurationBundle,
@@ -92,6 +93,20 @@ class LiveRuntimeSnapshot:
     stream_session_id: str | None
     last_observed_at: str | None
     last_transition_reason: str | None
+    updated_at: str | None = None
+    clock_safety: ClockSafetyCondition = ClockSafetyCondition.TRUSTED
+
+
+@dataclass(frozen=True, slots=True)
+class LiveCoverageGapSnapshot:
+    """One local coverage transition with its durable local coordinate."""
+
+    coverage_gap_id: int
+    scope: CameraScope
+    prior_stream_session_id: str | None
+    started_at: str
+    ended_at: str | None
+    reason: CoverageGapReason
 
 
 @dataclass(frozen=True, slots=True)
@@ -313,8 +328,14 @@ class LiveEdgeState:
         with self._store.transaction() as transaction:
             self._require_paired_camera(transaction, scope)
             runtime = self._runtime_for_camera(transaction, scope.camera_id)
-            if runtime[0] is None or runtime[2] != DesiredLiveState.SHADOW.value or runtime[3] != DesiredLiveState.SHADOW.value:
-                raise LiveEdgeStateError("a processing run requires an acknowledged SHADOW configuration")
+            if (
+                runtime[0] is None
+                or runtime[2] != DesiredLiveState.SHADOW.value
+                or runtime[3] != DesiredLiveState.SHADOW.value
+            ):
+                raise LiveEdgeStateError(
+                    "a processing run requires an acknowledged SHADOW configuration"
+                )
             if runtime[5] is not None:
                 raise LiveEdgeStateError("a live processing run is already active for this camera")
             configuration_bundle_id = str(runtime[0])
@@ -453,8 +474,10 @@ class LiveEdgeState:
             paused = reason is CoverageGapReason.PAUSED
             blocked = reason is CoverageGapReason.BLOCKED_CONFIGURATION
             requested = DesiredLiveState.PAUSED if paused else DesiredLiveState(str(runtime[2]))
-            acknowledged = DesiredLiveState.PAUSED if paused else (
-                DesiredLiveState(str(runtime[3])) if runtime[3] is not None else None
+            acknowledged = (
+                DesiredLiveState.PAUSED
+                if paused
+                else (DesiredLiveState(str(runtime[3])) if runtime[3] is not None else None)
             )
             observed = (
                 CameraObservedState.PAUSED.value
@@ -593,7 +616,9 @@ class LiveEdgeState:
                 )
                 state = LiveSetupOperationState(result.terminal_state.value)
             elif existing[1] != digest or bytes(existing[2]) != canonical_result:
-                raise LiveStateConflictError("setup-operation terminal receipt was reused differently")
+                raise LiveStateConflictError(
+                    "setup-operation terminal receipt was reused differently"
+                )
             self._fault("after_setup_operation_complete")
             return state
 
@@ -665,7 +690,10 @@ class LiveEdgeState:
                     )
                     sessions_closed += 1
                     gaps_opened += int(requested is not DesiredLiveState.PAUSED)
-                elif requested is DesiredLiveState.SHADOW and row[9] == CameraObservedState.MONITORING.value:
+                elif (
+                    requested is DesiredLiveState.SHADOW
+                    and row[9] == CameraObservedState.MONITORING.value
+                ):
                     # Corrupt/incomplete rows cannot claim monitoring after a restart.
                     self._open_gap_if_needed(
                         transaction,
@@ -691,9 +719,7 @@ class LiveEdgeState:
                     reason = CoverageGapReason.BLOCKED_CONFIGURATION.value
                 else:
                     observed = CameraObservedState.SHADOW_STARTING.value
-                    acknowledged = (
-                        DesiredLiveState(str(row[5])) if row[5] is not None else None
-                    )
+                    acknowledged = DesiredLiveState(str(row[5])) if row[5] is not None else None
                     reason = CoverageGapReason.RECOVERY_RESTART.value
                 self._update_runtime(
                     transaction,
@@ -727,7 +753,7 @@ class LiveEdgeState:
         row = self._store.fetch_one(
             """SELECT current_configuration_bundle_id, requested_state, acknowledged_state,
                       observed_state, active_processing_run_id, active_stream_session_id,
-                      last_observed_at, last_transition_reason
+                      last_observed_at, last_transition_reason, updated_at, clock_safety
                FROM live_camera_operational_state WHERE camera_id = ?""",
             (scope.camera_id,),
         )
@@ -743,6 +769,45 @@ class LiveEdgeState:
             stream_session_id=str(row[5]) if row[5] is not None else None,
             last_observed_at=str(row[6]) if row[6] is not None else None,
             last_transition_reason=str(row[7]) if row[7] is not None else None,
+            updated_at=str(row[8]) if row[8] is not None else None,
+            clock_safety=ClockSafetyCondition(str(row[9])),
+        )
+
+    def record_clock_safety(self, scope: CameraScope, safety: ClockSafetyCondition) -> None:
+        """Persist a material clock-trust transition without retaining frames."""
+
+        self._require_scope(scope)
+        if not isinstance(safety, ClockSafetyCondition):
+            raise TypeError("clock safety must be an allowlisted live condition")
+        now = self._time_text()
+        with self._store.transaction() as transaction:
+            self._require_paired_camera(transaction, scope)
+            self._runtime_for_camera(transaction, scope.camera_id)
+            transaction.execute(
+                """UPDATE live_camera_operational_state SET clock_safety = ?, updated_at = ?
+                   WHERE camera_id = ? AND clock_safety <> ?""",
+                (safety.value, now, scope.camera_id, safety.value),
+            )
+
+    def coverage_gaps(self, scope: CameraScope) -> tuple[LiveCoverageGapSnapshot, ...]:
+        """Return persisted coverage transitions in their immutable local order."""
+
+        self._require_scope(scope)
+        rows = self._store.fetch_all(
+            """SELECT coverage_gap_id, prior_stream_session_id, started_at, ended_at, reason
+               FROM live_coverage_gaps WHERE camera_id = ? ORDER BY coverage_gap_id""",
+            (scope.camera_id,),
+        )
+        return tuple(
+            LiveCoverageGapSnapshot(
+                coverage_gap_id=int(row[0]),
+                scope=scope,
+                prior_stream_session_id=None if row[1] is None else str(row[1]),
+                started_at=str(row[2]),
+                ended_at=None if row[3] is None else str(row[3]),
+                reason=CoverageGapReason(str(row[4])),
+            )
+            for row in rows
         )
 
     def configuration_bundle(self, scope: CameraScope) -> LiveShadowConfigurationBundle | None:
@@ -933,9 +998,7 @@ class LiveEdgeState:
         return row
 
     @staticmethod
-    def _runtime_for_camera(
-        transaction: EdgeTransaction, camera_id: str
-    ) -> tuple[object, ...]:
+    def _runtime_for_camera(transaction: EdgeTransaction, camera_id: str) -> tuple[object, ...]:
         row = transaction.execute(
             """SELECT current_configuration_bundle_id, acknowledged_state, requested_state,
                       acknowledged_state, observed_state, active_processing_run_id,
@@ -1024,6 +1087,7 @@ def _runtime_transition_reason(reason: CoverageGapReason) -> str:
 __all__ = [
     "LiveBlockCode",
     "LiveConfigurationApplicationState",
+    "LiveCoverageGapSnapshot",
     "LiveEdgeState",
     "LiveEdgeStateError",
     "LiveRecoveryResult",

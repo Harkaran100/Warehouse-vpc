@@ -358,7 +358,10 @@ agent_device_certificates = sa.Table(
         "certificate_sha256 IS NULL OR certificate_sha256 ~ '^[0-9a-f]{64}$'",
         name="certificate_sha256",
     ),
-    sa.CheckConstraint("status IN ('ACTIVE', 'CUTOVER', 'EXPIRED', 'RETIRING', 'RETIRED', 'REVOKING', 'REVOKED')", name="status"),
+    sa.CheckConstraint(
+        "status IN ('ACTIVE', 'CUTOVER', 'EXPIRED', 'RETIRING', 'RETIRED', 'REVOKING', 'REVOKED')",
+        name="status",
+    ),
     sa.CheckConstraint("schema_version > 0", name="schema_version"),
     sa.ForeignKeyConstraint(
         ["agent_installation_id"],
@@ -387,11 +390,26 @@ agent_trust_operations = sa.Table(
     *_record_columns(),
     sa.CheckConstraint("operation_id ~ '^op_[0-9a-f]{32}$'", name="operation_id"),
     sa.CheckConstraint("operation_kind IN ('ROTATION', 'REVOCATION')", name="operation_kind"),
-    sa.CheckConstraint("status IN ('ISSUING', 'ISSUED', 'CUTOVER', 'EXPIRED', 'RETIRING', 'COMPLETED', 'REVOKING', 'REVOKED')", name="status"),
+    sa.CheckConstraint(
+        "status IN ('ISSUING', 'ISSUED', 'CUTOVER', 'EXPIRED', 'RETIRING', 'COMPLETED', 'REVOKING', 'REVOKED')",
+        name="status",
+    ),
     sa.CheckConstraint("schema_version > 0", name="schema_version"),
-    sa.ForeignKeyConstraint(["agent_installation_id"], ["agent_installations.agent_installation_id"], ondelete="RESTRICT"),
-    sa.ForeignKeyConstraint(["old_certificate_principal"], ["agent_device_certificates.certificate_principal"], ondelete="RESTRICT"),
-    sa.ForeignKeyConstraint(["new_certificate_principal"], ["agent_device_certificates.certificate_principal"], ondelete="RESTRICT"),
+    sa.ForeignKeyConstraint(
+        ["agent_installation_id"],
+        ["agent_installations.agent_installation_id"],
+        ondelete="RESTRICT",
+    ),
+    sa.ForeignKeyConstraint(
+        ["old_certificate_principal"],
+        ["agent_device_certificates.certificate_principal"],
+        ondelete="RESTRICT",
+    ),
+    sa.ForeignKeyConstraint(
+        ["new_certificate_principal"],
+        ["agent_device_certificates.certificate_principal"],
+        ondelete="RESTRICT",
+    ),
 )
 
 # P1-023 records only published bundles.  A draft is a validated request object
@@ -474,9 +492,15 @@ configuration_current_selections = sa.Table(
     sa.CheckConstraint(_opaque_id("organization_id", "org_"), name="organization_id"),
     sa.CheckConstraint(_opaque_id("facility_id", "fac_"), name="facility_id"),
     sa.CheckConstraint(_opaque_id("site_agent_id", "agent_"), name="site_agent_id"),
-    sa.CheckConstraint(_opaque_id("selected_configuration_bundle_id", "cfg_"), name="selected_bundle_id"),
-    sa.CheckConstraint(_opaque_id("previous_configuration_bundle_id", "cfg_"), name="previous_bundle_id"),
-    sa.CheckConstraint("selection_reason IN ('PUBLISH', 'ROLLBACK', 'MIGRATED')", name="selection_reason"),
+    sa.CheckConstraint(
+        _opaque_id("selected_configuration_bundle_id", "cfg_"), name="selected_bundle_id"
+    ),
+    sa.CheckConstraint(
+        _opaque_id("previous_configuration_bundle_id", "cfg_"), name="previous_bundle_id"
+    ),
+    sa.CheckConstraint(
+        "selection_reason IN ('PUBLISH', 'ROLLBACK', 'MIGRATED')", name="selection_reason"
+    ),
     sa.CheckConstraint(
         "previous_configuration_bundle_id IS NULL OR previous_configuration_bundle_id <> selected_configuration_bundle_id",
         name="selection_changes_bundle",
@@ -548,12 +572,24 @@ configuration_acknowledgements = sa.Table(
     sa.Column("payload_digest", sa.String(64), nullable=False),
     *_record_columns(mutable=False),
     sa.CheckConstraint(_opaque_id("outbox_item_id", "outbox_"), name="outbox_item_id"),
-    sa.CheckConstraint(_opaque_id("configuration_bundle_id", "cfg_"), name="configuration_bundle_id"),
-    sa.CheckConstraint(_opaque_id("active_configuration_bundle_id", "cfg_"), name="active_bundle_id"),
-    sa.CheckConstraint(_opaque_id("prior_configuration_bundle_id", "cfg_"), name="prior_configuration_bundle_id"),
+    sa.CheckConstraint(
+        _opaque_id("configuration_bundle_id", "cfg_"), name="configuration_bundle_id"
+    ),
+    sa.CheckConstraint(
+        _opaque_id("active_configuration_bundle_id", "cfg_"), name="active_bundle_id"
+    ),
+    sa.CheckConstraint(
+        _opaque_id("prior_configuration_bundle_id", "cfg_"), name="prior_configuration_bundle_id"
+    ),
     sa.CheckConstraint("content_digest ~ '^[0-9a-f]{64}$'", name="content_digest"),
-    sa.CheckConstraint("active_content_digest IS NULL OR active_content_digest ~ '^[0-9a-f]{64}$'", name="active_content_digest"),
-    sa.CheckConstraint("prior_content_digest IS NULL OR prior_content_digest ~ '^[0-9a-f]{64}$'", name="prior_content_digest"),
+    sa.CheckConstraint(
+        "active_content_digest IS NULL OR active_content_digest ~ '^[0-9a-f]{64}$'",
+        name="active_content_digest",
+    ),
+    sa.CheckConstraint(
+        "prior_content_digest IS NULL OR prior_content_digest ~ '^[0-9a-f]{64}$'",
+        name="prior_content_digest",
+    ),
     sa.CheckConstraint("payload_digest ~ '^[0-9a-f]{64}$'", name="payload_digest"),
     sa.CheckConstraint("result IN ('APPLIED', 'REJECTED')", name="result"),
     sa.CheckConstraint(
@@ -746,7 +782,14 @@ event_lifecycle_receipts = sa.Table(
         ondelete="RESTRICT",
     ),
     sa.ForeignKeyConstraint(
-        ["event_id", "organization_id", "facility_id", "site_agent_id", "agent_installation_id", "camera_id"],
+        [
+            "event_id",
+            "organization_id",
+            "facility_id",
+            "site_agent_id",
+            "agent_installation_id",
+            "camera_id",
+        ],
         [
             "event_lifecycle_events.event_id",
             "event_lifecycle_events.organization_id",
@@ -757,7 +800,9 @@ event_lifecycle_receipts = sa.Table(
         ],
         ondelete="RESTRICT",
     ),
-    sa.UniqueConstraint("event_id", "transition_version", name="uq_event_lifecycle_receipts_transition"),
+    sa.UniqueConstraint(
+        "event_id", "transition_version", name="uq_event_lifecycle_receipts_transition"
+    ),
 )
 
 pairing_challenges = sa.Table(
@@ -781,7 +826,9 @@ pairing_challenges = sa.Table(
     sa.Column("transport_state", sa.String(24), nullable=True),
     *_record_columns(),
     sa.CheckConstraint("challenge_digest ~ '^[0-9a-f]{64}$'", name="challenge_digest"),
-    sa.CheckConstraint("status IN ('ACTIVE', 'PENDING', 'LOCKED', 'EXPIRED', 'CONFIRMED')", name="status"),
+    sa.CheckConstraint(
+        "status IN ('ACTIVE', 'PENDING', 'LOCKED', 'EXPIRED', 'CONFIRMED')", name="status"
+    ),
     sa.CheckConstraint(
         "((status = 'ACTIVE' AND failed_attempts BETWEEN 0 AND 4) OR "
         "(status = 'LOCKED' AND failed_attempts = 5) OR "
@@ -811,10 +858,22 @@ pairing_challenges = sa.Table(
         "AND transport_state = 'ISSUED'))))",
         name="state_fields",
     ),
-    sa.ForeignKeyConstraint(["organization_id", "facility_id"], ["facilities.organization_id", "facilities.facility_id"], ondelete="RESTRICT"),
-    sa.ForeignKeyConstraint(["site_agent_id", "organization_id", "facility_id"], ["site_agents.site_agent_id", "site_agents.organization_id", "site_agents.facility_id"], ondelete="RESTRICT"),
+    sa.ForeignKeyConstraint(
+        ["organization_id", "facility_id"],
+        ["facilities.organization_id", "facilities.facility_id"],
+        ondelete="RESTRICT",
+    ),
+    sa.ForeignKeyConstraint(
+        ["site_agent_id", "organization_id", "facility_id"],
+        ["site_agents.site_agent_id", "site_agents.organization_id", "site_agents.facility_id"],
+        ondelete="RESTRICT",
+    ),
     sa.ForeignKeyConstraint(["created_by_user_id"], ["users.user_id"], ondelete="RESTRICT"),
-    sa.ForeignKeyConstraint(["agent_installation_id"], ["agent_installations.agent_installation_id"], ondelete="RESTRICT"),
+    sa.ForeignKeyConstraint(
+        ["agent_installation_id"],
+        ["agent_installations.agent_installation_id"],
+        ondelete="RESTRICT",
+    ),
     sa.UniqueConstraint(
         "certificate_principal",
         name="uq_pairing_challenges_certificate_principal",
@@ -873,8 +932,12 @@ camera_credentials = sa.Table(
     sa.CheckConstraint(_opaque_id("credential_id", "cred_"), name="credential_id"),
     sa.CheckConstraint("credential_version > 0", name="credential_version"),
     sa.CheckConstraint("status IN ('ACTIVE', 'REVOKED')", name="status"),
-    sa.CheckConstraint("length(btrim(secret_reference)) BETWEEN 1 AND 2048", name="secret_reference"),
-    sa.CheckConstraint("length(btrim(secret_version_reference)) BETWEEN 1 AND 256", name="secret_version_reference"),
+    sa.CheckConstraint(
+        "length(btrim(secret_reference)) BETWEEN 1 AND 2048", name="secret_reference"
+    ),
+    sa.CheckConstraint(
+        "length(btrim(secret_version_reference)) BETWEEN 1 AND 256", name="secret_version_reference"
+    ),
     sa.CheckConstraint("length(btrim(username_hint)) BETWEEN 1 AND 64", name="username_hint"),
     sa.CheckConstraint("updated_at >= created_at", name="timestamp_order"),
     sa.ForeignKeyConstraint(
@@ -883,7 +946,9 @@ camera_credentials = sa.Table(
         ondelete="RESTRICT",
     ),
     sa.ForeignKeyConstraint(["rotated_by_user_id"], ["users.user_id"], ondelete="RESTRICT"),
-    sa.UniqueConstraint("credential_id", "organization_id", "facility_id", name="uq_camera_credentials_scope"),
+    sa.UniqueConstraint(
+        "credential_id", "organization_id", "facility_id", name="uq_camera_credentials_scope"
+    ),
     sa.Index(
         "uq_camera_credentials_active_camera_scope",
         "camera_id",
@@ -921,9 +986,7 @@ camera_setup_operations = sa.Table(
     sa.Column("requested_by_user_id", sa.String(36), nullable=False),
     *_record_columns(),
     sa.CheckConstraint(_opaque_id("operation_id", "op"), name="operation_id"),
-    sa.CheckConstraint(
-        "request_kind IN ('source_test', 'setup_snapshot')", name="request_kind"
-    ),
+    sa.CheckConstraint("request_kind IN ('source_test', 'setup_snapshot')", name="request_kind"),
     sa.CheckConstraint(_opaque_id("camera_id", "cam_"), name="camera_id"),
     sa.CheckConstraint(_opaque_id("credential_id", "cred"), name="credential_id"),
     sa.CheckConstraint(
@@ -974,7 +1037,11 @@ camera_setup_operations = sa.Table(
     ),
     sa.ForeignKeyConstraint(
         ["credential_id", "organization_id", "facility_id"],
-        ["camera_credentials.credential_id", "camera_credentials.organization_id", "camera_credentials.facility_id"],
+        [
+            "camera_credentials.credential_id",
+            "camera_credentials.organization_id",
+            "camera_credentials.facility_id",
+        ],
         ondelete="RESTRICT",
     ),
     sa.ForeignKeyConstraint(["requested_by_user_id"], ["users.user_id"], ondelete="RESTRICT"),
@@ -1040,7 +1107,11 @@ camera_location_profiles = sa.Table(
     ),
     sa.ForeignKeyConstraint(
         ["setup_snapshot_evidence_id", "organization_id", "facility_id"],
-        ["evidence_manifests.evidence_id", "evidence_manifests.organization_id", "evidence_manifests.facility_id"],
+        [
+            "evidence_manifests.evidence_id",
+            "evidence_manifests.organization_id",
+            "evidence_manifests.facility_id",
+        ],
         ondelete="RESTRICT",
     ),
     sa.ForeignKeyConstraint(
@@ -1055,10 +1126,18 @@ camera_location_profiles = sa.Table(
     ),
     sa.ForeignKeyConstraint(["created_by_user_id"], ["users.user_id"], ondelete="RESTRICT"),
     sa.UniqueConstraint(
-        "organization_id", "facility_id", "camera_id", "version", name="uq_camera_location_profiles_camera_version"
+        "organization_id",
+        "facility_id",
+        "camera_id",
+        "version",
+        name="uq_camera_location_profiles_camera_version",
     ),
     sa.UniqueConstraint(
-        "organization_id", "facility_id", "camera_id", "content_digest", name="uq_camera_location_profiles_camera_content"
+        "organization_id",
+        "facility_id",
+        "camera_id",
+        "content_digest",
+        name="uq_camera_location_profiles_camera_content",
     ),
 )
 sa.Index(
@@ -1095,7 +1174,12 @@ live_shadow_configuration_confirmations = sa.Table(
     sa.CheckConstraint("schema_version > 0", name="schema_version"),
     sa.ForeignKeyConstraint(
         ["agent_installation_id", "organization_id", "facility_id", "site_agent_id"],
-        ["agent_installations.agent_installation_id", "agent_installations.organization_id", "agent_installations.facility_id", "agent_installations.site_agent_id"],
+        [
+            "agent_installations.agent_installation_id",
+            "agent_installations.organization_id",
+            "agent_installations.facility_id",
+            "agent_installations.site_agent_id",
+        ],
         ondelete="RESTRICT",
     ),
     sa.ForeignKeyConstraint(
@@ -1104,7 +1188,12 @@ live_shadow_configuration_confirmations = sa.Table(
         ondelete="RESTRICT",
     ),
     sa.ForeignKeyConstraint(["confirmed_by_user_id"], ["users.user_id"], ondelete="RESTRICT"),
-    sa.UniqueConstraint("agent_installation_id", "camera_id", "semantic_digest", name="uq_live_shadow_confirmation_semantic"),
+    sa.UniqueConstraint(
+        "agent_installation_id",
+        "camera_id",
+        "semantic_digest",
+        name="uq_live_shadow_confirmation_semantic",
+    ),
 )
 
 live_shadow_configuration_bundles = sa.Table(
@@ -1143,7 +1232,12 @@ live_shadow_configuration_bundles = sa.Table(
     sa.CheckConstraint("schema_version > 0", name="schema_version"),
     sa.ForeignKeyConstraint(
         ["agent_installation_id", "organization_id", "facility_id", "site_agent_id"],
-        ["agent_installations.agent_installation_id", "agent_installations.organization_id", "agent_installations.facility_id", "agent_installations.site_agent_id"],
+        [
+            "agent_installations.agent_installation_id",
+            "agent_installations.organization_id",
+            "agent_installations.facility_id",
+            "agent_installations.site_agent_id",
+        ],
         ondelete="RESTRICT",
     ),
     sa.ForeignKeyConstraint(
@@ -1151,11 +1245,30 @@ live_shadow_configuration_bundles = sa.Table(
         ["cameras.camera_id", "cameras.organization_id", "cameras.facility_id"],
         ondelete="RESTRICT",
     ),
-    sa.ForeignKeyConstraint(["confirmation_operation_id"], ["live_shadow_configuration_confirmations.confirmation_operation_id"], ondelete="RESTRICT"),
+    sa.ForeignKeyConstraint(
+        ["confirmation_operation_id"],
+        ["live_shadow_configuration_confirmations.confirmation_operation_id"],
+        ondelete="RESTRICT",
+    ),
     sa.ForeignKeyConstraint(["published_by_user_id"], ["users.user_id"], ondelete="RESTRICT"),
-    sa.UniqueConstraint("agent_installation_id", "configuration_version", name="uq_live_shadow_bundle_installation_version"),
-    sa.UniqueConstraint("agent_installation_id", "request_operation_id", name="uq_live_shadow_bundle_installation_operation"),
-    sa.UniqueConstraint("configuration_bundle_id", "organization_id", "facility_id", "site_agent_id", "agent_installation_id", name="uq_live_shadow_bundle_scope"),
+    sa.UniqueConstraint(
+        "agent_installation_id",
+        "configuration_version",
+        name="uq_live_shadow_bundle_installation_version",
+    ),
+    sa.UniqueConstraint(
+        "agent_installation_id",
+        "request_operation_id",
+        name="uq_live_shadow_bundle_installation_operation",
+    ),
+    sa.UniqueConstraint(
+        "configuration_bundle_id",
+        "organization_id",
+        "facility_id",
+        "site_agent_id",
+        "agent_installation_id",
+        name="uq_live_shadow_bundle_scope",
+    ),
 )
 
 live_shadow_configuration_current_selections = sa.Table(
@@ -1174,21 +1287,53 @@ live_shadow_configuration_current_selections = sa.Table(
     sa.CheckConstraint(_opaque_id("selected_configuration_bundle_id", "cfg_"), name="selected_id"),
     sa.CheckConstraint(_opaque_id("previous_configuration_bundle_id", "cfg_"), name="previous_id"),
     sa.CheckConstraint("selection_reason IN ('PUBLISH', 'START', 'PAUSE')", name="reason"),
-    sa.CheckConstraint("previous_configuration_bundle_id IS NULL OR previous_configuration_bundle_id <> selected_configuration_bundle_id", name="changes"),
+    sa.CheckConstraint(
+        "previous_configuration_bundle_id IS NULL OR previous_configuration_bundle_id <> selected_configuration_bundle_id",
+        name="changes",
+    ),
     sa.CheckConstraint("updated_at >= created_at", name="timestamp_order"),
     sa.ForeignKeyConstraint(
         ["agent_installation_id", "organization_id", "facility_id", "site_agent_id"],
-        ["agent_installations.agent_installation_id", "agent_installations.organization_id", "agent_installations.facility_id", "agent_installations.site_agent_id"],
+        [
+            "agent_installations.agent_installation_id",
+            "agent_installations.organization_id",
+            "agent_installations.facility_id",
+            "agent_installations.site_agent_id",
+        ],
         ondelete="RESTRICT",
     ),
     sa.ForeignKeyConstraint(
-        ["selected_configuration_bundle_id", "organization_id", "facility_id", "site_agent_id", "agent_installation_id"],
-        ["live_shadow_configuration_bundles.configuration_bundle_id", "live_shadow_configuration_bundles.organization_id", "live_shadow_configuration_bundles.facility_id", "live_shadow_configuration_bundles.site_agent_id", "live_shadow_configuration_bundles.agent_installation_id"],
+        [
+            "selected_configuration_bundle_id",
+            "organization_id",
+            "facility_id",
+            "site_agent_id",
+            "agent_installation_id",
+        ],
+        [
+            "live_shadow_configuration_bundles.configuration_bundle_id",
+            "live_shadow_configuration_bundles.organization_id",
+            "live_shadow_configuration_bundles.facility_id",
+            "live_shadow_configuration_bundles.site_agent_id",
+            "live_shadow_configuration_bundles.agent_installation_id",
+        ],
         ondelete="RESTRICT",
     ),
     sa.ForeignKeyConstraint(
-        ["previous_configuration_bundle_id", "organization_id", "facility_id", "site_agent_id", "agent_installation_id"],
-        ["live_shadow_configuration_bundles.configuration_bundle_id", "live_shadow_configuration_bundles.organization_id", "live_shadow_configuration_bundles.facility_id", "live_shadow_configuration_bundles.site_agent_id", "live_shadow_configuration_bundles.agent_installation_id"],
+        [
+            "previous_configuration_bundle_id",
+            "organization_id",
+            "facility_id",
+            "site_agent_id",
+            "agent_installation_id",
+        ],
+        [
+            "live_shadow_configuration_bundles.configuration_bundle_id",
+            "live_shadow_configuration_bundles.organization_id",
+            "live_shadow_configuration_bundles.facility_id",
+            "live_shadow_configuration_bundles.site_agent_id",
+            "live_shadow_configuration_bundles.agent_installation_id",
+        ],
         ondelete="RESTRICT",
     ),
 )
@@ -1214,6 +1359,7 @@ camera_operation_current = sa.Table(
     sa.Column("observed_state", sa.String(40), nullable=False),
     sa.Column("stream_session_id", sa.String(39), nullable=True),
     sa.Column("error_code", sa.String(64), nullable=True),
+    sa.Column("clock_safety", sa.String(16), nullable=False, server_default="TRUSTED"),
     sa.Column("last_report_operation_id", sa.String(35), nullable=False),
     sa.Column("last_report_digest", sa.String(64), nullable=False),
     sa.Column("last_material_digest", sa.String(64), nullable=False),
@@ -1230,19 +1376,32 @@ camera_operation_current = sa.Table(
     sa.CheckConstraint("last_report_digest ~ '^[0-9a-f]{64}$'", name="report_digest"),
     sa.CheckConstraint("last_material_digest ~ '^[0-9a-f]{64}$'", name="material_digest"),
     sa.CheckConstraint("requested_state IN ('SHADOW', 'PAUSED')", name="requested"),
-    sa.CheckConstraint("acknowledged_state IS NULL OR acknowledged_state IN ('SHADOW', 'PAUSED')", name="acknowledged"),
+    sa.CheckConstraint(
+        "acknowledged_state IS NULL OR acknowledged_state IN ('SHADOW', 'PAUSED')",
+        name="acknowledged",
+    ),
     sa.CheckConstraint(
         "observed_state IN ('READY', 'TESTING', 'SETUP_READY', 'SHADOW_STARTING', "
         "'MONITORING', 'PAUSED', 'BLOCKED_CONFIGURATION', 'AGENT_OFFLINE', "
         "'SOURCE_AUTHENTICATION_FAILED', 'SOURCE_DECODE_FAILED', 'SOURCE_UNAVAILABLE')",
         name="observed",
     ),
-    sa.CheckConstraint("stream_session_id IS NULL OR stream_session_id ~ '^stream_[0-9a-f]{32}$'", name="stream_id"),
-    sa.CheckConstraint("error_code IS NULL OR length(btrim(error_code)) BETWEEN 1 AND 64", name="error_code"),
+    sa.CheckConstraint(
+        "stream_session_id IS NULL OR stream_session_id ~ '^stream_[0-9a-f]{32}$'", name="stream_id"
+    ),
+    sa.CheckConstraint(
+        "error_code IS NULL OR length(btrim(error_code)) BETWEEN 1 AND 64", name="error_code"
+    ),
+    sa.CheckConstraint("clock_safety IN ('TRUSTED', 'UNTRUSTED')", name="clock_safety"),
     sa.CheckConstraint("last_received_at >= last_observed_at", name="received_after_observed"),
     sa.ForeignKeyConstraint(
         ["agent_installation_id", "organization_id", "facility_id", "site_agent_id"],
-        ["agent_installations.agent_installation_id", "agent_installations.organization_id", "agent_installations.facility_id", "agent_installations.site_agent_id"],
+        [
+            "agent_installations.agent_installation_id",
+            "agent_installations.organization_id",
+            "agent_installations.facility_id",
+            "agent_installations.site_agent_id",
+        ],
         ondelete="RESTRICT",
     ),
     sa.ForeignKeyConstraint(
@@ -1251,8 +1410,20 @@ camera_operation_current = sa.Table(
         ondelete="RESTRICT",
     ),
     sa.ForeignKeyConstraint(
-        ["configuration_bundle_id", "organization_id", "facility_id", "site_agent_id", "agent_installation_id"],
-        ["live_shadow_configuration_bundles.configuration_bundle_id", "live_shadow_configuration_bundles.organization_id", "live_shadow_configuration_bundles.facility_id", "live_shadow_configuration_bundles.site_agent_id", "live_shadow_configuration_bundles.agent_installation_id"],
+        [
+            "configuration_bundle_id",
+            "organization_id",
+            "facility_id",
+            "site_agent_id",
+            "agent_installation_id",
+        ],
+        [
+            "live_shadow_configuration_bundles.configuration_bundle_id",
+            "live_shadow_configuration_bundles.organization_id",
+            "live_shadow_configuration_bundles.facility_id",
+            "live_shadow_configuration_bundles.site_agent_id",
+            "live_shadow_configuration_bundles.agent_installation_id",
+        ],
         ondelete="RESTRICT",
     ),
 )
@@ -1289,11 +1460,20 @@ camera_operation_transitions = sa.Table(
         "'SOURCE_AUTHENTICATION_FAILED', 'SOURCE_DECODE_FAILED', 'SOURCE_UNAVAILABLE')",
         name="previous",
     ),
-    sa.CheckConstraint("error_code IS NULL OR length(btrim(error_code)) BETWEEN 1 AND 64", name="error_code"),
-    sa.CheckConstraint("stream_session_id IS NULL OR stream_session_id ~ '^stream_[0-9a-f]{32}$'", name="stream_id"),
+    sa.CheckConstraint(
+        "error_code IS NULL OR length(btrim(error_code)) BETWEEN 1 AND 64", name="error_code"
+    ),
+    sa.CheckConstraint(
+        "stream_session_id IS NULL OR stream_session_id ~ '^stream_[0-9a-f]{32}$'", name="stream_id"
+    ),
     sa.ForeignKeyConstraint(
         ["agent_installation_id", "organization_id", "facility_id", "site_agent_id"],
-        ["agent_installations.agent_installation_id", "agent_installations.organization_id", "agent_installations.facility_id", "agent_installations.site_agent_id"],
+        [
+            "agent_installations.agent_installation_id",
+            "agent_installations.organization_id",
+            "agent_installations.facility_id",
+            "agent_installations.site_agent_id",
+        ],
         ondelete="RESTRICT",
     ),
     sa.ForeignKeyConstraint(
@@ -1301,7 +1481,9 @@ camera_operation_transitions = sa.Table(
         ["cameras.camera_id", "cameras.organization_id", "cameras.facility_id"],
         ondelete="RESTRICT",
     ),
-    sa.UniqueConstraint("camera_id", "report_operation_id", name="uq_camera_operation_transition_report"),
+    sa.UniqueConstraint(
+        "camera_id", "report_operation_id", name="uq_camera_operation_transition_report"
+    ),
 )
 
 camera_coverage_gaps = sa.Table(
@@ -1320,7 +1502,10 @@ camera_coverage_gaps = sa.Table(
     *_record_columns(),
     sa.CheckConstraint(_opaque_id("gap_operation_id", "op_"), name="gap_id"),
     sa.CheckConstraint(_opaque_id("camera_id", "cam_"), name="camera_id"),
-    sa.CheckConstraint("prior_stream_session_id IS NULL OR prior_stream_session_id ~ '^stream_[0-9a-f]{32}$'", name="stream_id"),
+    sa.CheckConstraint(
+        "prior_stream_session_id IS NULL OR prior_stream_session_id ~ '^stream_[0-9a-f]{32}$'",
+        name="stream_id",
+    ),
     sa.CheckConstraint(
         "reason IN ('AGENT_OFFLINE', 'PAUSED', 'BLOCKED_CONFIGURATION', "
         "'SOURCE_AUTHENTICATION_FAILED', 'SOURCE_DECODE_FAILED', "
@@ -1330,7 +1515,12 @@ camera_coverage_gaps = sa.Table(
     sa.CheckConstraint("ended_at IS NULL OR ended_at >= started_at", name="time_order"),
     sa.ForeignKeyConstraint(
         ["agent_installation_id", "organization_id", "facility_id", "site_agent_id"],
-        ["agent_installations.agent_installation_id", "agent_installations.organization_id", "agent_installations.facility_id", "agent_installations.site_agent_id"],
+        [
+            "agent_installations.agent_installation_id",
+            "agent_installations.organization_id",
+            "agent_installations.facility_id",
+            "agent_installations.site_agent_id",
+        ],
         ondelete="RESTRICT",
     ),
     sa.ForeignKeyConstraint(
@@ -1377,12 +1567,24 @@ credential_delivery_receipts = sa.Table(
     sa.CheckConstraint(_opaque_id("credential_id", "cred_"), name="credential_id"),
     sa.CheckConstraint(_opaque_id("camera_id", "cam_"), name="camera_id"),
     sa.CheckConstraint("credential_version > 0", name="credential_version"),
-    sa.CheckConstraint("length(btrim(secret_reference)) BETWEEN 1 AND 2048", name="secret_reference"),
-    sa.CheckConstraint("length(btrim(secret_version_reference)) BETWEEN 1 AND 256", name="secret_version_reference"),
-    sa.ForeignKeyConstraint(["agent_installation_id"], ["agent_installations.agent_installation_id"], ondelete="RESTRICT"),
+    sa.CheckConstraint(
+        "length(btrim(secret_reference)) BETWEEN 1 AND 2048", name="secret_reference"
+    ),
+    sa.CheckConstraint(
+        "length(btrim(secret_version_reference)) BETWEEN 1 AND 256", name="secret_version_reference"
+    ),
+    sa.ForeignKeyConstraint(
+        ["agent_installation_id"],
+        ["agent_installations.agent_installation_id"],
+        ondelete="RESTRICT",
+    ),
     sa.ForeignKeyConstraint(
         ["credential_id", "organization_id", "facility_id"],
-        ["camera_credentials.credential_id", "camera_credentials.organization_id", "camera_credentials.facility_id"],
+        [
+            "camera_credentials.credential_id",
+            "camera_credentials.organization_id",
+            "camera_credentials.facility_id",
+        ],
         ondelete="RESTRICT",
     ),
     sa.ForeignKeyConstraint(
@@ -1504,8 +1706,7 @@ evidence_manifests = sa.Table(
         name="verification_state",
     ),
     sa.CheckConstraint(
-        "verification_failure_code IS NULL OR "
-        "verification_failure_code ~ '^[A-Z][A-Z0-9_]{0,63}$'",
+        "verification_failure_code IS NULL OR verification_failure_code ~ '^[A-Z][A-Z0-9_]{0,63}$'",
         name="verification_failure_code",
     ),
     sa.CheckConstraint(
@@ -1629,10 +1830,17 @@ evidence_delivery_receipts = sa.Table(
         name="failure_code",
     ),
     sa.CheckConstraint("schema_version > 0", name="schema_version"),
-    sa.ForeignKeyConstraint(["outbox_item_id"], ["idempotency_receipts.outbox_item_id"], ondelete="RESTRICT"),
+    sa.ForeignKeyConstraint(
+        ["outbox_item_id"], ["idempotency_receipts.outbox_item_id"], ondelete="RESTRICT"
+    ),
     sa.ForeignKeyConstraint(
         ["agent_installation_id", "organization_id", "facility_id", "site_agent_id"],
-        ["agent_installations.agent_installation_id", "agent_installations.organization_id", "agent_installations.facility_id", "agent_installations.site_agent_id"],
+        [
+            "agent_installations.agent_installation_id",
+            "agent_installations.organization_id",
+            "agent_installations.facility_id",
+            "agent_installations.site_agent_id",
+        ],
         ondelete="RESTRICT",
     ),
     sa.ForeignKeyConstraint(
@@ -1641,8 +1849,22 @@ evidence_delivery_receipts = sa.Table(
         ondelete="RESTRICT",
     ),
     sa.ForeignKeyConstraint(
-        ["event_id", "organization_id", "facility_id", "site_agent_id", "agent_installation_id", "camera_id"],
-        ["event_lifecycle_events.event_id", "event_lifecycle_events.organization_id", "event_lifecycle_events.facility_id", "event_lifecycle_events.site_agent_id", "event_lifecycle_events.agent_installation_id", "event_lifecycle_events.camera_id"],
+        [
+            "event_id",
+            "organization_id",
+            "facility_id",
+            "site_agent_id",
+            "agent_installation_id",
+            "camera_id",
+        ],
+        [
+            "event_lifecycle_events.event_id",
+            "event_lifecycle_events.organization_id",
+            "event_lifecycle_events.facility_id",
+            "event_lifecycle_events.site_agent_id",
+            "event_lifecycle_events.agent_installation_id",
+            "event_lifecycle_events.camera_id",
+        ],
         ondelete="RESTRICT",
     ),
 )
@@ -1911,9 +2133,7 @@ agent_request_denials = sa.Table(
     sa.Column("occurred_at", sa.DateTime(timezone=True), nullable=False),
     *_record_columns(mutable=False),
     sa.CheckConstraint(_opaque_id("denial_id", "op_"), name="denial_id"),
-    sa.CheckConstraint(
-        "certificate_principal ~ '^[0-9a-f]{64}$'", name="certificate_principal"
-    ),
+    sa.CheckConstraint("certificate_principal ~ '^[0-9a-f]{64}$'", name="certificate_principal"),
     sa.CheckConstraint(
         "error_code IN ('INVALID_REQUEST', 'UNAUTHORIZED', 'FORBIDDEN', "
         "'REPLAY_DETECTED', 'REQUEST_EXPIRED')",

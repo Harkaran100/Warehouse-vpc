@@ -32,6 +32,7 @@ from warehouse_vpc.contracts.identity import IdentityKind, new_identity, require
 from warehouse_vpc.contracts.live import (
     CameraObservedState,
     CameraOperationalObservation,
+    ClockSafetyCondition,
     CoverageGap,
     CoverageGapReason,
     DesiredLiveState,
@@ -80,6 +81,7 @@ class CameraOperationProjection:
     received_at: datetime
     freshness: ReportFreshness
     error_code: str | None
+    clock_safety: ClockSafetyCondition
     open_gap: CoverageGapRecord | None
 
 
@@ -128,6 +130,7 @@ class CameraOperationProjectionService:
         trusted_scope: AgentInstallationScope,
         report_operation_id: str,
         observation: CameraOperationalObservation,
+        clock_safety: ClockSafetyCondition = ClockSafetyCondition.TRUSTED,
     ) -> CameraOperationIngestResult:
         """Apply one trusted edge observation without retaining heartbeat history."""
 
@@ -149,7 +152,13 @@ class CameraOperationProjectionService:
             self._camera_row(transaction, trusted_scope, observation.scope.camera_id)
             bundle = self._selected_bundle(transaction, trusted_scope, observation)
             report_digest = canonical_sha256(
-                cast(JsonValue, observation.model_dump(mode="json"))
+                cast(
+                    JsonValue,
+                    {
+                        "observation": observation.model_dump(mode="json"),
+                        "clock_safety": clock_safety.value,
+                    },
+                )
             )
             material_digest = canonical_sha256(
                 cast(
@@ -166,6 +175,7 @@ class CameraOperationProjectionService:
                         "observed_state": observation.observed_state.value,
                         "stream_session_id": observation.stream_session_id,
                         "error_code": _error_code(observation),
+                        "clock_safety": clock_safety.value,
                     },
                 )
             )
@@ -205,11 +215,14 @@ class CameraOperationProjectionService:
                 "location_profile_content_digest": profile.content_hash,
                 "requested_state": observation.requested_state.value,
                 "acknowledged_state": (
-                    None if observation.acknowledged_state is None else observation.acknowledged_state.value
+                    None
+                    if observation.acknowledged_state is None
+                    else observation.acknowledged_state.value
                 ),
                 "observed_state": observation.observed_state.value,
                 "stream_session_id": observation.stream_session_id,
                 "error_code": _error_code(observation),
+                "clock_safety": clock_safety.value,
                 "last_report_operation_id": operation_id,
                 "last_report_digest": report_digest,
                 "last_material_digest": material_digest,
@@ -218,12 +231,16 @@ class CameraOperationProjectionService:
                 "last_transition_at": received_at,
                 "updated_at": received_at,
             }
-            material_changed = current is None or str(current["last_material_digest"]) != material_digest
+            material_changed = (
+                current is None or str(current["last_material_digest"]) != material_digest
+            )
             if current is None:
                 row = (
                     transaction._execute(
                         sa.insert(camera_operation_current)
-                        .values(camera_id=observation.scope.camera_id, created_at=received_at, **values)
+                        .values(
+                            camera_id=observation.scope.camera_id, created_at=received_at, **values
+                        )
                         .returning(camera_operation_current)
                     )
                     .mappings()
@@ -252,7 +269,9 @@ class CameraOperationProjectionService:
                         agent_installation_id=trusted_scope.agent_installation_id,
                         camera_id=observation.scope.camera_id,
                         report_operation_id=operation_id,
-                        previous_observed_state=None if current is None else current["observed_state"],
+                        previous_observed_state=None
+                        if current is None
+                        else current["observed_state"],
                         observed_state=observation.observed_state.value,
                         error_code=_error_code(observation),
                         stream_session_id=observation.stream_session_id,
@@ -307,6 +326,10 @@ class CameraOperationProjectionService:
                 ):
                     raise CameraOperationError("camera coverage gap conflicts")
                 if existing_gap.gap.ended_at == gap.ended_at:
+                    return CoverageGapRecord(operation_id, existing_gap.gap, duplicate=True)
+                if existing_gap.gap.ended_at is not None and gap.ended_at is None:
+                    # A delayed replay of the original open fact must never
+                    # reopen a gap which this immutable identity has closed.
                     return CoverageGapRecord(operation_id, existing_gap.gap, duplicate=True)
                 if existing_gap.gap.ended_at is not None or gap.ended_at is None:
                     raise CameraOperationError("camera coverage gap conflicts")
@@ -461,13 +484,17 @@ class CameraOperationProjectionService:
         scope: AgentInstallationScope,
         camera_id: str,
     ) -> sa.RowMapping:
-        row = transaction._execute(
-            sa.select(cameras).where(
-                cameras.c.organization_id == scope.organization_id,
-                cameras.c.facility_id == scope.facility_id,
-                cameras.c.camera_id == camera_id,
+        row = (
+            transaction._execute(
+                sa.select(cameras).where(
+                    cameras.c.organization_id == scope.organization_id,
+                    cameras.c.facility_id == scope.facility_id,
+                    cameras.c.camera_id == camera_id,
+                )
             )
-        ).mappings().one_or_none()
+            .mappings()
+            .one_or_none()
+        )
         if row is None:
             raise CameraOperationError("camera operation camera is unavailable")
         return row
@@ -478,23 +505,28 @@ class CameraOperationProjectionService:
         scope: AgentInstallationScope,
         observation: CameraOperationalObservation,
     ) -> LiveShadowConfigurationBundle:
-        row = transaction._execute(
-            sa.select(live_shadow_configuration_bundles)
-            .join(
-                live_shadow_configuration_current_selections,
-                live_shadow_configuration_current_selections.c.selected_configuration_bundle_id
-                == live_shadow_configuration_bundles.c.configuration_bundle_id,
+        row = (
+            transaction._execute(
+                sa.select(live_shadow_configuration_bundles)
+                .join(
+                    live_shadow_configuration_current_selections,
+                    live_shadow_configuration_current_selections.c.selected_configuration_bundle_id
+                    == live_shadow_configuration_bundles.c.configuration_bundle_id,
+                )
+                .where(
+                    live_shadow_configuration_current_selections.c.organization_id
+                    == scope.organization_id,
+                    live_shadow_configuration_current_selections.c.facility_id == scope.facility_id,
+                    live_shadow_configuration_current_selections.c.site_agent_id
+                    == scope.site_agent_id,
+                    live_shadow_configuration_current_selections.c.agent_installation_id
+                    == scope.agent_installation_id,
+                )
+                .with_for_update()
             )
-            .where(
-                live_shadow_configuration_current_selections.c.organization_id
-                == scope.organization_id,
-                live_shadow_configuration_current_selections.c.facility_id == scope.facility_id,
-                live_shadow_configuration_current_selections.c.site_agent_id == scope.site_agent_id,
-                live_shadow_configuration_current_selections.c.agent_installation_id
-                == scope.agent_installation_id,
-            )
-            .with_for_update()
-        ).mappings().one_or_none()
+            .mappings()
+            .one_or_none()
+        )
         if row is None:
             raise CameraOperationError("camera operation configuration is unavailable")
         try:
@@ -535,17 +567,23 @@ class CameraOperationProjectionService:
             ),
             observed_state=CameraObservedState(str(row["observed_state"])),
             observed_at=require_utc_datetime(row["last_observed_at"]),
-            stream_session_id=None if row["stream_session_id"] is None else str(row["stream_session_id"]),
+            stream_session_id=None
+            if row["stream_session_id"] is None
+            else str(row["stream_session_id"]),
         )
-        open_row = transaction._execute(
-            sa.select(camera_coverage_gaps)
-            .where(
-                camera_coverage_gaps.c.camera_id == scope.camera_id,
-                camera_coverage_gaps.c.ended_at.is_(None),
+        open_row = (
+            transaction._execute(
+                sa.select(camera_coverage_gaps)
+                .where(
+                    camera_coverage_gaps.c.camera_id == scope.camera_id,
+                    camera_coverage_gaps.c.ended_at.is_(None),
+                )
+                .order_by(camera_coverage_gaps.c.started_at.desc())
+                .limit(1)
             )
-            .order_by(camera_coverage_gaps.c.started_at.desc())
-            .limit(1)
-        ).mappings().one_or_none()
+            .mappings()
+            .one_or_none()
+        )
         return CameraOperationProjection(
             observation=observation,
             location_profile=LocationProfileReference(
@@ -558,6 +596,7 @@ class CameraOperationProjectionService:
             received_at=require_utc_datetime(row["last_received_at"]),
             freshness=self._freshness(require_utc_datetime(row["last_received_at"]), evaluated_at),
             error_code=None if row["error_code"] is None else str(row["error_code"]),
+            clock_safety=ClockSafetyCondition(str(row["clock_safety"])),
             open_gap=None if open_row is None else self._gap_from_row(open_row, duplicate=False),
         )
 
@@ -574,7 +613,9 @@ class CameraOperationProjectionService:
         if bundle is None:
             raise CameraOperationError("camera operation configuration is unavailable")
         try:
-            return LiveShadowConfigurationBundle.model_validate(bundle).semantic_configuration.frame_space
+            return LiveShadowConfigurationBundle.model_validate(
+                bundle
+            ).semantic_configuration.frame_space
         except ValueError as exc:
             raise CameraOperationError("camera operation configuration is unavailable") from exc
 
@@ -589,7 +630,9 @@ class CameraOperationProjectionService:
                 camera_id=str(row["camera_id"]),
             ),
             prior_stream_session_id=(
-                None if row["prior_stream_session_id"] is None else str(row["prior_stream_session_id"])
+                None
+                if row["prior_stream_session_id"] is None
+                else str(row["prior_stream_session_id"])
             ),
             started_at=require_utc_datetime(row["started_at"]),
             ended_at=None if row["ended_at"] is None else require_utc_datetime(row["ended_at"]),

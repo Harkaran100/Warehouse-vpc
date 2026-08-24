@@ -114,6 +114,10 @@ from warehouse_vpc.cloud.live_configuration_polling import (
     LiveConfigurationPollingError,
     LiveConfigurationPollingService,
 )
+from warehouse_vpc.cloud.live_status_reporting import (
+    LiveStatusReportingError,
+    LiveStatusReportingService,
+)
 from warehouse_vpc.cloud.migrations import CloudMigrationError, upgrade_database
 from warehouse_vpc.cloud.object_store import (
     ObjectStorageConfigurationError,
@@ -222,6 +226,8 @@ __all__ = [
     "InvitationStatus",
     "LiveConfigurationPollingError",
     "LiveConfigurationPollingService",
+    "LiveStatusReportingError",
+    "LiveStatusReportingService",
     "ObjectStorageConfigurationError",
     "ObjectStorageError",
     "ObjectStorageNotFoundError",

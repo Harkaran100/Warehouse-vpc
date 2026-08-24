@@ -19,7 +19,7 @@ from typing import Protocol
 
 from warehouse_vpc.common.types import Frame, TrackedDetection
 from warehouse_vpc.contracts.identity import IdentityKind, new_identity
-from warehouse_vpc.contracts.live import CoverageGapReason, FrameSpace
+from warehouse_vpc.contracts.live import ClockSafetyCondition, CoverageGapReason, FrameSpace
 from warehouse_vpc.contracts.scope import CameraScope
 from warehouse_vpc.edge.live_overlay import LiveOverlay
 from warehouse_vpc.edge.live_state import LiveBlockCode, LiveEdgeState, LiveEdgeStateError
@@ -119,7 +119,9 @@ class LiveExecutionPolicy:
             self.frame_read_timeout_seconds,
             self.stale_frame_age_seconds,
         )
-        if any(isinstance(value, bool) or not math.isfinite(value) or value <= 0 for value in durations):
+        if any(
+            isinstance(value, bool) or not math.isfinite(value) or value <= 0 for value in durations
+        ):
             raise ValueError("live execution timeouts must be finite and positive")
         if not 0 <= self.reconnect_limit <= 12:
             raise ValueError("live reconnect limit must be from 0 to 12")
@@ -339,7 +341,9 @@ class ContinuousLiveShadowAdapter:
         finally:
             self._close_developer_overlay()
 
-    def _execute_live_shadow(self, control: SupervisorControl) -> AdapterResult[LiveExecutionSummary]:
+    def _execute_live_shadow(
+        self, control: SupervisorControl
+    ) -> AdapterResult[LiveExecutionSummary]:
         summary = _MutableSummary()
         try:
             self._mps_admission.require_mps()
@@ -371,11 +375,16 @@ class ContinuousLiveShadowAdapter:
                 stream = self._source.open(timeout_seconds=self._policy.source_open_timeout_seconds)
                 queue = BoundedLatestFrameQueue(self._policy.frame_queue_capacity)
                 while not self._should_stop(control):
-                    packets = stream.read_frames(timeout_seconds=self._policy.frame_read_timeout_seconds)
+                    packets = stream.read_frames(
+                        timeout_seconds=self._policy.frame_read_timeout_seconds
+                    )
                     if not packets:
                         raise LiveSourceUnavailable("source supplied no frames")
                     for packet in packets:
-                        if self._monotonic() - packet.received_at_monotonic > self._policy.stale_frame_age_seconds:
+                        if (
+                            self._monotonic() - packet.received_at_monotonic
+                            > self._policy.stale_frame_age_seconds
+                        ):
                             raise LiveSourceStale("source frame is stale")
                         summary.frames_received += 1
                         before_drop = queue.dropped
@@ -407,18 +416,26 @@ class ContinuousLiveShadowAdapter:
                             evaluator, ring = self._open_session(summary)
 
                         clock_observation = self._clock()
-                        trusted = _clock_is_trusted(clock_observation, last_clock, self._policy.clock_trust)
+                        trusted = _clock_is_trusted(
+                            clock_observation, last_clock, self._policy.clock_trust
+                        )
                         last_clock = clock_observation
                         if not trusted:
                             summary.clock_untrusted_frames += 1
                             if clock_was_safe:
                                 evaluator, ring = self._reset_pipeline()
                                 clock_was_safe = False
+                                self._state.record_clock_safety(
+                                    self._scope, ClockSafetyCondition.UNTRUSTED
+                                )
                                 self._safe_state(LiveSafeState.CLOCK_UNTRUSTED)
                             continue
                         if not clock_was_safe:
                             evaluator, ring = self._reset_pipeline()
                             clock_was_safe = True
+                            self._state.record_clock_safety(
+                                self._scope, ClockSafetyCondition.TRUSTED
+                            )
                         assert evaluator is not None and ring is not None
                         detections = self._tracker.detect(current.frame)
                         # Control delivery can replace configuration while a
@@ -453,21 +470,25 @@ class ContinuousLiveShadowAdapter:
                             return _completed(summary, interrupted=False)
                         self._offer_developer_overlay(current.frame, detections)
                         for candidate in candidates:
-                            self._observer.on_candidate(LiveCandidateObservation(
-                                candidate=candidate,
-                                scope=self._scope,
-                                processing_run_id=snapshot.processing_run_id,
-                                stream_session_id=snapshot.stream_session_id,
-                                occurrence_at=clock_observation.observed_at,
-                                monotonic_at=clock_observation.monotonic_seconds,
-                                evidence_ring=ring,
-                            ))
+                            self._observer.on_candidate(
+                                LiveCandidateObservation(
+                                    candidate=candidate,
+                                    scope=self._scope,
+                                    processing_run_id=snapshot.processing_run_id,
+                                    stream_session_id=snapshot.stream_session_id,
+                                    occurrence_at=clock_observation.observed_at,
+                                    monotonic_at=clock_observation.monotonic_seconds,
+                                    evidence_ring=ring,
+                                )
+                            )
                             summary.candidates_emitted += 1
                         summary.frames_inferred += 1
                         self._state.record_observed_frame(self._scope)
             except LiveSourceAuthenticationFailed:
                 self._end_boundary(CoverageGapReason.SOURCE_AUTHENTICATION_FAILED)
-                return _failed(summary, "source_authentication_failed", "live source authentication failed")
+                return _failed(
+                    summary, "source_authentication_failed", "live source authentication failed"
+                )
             except LiveSourceUnavailable:
                 self._end_boundary(CoverageGapReason.SOURCE_UNAVAILABLE)
                 evaluator = None
@@ -485,7 +506,9 @@ class ContinuousLiveShadowAdapter:
                     self._begin_run(summary)
             except Exception:  # noqa: BLE001 - injected decoder/tracker failures are untrusted.
                 self._end_boundary(CoverageGapReason.SOURCE_DECODE_FAILED)
-                return _failed(summary, "live_execution_failed", "live source or inference is unavailable")
+                return _failed(
+                    summary, "live_execution_failed", "live source or inference is unavailable"
+                )
             finally:
                 self._close_stream(stream)
 
@@ -510,7 +533,9 @@ class ContinuousLiveShadowAdapter:
 
     def _reset_pipeline(self) -> tuple[LiveEvaluator, EvidenceRing]:
         self._tracker.reset()
-        return self._evaluator_factory(), self._evidence_ring_factory(self._policy.evidence_ring_capacity)
+        return self._evaluator_factory(), self._evidence_ring_factory(
+            self._policy.evidence_ring_capacity
+        )
 
     def _end_boundary(self, reason: CoverageGapReason) -> None:
         try:
@@ -620,7 +645,9 @@ def _clock_is_trusted(
         return False
     expected_wall_advance = current.monotonic_seconds - previous.monotonic_seconds
     actual_wall_advance = (current.observed_at - previous.observed_at).total_seconds()
-    return abs(actual_wall_advance - expected_wall_advance) <= policy.maximum_wall_jump.total_seconds()
+    return (
+        abs(actual_wall_advance - expected_wall_advance) <= policy.maximum_wall_jump.total_seconds()
+    )
 
 
 def _system_clock() -> ClockObservation:
@@ -631,7 +658,9 @@ def _system_clock() -> ClockObservation:
     )
 
 
-def _completed(summary: _MutableSummary, *, interrupted: bool) -> AdapterResult[LiveExecutionSummary]:
+def _completed(
+    summary: _MutableSummary, *, interrupted: bool
+) -> AdapterResult[LiveExecutionSummary]:
     return AdapterResult(
         AdapterStatus.INTERRUPTED if interrupted else AdapterStatus.COMPLETED,
         summary.freeze(),

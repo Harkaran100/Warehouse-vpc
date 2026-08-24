@@ -176,6 +176,18 @@ class EdgeTransaction:
             self.__connection.set_authorizer(_authorize_public_transaction)
         return cursor.rowcount
 
+    def prune_delivered_live_status_reports(self) -> int:
+        """Remove only acknowledged bounded P2 camera-status delivery bytes."""
+
+        self.__connection.set_authorizer(None)
+        try:
+            cursor = self.__connection.execute(
+                "DELETE FROM live_status_delivery_reports WHERE delivered_at IS NOT NULL"
+            )
+        finally:
+            self.__connection.set_authorizer(_authorize_public_transaction)
+        return cursor.rowcount
+
 
 class EdgeOperationalStore:
     """Own one controlled SQLite writer with bounded busy handling.

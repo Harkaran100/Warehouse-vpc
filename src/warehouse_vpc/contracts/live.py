@@ -90,6 +90,13 @@ class CoverageGapReason(StrEnum):
     RECOVERY_RESTART = "RECOVERY_RESTART"
 
 
+class ClockSafetyCondition(StrEnum):
+    """Whether event-time handling is currently safe to treat as trusted."""
+
+    TRUSTED = "TRUSTED"
+    UNTRUSTED = "UNTRUSTED"
+
+
 class SetupOperationTerminalState(StrEnum):
     """Terminal outcomes for one idempotent, serialized setup operation."""
 
@@ -335,7 +342,9 @@ class LiveShadowConfigurationPollRequest(AuthenticatedAgentRequest):
         if (self.active_configuration_bundle_id is None) != (
             self.active_configuration_content_digest is None
         ):
-            raise ValueError("active live configuration identity must contain both ID and digest or neither")
+            raise ValueError(
+                "active live configuration identity must contain both ID and digest or neither"
+            )
         return self
 
 
@@ -421,7 +430,9 @@ class SourceTestResult(ContractModel):
             raise ValueError("result freshness must not precede observation")
         if self.terminal_state is SetupOperationTerminalState.SUCCEEDED:
             if self.facts is None or self.error is not None or self.diagnostics:
-                raise ValueError("a successful source test requires facts and no error or diagnostics")
+                raise ValueError(
+                    "a successful source test requires facts and no error or diagnostics"
+                )
         elif self.facts is not None:
             raise ValueError("a non-successful source test cannot carry source facts")
         elif self.error is None and not self.diagnostics:
@@ -516,7 +527,10 @@ class CameraOperationalObservation(ContractModel):
         if (self.configuration_bundle_id is None) != (self.configuration_content_digest is None):
             raise ValueError("configuration identity must contain both ID and digest or neither")
         if self.observed_state is CameraObservedState.MONITORING:
-            if self.requested_state is not DesiredLiveState.SHADOW or self.acknowledged_state is not DesiredLiveState.SHADOW:
+            if (
+                self.requested_state is not DesiredLiveState.SHADOW
+                or self.acknowledged_state is not DesiredLiveState.SHADOW
+            ):
                 raise ValueError("monitoring requires an acknowledged SHADOW request")
             if self.stream_session_id is None:
                 raise ValueError("monitoring requires an active stream session")
@@ -538,6 +552,30 @@ class CoverageGap(ContractModel):
     def _validate_interval(self) -> CoverageGap:
         if self.ended_at is not None and self.ended_at < self.started_at:
             raise ValueError("coverage gap end must not precede its start")
+        return self
+
+
+class LiveCameraStatusDelivery(AuthenticatedAgentRequest):
+    """One bounded current camera fact and, optionally, one gap transition.
+
+    A status delivery deliberately contains no source material, media, raw
+    frame facts, or free-form diagnostic detail.  The separate stable gap
+    operation identity lets an open gap be reported and later closed without
+    creating a second coverage interval in the cloud projection.
+    """
+
+    request_kind: Literal["live_shadow_status"] = "live_shadow_status"
+    observation: CameraOperationalObservation
+    clock_safety: ClockSafetyCondition = ClockSafetyCondition.TRUSTED
+    coverage_gap_operation_id: OperationId | None = None
+    coverage_gap: CoverageGap | None = None
+
+    @model_validator(mode="after")
+    def _validate_gap_binding(self) -> LiveCameraStatusDelivery:
+        if (self.coverage_gap_operation_id is None) != (self.coverage_gap is None):
+            raise ValueError("coverage gap identity and fact must be supplied together")
+        if self.coverage_gap is not None and self.coverage_gap.scope != self.observation.scope:
+            raise ValueError("coverage gap scope must match the current observation")
         return self
 
 
@@ -627,12 +665,14 @@ __all__ = [
     "LIVE_SHADOW_SCHEMA_VERSION",
     "CameraObservedState",
     "CameraOperationalObservation",
+    "ClockSafetyCondition",
     "CoverageGap",
     "CoverageGapReason",
     "CredentialReference",
     "DesiredLiveState",
     "EvidencePolicyReference",
     "FrameSpace",
+    "LiveCameraStatusDelivery",
     "LiveEventEvidenceProvenance",
     "LiveShadowCompatibility",
     "LiveShadowConfigurationBundle",

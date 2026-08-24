@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-CURRENT_SCHEMA_VERSION = 14
+CURRENT_SCHEMA_VERSION = 15
 
 
 class EdgeMigrationError(RuntimeError):
@@ -37,7 +37,7 @@ class Phase0ImportRequiredError(EdgeMigrationError):
     """A Phase 0 review database was supplied as an operational database."""
 
 
-_MIGRATION_SQL_STATEMENTS = frozenset({"CREATE", "DELETE", "INSERT", "UPDATE"})
+_MIGRATION_SQL_STATEMENTS = frozenset({"ALTER", "CREATE", "DELETE", "INSERT", "UPDATE"})
 
 
 @dataclass(frozen=True)
@@ -1467,6 +1467,73 @@ def _migrate_13_to_14(connection: MigrationSession) -> None:
     )
 
 
+def _migrate_14_to_15(connection: MigrationSession) -> None:
+    """Persist bounded P2 camera-status delivery without a telemetry history."""
+
+    _execute_statements(
+        connection,
+        (
+            f"""CREATE TABLE live_status_delivery_reports (
+                report_id               INTEGER PRIMARY KEY AUTOINCREMENT,
+                report_operation_id     TEXT NOT NULL UNIQUE CHECK (
+                    {_opaque_id_check("report_operation_id", "op_")}
+                ),
+                agent_installation_id   TEXT NOT NULL REFERENCES agent_installations(agent_installation_id),
+                camera_id               TEXT NOT NULL,
+                payload_digest          TEXT NOT NULL CHECK (
+                    length(payload_digest) = 64 AND payload_digest NOT GLOB '*[^0-9a-f]*'
+                ),
+                canonical_payload       BLOB NOT NULL CHECK (typeof(canonical_payload) = 'blob'),
+                coverage_gap_id         INTEGER REFERENCES live_coverage_gaps(coverage_gap_id),
+                coverage_gap_operation_id TEXT UNIQUE CHECK (
+                    {_opaque_id_check("coverage_gap_operation_id", "op_", nullable=True)}
+                ),
+                created_at              TEXT NOT NULL,
+                delivered_at            TEXT,
+                schema_version          INTEGER NOT NULL CHECK (schema_version > 0),
+                CHECK ({_opaque_id_check("camera_id", "cam_")})
+            )""",
+            """CREATE TRIGGER immutable_live_status_delivery_report
+                BEFORE UPDATE OF report_id, report_operation_id, agent_installation_id,
+                    camera_id, payload_digest, canonical_payload, coverage_gap_id,
+                    coverage_gap_operation_id, created_at, schema_version
+                ON live_status_delivery_reports
+                BEGIN
+                    SELECT RAISE(ABORT, 'live status delivery report is immutable');
+                END""",
+            f"""CREATE TABLE live_status_gap_delivery_state (
+                coverage_gap_id         INTEGER PRIMARY KEY REFERENCES live_coverage_gaps(coverage_gap_id),
+                gap_operation_id        TEXT NOT NULL UNIQUE CHECK (
+                    {_opaque_id_check("gap_operation_id", "op_")}
+                ),
+                delivered_ended_at      TEXT,
+                schema_version          INTEGER NOT NULL CHECK (schema_version > 0)
+            )""",
+            """CREATE TRIGGER immutable_live_status_gap_delivery_coordinates
+                BEFORE UPDATE OF coverage_gap_id, gap_operation_id, schema_version
+                ON live_status_gap_delivery_state
+                BEGIN
+                    SELECT RAISE(ABORT, 'live status gap delivery coordinates are immutable');
+                END""",
+            """CREATE TABLE live_status_publication_state (
+                camera_id               TEXT PRIMARY KEY REFERENCES cameras(camera_id),
+                material_digest         TEXT NOT NULL CHECK (
+                    length(material_digest) = 64 AND material_digest NOT GLOB '*[^0-9a-f]*'
+                ),
+                last_delivered_at       TEXT NOT NULL,
+                schema_version          INTEGER NOT NULL CHECK (schema_version > 0),
+                CHECK (camera_id GLOB 'cam_[0-9A-Za-z]*')
+            )""",
+            """CREATE INDEX idx_live_status_delivery_reports_pending
+                ON live_status_delivery_reports(delivered_at, report_id)""",
+            """ALTER TABLE live_camera_operational_state
+                ADD COLUMN clock_safety TEXT NOT NULL DEFAULT 'TRUSTED' CHECK (
+                    clock_safety IN ('TRUSTED', 'UNTRUSTED')
+                )""",
+        ),
+    )
+
+
 _CANONICAL_MIGRATIONS: tuple[Migration, ...] = (
     Migration(0, 1, "001_edge_identity_and_configuration", _migrate_0_to_1),
     Migration(1, 2, "002_edge_events_evidence_and_outbox", _migrate_1_to_2),
@@ -1488,6 +1555,7 @@ _CANONICAL_MIGRATIONS: tuple[Migration, ...] = (
     Migration(11, 12, "012_edge_live_state", _migrate_11_to_12),
     Migration(12, 13, "013_edge_live_event_evidence_finalization", _migrate_12_to_13),
     Migration(13, 14, "014_edge_live_configuration_documents", _migrate_13_to_14),
+    Migration(14, 15, "015_edge_live_status_delivery", _migrate_14_to_15),
 )
 MIGRATIONS = _CANONICAL_MIGRATIONS
 

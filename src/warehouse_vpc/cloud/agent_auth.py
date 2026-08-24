@@ -22,7 +22,7 @@ from warehouse_vpc.contracts.catalogue import ContractDirection
 from warehouse_vpc.contracts.envelope import ContractEnvelope
 from warehouse_vpc.contracts.errors import ErrorCode, SafeContractError
 from warehouse_vpc.contracts.identity import IdentityKind, new_identity
-from warehouse_vpc.contracts.scope import AgentInstallationScope
+from warehouse_vpc.contracts.scope import AgentInstallationScope, CameraScope
 from warehouse_vpc.contracts.trust import (
     TRUST_CONTRACT_CATALOGUE,
     AuthenticatedAgentRequest,
@@ -230,7 +230,7 @@ class AgentRequestAuthenticator:
                 site_agent_id=str(row["site_agent_id"]),
                 agent_installation_id=str(row["agent_installation_id"]),
             )
-            if envelope.scope != scope:
+            if not _scope_belongs_to_installation(envelope.scope, scope):
                 self._insert_denial(
                     connection,
                     principal=principal,
@@ -426,3 +426,18 @@ __all__ = [
 
 def _request_topic(agent_installation_id: str) -> str:
     return f"warehouse-vpc/v1/{agent_installation_id}/requests"
+
+
+def _scope_belongs_to_installation(supplied: object, authoritative: AgentInstallationScope) -> bool:
+    """Accept an installation scope or its authenticated camera child scope."""
+
+    if isinstance(supplied, AgentInstallationScope):
+        return supplied == authoritative
+    if isinstance(supplied, CameraScope):
+        return (
+            supplied.organization_id == authoritative.organization_id
+            and supplied.facility_id == authoritative.facility_id
+            and supplied.site_agent_id == authoritative.site_agent_id
+            and supplied.agent_installation_id == authoritative.agent_installation_id
+        )
+    return False

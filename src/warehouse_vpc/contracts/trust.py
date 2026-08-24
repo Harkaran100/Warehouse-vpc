@@ -35,7 +35,12 @@ from warehouse_vpc.contracts.identity import (
     OutboxItemId,
 )
 from warehouse_vpc.contracts.model import ContractModel
-from warehouse_vpc.contracts.scope import AgentInstallationScope, EnrollmentScope, ScopeKind
+from warehouse_vpc.contracts.scope import (
+    AgentInstallationScope,
+    CameraScope,
+    EnrollmentScope,
+    ScopeKind,
+)
 from warehouse_vpc.contracts.timestamps import UtcDateTime, require_utc_datetime
 from warehouse_vpc.contracts.versions import SchemaVersion
 
@@ -205,8 +210,8 @@ class RequestFingerprint(ContractModel):
         cls,
         envelope: ContractEnvelope[PayloadT],
     ) -> RequestFingerprint:
-        if not isinstance(envelope.scope, AgentInstallationScope):
-            raise TypeError("authenticated request requires complete agent-installation scope")
+        if not isinstance(envelope.scope, (AgentInstallationScope, CameraScope)):
+            raise TypeError("authenticated request requires paired installation scope")
         return cls(
             agent_installation_id=envelope.scope.agent_installation_id,
             contract_name=envelope.contract_name,
@@ -455,6 +460,13 @@ TRUST_CONTRACT_CATALOGUE = ContractCatalogue(
             direction=ContractDirection.EDGE_TO_CLOUD,
             operation_kind="live_shadow_setup_result",
             allowed_scope_kinds=(ScopeKind.AGENT_INSTALLATION,),
+            representations=(ContractRepresentation(schema_version=1),),
+        ),
+        ContractDefinition(
+            contract_name="live-shadow.status",
+            direction=ContractDirection.EDGE_TO_CLOUD,
+            operation_kind="live_shadow_status",
+            allowed_scope_kinds=(ScopeKind.CAMERA,),
             representations=(ContractRepresentation(schema_version=1),),
         ),
         ContractDefinition(
