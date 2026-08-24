@@ -451,6 +451,19 @@ concurrent duplicate, unsafe result, and unverified snapshot attempts fail
 safely; and no operation response or persisted row contains a secret, URL,
 frame, or continuous-video reference.
 
+**Completion note (2026-08-23):** Added the forward-only `p2_005_001`
+migration and `CameraSetupOperationService` with a finite, per-camera ledger
+for `source_test` and `setup_snapshot`. Requests bind the current paired
+installation, exact camera scope, active credential revision, and requesting
+Site Administrator; identical opaque operation IDs replay safely and a partial
+unique index serializes pending work. The human API can create, read, and
+cancel deferred requests only. It neither connects to a source nor accepts an
+edge result. A later P2-014 authenticated edge path will use the internal
+receipt transaction. Snapshot success accepts a verified existing
+`SETUP_SNAPSHOT` evidence identity only. Local Docker/PostgreSQL tests cover
+scope/authority, expiry, fresh source-test and verified-evidence gates,
+idempotency, audit, and secret/media redaction.
+
 #### P2-006 — Add immutable camera location profiles and zone validation
 
 **Depends on:** P2-004, P2-005

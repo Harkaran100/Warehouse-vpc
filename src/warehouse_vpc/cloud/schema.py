@@ -894,6 +894,106 @@ camera_credentials = sa.Table(
     ),
 )
 
+# P2-005 records two deliberately finite setup requests.  The JSON documents
+# are the public, secret-free live contracts from ``contracts.live``; neither
+# a source address nor any credential/provider reference is permitted here.
+camera_setup_operations = sa.Table(
+    "camera_setup_operations",
+    metadata,
+    sa.Column("operation_id", sa.String(35), primary_key=True),
+    sa.Column("request_kind", sa.String(32), nullable=False),
+    sa.Column("organization_id", sa.String(36), nullable=False),
+    sa.Column("facility_id", sa.String(36), nullable=False),
+    sa.Column("site_agent_id", sa.String(38), nullable=False),
+    sa.Column("agent_installation_id", sa.String(37), nullable=False),
+    sa.Column("camera_id", sa.String(36), nullable=False),
+    sa.Column("credential_id", sa.String(37), nullable=False),
+    sa.Column("credential_version", sa.Integer(), nullable=False),
+    sa.Column("successful_source_test_operation_id", sa.String(35), nullable=True),
+    sa.Column("request_digest", sa.String(64), nullable=False),
+    sa.Column("status", sa.String(24), nullable=False, server_default="PENDING"),
+    sa.Column("requested_at", sa.DateTime(timezone=True), nullable=False),
+    sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
+    sa.Column("completed_at", sa.DateTime(timezone=True), nullable=True),
+    sa.Column("result_digest", sa.String(64), nullable=True),
+    sa.Column("request_document", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+    sa.Column("result_document", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+    sa.Column("requested_by_user_id", sa.String(36), nullable=False),
+    *_record_columns(),
+    sa.CheckConstraint(_opaque_id("operation_id", "op"), name="operation_id"),
+    sa.CheckConstraint(
+        "request_kind IN ('source_test', 'setup_snapshot')", name="request_kind"
+    ),
+    sa.CheckConstraint(_opaque_id("camera_id", "cam"), name="camera_id"),
+    sa.CheckConstraint(_opaque_id("credential_id", "cred"), name="credential_id"),
+    sa.CheckConstraint(
+        "successful_source_test_operation_id IS NULL OR "
+        "successful_source_test_operation_id ~ '^op_[0-9a-f]{32}$'",
+        name="source_test_operation_id",
+    ),
+    sa.CheckConstraint("credential_version > 0", name="credential_version"),
+    sa.CheckConstraint("request_digest ~ '^[0-9a-f]{64}$'", name="request_digest"),
+    sa.CheckConstraint(
+        "result_digest IS NULL OR result_digest ~ '^[0-9a-f]{64}$'", name="result_digest"
+    ),
+    sa.CheckConstraint(
+        "status IN ('PENDING', 'CANCELLED', 'SUCCEEDED', 'FAILED', 'CAMERA_BUSY', 'EXPIRED')",
+        name="status",
+    ),
+    sa.CheckConstraint("expires_at > requested_at", name="expiry_order"),
+    sa.CheckConstraint(
+        "((request_kind = 'source_test' AND successful_source_test_operation_id IS NULL) OR "
+        "(request_kind = 'setup_snapshot' AND successful_source_test_operation_id IS NOT NULL))",
+        name="source_test_reference",
+    ),
+    sa.CheckConstraint(
+        "((status = 'PENDING' AND completed_at IS NULL AND result_digest IS NULL "
+        "AND result_document IS NULL) OR "
+        "(status IN ('CANCELLED', 'EXPIRED') AND completed_at IS NOT NULL "
+        "AND result_digest IS NULL AND result_document IS NULL) OR "
+        "(status IN ('SUCCEEDED', 'FAILED', 'CAMERA_BUSY') AND completed_at IS NOT NULL "
+        "AND result_digest IS NOT NULL AND result_document IS NOT NULL))",
+        name="terminal_receipt",
+    ),
+    sa.CheckConstraint("schema_version > 0", name="schema_version"),
+    sa.CheckConstraint("updated_at >= created_at", name="timestamp_order"),
+    sa.ForeignKeyConstraint(
+        ["agent_installation_id", "organization_id", "facility_id", "site_agent_id"],
+        [
+            "agent_installations.agent_installation_id",
+            "agent_installations.organization_id",
+            "agent_installations.facility_id",
+            "agent_installations.site_agent_id",
+        ],
+        ondelete="RESTRICT",
+    ),
+    sa.ForeignKeyConstraint(
+        ["camera_id", "organization_id", "facility_id"],
+        ["cameras.camera_id", "cameras.organization_id", "cameras.facility_id"],
+        ondelete="RESTRICT",
+    ),
+    sa.ForeignKeyConstraint(
+        ["credential_id", "organization_id", "facility_id"],
+        ["camera_credentials.credential_id", "camera_credentials.organization_id", "camera_credentials.facility_id"],
+        ondelete="RESTRICT",
+    ),
+    sa.ForeignKeyConstraint(["requested_by_user_id"], ["users.user_id"], ondelete="RESTRICT"),
+)
+sa.Index(
+    "uq_camera_setup_operations_pending_camera",
+    camera_setup_operations.c.organization_id,
+    camera_setup_operations.c.facility_id,
+    camera_setup_operations.c.camera_id,
+    unique=True,
+    postgresql_where=sa.text("status = 'PENDING'"),
+)
+sa.Index(
+    "ix_camera_setup_operations_installation_pending",
+    camera_setup_operations.c.agent_installation_id,
+    camera_setup_operations.c.status,
+    camera_setup_operations.c.requested_at,
+)
+
 # P1-027 binds a stable agent operation to one exact secret version.  The
 # receipt contains provider references only; plaintext remains in Secrets
 # Manager and the encrypted trust response.
@@ -1543,6 +1643,7 @@ __all__ = [
     "agent_trust_operations",
     "audit_records",
     "camera_credentials",
+    "camera_setup_operations",
     "cameras",
     "configuration_acknowledgements",
     "configuration_bundles",

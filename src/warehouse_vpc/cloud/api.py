@@ -66,6 +66,11 @@ from warehouse_vpc.cloud.setup import (
     PairingChallengeStatus,
     SetupInputError,
 )
+from warehouse_vpc.cloud.setup_operations import (
+    CameraSetupOperation,
+    CameraSetupOperationError,
+    CameraSetupOperationService,
+)
 from warehouse_vpc.cloud.trust_lifecycle import TrustLifecycleError
 from warehouse_vpc.contracts.catalogue import ContractDirection
 from warehouse_vpc.contracts.credentials import (
@@ -82,10 +87,17 @@ from warehouse_vpc.contracts.identity import (
     CredentialId,
     FacilityId,
     IdentityKind,
+    OperationId,
     OrganizationId,
     SiteAgentId,
     UserId,
     new_identity,
+)
+from warehouse_vpc.contracts.live import (
+    SetupSnapshotRequest,
+    SetupSnapshotResult,
+    SourceTestRequest,
+    SourceTestResult,
 )
 from warehouse_vpc.contracts.model import ContractModel
 from warehouse_vpc.contracts.scope import EnrollmentScope, FacilityScope
@@ -387,6 +399,41 @@ class ConfigurationPublishRequest(BaseModel):
     credential_ids: tuple[CredentialId, ...] = Field(default=(), max_length=128)
 
 
+class SourceTestOperationRequest(BaseModel):
+    """Explicit client-owned opaque ID for a bounded source test."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    operation_id: OperationId
+
+
+class SetupSnapshotOperationRequest(BaseModel):
+    """One snapshot only after the named source-test receipt succeeded."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    operation_id: OperationId
+    successful_source_test_operation_id: OperationId
+
+
+class CameraSetupOperationResponse(ContractModel):
+    """Secret- and media-free setup operation projection for a Site Administrator."""
+
+    request: SourceTestRequest | SetupSnapshotRequest
+    status: str
+    completed_at: UtcDateTime | None
+    result: SourceTestResult | SetupSnapshotResult | None
+
+    @classmethod
+    def from_operation(cls, operation: CameraSetupOperation) -> "CameraSetupOperationResponse":
+        return cls(
+            request=operation.request,
+            status=operation.status.value,
+            completed_at=operation.completed_at,
+            result=operation.result,
+        )
+
+
 class ConfigurationBundleOperationsResponse(ContractModel):
     configuration_bundle_id: str
     configuration_version: int
@@ -506,6 +553,7 @@ def create_cloud_api(
     administration_service: AdministrationService | None = None,
     setup_service: FacilitySetupService | None = None,
     operations_service: OperationsAdministrationService | None = None,
+    setup_operations_service: CameraSetupOperationService | None = None,
 ) -> FastAPI:
     """Create one modular cloud API, optionally including unauthenticated enrollment.
 
@@ -602,6 +650,13 @@ def create_cloud_api(
     @app.exception_handler(OperationsInputError)
     async def operations_input_error_handler(
         request: Request, error: OperationsInputError
+    ) -> JSONResponse:
+        del error
+        return _safe_response(request, ErrorCode.INVALID_REQUEST, 422)
+
+    @app.exception_handler(CameraSetupOperationError)
+    async def setup_operation_error_handler(
+        request: Request, error: CameraSetupOperationError
     ) -> JSONResponse:
         del error
         return _safe_response(request, ErrorCode.INVALID_REQUEST, 422)
@@ -1329,6 +1384,109 @@ def create_cloud_api(
             )
             return AgentRevocationResponse(operation_id=result.operation_id, complete=result.complete)
 
+    if setup_operations_service is not None:
+
+        @app.post(
+            "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/cameras/{camera_id}/setup/source-test",
+            operation_id="requestCameraSourceTest",
+            response_model=CameraSetupOperationResponse,
+            responses={401: {"model": SafeContractError}, 403: {"model": SafeContractError}, 422: {"model": SafeContractError}},
+            summary="Request one bounded edge-polled camera source test",
+        )
+        def request_camera_source_test(
+            organization_id: OrganizationId,
+            facility_id: FacilityId,
+            agent_installation_id: AgentInstallationId,
+            camera_id: CameraId,
+            request: SourceTestOperationRequest,
+            session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+        ) -> CameraSetupOperationResponse:
+            return CameraSetupOperationResponse.from_operation(
+                setup_operations_service.request_source_test(
+                    session=session,
+                    scope=FacilityScope(organization_id=organization_id, facility_id=facility_id),
+                    agent_installation_id=agent_installation_id,
+                    camera_id=camera_id,
+                    operation_id=request.operation_id,
+                )
+            )
+
+        @app.post(
+            "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/cameras/{camera_id}/setup/snapshot",
+            operation_id="requestCameraSetupSnapshot",
+            response_model=CameraSetupOperationResponse,
+            responses={401: {"model": SafeContractError}, 403: {"model": SafeContractError}, 422: {"model": SafeContractError}},
+            summary="Request exactly one snapshot after a fresh successful source test",
+        )
+        def request_camera_setup_snapshot(
+            organization_id: OrganizationId,
+            facility_id: FacilityId,
+            agent_installation_id: AgentInstallationId,
+            camera_id: CameraId,
+            request: SetupSnapshotOperationRequest,
+            session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+        ) -> CameraSetupOperationResponse:
+            return CameraSetupOperationResponse.from_operation(
+                setup_operations_service.request_setup_snapshot(
+                    session=session,
+                    scope=FacilityScope(organization_id=organization_id, facility_id=facility_id),
+                    agent_installation_id=agent_installation_id,
+                    camera_id=camera_id,
+                    operation_id=request.operation_id,
+                    successful_source_test_operation_id=request.successful_source_test_operation_id,
+                )
+            )
+
+        @app.get(
+            "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/cameras/{camera_id}/setup-operations/{operation_id}",
+            operation_id="getCameraSetupOperation",
+            response_model=CameraSetupOperationResponse,
+            responses={401: {"model": SafeContractError}, 403: {"model": SafeContractError}, 404: {"model": SafeContractError}},
+            summary="Read one scoped bounded setup-operation receipt",
+        )
+        def get_camera_setup_operation(
+            organization_id: OrganizationId,
+            facility_id: FacilityId,
+            agent_installation_id: AgentInstallationId,
+            camera_id: CameraId,
+            operation_id: OperationId,
+            session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+        ) -> CameraSetupOperationResponse:
+            return CameraSetupOperationResponse.from_operation(
+                setup_operations_service.get(
+                    session=session,
+                    scope=FacilityScope(organization_id=organization_id, facility_id=facility_id),
+                    agent_installation_id=agent_installation_id,
+                    camera_id=camera_id,
+                    operation_id=operation_id,
+                )
+            )
+
+        @app.post(
+            "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/cameras/{camera_id}/setup-operations/{operation_id}/cancel",
+            operation_id="cancelCameraSetupOperation",
+            response_model=CameraSetupOperationResponse,
+            responses={401: {"model": SafeContractError}, 403: {"model": SafeContractError}, 404: {"model": SafeContractError}},
+            summary="Cancel one unexecuted bounded setup operation",
+        )
+        def cancel_camera_setup_operation(
+            organization_id: OrganizationId,
+            facility_id: FacilityId,
+            agent_installation_id: AgentInstallationId,
+            camera_id: CameraId,
+            operation_id: OperationId,
+            session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+        ) -> CameraSetupOperationResponse:
+            return CameraSetupOperationResponse.from_operation(
+                setup_operations_service.cancel(
+                    session=session,
+                    scope=FacilityScope(organization_id=organization_id, facility_id=facility_id),
+                    agent_installation_id=agent_installation_id,
+                    camera_id=camera_id,
+                    operation_id=operation_id,
+                )
+            )
+
     return app
 
 
@@ -1352,6 +1510,7 @@ def create_human_api(
     health_service: PlatformHealthService | None = None,
     setup_service: FacilitySetupService | None = None,
     operations_service: OperationsAdministrationService | None = None,
+    setup_operations_service: CameraSetupOperationService | None = None,
 ) -> FastAPI:
     """Create the current human-only API surface with an injected authenticator."""
 
@@ -1362,6 +1521,7 @@ def create_human_api(
         health_service=health_service,
         setup_service=setup_service,
         operations_service=operations_service,
+        setup_operations_service=setup_operations_service,
     )
 
 
@@ -1375,6 +1535,7 @@ def create_lambda_handler(
     administration_service: AdministrationService | None = None,
     setup_service: FacilitySetupService | None = None,
     operations_service: OperationsAdministrationService | None = None,
+    setup_operations_service: CameraSetupOperationService | None = None,
 ) -> Any:
     """Create the thin API Gateway/Lambda adapter around the modular cloud app."""
 
@@ -1388,6 +1549,7 @@ def create_lambda_handler(
             administration_service=administration_service,
             setup_service=setup_service,
             operations_service=operations_service,
+            setup_operations_service=setup_operations_service,
         ),
         lifespan="off",
     )
@@ -1401,6 +1563,7 @@ __all__ = [
     "AdministrationOrganizationResponse",
     "AgentInstallationSetupResponse",
     "CameraCreateRequest",
+    "CameraSetupOperationResponse",
     "CameraSetupResponse",
     "ConfigurationDiagnosticsResponse",
     "CreatedPairingChallengeResponse",
@@ -1413,8 +1576,10 @@ __all__ = [
     "OutboxDiagnosticsResponse",
     "PairingChallengeStatusResponse",
     "PlatformHealthResponse",
+    "SetupSnapshotOperationRequest",
     "SiteAgentCreateRequest",
     "SiteAgentSetupResponse",
+    "SourceTestOperationRequest",
     "create_cloud_api",
     "create_human_api",
     "create_lambda_handler",

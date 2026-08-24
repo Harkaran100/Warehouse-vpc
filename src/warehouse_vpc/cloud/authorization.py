@@ -64,6 +64,10 @@ class HumanAction(StrEnum):
     HEALTH_READ = "health.read"
     AUDIT_READ = "audit.read"
     RETENTION_UPDATE = "retention.update"
+    CAMERA_SETUP_SOURCE_TEST_REQUEST = "camera-setup.source-test.request"
+    CAMERA_SETUP_SNAPSHOT_REQUEST = "camera-setup.snapshot.request"
+    CAMERA_SETUP_OPERATION_READ = "camera-setup.operation.read"
+    CAMERA_SETUP_OPERATION_CANCEL = "camera-setup.operation.cancel"
     # This action is persisted for P1-036a audit history but is intentionally
     # absent from every browser-authorized role.  AWS IAM, not a human session,
     # authorizes the internal bootstrap invocation.
@@ -95,6 +99,10 @@ _SITE_ADMINISTRATOR_ACTIONS = frozenset(
         HumanAction.EVIDENCE_READ,
         HumanAction.HEALTH_READ,
         HumanAction.AUDIT_READ,
+        HumanAction.CAMERA_SETUP_SOURCE_TEST_REQUEST,
+        HumanAction.CAMERA_SETUP_SNAPSHOT_REQUEST,
+        HumanAction.CAMERA_SETUP_OPERATION_READ,
+        HumanAction.CAMERA_SETUP_OPERATION_CANCEL,
     }
 )
 _ORGANIZATION_SCOPE_ONLY_ACTIONS = frozenset(
@@ -130,6 +138,10 @@ _FACILITY_SCOPE_ONLY_ACTIONS = frozenset(
         HumanAction.CONFIGURATION_ROLLBACK,
         HumanAction.EVIDENCE_READ,
         HumanAction.HEALTH_READ,
+        HumanAction.CAMERA_SETUP_SOURCE_TEST_REQUEST,
+        HumanAction.CAMERA_SETUP_SNAPSHOT_REQUEST,
+        HumanAction.CAMERA_SETUP_OPERATION_READ,
+        HumanAction.CAMERA_SETUP_OPERATION_CANCEL,
     }
 )
 _ORGANIZATION_ADMINISTRATOR_ACTIONS = frozenset(HumanAction) - {
