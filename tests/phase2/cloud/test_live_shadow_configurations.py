@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime
+
 import pytest
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
@@ -25,7 +27,10 @@ from warehouse_vpc.cloud.live_configurations import (
     LiveShadowConfigurationError,
     LiveShadowConfigurationService,
 )
-from warehouse_vpc.cloud.location_profiles import CameraLocationProfileService
+from warehouse_vpc.cloud.location_profiles import (
+    CameraLocationProfileService,
+    LocationProfileRecord,
+)
 from warehouse_vpc.cloud.repositories import CloudRepositoryStore
 from warehouse_vpc.cloud.schema import audit_records, metadata
 from warehouse_vpc.contracts.live import (
@@ -46,7 +51,7 @@ PAUSE_OPERATION = f"op_{'e' * 32}"
 pytest_plugins = ("tests.phase2.cloud.test_location_profiles",)
 
 
-def _semantic(profile) -> LiveShadowSemanticConfiguration:
+def _semantic(profile: LocationProfileRecord) -> LiveShadowSemanticConfiguration:
     return LiveShadowSemanticConfiguration(
         scope=CameraScope(
             organization_id=ORG,
@@ -82,7 +87,7 @@ def _semantic(profile) -> LiveShadowSemanticConfiguration:
     )
 
 
-def _profile(store: CloudRepositoryStore, clock: list) -> object:
+def _profile(store: CloudRepositoryStore, clock: list[datetime]) -> LocationProfileRecord:
     _, source, snapshot = _completed_setup(store, clock=clock)
     return CameraLocationProfileService(store, now=lambda: clock[0]).create(
         session=_session(),

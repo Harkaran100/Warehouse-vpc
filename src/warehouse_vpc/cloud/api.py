@@ -25,6 +25,12 @@ from warehouse_vpc.cloud.auth import (
     SessionAuthenticationError,
 )
 from warehouse_vpc.cloud.authorization import AuthorizationDeniedError
+from warehouse_vpc.cloud.camera_operations import (
+    CameraOperationError,
+    CameraOperationProjection,
+    CameraOperationProjectionService,
+    CoverageGapRecord,
+)
 from warehouse_vpc.cloud.configuration import (
     ConfigurationAcknowledgementError,
     ConfigurationPublicationError,
@@ -107,10 +113,13 @@ from warehouse_vpc.contracts.identity import (
     new_identity,
 )
 from warehouse_vpc.contracts.live import (
+    CameraOperationalObservation,
+    CoverageGap,
     DesiredLiveState,
     LiveShadowConfigurationBundle,
     LiveShadowSemanticConfiguration,
     LocationProfileContent,
+    LocationProfileReference,
     SetupSnapshotRequest,
     SetupSnapshotResult,
     SourceTestRequest,
@@ -558,6 +567,48 @@ class LiveShadowConfigurationResponse(ContractModel):
         )
 
 
+class CameraCoverageGapResponse(ContractModel):
+    """A scoped, secret-free coverage-gap projection."""
+
+    gap_operation_id: OperationId
+    gap: CoverageGap
+    duplicate: bool
+
+    @classmethod
+    def from_record(cls, record: CoverageGapRecord) -> "CameraCoverageGapResponse":
+        return cls(
+            gap_operation_id=record.gap_operation_id,
+            gap=record.gap,
+            duplicate=record.duplicate,
+        )
+
+
+class CameraOperationResponse(ContractModel):
+    """Current camera operation state derived by the server from bounded reports."""
+
+    observation: CameraOperationalObservation
+    location_profile: LocationProfileReference
+    received_at: UtcDateTime
+    freshness: str
+    error_code: str | None
+    open_gap: CameraCoverageGapResponse | None
+
+    @classmethod
+    def from_projection(cls, projection: CameraOperationProjection) -> "CameraOperationResponse":
+        return cls(
+            observation=projection.observation,
+            location_profile=projection.location_profile,
+            received_at=projection.received_at,
+            freshness=projection.freshness,
+            error_code=projection.error_code,
+            open_gap=(
+                None
+                if projection.open_gap is None
+                else CameraCoverageGapResponse.from_record(projection.open_gap)
+            ),
+        )
+
+
 class ConfigurationBundleOperationsResponse(ContractModel):
     configuration_bundle_id: str
     configuration_version: int
@@ -680,6 +731,7 @@ def create_cloud_api(
     setup_operations_service: CameraSetupOperationService | None = None,
     location_profile_service: CameraLocationProfileService | None = None,
     live_shadow_configuration_service: LiveShadowConfigurationService | None = None,
+    camera_operation_service: CameraOperationProjectionService | None = None,
 ) -> FastAPI:
     """Create one modular cloud API, optionally including unauthenticated enrollment.
 
@@ -797,6 +849,13 @@ def create_cloud_api(
     @app.exception_handler(LiveShadowConfigurationError)
     async def live_shadow_configuration_error_handler(
         request: Request, error: LiveShadowConfigurationError
+    ) -> JSONResponse:
+        del error
+        return _safe_response(request, ErrorCode.INVALID_REQUEST, 422)
+
+    @app.exception_handler(CameraOperationError)
+    async def camera_operation_error_handler(
+        request: Request, error: CameraOperationError
     ) -> JSONResponse:
         del error
         return _safe_response(request, ErrorCode.INVALID_REQUEST, 422)
@@ -1802,16 +1861,20 @@ def create_cloud_api(
             request: LiveShadowControlRequest,
             session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
         ) -> LiveShadowConfigurationResponse:
-            parameters = {
-                "session": session,
-                "scope": FacilityScope(organization_id=organization_id, facility_id=facility_id),
-                "agent_installation_id": agent_installation_id,
-                "request_operation_id": request.operation_id,
-            }
             published = (
-                live_shadow_configuration_service.request_start(**parameters)
+                live_shadow_configuration_service.request_start(
+                    session=session,
+                    scope=FacilityScope(organization_id=organization_id, facility_id=facility_id),
+                    agent_installation_id=agent_installation_id,
+                    request_operation_id=request.operation_id,
+                )
                 if request.desired_state is DesiredLiveState.SHADOW
-                else live_shadow_configuration_service.request_pause(**parameters)
+                else live_shadow_configuration_service.request_pause(
+                    session=session,
+                    scope=FacilityScope(organization_id=organization_id, facility_id=facility_id),
+                    agent_installation_id=agent_installation_id,
+                    request_operation_id=request.operation_id,
+                )
             )
             return LiveShadowConfigurationResponse.from_published(published)
 
@@ -1835,6 +1898,61 @@ def create_cloud_api(
                     session=session,
                     scope=FacilityScope(organization_id=organization_id, facility_id=facility_id),
                     agent_installation_id=agent_installation_id,
+                    limit=limit,
+                )
+            )
+
+    if camera_operation_service is not None:
+
+        @app.get(
+            "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/cameras/{camera_id}/operation",
+            operation_id="getCameraOperation",
+            response_model=CameraOperationResponse,
+            responses={
+                401: {"model": SafeContractError},
+                403: {"model": SafeContractError},
+                404: {"model": SafeContractError},
+            },
+            summary="Read scoped current camera operation state derived server-side",
+        )
+        def get_camera_operation(
+            organization_id: OrganizationId,
+            facility_id: FacilityId,
+            agent_installation_id: AgentInstallationId,
+            camera_id: CameraId,
+            session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+        ) -> CameraOperationResponse:
+            return CameraOperationResponse.from_projection(
+                camera_operation_service.get(
+                    session=session,
+                    scope=FacilityScope(organization_id=organization_id, facility_id=facility_id),
+                    agent_installation_id=agent_installation_id,
+                    camera_id=camera_id,
+                )
+            )
+
+        @app.get(
+            "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/cameras/{camera_id}/coverage-gaps",
+            operation_id="listCameraCoverageGaps",
+            response_model=tuple[CameraCoverageGapResponse, ...],
+            responses={401: {"model": SafeContractError}, 403: {"model": SafeContractError}},
+            summary="List scoped explicit camera coverage gaps newest first",
+        )
+        def list_camera_coverage_gaps(
+            organization_id: OrganizationId,
+            facility_id: FacilityId,
+            agent_installation_id: AgentInstallationId,
+            camera_id: CameraId,
+            session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+            limit: Annotated[int, Query(ge=1, le=200)] = 100,
+        ) -> tuple[CameraCoverageGapResponse, ...]:
+            return tuple(
+                CameraCoverageGapResponse.from_record(record)
+                for record in camera_operation_service.list_gaps(
+                    session=session,
+                    scope=FacilityScope(organization_id=organization_id, facility_id=facility_id),
+                    agent_installation_id=agent_installation_id,
+                    camera_id=camera_id,
                     limit=limit,
                 )
             )
@@ -1865,6 +1983,7 @@ def create_human_api(
     setup_operations_service: CameraSetupOperationService | None = None,
     location_profile_service: CameraLocationProfileService | None = None,
     live_shadow_configuration_service: LiveShadowConfigurationService | None = None,
+    camera_operation_service: CameraOperationProjectionService | None = None,
 ) -> FastAPI:
     """Create the current human-only API surface with an injected authenticator."""
 
@@ -1878,6 +1997,7 @@ def create_human_api(
         setup_operations_service=setup_operations_service,
         location_profile_service=location_profile_service,
         live_shadow_configuration_service=live_shadow_configuration_service,
+        camera_operation_service=camera_operation_service,
     )
 
 
@@ -1894,6 +2014,7 @@ def create_lambda_handler(
     setup_operations_service: CameraSetupOperationService | None = None,
     location_profile_service: CameraLocationProfileService | None = None,
     live_shadow_configuration_service: LiveShadowConfigurationService | None = None,
+    camera_operation_service: CameraOperationProjectionService | None = None,
 ) -> Any:
     """Create the thin API Gateway/Lambda adapter around the modular cloud app."""
 
@@ -1910,6 +2031,7 @@ def create_lambda_handler(
             setup_operations_service=setup_operations_service,
             location_profile_service=location_profile_service,
             live_shadow_configuration_service=live_shadow_configuration_service,
+            camera_operation_service=camera_operation_service,
         ),
         lifespan="off",
     )
@@ -1922,7 +2044,9 @@ __all__ = [
     "AdministrationContextResponse",
     "AdministrationOrganizationResponse",
     "AgentInstallationSetupResponse",
+    "CameraCoverageGapResponse",
     "CameraCreateRequest",
+    "CameraOperationResponse",
     "CameraSetupOperationResponse",
     "CameraSetupResponse",
     "ConfigurationDiagnosticsResponse",

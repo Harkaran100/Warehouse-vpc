@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 import sqlalchemy as sa
+from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 from warehouse_vpc.cloud.api import create_human_api
@@ -17,6 +18,7 @@ from warehouse_vpc.cloud.evidence import EvidenceObjectKind
 from warehouse_vpc.cloud.location_profiles import (
     CameraLocationProfileService,
     LocationProfileError,
+    LocationProfileRecord,
 )
 from warehouse_vpc.cloud.migrations import upgrade_database
 from warehouse_vpc.cloud.repositories import CloudRepositoryStore
@@ -26,6 +28,7 @@ from warehouse_vpc.contracts.live import (
     FrameSpace,
     LocationProfileContent,
     LocationProfileZone,
+    PixelPoint,
     SetupOperationTerminalState,
     SetupSnapshotResult,
     SourceCodec,
@@ -178,10 +181,10 @@ def _content(*, zone_name: str = "Dock", right: float = 100.0) -> LocationProfil
                 name=zone_name,
                 purpose="dock",
                 polygon=(
-                    {"x": 0.0, "y": 0.0},
-                    {"x": right, "y": 0.0},
-                    {"x": right, "y": 100.0},
-                    {"x": 0.0, "y": 100.0},
+                    PixelPoint(x=0.0, y=0.0),
+                    PixelPoint(x=right, y=0.0),
+                    PixelPoint(x=right, y=100.0),
+                    PixelPoint(x=0.0, y=100.0),
                 ),
             ),
         ),
@@ -363,9 +366,9 @@ def test_location_profile_rejects_invalid_stale_and_concurrent_writes(
                     name="Negative zero",
                     purpose="other",
                     polygon=(
-                        {"x": -0.0, "y": 0.0},
-                        {"x": 100.0, "y": 0.0},
-                        {"x": 0.0, "y": 100.0},
+                        PixelPoint(x=-0.0, y=0.0),
+                        PixelPoint(x=100.0, y=0.0),
+                        PixelPoint(x=0.0, y=100.0),
                     ),
                 ),
             ),
@@ -380,9 +383,9 @@ def test_location_profile_rejects_invalid_stale_and_concurrent_writes(
                     name="Non finite",
                     purpose="other",
                     polygon=(
-                        {"x": math.nan, "y": 0.0},
-                        {"x": 100.0, "y": 0.0},
-                        {"x": 0.0, "y": 100.0},
+                        PixelPoint(x=math.nan, y=0.0),
+                        PixelPoint(x=100.0, y=0.0),
+                        PixelPoint(x=0.0, y=100.0),
                     ),
                 ),
             ),
@@ -398,9 +401,9 @@ def test_location_profile_rejects_invalid_stale_and_concurrent_writes(
                     name="dock",
                     purpose="dock",
                     polygon=(
-                        {"x": 200.0, "y": 0.0},
-                        {"x": 300.0, "y": 0.0},
-                        {"x": 200.0, "y": 100.0},
+                        PixelPoint(x=200.0, y=0.0),
+                        PixelPoint(x=300.0, y=0.0),
+                        PixelPoint(x=200.0, y=100.0),
                     ),
                 ),
             ),
@@ -421,10 +424,10 @@ def test_location_profile_rejects_invalid_stale_and_concurrent_writes(
                         name="Bow tie",
                         purpose="other",
                         polygon=(
-                            {"x": 0.0, "y": 0.0},
-                            {"x": 100.0, "y": 100.0},
-                            {"x": 100.0, "y": 0.0},
-                            {"x": 0.0, "y": 100.0},
+                            PixelPoint(x=0.0, y=0.0),
+                            PixelPoint(x=100.0, y=100.0),
+                            PixelPoint(x=100.0, y=0.0),
+                            PixelPoint(x=0.0, y=100.0),
                         ),
                     ),
                 ),
@@ -440,7 +443,7 @@ def test_location_profile_rejects_invalid_stale_and_concurrent_writes(
             content=_content(),
         )
 
-    def create(number: int) -> object:
+    def create(number: int) -> LocationProfileRecord:
         return profiles.create(
             session=_session(),
             scope=_scope(),
@@ -464,7 +467,8 @@ def test_human_api_exposes_create_and_historical_reads_only(
     clock = [NOW]
     _, source_operation, snapshot_operation = _completed_setup(store, clock=clock)
     profiles = CameraLocationProfileService(store, now=lambda: clock[0])
-    client = TestClient(create_human_api(_Authenticator(), location_profile_service=profiles))
+    app = create_human_api(_Authenticator(), location_profile_service=profiles)
+    client = TestClient(app)
     prefix = f"/api/v1/organizations/{ORG}/facilities/{FAC}/cameras/{CAMERA}/location-profiles"
 
     response = client.post(
@@ -488,8 +492,9 @@ def test_human_api_exposes_create_and_historical_reads_only(
     )
     methods = {
         (route.path, method)
-        for route in client.app.routes
-        for method in getattr(route, "methods", set())
+        for route in app.routes
+        if isinstance(route, APIRoute)
+        for method in (route.methods or set())
     }
     assert (prefix, "PUT") not in methods
     assert (prefix, "PATCH") not in methods

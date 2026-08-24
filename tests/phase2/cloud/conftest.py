@@ -62,8 +62,8 @@ def isolated_phase2_cloud_database_url(
         base_url = base_url.set(drivername="postgresql+psycopg")
     if base_url.drivername != "postgresql+psycopg" or not base_url.host or not base_url.database:
         pytest.fail("P2 local database must identify PostgreSQL")
-    schema = f"p2_007_{secrets.token_hex(8)}"
-    assert re.fullmatch(r"p2_007_[0-9a-f]{16}", schema)
+    schema = f"p2_008_{secrets.token_hex(8)}"
+    assert re.fullmatch(r"p2_008_[0-9a-f]{16}", schema)
     admin = sa.create_engine(base_url, poolclass=NullPool, hide_parameters=True)
     with admin.begin() as connection:
         connection.exec_driver_sql(f'CREATE SCHEMA "{schema}"')

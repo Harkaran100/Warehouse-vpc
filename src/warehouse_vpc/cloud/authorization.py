@@ -76,6 +76,7 @@ class HumanAction(StrEnum):
     LIVE_SHADOW_CONFIGURATION_START = "live-shadow-configuration.start"
     LIVE_SHADOW_CONFIGURATION_PAUSE = "live-shadow-configuration.pause"
     LIVE_SHADOW_CONFIGURATION_READ = "live-shadow-configuration.read"
+    CAMERA_OPERATION_READ = "camera-operation.read"
     # This action is persisted for P1-036a audit history but is intentionally
     # absent from every browser-authorized role.  AWS IAM, not a human session,
     # authorizes the internal bootstrap invocation.
@@ -119,6 +120,7 @@ _SITE_ADMINISTRATOR_ACTIONS = frozenset(
         HumanAction.LIVE_SHADOW_CONFIGURATION_START,
         HumanAction.LIVE_SHADOW_CONFIGURATION_PAUSE,
         HumanAction.LIVE_SHADOW_CONFIGURATION_READ,
+        HumanAction.CAMERA_OPERATION_READ,
     }
 )
 _ORGANIZATION_SCOPE_ONLY_ACTIONS = frozenset(
@@ -166,6 +168,7 @@ _FACILITY_SCOPE_ONLY_ACTIONS = frozenset(
         HumanAction.LIVE_SHADOW_CONFIGURATION_START,
         HumanAction.LIVE_SHADOW_CONFIGURATION_PAUSE,
         HumanAction.LIVE_SHADOW_CONFIGURATION_READ,
+        HumanAction.CAMERA_OPERATION_READ,
     }
 )
 _ORGANIZATION_ADMINISTRATOR_ACTIONS = frozenset(HumanAction) - {

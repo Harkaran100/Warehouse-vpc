@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 import sqlalchemy as sa
+from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 from warehouse_vpc.cloud.api import create_human_api
@@ -17,6 +18,7 @@ from warehouse_vpc.cloud.migrations import upgrade_database
 from warehouse_vpc.cloud.repositories import CloudRepositoryStore
 from warehouse_vpc.cloud.schema import audit_records, camera_setup_operations, metadata
 from warehouse_vpc.cloud.setup_operations import (
+    CameraSetupOperation,
     CameraSetupOperationError,
     CameraSetupOperationService,
     CameraSetupOperationStatus,
@@ -179,7 +181,7 @@ def store(isolated_phase2_cloud_database_url: str) -> Iterator[CloudRepositorySt
         engine.dispose()
 
 
-def _source_success(operation) -> SourceTestResult:
+def _source_success(operation: CameraSetupOperation) -> SourceTestResult:
     return SourceTestResult(
         operation_id=operation.operation_id,
         scope=operation.request.scope,
@@ -413,7 +415,8 @@ def test_concurrent_replay_cancellation_and_missing_credential_fail_closed(
 
 def test_human_api_exposes_only_deferred_setup_operations(store: CloudRepositoryStore) -> None:
     service = CameraSetupOperationService(store, now=lambda: NOW)
-    client = TestClient(create_human_api(_Authenticator(), setup_operations_service=service))
+    app = create_human_api(_Authenticator(), setup_operations_service=service)
+    client = TestClient(app)
     prefix = f"/api/v1/organizations/{ORG}/facilities/{FAC}/agent-installations/{INSTALLATION}/cameras/{CAMERA}"
     response = client.post(
         f"{prefix}/setup/source-test",
@@ -425,5 +428,5 @@ def test_human_api_exposes_only_deferred_setup_operations(store: CloudRepository
     assert body["request"]["request_kind"] == "source_test"
     assert "secret" not in str(body).lower()
     assert "rtsp" not in str(body).lower()
-    routes = {route.path for route in client.app.routes}
+    routes = {route.path for route in app.routes if isinstance(route, APIRoute)}
     assert not any("setup/results" in route or "source/open" in route for route in routes)

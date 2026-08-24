@@ -1192,6 +1192,164 @@ live_shadow_configuration_current_selections = sa.Table(
         ondelete="RESTRICT",
     ),
 )
+
+# P2-008 projects bounded camera-operation facts separately from P1 platform
+# health.  The current row advances monotonically; transitions and coverage
+# gaps retain only material changes and explicit unobserved intervals.
+camera_operation_current = sa.Table(
+    "camera_operation_current",
+    metadata,
+    sa.Column("camera_id", sa.String(36), primary_key=True),
+    sa.Column("organization_id", sa.String(36), nullable=False),
+    sa.Column("facility_id", sa.String(36), nullable=False),
+    sa.Column("site_agent_id", sa.String(38), nullable=False),
+    sa.Column("agent_installation_id", sa.String(37), nullable=False),
+    sa.Column("configuration_bundle_id", sa.String(36), nullable=False),
+    sa.Column("configuration_content_digest", sa.String(64), nullable=False),
+    sa.Column("location_profile_id", sa.String(128), nullable=False),
+    sa.Column("location_profile_version", sa.Integer(), nullable=False),
+    sa.Column("location_profile_content_digest", sa.String(64), nullable=False),
+    sa.Column("requested_state", sa.String(16), nullable=False),
+    sa.Column("acknowledged_state", sa.String(16), nullable=True),
+    sa.Column("observed_state", sa.String(40), nullable=False),
+    sa.Column("stream_session_id", sa.String(39), nullable=True),
+    sa.Column("error_code", sa.String(64), nullable=True),
+    sa.Column("last_report_operation_id", sa.String(35), nullable=False),
+    sa.Column("last_report_digest", sa.String(64), nullable=False),
+    sa.Column("last_material_digest", sa.String(64), nullable=False),
+    sa.Column("last_observed_at", sa.DateTime(timezone=True), nullable=False),
+    sa.Column("last_received_at", sa.DateTime(timezone=True), nullable=False),
+    sa.Column("last_transition_at", sa.DateTime(timezone=True), nullable=False),
+    *_record_columns(),
+    sa.CheckConstraint(_opaque_id("camera_id", "cam_"), name="camera_id"),
+    sa.CheckConstraint(_opaque_id("agent_installation_id", "inst_"), name="installation_id"),
+    sa.CheckConstraint(_opaque_id("configuration_bundle_id", "cfg_"), name="bundle_id"),
+    sa.CheckConstraint(_opaque_id("last_report_operation_id", "op_"), name="report_id"),
+    sa.CheckConstraint("configuration_content_digest ~ '^[0-9a-f]{64}$'", name="config_digest"),
+    sa.CheckConstraint("location_profile_content_digest ~ '^[0-9a-f]{64}$'", name="profile_digest"),
+    sa.CheckConstraint("last_report_digest ~ '^[0-9a-f]{64}$'", name="report_digest"),
+    sa.CheckConstraint("last_material_digest ~ '^[0-9a-f]{64}$'", name="material_digest"),
+    sa.CheckConstraint("requested_state IN ('SHADOW', 'PAUSED')", name="requested"),
+    sa.CheckConstraint("acknowledged_state IS NULL OR acknowledged_state IN ('SHADOW', 'PAUSED')", name="acknowledged"),
+    sa.CheckConstraint(
+        "observed_state IN ('READY', 'TESTING', 'SETUP_READY', 'SHADOW_STARTING', "
+        "'MONITORING', 'PAUSED', 'BLOCKED_CONFIGURATION', 'AGENT_OFFLINE', "
+        "'SOURCE_AUTHENTICATION_FAILED', 'SOURCE_DECODE_FAILED', 'SOURCE_UNAVAILABLE')",
+        name="observed",
+    ),
+    sa.CheckConstraint("stream_session_id IS NULL OR stream_session_id ~ '^stream_[0-9a-f]{32}$'", name="stream_id"),
+    sa.CheckConstraint("error_code IS NULL OR length(btrim(error_code)) BETWEEN 1 AND 64", name="error_code"),
+    sa.CheckConstraint("last_received_at >= last_observed_at", name="received_after_observed"),
+    sa.ForeignKeyConstraint(
+        ["agent_installation_id", "organization_id", "facility_id", "site_agent_id"],
+        ["agent_installations.agent_installation_id", "agent_installations.organization_id", "agent_installations.facility_id", "agent_installations.site_agent_id"],
+        ondelete="RESTRICT",
+    ),
+    sa.ForeignKeyConstraint(
+        ["camera_id", "organization_id", "facility_id"],
+        ["cameras.camera_id", "cameras.organization_id", "cameras.facility_id"],
+        ondelete="RESTRICT",
+    ),
+    sa.ForeignKeyConstraint(
+        ["configuration_bundle_id", "organization_id", "facility_id", "site_agent_id", "agent_installation_id"],
+        ["live_shadow_configuration_bundles.configuration_bundle_id", "live_shadow_configuration_bundles.organization_id", "live_shadow_configuration_bundles.facility_id", "live_shadow_configuration_bundles.site_agent_id", "live_shadow_configuration_bundles.agent_installation_id"],
+        ondelete="RESTRICT",
+    ),
+)
+
+camera_operation_transitions = sa.Table(
+    "camera_operation_transitions",
+    metadata,
+    sa.Column("transition_id", sa.String(35), primary_key=True),
+    sa.Column("organization_id", sa.String(36), nullable=False),
+    sa.Column("facility_id", sa.String(36), nullable=False),
+    sa.Column("site_agent_id", sa.String(38), nullable=False),
+    sa.Column("agent_installation_id", sa.String(37), nullable=False),
+    sa.Column("camera_id", sa.String(36), nullable=False),
+    sa.Column("report_operation_id", sa.String(35), nullable=False),
+    sa.Column("previous_observed_state", sa.String(40), nullable=True),
+    sa.Column("observed_state", sa.String(40), nullable=False),
+    sa.Column("error_code", sa.String(64), nullable=True),
+    sa.Column("stream_session_id", sa.String(39), nullable=True),
+    sa.Column("occurred_at", sa.DateTime(timezone=True), nullable=False),
+    *_record_columns(mutable=False),
+    sa.CheckConstraint(_opaque_id("transition_id", "op_"), name="transition_id"),
+    sa.CheckConstraint(_opaque_id("report_operation_id", "op_"), name="report_id"),
+    sa.CheckConstraint(_opaque_id("camera_id", "cam_"), name="camera_id"),
+    sa.CheckConstraint(
+        "observed_state IN ('READY', 'TESTING', 'SETUP_READY', 'SHADOW_STARTING', "
+        "'MONITORING', 'PAUSED', 'BLOCKED_CONFIGURATION', 'AGENT_OFFLINE', "
+        "'SOURCE_AUTHENTICATION_FAILED', 'SOURCE_DECODE_FAILED', 'SOURCE_UNAVAILABLE')",
+        name="observed",
+    ),
+    sa.CheckConstraint(
+        "previous_observed_state IS NULL OR previous_observed_state IN "
+        "('READY', 'TESTING', 'SETUP_READY', 'SHADOW_STARTING', 'MONITORING', "
+        "'PAUSED', 'BLOCKED_CONFIGURATION', 'AGENT_OFFLINE', "
+        "'SOURCE_AUTHENTICATION_FAILED', 'SOURCE_DECODE_FAILED', 'SOURCE_UNAVAILABLE')",
+        name="previous",
+    ),
+    sa.CheckConstraint("error_code IS NULL OR length(btrim(error_code)) BETWEEN 1 AND 64", name="error_code"),
+    sa.CheckConstraint("stream_session_id IS NULL OR stream_session_id ~ '^stream_[0-9a-f]{32}$'", name="stream_id"),
+    sa.ForeignKeyConstraint(
+        ["agent_installation_id", "organization_id", "facility_id", "site_agent_id"],
+        ["agent_installations.agent_installation_id", "agent_installations.organization_id", "agent_installations.facility_id", "agent_installations.site_agent_id"],
+        ondelete="RESTRICT",
+    ),
+    sa.ForeignKeyConstraint(
+        ["camera_id", "organization_id", "facility_id"],
+        ["cameras.camera_id", "cameras.organization_id", "cameras.facility_id"],
+        ondelete="RESTRICT",
+    ),
+    sa.UniqueConstraint("camera_id", "report_operation_id", name="uq_camera_operation_transition_report"),
+)
+
+camera_coverage_gaps = sa.Table(
+    "camera_coverage_gaps",
+    metadata,
+    sa.Column("gap_operation_id", sa.String(35), primary_key=True),
+    sa.Column("organization_id", sa.String(36), nullable=False),
+    sa.Column("facility_id", sa.String(36), nullable=False),
+    sa.Column("site_agent_id", sa.String(38), nullable=False),
+    sa.Column("agent_installation_id", sa.String(37), nullable=False),
+    sa.Column("camera_id", sa.String(36), nullable=False),
+    sa.Column("prior_stream_session_id", sa.String(39), nullable=True),
+    sa.Column("started_at", sa.DateTime(timezone=True), nullable=False),
+    sa.Column("ended_at", sa.DateTime(timezone=True), nullable=True),
+    sa.Column("reason", sa.String(40), nullable=False),
+    *_record_columns(),
+    sa.CheckConstraint(_opaque_id("gap_operation_id", "op_"), name="gap_id"),
+    sa.CheckConstraint(_opaque_id("camera_id", "cam_"), name="camera_id"),
+    sa.CheckConstraint("prior_stream_session_id IS NULL OR prior_stream_session_id ~ '^stream_[0-9a-f]{32}$'", name="stream_id"),
+    sa.CheckConstraint(
+        "reason IN ('AGENT_OFFLINE', 'PAUSED', 'BLOCKED_CONFIGURATION', "
+        "'SOURCE_AUTHENTICATION_FAILED', 'SOURCE_DECODE_FAILED', "
+        "'SOURCE_UNAVAILABLE', 'RESOLUTION_CHANGED', 'RECOVERY_RESTART')",
+        name="reason",
+    ),
+    sa.CheckConstraint("ended_at IS NULL OR ended_at >= started_at", name="time_order"),
+    sa.ForeignKeyConstraint(
+        ["agent_installation_id", "organization_id", "facility_id", "site_agent_id"],
+        ["agent_installations.agent_installation_id", "agent_installations.organization_id", "agent_installations.facility_id", "agent_installations.site_agent_id"],
+        ondelete="RESTRICT",
+    ),
+    sa.ForeignKeyConstraint(
+        ["camera_id", "organization_id", "facility_id"],
+        ["cameras.camera_id", "cameras.organization_id", "cameras.facility_id"],
+        ondelete="RESTRICT",
+    ),
+)
+sa.Index(
+    "uq_camera_coverage_gaps_open_camera",
+    camera_coverage_gaps.c.camera_id,
+    unique=True,
+    postgresql_where=camera_coverage_gaps.c.ended_at.is_(None),
+)
+sa.Index(
+    "ix_camera_coverage_gaps_camera_started_at",
+    camera_coverage_gaps.c.camera_id,
+    camera_coverage_gaps.c.started_at.desc(),
+)
 sa.Index(
     "ix_camera_setup_operations_installation_pending",
     camera_setup_operations.c.agent_installation_id,
@@ -1847,8 +2005,11 @@ __all__ = [
     "agent_request_receipts",
     "agent_trust_operations",
     "audit_records",
+    "camera_coverage_gaps",
     "camera_credentials",
     "camera_location_profiles",
+    "camera_operation_current",
+    "camera_operation_transitions",
     "camera_setup_operations",
     "cameras",
     "configuration_acknowledgements",

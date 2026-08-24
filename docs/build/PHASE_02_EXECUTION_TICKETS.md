@@ -585,6 +585,18 @@ provenance; agent and camera failures remain distinguishable; scoped reads and
 audits are correct; no frames, URLs, secrets, or high-cardinality telemetry are
 stored; and migration/failure tests cover crash/replay/stale behavior.
 
+**Completion note (2026-08-24):** Added the forward-only `p2_008_001`
+migration and separate camera-operation projection tables for one current row,
+material transitions, and explicit coverage gaps. The trusted internal service
+binds every report to the paired installation, camera, and currently selected
+P2-007 configuration/profile; it converges exact retries, ignores out-of-order
+facts, derives freshness on the server, and stores no media, source URL,
+credential, or heartbeat history. Scoped human `GET` reads are audited; no
+agent/browser write route exists. P2-016 remains the owner of authenticated
+edge report delivery and P2-021 remains the owner of UI display. Docker tests
+cover monotonicity, stale/offline state, gaps, audit, API safety, and migration
+metadata parity.
+
 ### Edge live-execution lane
 
 #### P2-009 — Add durable edge live-run, session, operation, and gap state
@@ -1277,7 +1289,7 @@ is merged.
 | P2-005 | B — cloud setup operations | Complete | P2-004 |
 | P2-006 | B — cloud profile/zone | Complete | P2-004, P2-005 |
 | P2-007 | B — cloud live configuration | Complete | P2-004, P2-006 |
-| P2-008 | B — cloud camera coverage | Planned | P2-004, P2-007 |
+| P2-008 | B — cloud camera coverage | Complete | P2-004, P2-007 |
 | P2-009 | B — edge live store | Planned | P2-004 |
 | P2-010 | B — protected source | Planned | P2-004, P2-009 |
 | P2-011 | B — live execution adapter | Planned | P2-009, P2-010 |
