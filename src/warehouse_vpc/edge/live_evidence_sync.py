@@ -14,11 +14,15 @@ import sqlite3
 import stat
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
-from warehouse_vpc.contracts.canonical import JsonValue, canonical_bytes, canonical_sha256, parse_json_strict
+from warehouse_vpc.contracts.canonical import (
+    JsonValue,
+    canonical_bytes,
+    canonical_sha256,
+    parse_json_strict,
+)
 from warehouse_vpc.contracts.identity import IdentityKind, new_identity
 from warehouse_vpc.contracts.scope import AgentInstallationScope
 from warehouse_vpc.contracts.synchronization import LiveEventProvenance

@@ -445,9 +445,10 @@ class EdgeOutboxDispatcher:
         live_facts = load_live_evidence_sync_facts(
             self._installation.paths.database_path, str(row[0])
         )
-        if live_facts is not None:
-            if source_asset_id is not None or stream_session_id is None or configuration_bundle_id is not None:
-                raise EdgeOutboxSyncError("LIVE_EVIDENCE_PROVENANCE_INVALID", retryable=False)
+        if live_facts is not None and (
+            source_asset_id is not None or stream_session_id is None or configuration_bundle_id is not None
+        ):
+            raise EdgeOutboxSyncError("LIVE_EVIDENCE_PROVENANCE_INVALID", retryable=False)
         if configuration_bundle_id is not None and live_facts is None:
             # P1-015 predates the cloud configuration-content-digest contract.
             # Sending only an ID would weaken immutable event provenance.

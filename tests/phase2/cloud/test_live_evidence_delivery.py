@@ -3,18 +3,22 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
-from typing import cast
+from typing import Any, cast
 
 import pytest
 import sqlalchemy as sa
 
 from tests.phase1.cloud import test_event_ingest as phase1
+from warehouse_vpc.cloud.evidence_delivery import EvidenceDeliveryError
 from warehouse_vpc.cloud.repositories import CloudRepositoryStore
 from warehouse_vpc.cloud.schema import live_event_evidence_provenance
-from warehouse_vpc.cloud.evidence_delivery import EvidenceDeliveryError
 from warehouse_vpc.contracts.envelope import ContractEnvelope
 from warehouse_vpc.contracts.scope import FacilityScope
-from warehouse_vpc.contracts.synchronization import EventLifecycle, EvidenceManifest, LiveEventProvenance
+from warehouse_vpc.contracts.synchronization import (
+    EventLifecycle,
+    EvidenceManifest,
+    LiveEventProvenance,
+)
 
 
 @pytest.fixture()
@@ -22,7 +26,7 @@ def cloud_store(isolated_phase2_cloud_database_url: str) -> Iterator[CloudReposi
     """Reuse the established P1 trust/evidence seed in a P2 Docker schema."""
 
     factory = cast(
-        Callable[[str], Iterator[CloudRepositoryStore]], getattr(phase1.store, "__wrapped__")
+        Callable[[str], Iterator[CloudRepositoryStore]], cast(Any, phase1.store).__wrapped__
     )
     generator = factory(isolated_phase2_cloud_database_url)
     store = next(generator)

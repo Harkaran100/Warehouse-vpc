@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from tests.phase1.edge import test_outbox_sync as phase1
-from tests.phase2.edge.test_live_evidence import _Encoder, _active_observation, _finalizer
+from tests.phase2.edge.test_live_evidence import _active_observation, _Encoder, _finalizer
 from warehouse_vpc.contracts.scope import AgentInstallationScope
 from warehouse_vpc.edge.installation import (
     EdgeInstallation,
@@ -14,12 +14,13 @@ from warehouse_vpc.edge.installation import (
     InstallationRecord,
 )
 from warehouse_vpc.edge.live_evidence_sync import LiveEvidenceSyncAdapter
+from warehouse_vpc.edge.live_execution import LiveCandidateObservation
 from warehouse_vpc.edge.outbox_sync import EdgeOutboxDispatcher
 from warehouse_vpc.edge.store import EdgeOperationalStore
 
 
-def _scope(observation: object) -> AgentInstallationScope:
-    raw = getattr(observation, "scope")
+def _scope(observation: LiveCandidateObservation) -> AgentInstallationScope:
+    raw = observation.scope
     return AgentInstallationScope(
         organization_id=raw.organization_id,
         facility_id=raw.facility_id,
