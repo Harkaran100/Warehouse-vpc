@@ -14,6 +14,8 @@ from warehouse_vpc.contracts.identity import (
     EventId,
     EvidenceId,
     MessageId,
+    OperationId,
+    OccurrenceId,
     OutboxItemId,
     ProcessingRunId,
     SourceAssetId,
@@ -38,6 +40,38 @@ class EvidenceCaptureStatus(StrEnum):
     TRUNCATED = "TRUNCATED"
 
 
+class LiveEventProvenance(ContractModel):
+    """Immutable Phase 2 facts attached to one stream-derived event.
+
+    This deliberately carries identities and bounded semantic labels only.  It
+    is shared by the existing event and evidence contracts rather than adding a
+    second live upload protocol.
+    """
+
+    occurrence_id: OccurrenceId
+    evidence_id: EvidenceId
+    stream_session_id: StreamSessionId
+    configuration_bundle_id: ConfigurationBundleId
+    configuration_content_digest: Sha256Digest
+    semantic_digest: Sha256Digest
+    confirmation_operation_id: OperationId
+    procedure_id: str = Field(min_length=1, max_length=128)
+    procedure_version: int = Field(ge=1)
+    procedure_hash: Sha256Digest
+    location_profile_id: str = Field(min_length=1, max_length=128)
+    location_profile_version: int = Field(ge=1)
+    location_profile_hash: Sha256Digest
+    model_id: str = Field(min_length=1, max_length=128)
+    model_version: str = Field(min_length=1, max_length=128)
+    pipeline_id: str = Field(min_length=1, max_length=128)
+    pipeline_version: str = Field(min_length=1, max_length=128)
+    template_id: str = Field(min_length=1, max_length=128)
+    zone_id: str = Field(min_length=1, max_length=128)
+    entity_category: str = Field(min_length=1, max_length=128)
+    rule_text: str = Field(min_length=1, max_length=2000)
+    severity: str = Field(min_length=1, max_length=64)
+
+
 class EventLifecycle(AuthenticatedAgentRequest):
     """One immutable snapshot of an event's monotonically advancing lifecycle."""
 
@@ -54,6 +88,7 @@ class EventLifecycle(AuthenticatedAgentRequest):
     transition_version: int = Field(ge=1)
     status_at: UtcDateTime
     occurred_at: UtcDateTime
+    live_provenance: LiveEventProvenance | None = None
 
     @model_validator(mode="after")
     def _validate_source_identity(self) -> EventLifecycle:
@@ -61,6 +96,8 @@ class EventLifecycle(AuthenticatedAgentRequest):
             raise ValueError("event lifecycle requires exactly one source or stream identity")
         if (self.configuration_bundle_id is None) != (self.configuration_content_digest is None):
             raise ValueError("configuration identity must contain both ID and digest or neither")
+        if self.live_provenance is not None and self.stream_session_id is None:
+            raise ValueError("live provenance requires a stream session")
         return self
 
 
@@ -98,6 +135,7 @@ class EvidenceManifest(AuthenticatedAgentRequest):
     capture_end_reason: str | None = Field(default=None, min_length=1, max_length=64)
     media_started_at: UtcDateTime | None = None
     media_ended_at: UtcDateTime | None = None
+    live_provenance: LiveEventProvenance | None = None
 
     @model_validator(mode="after")
     def _validate_immutable_artifact(self) -> EvidenceManifest:
@@ -105,6 +143,8 @@ class EvidenceManifest(AuthenticatedAgentRequest):
             raise ValueError("evidence manifest requires exactly one source or stream identity")
         if (self.configuration_bundle_id is None) != (self.configuration_content_digest is None):
             raise ValueError("configuration identity must contain both ID and digest or neither")
+        if self.live_provenance is not None and self.stream_session_id is None:
+            raise ValueError("live provenance requires a stream session")
         if self.object_kind is EvidenceObjectKind.EVENT_CLIP:
             if self.media_type != "video/mp4" or self.byte_size > 262_144_000:
                 raise ValueError("event clips must be bounded video/mp4 evidence")
@@ -157,6 +197,7 @@ __all__ = [
     "EventLifecycle",
     "EventLifecycleAcknowledgement",
     "EvidenceCaptureStatus",
+    "LiveEventProvenance",
     "EvidenceManifest",
     "EvidenceManifestAcknowledgement",
     "EvidenceObjectKind",

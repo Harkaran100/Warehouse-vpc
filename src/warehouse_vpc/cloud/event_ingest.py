@@ -20,6 +20,7 @@ from warehouse_vpc.cloud.schema import (
     event_lifecycle_events,
     event_lifecycle_receipts,
     idempotency_receipts,
+    live_event_evidence_provenance,
 )
 from warehouse_vpc.contracts.envelope import ContractEnvelope, OperationReference
 from warehouse_vpc.contracts.identity import IdentityKind, new_identity, require_identity
@@ -175,6 +176,7 @@ class EventLifecycleIngestionService:
                 return receipt
 
             current = self._lock_or_create_event(transaction, scope, payload, received_at)
+            self._persist_live_provenance(transaction, scope, payload, received_at)
             transaction._execute(
                 sa.insert(event_lifecycle_receipts).values(
                     outbox_item_id=outbox_item_id,
@@ -191,6 +193,72 @@ class EventLifecycleIngestionService:
                 )
             )
             return current
+
+    @staticmethod
+    def _persist_live_provenance(
+        transaction: CloudRepositoryTransaction,
+        scope: AgentInstallationScope,
+        payload: EventLifecycle,
+        received_at: datetime,
+    ) -> None:
+        provenance = payload.live_provenance
+        if provenance is None:
+            return
+        if (
+            payload.configuration_bundle_id is not None
+            or payload.configuration_content_digest is not None
+            or payload.source_asset_id is not None
+            or payload.stream_session_id != provenance.stream_session_id
+        ):
+            raise EventIngestionError("live event provenance conflicts")
+        values: dict[str, object] = {
+            "event_id": payload.event_id,
+            "evidence_id": provenance.evidence_id,
+            "organization_id": scope.organization_id,
+            "facility_id": scope.facility_id,
+            "site_agent_id": scope.site_agent_id,
+            "agent_installation_id": scope.agent_installation_id,
+            "camera_id": payload.camera_id,
+            "processing_run_id": payload.processing_run_id,
+            "stream_session_id": provenance.stream_session_id,
+            "configuration_bundle_id": provenance.configuration_bundle_id,
+            "configuration_content_digest": provenance.configuration_content_digest,
+            "semantic_digest": provenance.semantic_digest,
+            "confirmation_operation_id": provenance.confirmation_operation_id,
+            "occurrence_id": provenance.occurrence_id,
+            "procedure_id": provenance.procedure_id,
+            "procedure_version": provenance.procedure_version,
+            "procedure_hash": provenance.procedure_hash,
+            "location_profile_id": provenance.location_profile_id,
+            "location_profile_version": provenance.location_profile_version,
+            "location_profile_hash": provenance.location_profile_hash,
+            "model_id": provenance.model_id,
+            "model_version": provenance.model_version,
+            "pipeline_id": provenance.pipeline_id,
+            "pipeline_version": provenance.pipeline_version,
+            "template_id": provenance.template_id,
+            "zone_id": provenance.zone_id,
+            "entity_category": provenance.entity_category,
+            "rule_text": provenance.rule_text,
+            "severity": provenance.severity,
+            "created_at": received_at,
+            "schema_version": 1,
+        }
+        inserted = transaction._execute(
+            pg_insert(live_event_evidence_provenance)
+            .values(**values)
+            .on_conflict_do_nothing(index_elements=[live_event_evidence_provenance.c.event_id])
+            .returning(live_event_evidence_provenance.c.event_id)
+        ).scalar_one_or_none()
+        if inserted is not None:
+            return
+        existing = transaction._execute(
+            sa.select(live_event_evidence_provenance)
+            .where(live_event_evidence_provenance.c.event_id == payload.event_id)
+            .with_for_update()
+        ).mappings().one_or_none()
+        if existing is None or any(existing[key] != value for key, value in values.items() if key != "created_at"):
+            raise EventIngestionError("live event provenance conflicts")
 
     def _lock_or_create_event(
         self,

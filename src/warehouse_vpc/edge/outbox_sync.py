@@ -38,10 +38,15 @@ from warehouse_vpc.contracts.synchronization import (
     EvidenceObjectKind,
     EvidenceUploadCompletion,
     EvidenceUploadCompletionAcknowledgement,
+    LiveEventProvenance,
 )
 from warehouse_vpc.contracts.trust import TRUST_CONTRACT_CATALOGUE, validate_envelope_policy
 from warehouse_vpc.edge.configuration import _paired_scope
 from warehouse_vpc.edge.installation import EdgeInstallation, _bootstrap_record
+from warehouse_vpc.edge.live_evidence_sync import (
+    LiveEvidenceSyncAdapter,
+    load_live_evidence_sync_facts,
+)
 from warehouse_vpc.edge.store import EdgeOperationalStore, EdgeTransaction
 
 _EVENT_OPERATION = "event.lifecycle.v1"
@@ -195,6 +200,10 @@ class EdgeOutboxDispatcher:
             record = _bootstrap_record(self._installation.paths)
             self._installation.record = record
             scope = _paired_scope(record)
+            LiveEvidenceSyncAdapter(
+                database_path=self._installation.paths.database_path,
+                evidence_root=self._evidence_root,
+            ).materialize_due(scope, limit=limit)
             item_ids = self._due_item_ids(scope, limit)
             results: list[OutboxDispatchResult] = []
             for item_id in item_ids:
@@ -364,6 +373,9 @@ class EdgeOutboxDispatcher:
         try:
             raw = _object_payload(item)
             lifecycle = _object(raw, "lifecycle")
+            source_asset_id = raw.get("source_asset_id")
+            stream_session_id = raw.get("stream_session_id")
+            live_raw = raw.get("live_provenance")
             payload = EventLifecycle(
                 correlation_id=_correlation_for(item.outbox_item_id),
                 advertisement=self._advertisement,
@@ -371,7 +383,10 @@ class EdgeOutboxDispatcher:
                 event_id=_string(raw, "event_id"),
                 camera_id=item.camera_id,
                 processing_run_id=_string(raw, "processing_run_id"),
-                source_asset_id=_string(raw, "source_asset_id"),
+                configuration_bundle_id=_optional_string(raw, "configuration_bundle_id"),
+                configuration_content_digest=_optional_string(raw, "configuration_content_digest"),
+                source_asset_id=source_asset_id if isinstance(source_asset_id, str) else None,
+                stream_session_id=stream_session_id if isinstance(stream_session_id, str) else None,
                 lifecycle_status=cast(
                     Literal["OPEN", "RESOLVED", "OBSERVATION_LOST"],
                     _string(lifecycle, "status"),
@@ -379,6 +394,9 @@ class EdgeOutboxDispatcher:
                 transition_version=_integer(lifecycle, "transition_version"),
                 status_at=_timestamp(_string(lifecycle, "status_at")),
                 occurred_at=_timestamp(_string(raw, "occurred_at")),
+                live_provenance=(
+                    LiveEventProvenance.model_validate(live_raw) if live_raw is not None else None
+                ),
             )
             if payload.event_id != item.referenced_resource_id:
                 raise ValueError("event reference mismatch")
@@ -421,9 +439,16 @@ class EdgeOutboxDispatcher:
             # evidence and make this incompatible item visible to operators.
             raise EdgeOutboxSyncError("UNSUPPORTED_EVIDENCE_ARTIFACT", retryable=False)
         configuration_bundle_id = str(row[13]) if row[13] is not None else None
+        configuration_content_digest: str | None = None
         source_asset_id = str(row[14]) if row[14] is not None else None
         stream_session_id = str(row[15]) if row[15] is not None else None
-        if configuration_bundle_id is not None:
+        live_facts = load_live_evidence_sync_facts(
+            self._installation.paths.database_path, str(row[0])
+        )
+        if live_facts is not None:
+            if source_asset_id is not None or stream_session_id is None or configuration_bundle_id is not None:
+                raise EdgeOutboxSyncError("LIVE_EVIDENCE_PROVENANCE_INVALID", retryable=False)
+        if configuration_bundle_id is not None and live_facts is None:
             # P1-015 predates the cloud configuration-content-digest contract.
             # Sending only an ID would weaken immutable event provenance.
             raise EdgeOutboxSyncError("CONFIGURATION_PROVENANCE_UNAVAILABLE", retryable=False)
@@ -437,7 +462,7 @@ class EdgeOutboxDispatcher:
                 camera_id=item.camera_id,
                 processing_run_id=str(row[12]),
                 configuration_bundle_id=None,
-                configuration_content_digest=None,
+                configuration_content_digest=configuration_content_digest,
                 source_asset_id=source_asset_id,
                 stream_session_id=stream_session_id,
                 artifact_version=int(row[2]),
@@ -449,6 +474,7 @@ class EdgeOutboxDispatcher:
                 capture_end_reason=str(row[9]) if row[9] is not None else None,
                 media_started_at=_timestamp(str(row[10])) if row[10] is not None else None,
                 media_ended_at=_timestamp(str(row[11])) if row[11] is not None else None,
+                live_provenance=None if live_facts is None else live_facts.provenance,
             )
         except (TypeError, ValueError) as exc:
             raise EdgeOutboxSyncError("EVIDENCE_PAYLOAD_INVALID", retryable=False) from exc
@@ -963,6 +989,13 @@ def _object(value: Mapping[str, Any], key: str) -> dict[str, Any]:
 def _string(value: Mapping[str, Any], key: str) -> str:
     result = value.get(key)
     if not isinstance(result, str):
+        raise TypeError(f"{key} is invalid")
+    return result
+
+
+def _optional_string(value: Mapping[str, Any], key: str) -> str | None:
+    result = value.get(key)
+    if result is not None and not isinstance(result, str):
         raise TypeError(f"{key} is invalid")
     return result
 

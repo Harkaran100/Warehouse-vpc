@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-CURRENT_SCHEMA_VERSION = 15
+CURRENT_SCHEMA_VERSION = 16
 
 
 class EdgeMigrationError(RuntimeError):
@@ -1534,6 +1534,42 @@ def _migrate_14_to_15(connection: MigrationSession) -> None:
     )
 
 
+def _migrate_15_to_16(connection: MigrationSession) -> None:
+    """Link a finalized live journal item to the established P1 sync lanes."""
+
+    _execute_statements(
+        connection,
+        (
+            f"""CREATE TABLE live_event_evidence_delivery_links (
+                finalization_outbox_item_id TEXT PRIMARY KEY
+                    REFERENCES outbox_operations(outbox_item_id),
+                event_outbox_item_id        TEXT NOT NULL UNIQUE
+                    REFERENCES outbox_operations(outbox_item_id),
+                manifest_outbox_item_id     TEXT NOT NULL UNIQUE
+                    REFERENCES outbox_operations(outbox_item_id),
+                event_id                    TEXT NOT NULL UNIQUE
+                    REFERENCES operational_events(event_id),
+                evidence_id                 TEXT NOT NULL UNIQUE
+                    REFERENCES evidence_manifests(evidence_id),
+                materialized_at             TEXT NOT NULL,
+                schema_version              INTEGER NOT NULL CHECK (schema_version > 0),
+                CHECK ({_opaque_id_check("finalization_outbox_item_id", "outbox_")}),
+                CHECK ({_opaque_id_check("event_outbox_item_id", "outbox_")}),
+                CHECK ({_opaque_id_check("manifest_outbox_item_id", "outbox_")}),
+                CHECK ({_opaque_id_check("event_id", "evt_")}),
+                CHECK ({_opaque_id_check("evidence_id", "evd_")})
+            )""",
+            """CREATE TRIGGER immutable_live_event_evidence_delivery_link
+                BEFORE UPDATE ON live_event_evidence_delivery_links
+                BEGIN
+                    SELECT RAISE(ABORT, 'live event evidence delivery link is immutable');
+                END""",
+            """CREATE INDEX idx_live_event_evidence_delivery_links_event
+                ON live_event_evidence_delivery_links(event_id)""",
+        ),
+    )
+
+
 _CANONICAL_MIGRATIONS: tuple[Migration, ...] = (
     Migration(0, 1, "001_edge_identity_and_configuration", _migrate_0_to_1),
     Migration(1, 2, "002_edge_events_evidence_and_outbox", _migrate_1_to_2),
@@ -1556,6 +1592,7 @@ _CANONICAL_MIGRATIONS: tuple[Migration, ...] = (
     Migration(12, 13, "013_edge_live_event_evidence_finalization", _migrate_12_to_13),
     Migration(13, 14, "014_edge_live_configuration_documents", _migrate_13_to_14),
     Migration(14, 15, "015_edge_live_status_delivery", _migrate_14_to_15),
+    Migration(15, 16, "016_edge_live_event_evidence_delivery", _migrate_15_to_16),
 )
 MIGRATIONS = _CANONICAL_MIGRATIONS
 

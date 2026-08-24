@@ -950,6 +950,18 @@ safe quarantine for invalid work, and no duplicate/orphan reviewable object.
 Continuous-video, preview, secret, and URL negative tests pass without changing
 the established P1 sync assertions.
 
+**Completion note (2026-08-24):** Added the durable compatibility materializer
+inside the existing edge dispatcher. A verified P2-012 finalization is expanded
+atomically into the established event-lifecycle and evidence-manifest lanes;
+the existing manifest authorization, object reconciliation, completion, retry,
+and quarantine logic remains the only transport path. A forward-only local
+link records the one-to-one journal handoff, while cloud retains the exact live
+configuration, session, semantic-confirmation, procedure/profile, model, and
+candidate provenance in an immutable companion row without changing fixed
+object or metadata retention. Synthetic and Docker/PostgreSQL coverage prove
+restart/duplicate convergence, tampered-artifact quarantine, P1 dispatcher
+ordering, cloud idempotency, and provenance redaction.
+
 ### P2-018 — Add scoped cloud review labels and minimal one-camera reporting
 
 **Depends on:** P2-008, P2-017
@@ -1369,8 +1381,8 @@ is merged.
 | P2-013 | B — local developer overlay | Complete | P2-001, P2-011 |
 | P2-014 | C — setup-operation bridge | Complete | P2-005, P2-009, P2-010, P2-012 |
 | P2-015 | C — live control/recovery bridge | Complete | P2-007, P2-009, P2-011 |
-| P2-016 | C — camera state/coverage reporting | Planned | P2-008, P2-011, P2-015 |
-| P2-017 | C — live event/evidence delivery | Planned | P2-012, P2-015 |
+| P2-016 | C — camera state/coverage reporting | Complete | P2-008, P2-011, P2-015 |
+| P2-017 | C — live event/evidence delivery | Complete | P2-012, P2-015 |
 | P2-018 | C — cloud review/report | Planned | P2-008, P2-017 |
 | P2-019 | D — setup UI | Planned | P2-014 |
 | P2-020 | D — profile/configuration UI | Planned | P2-006, P2-007, P2-019 |
