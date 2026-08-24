@@ -1,0 +1,586 @@
+"""P2-011 continuous live-shadow adapter tests with synthetic source seams."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable, Sequence
+from copy import deepcopy
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any, cast
+
+import numpy as np
+import pytest
+
+from tests.phase2.edge.test_live_state import _paired_store
+from tests.phase2.shared.fakes import fixed_clock
+from warehouse_vpc.common.types import Frame, TrackedDetection
+from warehouse_vpc.contracts.canonical import canonical_sha256
+from warehouse_vpc.contracts.live import (
+    FrameSpace,
+    LiveShadowCompatibility,
+    LiveShadowConfigurationBundle,
+    LiveShadowSemanticConfiguration,
+    ProcedureConfirmationReference,
+)
+from warehouse_vpc.edge.live_execution import (
+    BoundedLatestFrameQueue,
+    ClockObservation,
+    ContinuousLiveShadowAdapter,
+    LiveExecutionPolicy,
+    LiveSafeState,
+    LiveSourceFrame,
+    LiveSourceUnavailable,
+)
+from warehouse_vpc.edge.live_state import LiveEdgeState
+from warehouse_vpc.edge.supervisor import (
+    AdapterStatus,
+    EdgeSupervisor,
+    ShutdownCause,
+    ShutdownRequest,
+    SupervisorControl,
+)
+from warehouse_vpc.vpd.model import CandidateEvent, EventOutcome, ProcedureMode
+
+_FIXTURE_PATH = Path(__file__).parents[1] / "contracts" / "fixtures" / "live_contract_core.json"
+_FRAME_SPACE = FrameSpace(width=1920, height=1080)
+
+
+def _bundle(
+    *,
+    configuration_bundle_id: str | None = None,
+    configuration_version: int | None = None,
+) -> LiveShadowConfigurationBundle:
+    fixture = cast(dict[str, Any], json.loads(_FIXTURE_PATH.read_text(encoding="utf-8")))["happy"]
+    semantic = LiveShadowSemanticConfiguration.model_validate(fixture["semantic_configuration"])
+    confirmation = deepcopy(fixture["confirmation"])
+    confirmation["semantic_digest"] = semantic.semantic_digest
+    raw = deepcopy(fixture["bundle"])
+    raw["semantic_configuration"] = semantic.model_dump(mode="json")
+    raw["semantic_digest"] = semantic.semantic_digest
+    raw["confirmation"] = ProcedureConfirmationReference.model_validate(confirmation).model_dump(
+        mode="json"
+    )
+    raw["compatibility"] = LiveShadowCompatibility.model_validate(raw["compatibility"]).model_dump(
+        mode="json"
+    )
+    if configuration_bundle_id is not None:
+        raw["configuration_bundle_id"] = configuration_bundle_id
+    if configuration_version is not None:
+        raw["configuration_version"] = configuration_version
+    raw["content_digest"] = canonical_sha256(
+        {
+            "semantic_configuration": raw["semantic_configuration"],
+            "semantic_digest": raw["semantic_digest"],
+            "confirmation": raw["confirmation"],
+            "desired_state": raw["desired_state"],
+            "compatibility": raw["compatibility"],
+        }
+    )
+    return LiveShadowConfigurationBundle.model_validate(raw)
+
+
+def _acknowledged_state(tmp_path: Path) -> tuple[LiveEdgeState, Any]:
+    clock = fixed_clock()
+    store = _paired_store(tmp_path / "edge.db")
+    state = LiveEdgeState(store, now=clock.now)
+    bundle = _bundle()
+    state.stage_configuration(bundle)
+    state.acknowledge_configuration(bundle.semantic_configuration.scope, bundle.configuration_bundle_id)
+    return state, bundle.semantic_configuration.scope
+
+
+def _frame(index: int, *, width: int = 1920, height: int = 1080) -> LiveSourceFrame:
+    image = np.zeros((height, width, 3), dtype=np.uint8)
+    return LiveSourceFrame(Frame(index=index, timestamp_s=float(index), image=image), 10.0)
+
+
+def _candidate() -> CandidateEvent:
+    return CandidateEvent(
+        procedure_id="proc-live",
+        procedure_version=1,
+        procedure_hash="a" * 64,
+        location_profile_id="profile-live",
+        location_profile_version=1,
+        location_profile_hash="b" * 64,
+        template_id="W-SAF-004",
+        mode=ProcedureMode.SHADOW,
+        outcome=EventOutcome.VIOLATED,
+        track_id=1,
+        zone_id="zone-a",
+        entity_category="person",
+        entry_timestamp_s=0.0,
+        violation_timestamp_s=1.0,
+        rule_text="Synthetic test rule",
+        severity="safety",
+    )
+
+
+class _ScriptedStream:
+    def __init__(
+        self,
+        reads: Sequence[Sequence[LiveSourceFrame] | Exception],
+        *,
+        on_return: Callable[[], None] | None = None,
+    ) -> None:
+        self._reads = list(reads)
+        self._on_return = on_return
+        self.close_count = 0
+
+    def read_frames(self, *, timeout_seconds: float) -> Sequence[LiveSourceFrame]:
+        del timeout_seconds
+        if not self._reads:
+            raise LiveSourceUnavailable("synthetic source exhausted")
+        value = self._reads.pop(0)
+        if isinstance(value, Exception):
+            raise value
+        if self._on_return is not None:
+            self._on_return()
+        return value
+
+    def close(self) -> None:
+        self.close_count += 1
+
+
+class _ScriptedSource:
+    def __init__(self, streams: Sequence[_ScriptedStream | Exception]) -> None:
+        self._streams = list(streams)
+        self.open_count = 0
+
+    def open(self, *, timeout_seconds: float) -> _ScriptedStream:
+        del timeout_seconds
+        self.open_count += 1
+        if not self._streams:
+            raise LiveSourceUnavailable("synthetic source exhausted")
+        value = self._streams.pop(0)
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+
+class _Tracker:
+    def __init__(self, *, on_detect: Callable[[Frame], None] | None = None) -> None:
+        self.on_detect = on_detect
+        self.load_count = 0
+        self.reset_count = 0
+        self.detected_indices: list[int] = []
+
+    def load(self) -> None:
+        self.load_count += 1
+
+    def reset(self) -> None:
+        self.reset_count += 1
+
+    def detect(self, frame: Frame) -> list[TrackedDetection]:
+        self.detected_indices.append(frame.index)
+        if self.on_detect is not None:
+            self.on_detect(frame)
+        return []
+
+
+class _Evaluator:
+    def __init__(
+        self,
+        candidates: Sequence[CandidateEvent] = (),
+        *,
+        on_evaluate: Callable[[], None] | None = None,
+    ) -> None:
+        self._candidates = list(candidates)
+        self._on_evaluate = on_evaluate
+        self.calls: list[tuple[float, datetime]] = []
+
+    def evaluate(
+        self,
+        detections: list[TrackedDetection],
+        frame_timestamp_s: float,
+        wall_time: datetime,
+    ) -> list[CandidateEvent]:
+        del detections
+        self.calls.append((frame_timestamp_s, wall_time))
+        if self._on_evaluate is not None:
+            self._on_evaluate()
+        return list(self._candidates)
+
+
+class _Ring:
+    def __init__(self) -> None:
+        self.indices: list[int] = []
+
+    def push(self, frame: Frame, detections: list[TrackedDetection]) -> None:
+        del detections
+        self.indices.append(frame.index)
+
+
+class _MpsAdmission:
+    def __init__(self, *, fails: bool = False) -> None:
+        self.fails = fails
+        self.calls = 0
+
+    def require_mps(self) -> None:
+        self.calls += 1
+        if self.fails:
+            raise RuntimeError("synthetic MPS absence")
+
+
+class _Observer:
+    def __init__(self) -> None:
+        self.candidates: list[tuple[CandidateEvent, datetime, float]] = []
+        self.safe_states: list[LiveSafeState] = []
+
+    def on_candidate(self, candidate: CandidateEvent, *, occurrence_at: datetime, monotonic_at: float) -> None:
+        self.candidates.append((candidate, occurrence_at, monotonic_at))
+
+    def on_safe_state(self, state: LiveSafeState) -> None:
+        self.safe_states.append(state)
+
+
+class _Backoff:
+    def __init__(self) -> None:
+        self.attempts: list[int] = []
+
+    def wait(self, attempt: int) -> None:
+        self.attempts.append(attempt)
+
+
+def _clock_sequence(*observations: ClockObservation) -> Callable[[], ClockObservation]:
+    queued = list(observations)
+
+    def clock() -> ClockObservation:
+        if not queued:
+            raise AssertionError("clock called more often than expected")
+        return queued.pop(0)
+
+    return clock
+
+
+def _clock_sequence_then_shutdown(
+    adapter_holder: list[ContinuousLiveShadowAdapter],
+    *observations: ClockObservation,
+) -> Callable[[], ClockObservation]:
+    queued = list(observations)
+
+    def clock() -> ClockObservation:
+        if not queued:
+            raise AssertionError("clock called more often than expected")
+        observation = queued.pop(0)
+        if not queued:
+            adapter_holder[0].request_shutdown(_shutdown_request())
+        return observation
+
+    return clock
+
+
+def _shutdown_request() -> ShutdownRequest:
+    return ShutdownRequest(ShutdownCause.OPERATOR, None, 0.0, 1.0)
+
+
+def _adapter(
+    state: LiveEdgeState,
+    scope: Any,
+    source: _ScriptedSource,
+    tracker: _Tracker,
+    evaluator_factory: Callable[[], _Evaluator],
+    *,
+    observer: _Observer | None = None,
+    backoff: _Backoff | None = None,
+    policy: LiveExecutionPolicy | None = None,
+    clock: Callable[[], ClockObservation] | None = None,
+) -> ContinuousLiveShadowAdapter:
+    return ContinuousLiveShadowAdapter(
+        state=state,
+        scope=scope,
+        expected_frame_space=_FRAME_SPACE,
+        source=source,
+        tracker=tracker,
+        evaluator_factory=evaluator_factory,
+        mps_admission=_MpsAdmission(),
+        evidence_ring_factory=lambda _capacity: _Ring(),
+        observer=observer,
+        backoff=backoff,
+        policy=policy,
+        monotonic=lambda: 10.0,
+        clock=clock,
+    )
+
+
+def test_supervisor_hosts_one_uninterrupted_session_and_closes_it_on_shutdown(tmp_path: Path) -> None:
+    state, scope = _acknowledged_state(tmp_path)
+    holder: list[ContinuousLiveShadowAdapter] = []
+    stream = _ScriptedStream([[_frame(1), _frame(2)]])
+    tracker = _Tracker(on_detect=lambda _frame: holder[0].request_shutdown(_shutdown_request()))
+    evaluator = _Evaluator()
+    adapter = _adapter(state, scope, _ScriptedSource([stream]), tracker, lambda: evaluator)
+    holder.append(adapter)
+
+    result = EdgeSupervisor(adapter).run()
+
+    assert result.succeeded
+    assert result.adapter_result is not None
+    assert result.adapter_result.status is AdapterStatus.INTERRUPTED
+    assert result.adapter_result.payload.processing_runs_started == 1
+    assert result.adapter_result.payload.stream_sessions_started == 1
+    assert result.adapter_result.payload.frames_inferred == 1
+    assert tracker.load_count == 1
+    assert tracker.reset_count == 1
+    assert stream.close_count == 1
+    assert state._store.fetch_one("SELECT COUNT(*) FROM live_stream_sessions") == (1,)
+    assert state._store.fetch_one("SELECT reason FROM live_coverage_gaps") == ("AGENT_OFFLINE",)
+
+
+def test_reconnect_ends_old_session_opens_gap_and_resets_pipeline(tmp_path: Path) -> None:
+    state, scope = _acknowledged_state(tmp_path)
+    holder: list[ContinuousLiveShadowAdapter] = []
+    first = _ScriptedStream([[_frame(1)], LiveSourceUnavailable("synthetic disconnect")])
+    second = _ScriptedStream([[_frame(2)]])
+    tracker = _Tracker(
+        on_detect=lambda frame: holder[0].request_shutdown(_shutdown_request())
+        if frame.index == 2
+        else None
+    )
+    evaluators: list[_Evaluator] = []
+    backoff = _Backoff()
+
+    def make_evaluator() -> _Evaluator:
+        evaluator = _Evaluator()
+        evaluators.append(evaluator)
+        return evaluator
+
+    adapter = _adapter(
+        state,
+        scope,
+        _ScriptedSource([first, second]),
+        tracker,
+        make_evaluator,
+        backoff=backoff,
+    )
+    holder.append(adapter)
+
+    result = adapter.execute(SupervisorControl())
+
+    assert result.status is AdapterStatus.INTERRUPTED
+    assert result.payload.processing_runs_started == 2
+    assert result.payload.stream_sessions_started == 2
+    assert tracker.reset_count == 2
+    assert len(evaluators) == 2
+    assert backoff.attempts == [1]
+    assert state._store.fetch_one("SELECT COUNT(*) FROM live_coverage_gaps") == (2,)
+    assert state._store.fetch_one(
+        "SELECT reason FROM live_coverage_gaps ORDER BY coverage_gap_id LIMIT 1"
+    ) == ("SOURCE_UNAVAILABLE",)
+
+
+def test_stale_source_reconnect_exhaustion_is_bounded_and_visible(tmp_path: Path) -> None:
+    state, scope = _acknowledged_state(tmp_path)
+    stale = LiveSourceFrame(_frame(1).frame, received_at_monotonic=0.0)
+    source = _ScriptedSource([_ScriptedStream([[stale]]) for _ in range(3)])
+    tracker = _Tracker()
+    observer = _Observer()
+    backoff = _Backoff()
+    adapter = _adapter(
+        state,
+        scope,
+        source,
+        tracker,
+        _Evaluator,
+        observer=observer,
+        backoff=backoff,
+        policy=LiveExecutionPolicy(reconnect_limit=2),
+    )
+
+    result = adapter.execute(SupervisorControl())
+
+    assert result.status is AdapterStatus.COMPLETED
+    assert result.payload.frames_inferred == 0
+    assert result.payload.reconnect_attempts == 3
+    assert result.payload.terminal_safe_state is LiveSafeState.RECONNECT_EXHAUSTED
+    assert backoff.attempts == [1, 2]
+    assert observer.safe_states == [LiveSafeState.RECONNECT_EXHAUSTED]
+    assert tracker.detected_indices == []
+
+
+def test_resolution_change_blocks_without_scaling_or_inferring_wrong_frame(tmp_path: Path) -> None:
+    state, scope = _acknowledged_state(tmp_path)
+    stream = _ScriptedStream([[_frame(1), _frame(2, width=1280, height=720)]])
+    tracker = _Tracker()
+    observer = _Observer()
+    adapter = _adapter(state, scope, _ScriptedSource([stream]), tracker, _Evaluator, observer=observer)
+
+    result = adapter.execute(SupervisorControl())
+
+    snapshot = state.snapshot(scope)
+    assert result.status is AdapterStatus.COMPLETED
+    assert result.payload.terminal_safe_state is LiveSafeState.RESOLUTION_BLOCKED
+    assert tracker.detected_indices == [1]
+    assert stream.close_count == 1
+    assert snapshot is not None
+    assert snapshot.observed_state == "BLOCKED_CONFIGURATION"
+    assert state._store.fetch_one("SELECT reason FROM live_coverage_gaps") == ("RESOLUTION_CHANGED",)
+    assert observer.safe_states == [LiveSafeState.RESOLUTION_BLOCKED]
+
+
+def test_configuration_change_during_detection_cannot_emit_a_gap_spanning_candidate(tmp_path: Path) -> None:
+    state, scope = _acknowledged_state(tmp_path)
+    holder: list[ContinuousLiveShadowAdapter] = []
+    replacement = _bundle(
+        configuration_bundle_id="cfg_" + "f" * 32,
+        configuration_version=2,
+    )
+
+    def replace_configuration() -> None:
+        state.stage_configuration(replacement)
+        state.acknowledge_configuration(scope, replacement.configuration_bundle_id)
+
+    stream = _ScriptedStream([[_frame(1), _frame(2)]])
+    observer = _Observer()
+    adapter = _adapter(
+        state,
+        scope,
+        _ScriptedSource([stream]),
+        _Tracker(on_detect=lambda _frame: replace_configuration()),
+        lambda: _Evaluator([_candidate()]),
+        observer=observer,
+    )
+    holder.append(adapter)
+
+    result = adapter.execute(SupervisorControl())
+
+    assert result.status is AdapterStatus.COMPLETED
+    assert result.payload.candidates_emitted == 0
+    assert result.payload.terminal_safe_state is LiveSafeState.CONFIGURATION_CHANGED
+    assert observer.candidates == []
+    assert observer.safe_states == [LiveSafeState.CONFIGURATION_CHANGED]
+    assert state._store.fetch_one("SELECT reason FROM live_coverage_gaps") == ("BLOCKED_CONFIGURATION",)
+
+
+def test_configuration_change_during_evaluation_cannot_emit_a_gap_spanning_candidate(tmp_path: Path) -> None:
+    state, scope = _acknowledged_state(tmp_path)
+    replacement = _bundle(
+        configuration_bundle_id="cfg_" + "e" * 32,
+        configuration_version=2,
+    )
+
+    def replace_configuration() -> None:
+        state.stage_configuration(replacement)
+        state.acknowledge_configuration(scope, replacement.configuration_bundle_id)
+
+    evaluator = _Evaluator([_candidate()], on_evaluate=replace_configuration)
+    adapter = _adapter(
+        state,
+        scope,
+        _ScriptedSource([_ScriptedStream([[_frame(1)]])]),
+        _Tracker(),
+        lambda: evaluator,
+    )
+
+    result = adapter.execute(SupervisorControl())
+
+    assert result.status is AdapterStatus.COMPLETED
+    assert result.payload.candidates_emitted == 0
+    assert result.payload.terminal_safe_state is LiveSafeState.CONFIGURATION_CHANGED
+
+
+def test_clock_offset_and_jump_suspend_candidate_emission_until_trust_returns(tmp_path: Path) -> None:
+    state, scope = _acknowledged_state(tmp_path)
+    holder: list[ContinuousLiveShadowAdapter] = []
+    stream = _ScriptedStream([[_frame(1), _frame(2), _frame(3)]])
+    tracker = _Tracker(
+        on_detect=lambda frame: holder[0].request_shutdown(_shutdown_request())
+        if frame.index == 3
+        else None
+    )
+    observer = _Observer()
+    evaluator_factory = lambda: _Evaluator([_candidate()])
+    start = datetime(2026, 8, 24, tzinfo=UTC)
+    adapter = _adapter(
+        state,
+        scope,
+        _ScriptedSource([stream]),
+        tracker,
+        evaluator_factory,
+        observer=observer,
+        clock=_clock_sequence(
+            ClockObservation(start, 1.0, 0),
+            ClockObservation(start + timedelta(seconds=1), 2.0, 9_999),
+            ClockObservation(start + timedelta(seconds=2), 3.0, 0),
+        ),
+    )
+    holder.append(adapter)
+
+    result = adapter.execute(SupervisorControl())
+
+    assert result.status is AdapterStatus.INTERRUPTED
+    assert result.payload.frames_inferred == 2
+    assert result.payload.clock_untrusted_frames == 1
+    assert result.payload.candidates_emitted == 2
+    assert [item[2] for item in observer.candidates] == [1.0, 3.0]
+    assert observer.safe_states == [LiveSafeState.CLOCK_UNTRUSTED]
+    assert tracker.reset_count == 3
+
+
+@pytest.mark.parametrize("wall_delta", (timedelta(seconds=-2), timedelta(seconds=6)))
+def test_wall_clock_jump_cannot_emit_candidate_for_jump_frame(tmp_path: Path, wall_delta: timedelta) -> None:
+    state, scope = _acknowledged_state(tmp_path)
+    holder: list[ContinuousLiveShadowAdapter] = []
+    stream = _ScriptedStream([[_frame(1), _frame(2)]])
+    observer = _Observer()
+    start = datetime(2026, 8, 24, tzinfo=UTC)
+    adapter = _adapter(
+        state,
+        scope,
+        _ScriptedSource([stream]),
+        _Tracker(),
+        lambda: _Evaluator([_candidate()]),
+        observer=observer,
+        clock=_clock_sequence_then_shutdown(
+            holder,
+            ClockObservation(start, 1.0, 0),
+            ClockObservation(start + wall_delta, 2.0, 0),
+        ),
+    )
+    holder.append(adapter)
+
+    result = adapter.execute(SupervisorControl())
+
+    assert result.payload.candidates_emitted == 1
+    assert result.payload.clock_untrusted_frames == 1
+    assert observer.safe_states == [LiveSafeState.CLOCK_UNTRUSTED]
+
+
+def test_mps_failure_blocks_configuration_without_cpu_or_source_open(tmp_path: Path) -> None:
+    state, scope = _acknowledged_state(tmp_path)
+    source = _ScriptedSource([])
+    tracker = _Tracker()
+    observer = _Observer()
+    adapter = ContinuousLiveShadowAdapter(
+        state=state,
+        scope=scope,
+        expected_frame_space=_FRAME_SPACE,
+        source=source,
+        tracker=tracker,
+        evaluator_factory=_Evaluator,
+        mps_admission=_MpsAdmission(fails=True),
+        observer=observer,
+    )
+
+    result = adapter.execute(SupervisorControl())
+
+    snapshot = state.snapshot(scope)
+    assert result.status is AdapterStatus.FAILED
+    assert result.failure_code == "host_admission_failed"
+    assert source.open_count == 0
+    assert tracker.load_count == 0
+    assert snapshot is not None
+    assert snapshot.observed_state == "BLOCKED_CONFIGURATION"
+    assert observer.safe_states == [LiveSafeState.HOST_ADMISSION_FAILED]
+
+
+def test_bounded_latest_queue_discards_oldest_frame_and_keeps_pipeline_live() -> None:
+    queue = BoundedLatestFrameQueue(capacity=2)
+
+    queue.offer(_frame(1))
+    queue.offer(_frame(2))
+    queue.offer(_frame(3))
+
+    assert queue.dropped == 1
+    assert [queue.take().frame.index, queue.take().frame.index] == [2, 3]  # type: ignore[union-attr]
+    assert queue.take() is None

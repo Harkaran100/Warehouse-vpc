@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -226,10 +227,16 @@ class EdgeOperationalStore:
             raise ValueError(f"Edge database path is not a file: '{self._path}'")
 
         validate_migration_registry(_CANONICAL_MIGRATIONS)
+        self._lock = threading.RLock()
         self._connection = sqlite3.connect(
             self._path,
             timeout=busy_timeout_ms / 1_000,
             isolation_level=None,
+            # EdgeSupervisor invokes the one owned execution adapter in its
+            # worker thread. The store remains a single controlled writer;
+            # this permits that owner to use the connection after setup on the
+            # main thread without silently creating a second writer.
+            check_same_thread=False,
         )
         self._closed = False
         try:
@@ -251,32 +258,34 @@ class EdgeOperationalStore:
 
     @property
     def schema_version(self) -> int:
-        self._require_open()
-        return int(self._connection.execute("PRAGMA user_version").fetchone()[0])
+        with self._lock:
+            self._require_open()
+            return int(self._connection.execute("PRAGMA user_version").fetchone()[0])
 
     @contextmanager
     def transaction(self) -> Iterator[EdgeTransaction]:
         """Yield the controlled writer inside one bounded immediate transaction."""
-        self._require_open()
-        if self._connection.in_transaction:
-            raise RuntimeError("Nested edge operational-store transactions are forbidden")
-        try:
-            self._connection.execute("BEGIN IMMEDIATE")
-            self._connection.set_authorizer(_authorize_public_transaction)
+        with self._lock:
+            self._require_open()
+            if self._connection.in_transaction:
+                raise RuntimeError("Nested edge operational-store transactions are forbidden")
             try:
-                yield EdgeTransaction(self._connection)
-            finally:
+                self._connection.execute("BEGIN IMMEDIATE")
+                self._connection.set_authorizer(_authorize_public_transaction)
+                try:
+                    yield EdgeTransaction(self._connection)
+                finally:
+                    self._connection.set_authorizer(None)
+                violations = self._connection.execute("PRAGMA foreign_key_check").fetchall()
+                if violations:
+                    raise sqlite3.IntegrityError(
+                        f"Foreign-key check failed before commit: {violations[:5]}"
+                    )
+                self._connection.commit()
+            except BaseException:
                 self._connection.set_authorizer(None)
-            violations = self._connection.execute("PRAGMA foreign_key_check").fetchall()
-            if violations:
-                raise sqlite3.IntegrityError(
-                    f"Foreign-key check failed before commit: {violations[:5]}"
-                )
-            self._connection.commit()
-        except BaseException:
-            self._connection.set_authorizer(None)
-            self._connection.rollback()
-            raise
+                self._connection.rollback()
+                raise
 
     def fetch_one(
         self,
@@ -284,10 +293,11 @@ class EdgeOperationalStore:
         parameters: Sequence[Any] = (),
     ) -> tuple[Any, ...] | None:
         """Run a read query without exposing an uncontrolled write helper."""
-        self._require_open()
-        self._require_select(sql)
-        row = self._connection.execute(sql, parameters).fetchone()
-        return tuple(row) if row is not None else None
+        with self._lock:
+            self._require_open()
+            self._require_select(sql)
+            row = self._connection.execute(sql, parameters).fetchone()
+            return tuple(row) if row is not None else None
 
     def fetch_all(
         self,
@@ -295,17 +305,19 @@ class EdgeOperationalStore:
         parameters: Sequence[Any] = (),
     ) -> tuple[tuple[Any, ...], ...]:
         """Run a read query and materialize its result."""
-        self._require_open()
-        self._require_select(sql)
-        return tuple(tuple(row) for row in self._connection.execute(sql, parameters))
+        with self._lock:
+            self._require_open()
+            self._require_select(sql)
+            return tuple(tuple(row) for row in self._connection.execute(sql, parameters))
 
     def close(self) -> None:
-        if self._closed:
-            return
-        if self._connection.in_transaction:
-            raise RuntimeError("Cannot close edge store during an active transaction")
-        self._connection.close()
-        self._closed = True
+        with self._lock:
+            if self._closed:
+                return
+            if self._connection.in_transaction:
+                raise RuntimeError("Cannot close edge store during an active transaction")
+            self._connection.close()
+            self._closed = True
 
     def __enter__(self) -> Self:
         self._require_open()

@@ -717,6 +717,16 @@ queues preserve pipeline liveness, MPS admission never falls back to CPU, and
 shutdown/restart or a clock-offset/backward/forward-jump condition cannot emit
 an event with an untrustworthy or gap-spanning occurrence time.
 
+**Completion note (2026-08-24):** Added the supervisor-hosted continuous
+live-shadow adapter and its secret-free fake source seam. It reuses P2-009
+durable processing run/session/gap state, P1 supervisor lifecycle, MPS-only
+host admission, tracker/evaluator reset contracts, and the evidence-ring seam;
+it provides no real connector, endpoint, browser/cloud path, or CPU fallback.
+Fresh configured-size frames open a session; loss, staleness, shutdown,
+resolution/configuration boundary, reconnect exhaustion, and unsafe time have
+explicit safe behavior. Synthetic tests prove all stated boundaries, including
+configuration change during detector work and forward/backward clock jumps.
+
 #### P2-012 — Finalize live event evidence atomically through the existing outbox
 
 **Depends on:** P2-009, P2-011
@@ -1314,9 +1324,9 @@ is merged.
 | P2-006 | B — cloud profile/zone | Complete | P2-004, P2-005 |
 | P2-007 | B — cloud live configuration | Complete | P2-004, P2-006 |
 | P2-008 | B — cloud camera coverage | Complete | P2-004, P2-007 |
-| P2-009 | B — edge live store | Planned | P2-004 |
-| P2-010 | B — protected source | Planned | P2-004, P2-009 |
-| P2-011 | B — live execution adapter | Planned | P2-009, P2-010 |
+| P2-009 | B — edge live store | Complete | P2-004 |
+| P2-010 | B — protected source | Complete | P2-004, P2-009 |
+| P2-011 | B — live execution adapter | Complete | P2-009, P2-010 |
 | P2-012 | B — live evidence finalization | Planned | P2-009, P2-011 |
 | P2-013 | B — local developer overlay | Planned | P2-001, P2-011 |
 | P2-014 | C — setup-operation bridge | Planned | P2-005, P2-009, P2-010, P2-012 |

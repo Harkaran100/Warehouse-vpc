@@ -440,7 +440,7 @@ class LiveEdgeState:
                 observed_state=observed,
                 processing_run_id=None,
                 stream_session_id=None,
-                transition_reason=reason.value,
+                transition_reason=_runtime_transition_reason(reason),
                 updated_at=now,
             )
             self._fault("after_stream_session_end")
@@ -705,7 +705,7 @@ class LiveEdgeState:
             transaction.execute(
                 """UPDATE live_stream_sessions SET ended_at = ?, end_reason = ?
                    WHERE stream_session_id = ? AND ended_at IS NULL""",
-                (at, reason.value, session_id),
+                (at, _stream_end_reason(reason), session_id),
             )
             self._open_gap_if_needed(
                 transaction,
@@ -895,6 +895,24 @@ def _require_digest(value: str, field_name: str) -> None:
         or any(character not in "0123456789abcdef" for character in value)
     ):
         raise ValueError(f"{field_name} must be a lowercase SHA-256 digest")
+
+
+def _stream_end_reason(reason: CoverageGapReason) -> str:
+    """Bridge the durable stream-session vocabulary to coverage terminology.
+
+    The Phase 2 coverage contract uses ``AGENT_OFFLINE`` while the durable
+    session table intentionally records that local process boundary as the
+    more specific historic token ``SHUTDOWN``.  Coverage remains the source of
+    truth for absence of observation.
+    """
+
+    return "SHUTDOWN" if reason is CoverageGapReason.AGENT_OFFLINE else reason.value
+
+
+def _runtime_transition_reason(reason: CoverageGapReason) -> str:
+    """Use the same established durable vocabulary for current state facts."""
+
+    return _stream_end_reason(reason)
 
 
 __all__ = [
