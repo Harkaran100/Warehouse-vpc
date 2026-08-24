@@ -126,6 +126,7 @@ from warehouse_vpc.contracts.identity import (
 )
 from warehouse_vpc.contracts.live import (
     CameraOperationalObservation,
+    ClockSafetyCondition,
     CoverageGap,
     DesiredLiveState,
     LiveShadowConfigurationBundle,
@@ -604,6 +605,7 @@ class CameraOperationResponse(ContractModel):
     received_at: UtcDateTime
     freshness: str
     error_code: str | None
+    clock_safety: ClockSafetyCondition
     open_gap: CameraCoverageGapResponse | None
 
     @classmethod
@@ -614,6 +616,7 @@ class CameraOperationResponse(ContractModel):
             received_at=projection.received_at,
             freshness=projection.freshness,
             error_code=projection.error_code,
+            clock_safety=projection.clock_safety,
             open_gap=(
                 None
                 if projection.open_gap is None

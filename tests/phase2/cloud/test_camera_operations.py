@@ -41,6 +41,7 @@ from warehouse_vpc.cloud.schema import (
 from warehouse_vpc.contracts.live import (
     CameraObservedState,
     CameraOperationalObservation,
+    ClockSafetyCondition,
     CoverageGap,
     CoverageGapReason,
     DesiredLiveState,
@@ -283,6 +284,7 @@ def test_human_api_exposes_only_scoped_secret_free_operation_reads(
         trusted_scope=_agent_scope(),
         report_operation_id=REPORT_INITIAL,
         observation=_observation(bundle, observed_at=NOW),
+        clock_safety=ClockSafetyCondition.UNTRUSTED,
     )
     gap = CoverageGap(
         scope=bundle.semantic_configuration.scope,
@@ -305,6 +307,7 @@ def test_human_api_exposes_only_scoped_secret_free_operation_reads(
     assert operation.status_code == 200
     assert gaps.status_code == 200
     assert operation.json()["freshness"] == "CURRENT"
+    assert operation.json()["clock_safety"] == "UNTRUSTED"
     assert gaps.json()[0]["gap"]["reason"] == "AGENT_OFFLINE"
     response_text = operation.text.lower() + gaps.text.lower()
     assert "rtsp" not in response_text

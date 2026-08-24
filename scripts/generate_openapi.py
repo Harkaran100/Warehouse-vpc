@@ -97,6 +97,7 @@ def render_openapi() -> bytes:
         evidence_playback_service=object(),  # type: ignore[arg-type]
         location_profile_service=object(),  # type: ignore[arg-type]
         live_shadow_configuration_service=object(),  # type: ignore[arg-type]
+        camera_operation_service=object(),  # type: ignore[arg-type]
         live_review_service=object(),  # type: ignore[arg-type]
     ).openapi()
     return (json.dumps(schema, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode()

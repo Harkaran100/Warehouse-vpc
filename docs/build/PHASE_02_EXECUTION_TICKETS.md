@@ -1123,6 +1123,17 @@ credential/clock-safety failure distinctions, stale/gap visibility, scope/role d
 accessible safe errors, no direct-edge/network-video path, and no regression to
 P1 operations behavior.
 
+**Completion note (2026-08-24):** Extended the existing static administration
+console and generated human client with the P2-008 current-operation and
+coverage-gap reads plus the existing P2-007 audited control request. The UI
+shows selected configuration/profile provenance, requested versus edge-
+acknowledged state, observed state, session, freshness, bounded safe failures,
+clock safety, and explicit open/historical gaps. Start and pause retain their
+opaque operation IDs for retry and do not claim monitoring before a current
+edge acknowledgement. The pre-existing operation response now exposes its
+persisted clock-safety fact; no parallel browser state model, edge route, or
+video path was added.
+
 ### P2-022 — Add evidence review queue and minimal scoped report UI
 
 **Depends on:** P2-018, P2-019
@@ -1430,7 +1441,7 @@ is merged.
 | P2-018 | C — cloud review/report | Complete | P2-008, P2-017 |
 | P2-019 | D — setup UI | Complete | P2-014 |
 | P2-020 | D — profile/configuration UI | Complete | P2-006, P2-007, P2-019 |
-| P2-021 | D — operations UI | Planned | P2-015, P2-016, P2-020 |
+| P2-021 | D — operations UI | Complete | P2-015, P2-016, P2-020 |
 | P2-022 | D — review/report UI | Planned | P2-018, P2-019 |
 | P2-023 | E — failure/compatibility gate | Planned | P2-005–P2-022 |
 | P2-024 | E — security/privacy gate | Planned | P2-023 |

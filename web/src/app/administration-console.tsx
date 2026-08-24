@@ -16,6 +16,8 @@ import {
   type AuditRecordResponse,
   type CameraSetupOperationResponse,
   type CameraSetupResponse,
+  type CameraCoverageGapResponse,
+  type CameraOperationResponse,
   type ConfigurationOperationsResponse,
   type CreatedPairingChallengeResponse,
   type FacilityResponse,
@@ -39,6 +41,7 @@ type ConsoleState = {
   readonly configuration: readonly ConfigurationOperationsResponse[];
   readonly health: readonly PlatformHealthResponse[];
   readonly liveShadowConfigurations: Readonly<Record<string, readonly LiveShadowConfigurationResponse[]>>;
+  readonly liveOperations: readonly LiveOperationView[];
   readonly locationProfiles: Readonly<Record<string, readonly LocationProfileResponse[]>>;
   readonly audit: readonly AuditRecordResponse[];
 };
@@ -87,6 +90,25 @@ type LiveShadowFlow = {
   readonly semantic: LiveShadowSemanticConfiguration;
 };
 
+type LiveOperationView = {
+  readonly agentInstallationId: string;
+  readonly cameraId: string;
+  readonly gaps: readonly CameraCoverageGapResponse[];
+  readonly gapsError?: string;
+  readonly operation?: CameraOperationResponse;
+  readonly operationError?: string;
+  readonly operationMissing?: boolean;
+};
+
+type LiveShadowControlView = {
+  readonly agentInstallationId: string;
+  readonly cameraId: string;
+  readonly desiredState: "PAUSED" | "SHADOW";
+  readonly error?: string;
+  readonly operationId: string;
+  readonly response?: LiveShadowConfigurationResponse;
+};
+
 const liveShadowProcedure = {
   evidence_policy: {
     content_hash: "2222222222222222222222222222222222222222222222222222222222222222",
@@ -119,6 +141,11 @@ function safeMessage(error: unknown): string {
     }
   }
   return "The request could not be completed. Please try again.";
+}
+
+function isNotFound(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "status" in error
+    && (error as { status?: unknown }).status === 404;
 }
 
 function formatTime(value: string): string {
@@ -165,6 +192,51 @@ function sourceTestFacts(view: SetupOperationView) {
   return result !== null && result !== undefined && "facts" in result ? result.facts : undefined;
 }
 
+async function readLiveOperation(
+  organizationId: string,
+  facilityId: string,
+  agentInstallationId: string,
+  cameraId: string,
+): Promise<LiveOperationView> {
+  const [operation, gaps] = await Promise.allSettled([
+    DefaultService.getCameraOperation({ organizationId, facilityId, agentInstallationId, cameraId }),
+    DefaultService.listCameraCoverageGaps({ organizationId, facilityId, agentInstallationId, cameraId }),
+  ]);
+  return {
+    agentInstallationId,
+    cameraId,
+    gaps: gaps.status === "fulfilled" ? gaps.value : [],
+    gapsError: gaps.status === "rejected" ? safeMessage(gaps.reason) : undefined,
+    operation: operation.status === "fulfilled" ? operation.value : undefined,
+    operationError: operation.status === "rejected" ? safeMessage(operation.reason) : undefined,
+    operationMissing: operation.status === "rejected" && isNotFound(operation.reason),
+  };
+}
+
+function operationSummary(operation: CameraOperationResponse | undefined, operationMissing: boolean): string {
+  if (operation === undefined && operationMissing) return "No edge observation has been received. Coverage is unknown, not normal coverage.";
+  if (operation === undefined) return "The current operation state is unavailable. Coverage is unknown, not normal coverage.";
+  if (operation.open_gap !== null) return "An explicit coverage gap is open. This interval is not normal coverage.";
+  if (operation.freshness !== "CURRENT") return `The edge observation is ${operation.freshness}; it is not a current monitoring claim.`;
+  if (
+    operation.observation.requested_state === "SHADOW"
+    && operation.observation.acknowledged_state === "SHADOW"
+    && operation.observation.observed_state === "MONITORING"
+  ) return "Monitoring is acknowledged by the edge.";
+  return "The requested state is not yet an acknowledged monitoring state.";
+}
+
+function observedStateExplanation(observedState: CameraOperationResponse["observation"]["observed_state"]): string | undefined {
+  const explanations: Partial<Record<CameraOperationResponse["observation"]["observed_state"], string>> = {
+    AGENT_OFFLINE: "The agent is offline; camera coverage is unavailable.",
+    BLOCKED_CONFIGURATION: "The selected configuration is blocked; the agent will not monitor.",
+    SOURCE_AUTHENTICATION_FAILED: "Camera-source authentication or credential access failed.",
+    SOURCE_DECODE_FAILED: "The camera source could not be decoded.",
+    SOURCE_UNAVAILABLE: "The camera source is unavailable.",
+  };
+  return explanations[observedState];
+}
+
 export default function AdministrationConsole() {
   const [config, setConfig] = useState<CognitoBrowserConfig | null>();
   useEffect(() => {
@@ -198,6 +270,7 @@ export default function AdministrationConsole() {
   const [profileDraft, setProfileDraft] = useState<ProfileDraft>();
   const [activeDraftZoneId, setActiveDraftZoneId] = useState<string>();
   const [liveShadowFlows, setLiveShadowFlows] = useState<readonly LiveShadowFlow[]>([]);
+  const [liveShadowControls, setLiveShadowControls] = useState<readonly LiveShadowControlView[]>([]);
 
   async function loadConsole(
     selectedOrganizationId?: string,
@@ -245,6 +318,17 @@ export default function AdministrationConsole() {
           }),
         ] as const)),
       ]);
+    const liveOperations = await Promise.all(
+      liveShadowEntries.flatMap(([agentInstallationId, configurations]) => {
+        const selected = configurations[0];
+        return selected === undefined ? [] : [readLiveOperation(
+          selectedOrganization ?? "",
+          selectedFacility ?? "",
+          agentInstallationId,
+          selected.bundle.semantic_configuration.scope.camera_id,
+        )];
+      }),
+    );
     setState({
       facilities,
       organizations,
@@ -255,6 +339,7 @@ export default function AdministrationConsole() {
       health,
       locationProfiles: Object.fromEntries(locationProfileEntries),
       liveShadowConfigurations: Object.fromEntries(liveShadowEntries),
+      liveOperations,
       audit,
     });
   }
@@ -422,6 +507,17 @@ export default function AdministrationConsole() {
         item.agentInstallationId !== next.agentInstallationId
         || item.profile.location_profile_id !== next.profile.location_profile_id
         || item.profile.version !== next.profile.version
+      )),
+      next,
+    ]);
+  }, []);
+
+  const replaceLiveShadowControl = useCallback((next: LiveShadowControlView): void => {
+    setLiveShadowControls((current) => [
+      ...current.filter((item) => (
+        item.agentInstallationId !== next.agentInstallationId
+        || item.cameraId !== next.cameraId
+        || item.desiredState !== next.desiredState
       )),
       next,
     ]);
@@ -690,6 +786,42 @@ export default function AdministrationConsole() {
     }
   }
 
+  async function onRequestLiveShadowControl(
+    agentInstallationId: string,
+    cameraId: string,
+    desiredState: LiveShadowControlView["desiredState"],
+    existing?: LiveShadowControlView,
+  ): Promise<void> {
+    if (state === undefined) return;
+    const request: LiveShadowControlView = existing ?? {
+      agentInstallationId,
+      cameraId,
+      desiredState,
+      operationId: newOperationId(),
+    };
+    setBusy(true);
+    setStatus(undefined);
+    replaceLiveShadowControl(request);
+    try {
+      const response = await DefaultService.requestLiveShadowControl({
+        organizationId: state.selectedOrganizationId,
+        facilityId: state.selectedFacilityId,
+        agentInstallationId,
+        requestBody: { desired_state: desiredState, operation_id: request.operationId },
+      });
+      replaceLiveShadowControl({ ...request, error: undefined, response });
+      try {
+        await refreshSetup();
+      } catch (error) {
+        setStatus(`The request was accepted, but the refreshed operation state is unavailable: ${safeMessage(error)}`);
+      }
+    } catch (error) {
+      replaceLiveShadowControl({ ...request, error: safeMessage(error) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   useEffect(() => {
     if (state === undefined) return;
     const pending = setupOperations.filter(isPendingSetupOperation);
@@ -747,6 +879,7 @@ export default function AdministrationConsole() {
     setProfileDraft(undefined);
     setActiveDraftZoneId(undefined);
     setLiveShadowFlows([]);
+    setLiveShadowControls([]);
     try {
       await loadConsole(organizationId);
     } catch (error) {
@@ -768,6 +901,7 @@ export default function AdministrationConsole() {
     setProfileDraft(undefined);
     setActiveDraftZoneId(undefined);
     setLiveShadowFlows([]);
+    setLiveShadowControls([]);
     try {
       await loadConsole(state.selectedOrganizationId, facilityId);
     } catch (error) {
@@ -1067,7 +1201,7 @@ export default function AdministrationConsole() {
     <main className="shell">
       <header className="header">
         <div><p className="eyebrow">Warehouse VPC</p><h1>Facility setup</h1></div>
-        <button className="secondary" onClick={() => { session?.signOut(); setOneTimeChallenge(undefined); setSetupOperations([]); setSnapshotPlaybackGrants([]); setProfileDraft(undefined); setActiveDraftZoneId(undefined); setLiveShadowFlows([]); setState(undefined); }} type="button">Sign out</button>
+        <button className="secondary" onClick={() => { session?.signOut(); setOneTimeChallenge(undefined); setSetupOperations([]); setSnapshotPlaybackGrants([]); setProfileDraft(undefined); setActiveDraftZoneId(undefined); setLiveShadowFlows([]); setLiveShadowControls([]); setState(undefined); }} type="button">Sign out</button>
       </header>
       <div className="selectors">
         <label className="selector">Organization
@@ -1177,6 +1311,46 @@ export default function AdministrationConsole() {
             {setup.cameras.every((camera) => (state.locationProfiles[camera.camera_id] ?? []).length === 0) ? <p>No immutable location profile has been created for this facility.</p> : null}
           </div>
           <div className="profile-history"><h3>Live-shadow publication history</h3>{setup.installations.map((installation) => <div className="profile-card" key={installation.agent_installation_id}><h4>{installation.agent_installation_id}</h4><ul className="setup-list">{(state.liveShadowConfigurations[installation.agent_installation_id] ?? []).map((configuration) => <li key={configuration.bundle.configuration_bundle_id}><div><strong>v{configuration.bundle.configuration_version} · requested {configuration.bundle.desired_state}</strong><span>{configuration.bundle.semantic_configuration.location_profile.location_profile_id} v{configuration.bundle.semantic_configuration.location_profile.version}</span><span>Confirmed {formatTime(configuration.bundle.confirmation.confirmed_at)} · published {formatTime(configuration.published_at)}</span></div></li>)}</ul>{(state.liveShadowConfigurations[installation.agent_installation_id] ?? []).length === 0 ? <p>No live-shadow configuration is published for this installation.</p> : null}</div>)}</div>
+        </section>
+        <section className="panel">
+          <h2>Live camera operations and coverage</h2>
+          <p>These are server-derived, scoped edge observations. A browser request changes only desired state; it is never monitoring until the edge acknowledges SHADOW and reports MONITORING. This page neither connects to a camera nor displays live video.</p>
+          {state.liveOperations.length === 0 ? <p>Publish a confirmed PAUSED live-shadow configuration before an operation state can be read.</p> : <div className="profile-history">{state.liveOperations.map((view) => {
+            const configuration = state.liveShadowConfigurations[view.agentInstallationId]?.[0];
+            const operation = view.operation;
+            const startControl = liveShadowControls.find((item) => item.agentInstallationId === view.agentInstallationId && item.cameraId === view.cameraId && item.desiredState === "SHADOW");
+            const pauseControl = liveShadowControls.find((item) => item.agentInstallationId === view.agentInstallationId && item.cameraId === view.cameraId && item.desiredState === "PAUSED");
+            const observedExplanation = operation === undefined ? undefined : observedStateExplanation(operation.observation.observed_state);
+            return <div className="profile-card" key={`${view.agentInstallationId}-${view.cameraId}`}>
+              <h3>Camera {view.cameraId}</h3>
+              <p>Installation {view.agentInstallationId}</p>
+              {configuration !== undefined ? <p>Selected configuration: v{configuration.bundle.configuration_version} · profile {configuration.bundle.semantic_configuration.location_profile.location_profile_id} v{configuration.bundle.semantic_configuration.location_profile.version} · desired {configuration.bundle.desired_state}.</p> : null}
+              <p><strong>{operationSummary(operation, view.operationMissing ?? false)}</strong></p>
+              {operation === undefined ? null : <>
+                <p>Requested state: {operation.observation.requested_state} · edge acknowledgement: {operation.observation.acknowledged_state ?? "not yet acknowledged"} · observed camera state: {operation.observation.observed_state}.</p>
+                <p>Observation {formatTime(operation.observation.observed_at)} · received {formatTime(operation.received_at)} · freshness {operation.freshness} · stream session {operation.observation.stream_session_id ?? "none"}.</p>
+                <p>Configuration provenance: {operation.observation.configuration_bundle_id ?? "unavailable"} · {operation.location_profile.location_profile_id} v{operation.location_profile.version}.</p>
+                {operation.clock_safety === "UNTRUSTED" ? <p className="notice" role="status">Clock safety is UNTRUSTED. The edge must not treat event time as trusted until it recovers.</p> : <p>Clock safety: TRUSTED.</p>}
+                {observedExplanation !== undefined ? <p className="notice" role="status">{observedExplanation}</p> : null}
+                {operation.error_code !== null ? <p className="notice" role="status">Safe operation error: {operation.error_code}.</p> : null}
+                {operation.observation.error !== null && operation.observation.error !== undefined ? <p className="notice" role="status">Safe edge error: {operation.observation.error.code}.</p> : null}
+                {operation.open_gap !== null ? <p className="notice" role="status">Open coverage gap since {formatTime(operation.open_gap.gap.started_at)}: {operation.open_gap.gap.reason}. No normal coverage is displayed for this interval.</p> : null}
+              </>}
+              {view.operationError !== undefined ? <p className="notice" role="status">Operation read unavailable: {view.operationError}</p> : null}
+              <div className="setup-actions">
+                <button className="secondary" disabled={busy} onClick={() => void refreshSetup()} type="button">Refresh operation and coverage</button>
+                <button disabled={busy || configuration?.bundle.desired_state === "SHADOW"} onClick={() => void onRequestLiveShadowControl(view.agentInstallationId, view.cameraId, "SHADOW")} type="button">Request SHADOW start</button>
+                <button className="danger" disabled={busy || configuration?.bundle.desired_state === "PAUSED"} onClick={() => void onRequestLiveShadowControl(view.agentInstallationId, view.cameraId, "PAUSED")} type="button">Request PAUSED state</button>
+              </div>
+              <p>PAUSED is deliberate and never auto-resumes. A separate audited SHADOW start request is required after recovery.</p>
+              {startControl?.response !== undefined ? <p>SHADOW request {startControl.operationId} was accepted as configuration v{startControl.response.bundle.configuration_version}; waiting for edge acknowledgement.</p> : null}
+              {pauseControl?.response !== undefined ? <p>PAUSED request {pauseControl.operationId} was accepted as configuration v{pauseControl.response.bundle.configuration_version}; waiting for edge acknowledgement.</p> : null}
+              {[startControl, pauseControl].filter((item): item is LiveShadowControlView => item !== undefined && item.error !== undefined).map((control) => <div className="setup-actions" key={control.operationId}><p className="notice" role="status">{control.desiredState} request unavailable: {control.error}</p><button className="secondary" disabled={busy} onClick={() => void onRequestLiveShadowControl(control.agentInstallationId, control.cameraId, control.desiredState, control)} type="button">Retry same {control.desiredState} request</button></div>)}
+              <h4>Explicit coverage gaps</h4>
+              {view.gaps.length === 0 ? <p>No recorded coverage gaps are available. This does not imply normal coverage without a current acknowledged MONITORING observation.</p> : <ul className="setup-list">{view.gaps.map((gap) => <li key={gap.gap_operation_id}><div><strong>{gap.gap.ended_at === null || gap.gap.ended_at === undefined ? "Open gap" : "Closed gap"} · {gap.gap.reason}</strong><span>Started {formatTime(gap.gap.started_at)} · ended {gap.gap.ended_at === null || gap.gap.ended_at === undefined ? "not yet ended" : formatTime(gap.gap.ended_at)}</span><span>Prior stream session {gap.gap.prior_stream_session_id ?? "none"}</span></div></li>)}</ul>}
+              {view.gapsError !== undefined ? <p className="notice" role="status">Coverage-gap history unavailable: {view.gapsError}</p> : null}
+            </div>;
+          })}</div>}
         </section>
         <section className="panel"><h2>Non-live configuration</h2><p>Publish immutable Phase 1 configuration only. Published state is not edge-active until the exact agent acknowledgement arrives.</p><form className="form" onSubmit={onPublishConfiguration}><label>Paired installation<select name="agent_installation_id" required>{setup.installations.filter((item) => item.pairing_state === "PAIRED").map((item) => <option key={item.agent_installation_id} value={item.agent_installation_id}>{item.agent_installation_id}</option>)}</select></label><fieldset><legend>Cameras</legend>{setup.cameras.map((camera) => <label key={camera.camera_id}><input name="camera_id" type="checkbox" value={camera.camera_id} />{camera.display_name}</label>)}</fieldset><fieldset><legend>Active credential references</legend>{setup.cameras.filter((camera) => camera.credential !== null).map((camera) => <label key={camera.camera_id}><input name="credential_id" type="checkbox" value={camera.credential?.credential_id} />{camera.display_name} · {camera.credential?.credential_id}</label>)}</fieldset><button disabled={busy || !setup.installations.some((item) => item.pairing_state === "PAIRED")} type="submit">Publish non-live bundle</button></form>{state.configuration.map((configuration) => <div className="operations-item" key={configuration.agent_installation_id}><h3>{configuration.agent_installation_id}</h3><p>Desired: {configuration.selected_bundle_id ?? "none"} · {configuration.delivery_status ?? "not published"} · acknowledgement: {configuration.application_status ?? "pending"}</p><p>Stale acknowledgements: {configuration.stale_acknowledgement_count}</p><ul className="setup-list">{configuration.bundles.map((bundle) => <li key={bundle.configuration_bundle_id}><div><strong>v{bundle.configuration_version}{bundle.is_selected ? " · selected" : ""}</strong><span>{bundle.configuration_bundle_id}</span><span>{bundle.content_digest}</span></div>{bundle.is_rollback_eligible ? <button disabled={busy} onClick={() => void onRollbackConfiguration(configuration.agent_installation_id, bundle.configuration_bundle_id)} type="button">Rollback to this applied bundle</button> : null}</li>)}</ul></div>)}</section>
         <section className="panel"><h2>Agent platform health</h2><p>These are current agent/platform facts, not a claim that a camera stream is connected.</p><ul className="setup-list">{state.health.map((item) => <li key={item.agent_installation_id}><div><strong>{item.health_state} · {item.pairing_state}</strong><span>{item.agent_installation_id} · pending outbox {item.outbox.pending_count ?? "unknown"} · quarantine {item.outbox.quarantine_count ?? "unknown"}</span><span>Last observed {item.last_observed_at === null ? "never" : formatTime(item.last_observed_at)}</span></div>{item.pairing_state !== "REVOKED" ? <button className="danger" disabled={busy} onClick={() => void onRevokeAgent(item.agent_installation_id)} type="button">Revoke agent</button> : null}</li>)}</ul>{state.health.length === 0 ? <p>No agent health observations are available.</p> : null}</section>

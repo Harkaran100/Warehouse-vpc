@@ -96,6 +96,7 @@ def test_checked_in_openapi_is_deterministic_and_current() -> None:
         evidence_playback_service=object(),  # type: ignore[arg-type]
         location_profile_service=object(),  # type: ignore[arg-type]
         live_shadow_configuration_service=object(),  # type: ignore[arg-type]
+        camera_operation_service=object(),  # type: ignore[arg-type]
         live_review_service=object(),  # type: ignore[arg-type]
     ).openapi()
     assert OPENAPI_ARTIFACT.read_bytes() == _render(schema)
@@ -131,6 +132,8 @@ def test_openapi_has_one_versioned_authenticated_human_surface_without_agent_aut
         "/api/v1/organizations/{organization_id}/facilities/{facility_id}/live-shadow/confirmations",
         "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/live-shadow/configurations",
         "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/live-shadow/control",
+        "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/cameras/{camera_id}/operation",
+        "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/cameras/{camera_id}/coverage-gaps",
         "/api/v1/organizations/{organization_id}/facilities/{facility_id}/cameras/{camera_id}/live-review-candidates",
         "/api/v1/organizations/{organization_id}/facilities/{facility_id}/cameras/{camera_id}/live-review-candidates/{event_id}/reviews",
         "/api/v1/organizations/{organization_id}/facilities/{facility_id}/cameras/{camera_id}/live-review-candidates/{event_id}/playback-grant",

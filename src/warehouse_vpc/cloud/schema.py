@@ -792,6 +792,13 @@ live_event_evidence_provenance = sa.Table(
         ["cameras.camera_id", "cameras.organization_id", "cameras.facility_id"], ondelete="RESTRICT",
     ),
 )
+sa.Index(
+    "ix_live_event_evidence_provenance_scope_occurred",
+    live_event_evidence_provenance.c.organization_id,
+    live_event_evidence_provenance.c.facility_id,
+    live_event_evidence_provenance.c.camera_id,
+    live_event_evidence_provenance.c.created_at,
+)
 
 # P2-018 adds a human judgement without changing any event, evidence, or live
 # configuration record.  The facts needed to explain a review stay in the
@@ -850,7 +857,7 @@ sa.Index(
     live_event_reviews.c.facility_id,
     live_event_reviews.c.camera_id,
     live_event_reviews.c.procedure_id,
-    live_event_reviews.c.reviewed_at.desc(),
+    live_event_reviews.c.reviewed_at,
 )
 
 event_lifecycle_receipts = sa.Table(
@@ -1481,7 +1488,7 @@ camera_operation_current = sa.Table(
     sa.Column("observed_state", sa.String(40), nullable=False),
     sa.Column("stream_session_id", sa.String(39), nullable=True),
     sa.Column("error_code", sa.String(64), nullable=True),
-    sa.Column("clock_safety", sa.String(16), nullable=False, server_default="TRUSTED"),
+    sa.Column("clock_safety", sa.String(16), nullable=False),
     sa.Column("last_report_operation_id", sa.String(35), nullable=False),
     sa.Column("last_report_digest", sa.String(64), nullable=False),
     sa.Column("last_material_digest", sa.String(64), nullable=False),
@@ -1514,7 +1521,13 @@ camera_operation_current = sa.Table(
     sa.CheckConstraint(
         "error_code IS NULL OR length(btrim(error_code)) BETWEEN 1 AND 64", name="error_code"
     ),
-    sa.CheckConstraint("clock_safety IN ('TRUSTED', 'UNTRUSTED')", name="clock_safety"),
+    # P2-016 created this check through Alembic's naming convention. Preserve
+    # its emitted identifier so metadata parity compares the deployed schema,
+    # rather than proposing a destructive rename on every migration check.
+    sa.CheckConstraint(
+        "clock_safety IN ('TRUSTED', 'UNTRUSTED')",
+        name=sa.schema.conv("ck_camera_operation_current_ck_camera_operation_current_48b3"),
+    ),
     sa.CheckConstraint("last_received_at >= last_observed_at", name="received_after_observed"),
     sa.ForeignKeyConstraint(
         ["agent_installation_id", "organization_id", "facility_id", "site_agent_id"],

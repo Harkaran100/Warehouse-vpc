@@ -153,6 +153,29 @@
         "minimum": 1.0,
         "type": "integer"
       },
+      "CameraCoverageGapResponse": {
+        "additionalProperties": false,
+        "description": "A scoped, secret-free coverage-gap projection.",
+        "properties": {
+          "duplicate": {
+            "title": "Duplicate",
+            "type": "boolean"
+          },
+          "gap": {
+            "$ref": "#/components/schemas/CoverageGap"
+          },
+          "gap_operation_id": {
+            "$ref": "#/components/schemas/OperationId"
+          }
+        },
+        "required": [
+          "gap_operation_id",
+          "gap",
+          "duplicate"
+        ],
+        "title": "CameraCoverageGapResponse",
+        "type": "object"
+      },
       "CameraCreateRequest": {
         "additionalProperties": false,
         "description": "Safe camera registration metadata; schedules remain configuration-owned.",
@@ -245,6 +268,154 @@
       "CameraId": {
         "pattern": "^cam_[0-9a-f]{32}$",
         "type": "string"
+      },
+      "CameraObservedState": {
+        "description": "A bounded current observation, never a customer-facing health guess.",
+        "enum": [
+          "READY",
+          "TESTING",
+          "SETUP_READY",
+          "SHADOW_STARTING",
+          "MONITORING",
+          "PAUSED",
+          "BLOCKED_CONFIGURATION",
+          "AGENT_OFFLINE",
+          "SOURCE_AUTHENTICATION_FAILED",
+          "SOURCE_DECODE_FAILED",
+          "SOURCE_UNAVAILABLE"
+        ],
+        "title": "CameraObservedState",
+        "type": "string"
+      },
+      "CameraOperationResponse": {
+        "additionalProperties": false,
+        "description": "Current camera operation state derived by the server from bounded reports.",
+        "properties": {
+          "clock_safety": {
+            "$ref": "#/components/schemas/ClockSafetyCondition"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "freshness": {
+            "title": "Freshness",
+            "type": "string"
+          },
+          "location_profile": {
+            "$ref": "#/components/schemas/LocationProfileReference"
+          },
+          "observation": {
+            "$ref": "#/components/schemas/CameraOperationalObservation"
+          },
+          "open_gap": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CameraCoverageGapResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "received_at": {
+            "$ref": "#/components/schemas/UtcDateTime-Output"
+          }
+        },
+        "required": [
+          "observation",
+          "location_profile",
+          "received_at",
+          "freshness",
+          "error_code",
+          "clock_safety",
+          "open_gap"
+        ],
+        "title": "CameraOperationResponse",
+        "type": "object"
+      },
+      "CameraOperationalObservation": {
+        "additionalProperties": false,
+        "description": "Requested and acknowledged state plus one bounded current observation.",
+        "properties": {
+          "acknowledged_state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DesiredLiveState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "configuration_bundle_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfigurationBundleId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "configuration_content_digest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Sha256Digest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SafeContractError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "observed_at": {
+            "$ref": "#/components/schemas/UtcDateTime-Output"
+          },
+          "observed_state": {
+            "$ref": "#/components/schemas/CameraObservedState"
+          },
+          "requested_state": {
+            "$ref": "#/components/schemas/DesiredLiveState"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/CameraScope"
+          },
+          "stream_session_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StreamSessionId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "scope",
+          "requested_state",
+          "observed_state",
+          "observed_at"
+        ],
+        "title": "CameraOperationalObservation",
+        "type": "object"
       },
       "CameraScope": {
         "additionalProperties": false,
@@ -400,6 +571,15 @@
       "CapabilityName": {
         "maxLength": 64,
         "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
+        "type": "string"
+      },
+      "ClockSafetyCondition": {
+        "description": "Whether event-time handling is currently safe to treat as trusted.",
+        "enum": [
+          "TRUSTED",
+          "UNTRUSTED"
+        ],
+        "title": "ClockSafetyCondition",
         "type": "string"
       },
       "ConfigurationBundleId": {
@@ -741,6 +921,63 @@
       },
       "CorrelationId": {
         "pattern": "^corr_[0-9a-f]{32}$",
+        "type": "string"
+      },
+      "CoverageGap": {
+        "additionalProperties": false,
+        "description": "A finite or open interval which is explicitly not observable coverage.",
+        "properties": {
+          "ended_at": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UtcDateTime-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prior_stream_session_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StreamSessionId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "$ref": "#/components/schemas/CoverageGapReason"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/CameraScope"
+          },
+          "started_at": {
+            "$ref": "#/components/schemas/UtcDateTime-Output"
+          }
+        },
+        "required": [
+          "scope",
+          "started_at",
+          "reason"
+        ],
+        "title": "CoverageGap",
+        "type": "object"
+      },
+      "CoverageGapReason": {
+        "description": "Reasons observation is explicitly absent rather than inferred.",
+        "enum": [
+          "AGENT_OFFLINE",
+          "PAUSED",
+          "BLOCKED_CONFIGURATION",
+          "SOURCE_AUTHENTICATION_FAILED",
+          "SOURCE_DECODE_FAILED",
+          "SOURCE_UNAVAILABLE",
+          "RESOLUTION_CHANGED",
+          "RECOVERY_RESTART"
+        ],
+        "title": "CoverageGapReason",
         "type": "string"
       },
       "CreatedPairingChallengeResponse": {
@@ -2682,6 +2919,10 @@
         "title": "SourceTestResult",
         "type": "object"
       },
+      "StreamSessionId": {
+        "pattern": "^stream_[0-9a-f]{32}$",
+        "type": "string"
+      },
       "ThresholdPolicyReference": {
         "additionalProperties": false,
         "description": "The immutable detection/event threshold policy requiring reconfirmation.",
@@ -3350,6 +3591,222 @@
           }
         ],
         "summary": "Revoke one agent installation and immediately remove cloud authority"
+      }
+    },
+    "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/cameras/{camera_id}/coverage-gaps": {
+      "get": {
+        "operationId": "listCameraCoverageGaps",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "pattern": "^org_[0-9a-f]{32}$",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fac_[0-9a-f]{32}$",
+              "title": "Facility Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "agent_installation_id",
+            "required": true,
+            "schema": {
+              "pattern": "^inst_[0-9a-f]{32}$",
+              "title": "Agent Installation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "camera_id",
+            "required": true,
+            "schema": {
+              "pattern": "^cam_[0-9a-f]{32}$",
+              "title": "Camera Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CameraCoverageGapResponse"
+                  },
+                  "title": "Response Listcameracoveragegaps",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List scoped explicit camera coverage gaps newest first"
+      }
+    },
+    "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/cameras/{camera_id}/operation": {
+      "get": {
+        "operationId": "getCameraOperation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "pattern": "^org_[0-9a-f]{32}$",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fac_[0-9a-f]{32}$",
+              "title": "Facility Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "agent_installation_id",
+            "required": true,
+            "schema": {
+              "pattern": "^inst_[0-9a-f]{32}$",
+              "title": "Agent Installation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "camera_id",
+            "required": true,
+            "schema": {
+              "pattern": "^cam_[0-9a-f]{32}$",
+              "title": "Camera Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CameraOperationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read scoped current camera operation state derived server-side"
       }
     },
     "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/cameras/{camera_id}/setup-operations/{operation_id}": {

@@ -6,8 +6,10 @@ import type { AdministrationContextResponse } from '../models/AdministrationCont
 import type { AgentInstallationSetupResponse } from '../models/AgentInstallationSetupResponse';
 import type { AgentRevocationResponse } from '../models/AgentRevocationResponse';
 import type { AuditRecordResponse } from '../models/AuditRecordResponse';
+import type { CameraCoverageGapResponse } from '../models/CameraCoverageGapResponse';
 import type { CameraCreateRequest } from '../models/CameraCreateRequest';
 import type { CameraCredentialMetadata } from '../models/CameraCredentialMetadata';
+import type { CameraOperationResponse } from '../models/CameraOperationResponse';
 import type { CameraSetupOperationResponse } from '../models/CameraSetupOperationResponse';
 import type { CameraSetupResponse } from '../models/CameraSetupResponse';
 import type { ConfigurationBundleOperationsResponse } from '../models/ConfigurationBundleOperationsResponse';
@@ -253,6 +255,76 @@ export class DefaultService {
                 401: `Unauthorized`,
                 403: `Forbidden`,
                 422: `Unprocessable Entity`,
+            },
+        });
+    }
+    /**
+     * List scoped explicit camera coverage gaps newest first
+     * @returns CameraCoverageGapResponse Successful Response
+     * @throws ApiError
+     */
+    public static listCameraCoverageGaps({
+        organizationId,
+        facilityId,
+        agentInstallationId,
+        cameraId,
+        limit = 100,
+    }: {
+        organizationId: string,
+        facilityId: string,
+        agentInstallationId: string,
+        cameraId: string,
+        limit?: number,
+    }): CancelablePromise<Array<CameraCoverageGapResponse>> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/cameras/{camera_id}/coverage-gaps',
+            path: {
+                'organization_id': organizationId,
+                'facility_id': facilityId,
+                'agent_installation_id': agentInstallationId,
+                'camera_id': cameraId,
+            },
+            query: {
+                'limit': limit,
+            },
+            errors: {
+                401: `Unauthorized`,
+                403: `Forbidden`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Read scoped current camera operation state derived server-side
+     * @returns CameraOperationResponse Successful Response
+     * @throws ApiError
+     */
+    public static getCameraOperation({
+        organizationId,
+        facilityId,
+        agentInstallationId,
+        cameraId,
+    }: {
+        organizationId: string,
+        facilityId: string,
+        agentInstallationId: string,
+        cameraId: string,
+    }): CancelablePromise<CameraOperationResponse> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/cameras/{camera_id}/operation',
+            path: {
+                'organization_id': organizationId,
+                'facility_id': facilityId,
+                'agent_installation_id': agentInstallationId,
+                'camera_id': cameraId,
+            },
+            errors: {
+                401: `Unauthorized`,
+                403: `Forbidden`,
+                404: `Not Found`,
+                422: `Validation Error`,
             },
         });
     }
