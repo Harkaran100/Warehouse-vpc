@@ -32,6 +32,7 @@ from warehouse_vpc.edge.live_execution import (
     LiveSourceFrame,
     LiveSourceUnavailable,
 )
+from warehouse_vpc.edge.live_overlay import LiveOverlayHandoffResult
 from warehouse_vpc.edge.live_state import LiveEdgeState
 from warehouse_vpc.edge.supervisor import (
     AdapterStatus,
@@ -248,6 +249,27 @@ class _Backoff:
         self.attempts.append(attempt)
 
 
+class _DeveloperOverlay:
+    def __init__(self) -> None:
+        self.frames: list[int] = []
+        self.detection_counts: list[int] = []
+        self.close_count = 0
+
+    def offer(self, frame: Frame, detections: Sequence[TrackedDetection]) -> LiveOverlayHandoffResult:
+        self.frames.append(frame.index)
+        self.detection_counts.append(len(detections))
+        return LiveOverlayHandoffResult.ACCEPTED
+
+    def close(self) -> None:
+        self.close_count += 1
+
+
+class _FailingDeveloperOverlay(_DeveloperOverlay):
+    def offer(self, frame: Frame, detections: Sequence[TrackedDetection]) -> LiveOverlayHandoffResult:
+        super().offer(frame, detections)
+        raise RuntimeError("synthetic local overlay failure")
+
+
 def _clock_sequence(*observations: ClockObservation) -> Callable[[], ClockObservation]:
     queued = list(observations)
 
@@ -288,6 +310,7 @@ def _adapter(
     evaluator_factory: Callable[[], _Evaluator],
     *,
     observer: _Observer | None = None,
+    developer_overlay: _DeveloperOverlay | None = None,
     backoff: _Backoff | None = None,
     policy: LiveExecutionPolicy | None = None,
     clock: Callable[[], ClockObservation] | None = None,
@@ -302,6 +325,7 @@ def _adapter(
         mps_admission=_MpsAdmission(),
         evidence_ring_factory=lambda _capacity: _Ring(),
         observer=observer,
+        developer_overlay=developer_overlay,
         backoff=backoff,
         policy=policy,
         monotonic=lambda: 10.0,
@@ -331,6 +355,55 @@ def test_supervisor_hosts_one_uninterrupted_session_and_closes_it_on_shutdown(tm
     assert stream.close_count == 1
     assert state._store.fetch_one("SELECT COUNT(*) FROM live_stream_sessions") == (1,)
     assert state._store.fetch_one("SELECT reason FROM live_coverage_gaps") == ("AGENT_OFFLINE",)
+
+
+def test_post_inference_local_overlay_is_non_authoritative_and_closes_with_adapter(tmp_path: Path) -> None:
+    state, scope = _acknowledged_state(tmp_path)
+    holder: list[ContinuousLiveShadowAdapter] = []
+    overlay = _DeveloperOverlay()
+    tracker = _Tracker(on_detect=lambda _frame: holder[0].request_shutdown(_shutdown_request()))
+    adapter = _adapter(
+        state,
+        scope,
+        _ScriptedSource([_ScriptedStream([[_frame(1)]])]),
+        tracker,
+        _Evaluator,
+        developer_overlay=overlay,
+    )
+    holder.append(adapter)
+
+    result = adapter.execute(SupervisorControl())
+
+    assert result.status is AdapterStatus.INTERRUPTED
+    assert result.payload.frames_inferred == 1
+    assert overlay.frames == [1]
+    assert overlay.detection_counts == [0]
+    assert overlay.close_count == 1
+    assert state._store.fetch_one("SELECT COUNT(*) FROM outbox_operations") == (0,)
+    assert state._store.fetch_one("SELECT COUNT(*) FROM live_event_evidence_finalizations") == (0,)
+
+
+def test_failed_developer_overlay_cannot_change_live_execution_result(tmp_path: Path) -> None:
+    state, scope = _acknowledged_state(tmp_path)
+    holder: list[ContinuousLiveShadowAdapter] = []
+    overlay = _FailingDeveloperOverlay()
+    tracker = _Tracker(on_detect=lambda _frame: holder[0].request_shutdown(_shutdown_request()))
+    adapter = _adapter(
+        state,
+        scope,
+        _ScriptedSource([_ScriptedStream([[_frame(1)]])]),
+        tracker,
+        _Evaluator,
+        developer_overlay=overlay,
+    )
+    holder.append(adapter)
+
+    result = adapter.execute(SupervisorControl())
+
+    assert result.status is AdapterStatus.INTERRUPTED
+    assert result.payload.frames_inferred == 1
+    assert overlay.frames == [1]
+    assert overlay.close_count == 1
 
 
 def test_reconnect_ends_old_session_opens_gap_and_resets_pipeline(tmp_path: Path) -> None:

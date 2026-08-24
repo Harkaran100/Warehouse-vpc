@@ -21,6 +21,7 @@ from warehouse_vpc.common.types import Frame, TrackedDetection
 from warehouse_vpc.contracts.identity import IdentityKind, new_identity
 from warehouse_vpc.contracts.live import CoverageGapReason, FrameSpace
 from warehouse_vpc.contracts.scope import CameraScope
+from warehouse_vpc.edge.live_overlay import LiveOverlay
 from warehouse_vpc.edge.live_state import LiveBlockCode, LiveEdgeState, LiveEdgeStateError
 from warehouse_vpc.edge.supervisor import (
     AdapterResult,
@@ -303,6 +304,7 @@ class ContinuousLiveShadowAdapter:
         policy: LiveExecutionPolicy | None = None,
         evidence_ring_factory: Callable[[int], EvidenceRing] | None = None,
         observer: LiveExecutionObserver | None = None,
+        developer_overlay: LiveOverlay | None = None,
         backoff: ReconnectBackoff | None = None,
         new_identity: Callable[[IdentityKind], str] = new_identity,
         monotonic: Callable[[], float] = time.monotonic,
@@ -320,6 +322,7 @@ class ContinuousLiveShadowAdapter:
             lambda capacity: FrameRingBuffer(max_frames=capacity)
         )
         self._observer = observer or _NoopObserver()
+        self._developer_overlay = developer_overlay
         self._backoff = backoff or _DefaultBackoff()
         self._new_identity = new_identity
         self._monotonic = monotonic
@@ -331,6 +334,12 @@ class ContinuousLiveShadowAdapter:
         self._shutdown_requested.set()
 
     def execute(self, control: SupervisorControl) -> AdapterResult[LiveExecutionSummary]:
+        try:
+            return self._execute_live_shadow(control)
+        finally:
+            self._close_developer_overlay()
+
+    def _execute_live_shadow(self, control: SupervisorControl) -> AdapterResult[LiveExecutionSummary]:
         summary = _MutableSummary()
         try:
             self._mps_admission.require_mps()
@@ -442,6 +451,7 @@ class ContinuousLiveShadowAdapter:
                             self._safe_state(LiveSafeState.CONFIGURATION_CHANGED)
                             summary.terminal_safe_state = LiveSafeState.CONFIGURATION_CHANGED
                             return _completed(summary, interrupted=False)
+                        self._offer_developer_overlay(current.frame, detections)
                         for candidate in candidates:
                             self._observer.on_candidate(LiveCandidateObservation(
                                 candidate=candidate,
@@ -534,6 +544,26 @@ class ContinuousLiveShadowAdapter:
         except Exception:  # noqa: BLE001 - callbacks are optional integration seams.
             # Status callbacks are later integration work; they cannot make a
             # local safety boundary less safe or surface arbitrary text.
+            return
+
+    def _offer_developer_overlay(
+        self,
+        frame: Frame,
+        detections: list[TrackedDetection],
+    ) -> None:
+        if self._developer_overlay is None:
+            return
+        try:
+            self._developer_overlay.offer(frame, detections)
+        except Exception:  # noqa: BLE001 - preview failures cannot affect live execution.
+            return
+
+    def _close_developer_overlay(self) -> None:
+        if self._developer_overlay is None:
+            return
+        try:
+            self._developer_overlay.close()
+        except Exception:  # noqa: BLE001 - preview cleanup cannot fail the supervisor.
             return
 
     def _should_stop(self, control: SupervisorControl) -> bool:

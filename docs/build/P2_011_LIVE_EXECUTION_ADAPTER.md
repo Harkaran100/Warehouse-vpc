@@ -43,15 +43,19 @@ coverage.
 ## Time and callbacks
 
 Candidate callbacks receive an aware occurrence instant and a monotonic timing
-coordinate. A missing/excessive clock-offset estimate, non-advancing monotonic
+coordinate inside a process-local observation that is bound to the active
+scope/run/session and current evidence ring. P2-012 may consume that ring only
+to make a triggered artifact; it never reaches persistence or an outbound
+callback. A missing/excessive clock-offset estimate, non-advancing monotonic
 coordinate, or wall-clock advance inconsistent with monotonic time enters the
 bounded `CLOCK_UNTRUSTED` callback state. No frame in that state reaches the
 evaluator. Tracker/evaluator/ring state reset when time becomes unsafe and when
 it becomes trustworthy again, so no candidate may span that discontinuity.
 
-The only callbacks are safe candidate/time values and allowlisted safe states.
-P2-011 persists neither pixels nor evidence output, opens no listener, and has
-no overlay, browser, cloud, or real-camera path.
+The only remote-capable callbacks remain allowlisted safe states and P2-012's
+durable result path. P2-011 itself persists neither pixels nor evidence output,
+opens no listener, and has no browser, cloud, or real-camera path. P2-013 adds
+only an optional process-local post-inference visualizer.
 
 ## Verification
 

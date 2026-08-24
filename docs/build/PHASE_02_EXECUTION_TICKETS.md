@@ -788,6 +788,14 @@ absence of network/API/cloud/configuration/health/outbox/persistence effects,
 and absence of frames/credentials in logs. The normal and final-acceptance
 runtime paths run with no overlay dependency.
 
+**Completion note (2026-08-24):** Added the strict host-local opt-in overlay
+adapter, a bounded background desktop handoff, and an in-memory renderer for
+zone/detection/tracker/class/confidence context. P2-011 retains no overlay by
+default and treats it as a post-inference non-authoritative sink; disabled,
+slow, failed, or closed preview work is dropped without changing the pipeline.
+The adapter exposes no network, cloud, browser, source, credential,
+persistence, logging, or evidence/outbox boundary.
+
 ## 8. Integration Spine Wave C — outbound control, recovery, status, delivery, and review
 
 These tickets join the separately tested cloud and edge foundations without
@@ -1336,7 +1344,7 @@ is merged.
 | P2-010 | B — protected source | Complete | P2-004, P2-009 |
 | P2-011 | B — live execution adapter | Complete | P2-009, P2-010 |
 | P2-012 | B — live evidence finalization | Complete | P2-009, P2-011 |
-| P2-013 | B — local developer overlay | Planned | P2-001, P2-011 |
+| P2-013 | B — local developer overlay | Complete | P2-001, P2-011 |
 | P2-014 | C — setup-operation bridge | Planned | P2-005, P2-009, P2-010, P2-012 |
 | P2-015 | C — live control/recovery bridge | Planned | P2-007, P2-009, P2-011 |
 | P2-016 | C — camera state/coverage reporting | Planned | P2-008, P2-011, P2-015 |

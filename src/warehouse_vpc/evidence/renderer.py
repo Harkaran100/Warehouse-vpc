@@ -13,6 +13,8 @@ Colour scheme (BGR):
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import cv2
 import numpy as np
 
@@ -107,6 +109,39 @@ def render_overlay(
         violating_track_id=violating_track_id,
         elapsed_s=elapsed_s,
     )
+
+
+def render_live_preview(
+    frame: Frame,
+    zones: Sequence[Zone],
+    detections: Sequence[TrackedDetection],
+) -> np.ndarray:
+    """Render one development-only live preview without retaining its frame.
+
+    This is intentionally a pure image transformation.  The local P2 overlay
+    owns its bounded handoff and desktop window; evidence capture continues to
+    use :func:`render_frame` with its event-specific highlighting rules.
+    """
+
+    out = frame.image.copy()
+    for zone in zones:
+        points = np.array(zone.polygon, dtype=np.int32).reshape((-1, 1, 2))
+        cv2.polylines(out, [points], isClosed=True, color=_YELLOW, thickness=_POLY_THICKNESS)
+        x, y = (int(zone.polygon[0][0]), int(zone.polygon[0][1]))
+        _draw_text(out, f"zone {zone.name}", x, y - 6)
+    for detection in detections:
+        x1 = int(detection.box.x1)
+        y1 = int(detection.box.y1)
+        x2 = int(detection.box.x2)
+        y2 = int(detection.box.y2)
+        cv2.rectangle(out, (x1, y1), (x2, y2), _WHITE, _BOX_THICKNESS)
+        _draw_text(
+            out,
+            f"{detection.label} {detection.confidence:.2f} track {detection.track_id}",
+            x1,
+            y1 - 6,
+        )
+    return out
 
 
 # ---------------------------------------------------------------------------

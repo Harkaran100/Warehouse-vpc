@@ -17,7 +17,7 @@ from warehouse_vpc.evidence.model import (
     TerminationReason,
 )
 from warehouse_vpc.evidence.recovery import EvidenceRecovery, RecoveryResult
-from warehouse_vpc.evidence.renderer import render_frame, render_overlay
+from warehouse_vpc.evidence.renderer import render_frame, render_live_preview, render_overlay
 from warehouse_vpc.evidence.ring_buffer import FrameRingBuffer
 
 __all__ = [
@@ -37,6 +37,7 @@ __all__ = [
     "TerminationReason",
     "new_opaque_id",
     "render_frame",
+    "render_live_preview",
     "render_overlay",
     "upload_asset_id",
     "write_clip",
