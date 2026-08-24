@@ -490,6 +490,19 @@ source observations, mutable-update attempts, and wrong-frame dimensions fail
 safely and audibly; prior profiles remain historically readable under scope;
 and cloud migration/recovery tests prove no partial profile becomes selectable.
 
+**Completion note (2026-08-23):** Added the forward-only `p2_006_001`
+migration, immutable `CameraLocationProfileService`, safe live contract
+content, Site Administrator authorization, and human create/list/historical
+read API.  Profile creation locks the exact camera, requires the still-fresh
+successful P2-005 source-test result and its verified same-camera setup
+snapshot, stores the exact frame space and canonical semantic digest, and
+reuses Phase 0 polygon validation for finite, non-self-intersecting,
+non-degenerate in-frame geometry.  No profile update/delete route exists;
+revisions preserve the stable profile identity, advance atomically, and are
+audited.  Docker/PostgreSQL coverage proves provenance, scope, freshness,
+geometry, immutability, concurrency, historical reads, migration compatibility,
+and secret/media absence.
+
 #### P2-007 — Publish confirmed immutable live-shadow configurations
 
 **Depends on:** P2-004, P2-006
@@ -1246,8 +1259,8 @@ is merged.
 | P2-002 | A — AWS account controls | Complete | P2-001 |
 | P2-003 | A — isolated test harness | Complete | P2-001 |
 | P2-004 | A — live contract core | Complete | P2-001, P2-003 |
-| P2-005 | B — cloud setup operations | Planned | P2-004 |
-| P2-006 | B — cloud profile/zone | Planned | P2-004, P2-005 |
+| P2-005 | B — cloud setup operations | Complete | P2-004 |
+| P2-006 | B — cloud profile/zone | Complete | P2-004, P2-005 |
 | P2-007 | B — cloud live configuration | Planned | P2-004, P2-006 |
 | P2-008 | B — cloud camera coverage | Planned | P2-004, P2-007 |
 | P2-009 | B — edge live store | Planned | P2-004 |

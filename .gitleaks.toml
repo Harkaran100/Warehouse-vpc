@@ -11,9 +11,12 @@ id = "generic-api-key"
     paths = ['''(?:^|/)web/(?:\.next|out)/''']
 
     [[rules.allowlists]]
-    description = "P1-006 fixed nonfunctional LocalStack credential"
+    description = "P1-006 and P2-003 fixed nonfunctional LocalStack credentials"
     regexTarget = "match"
-    regexes = ['''p1-006-synthetic-secret''']
+    regexes = [
+        '''p1-006-synthetic-secret''',
+        '''p2-003-synthetic-secret''',
+    ]
 
 [[rules]]
 id = "warehouse-vpc-bracket-qualified-password"

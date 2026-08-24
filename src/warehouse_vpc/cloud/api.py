@@ -40,6 +40,11 @@ from warehouse_vpc.cloud.credentials import (
     RtspCredentialSubmission,
 )
 from warehouse_vpc.cloud.health_diagnostics import PlatformHealthDiagnostics, PlatformHealthService
+from warehouse_vpc.cloud.location_profiles import (
+    CameraLocationProfileService,
+    LocationProfileError,
+    LocationProfileRecord,
+)
 from warehouse_vpc.cloud.operations import (
     ConfigurationBundleOperationsView,
     ConfigurationOperationsView,
@@ -85,6 +90,7 @@ from warehouse_vpc.contracts.identity import (
     CameraId,
     ConfigurationBundleId,
     CredentialId,
+    EvidenceId,
     FacilityId,
     IdentityKind,
     OperationId,
@@ -94,6 +100,7 @@ from warehouse_vpc.contracts.identity import (
     new_identity,
 )
 from warehouse_vpc.contracts.live import (
+    LocationProfileContent,
     SetupSnapshotRequest,
     SetupSnapshotResult,
     SourceTestRequest,
@@ -434,6 +441,48 @@ class CameraSetupOperationResponse(ContractModel):
         )
 
 
+class LocationProfileCreateRequest(BaseModel):
+    """Create one immutable camera location-profile revision."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    source_test_operation_id: OperationId
+    setup_snapshot_operation_id: OperationId
+    content: LocationProfileContent
+
+
+class LocationProfileResponse(ContractModel):
+    """Historical, media-free projection of one immutable profile revision."""
+
+    location_profile_id: str
+    version: int
+    camera_id: CameraId
+    source_test_operation_id: OperationId
+    setup_snapshot_operation_id: OperationId
+    setup_snapshot_evidence_id: EvidenceId
+    frame_width: int
+    frame_height: int
+    content_digest: str
+    content: LocationProfileContent
+    created_at: UtcDateTime
+
+    @classmethod
+    def from_record(cls, record: LocationProfileRecord) -> "LocationProfileResponse":
+        return cls(
+            location_profile_id=record.location_profile_id,
+            version=record.version,
+            camera_id=record.camera_id,
+            source_test_operation_id=record.source_test_operation_id,
+            setup_snapshot_operation_id=record.setup_snapshot_operation_id,
+            setup_snapshot_evidence_id=record.setup_snapshot_evidence_id,
+            frame_width=record.frame_space.width,
+            frame_height=record.frame_space.height,
+            content_digest=record.content_digest,
+            content=record.content,
+            created_at=record.created_at,
+        )
+
+
 class ConfigurationBundleOperationsResponse(ContractModel):
     configuration_bundle_id: str
     configuration_version: int
@@ -554,6 +603,7 @@ def create_cloud_api(
     setup_service: FacilitySetupService | None = None,
     operations_service: OperationsAdministrationService | None = None,
     setup_operations_service: CameraSetupOperationService | None = None,
+    location_profile_service: CameraLocationProfileService | None = None,
 ) -> FastAPI:
     """Create one modular cloud API, optionally including unauthenticated enrollment.
 
@@ -657,6 +707,13 @@ def create_cloud_api(
     @app.exception_handler(CameraSetupOperationError)
     async def setup_operation_error_handler(
         request: Request, error: CameraSetupOperationError
+    ) -> JSONResponse:
+        del error
+        return _safe_response(request, ErrorCode.INVALID_REQUEST, 422)
+
+    @app.exception_handler(LocationProfileError)
+    async def location_profile_error_handler(
+        request: Request, error: LocationProfileError
     ) -> JSONResponse:
         del error
         return _safe_response(request, ErrorCode.INVALID_REQUEST, 422)
@@ -1487,6 +1544,99 @@ def create_cloud_api(
                 )
             )
 
+    if location_profile_service is not None:
+
+        @app.post(
+            "/api/v1/organizations/{organization_id}/facilities/{facility_id}/cameras/{camera_id}/location-profiles",
+            operation_id="createCameraLocationProfile",
+            response_model=LocationProfileResponse,
+            responses={
+                401: {"model": SafeContractError},
+                403: {"model": SafeContractError},
+                422: {"model": SafeContractError},
+            },
+            summary="Create one immutable profile revision from verified setup provenance",
+        )
+        def create_camera_location_profile(
+            organization_id: OrganizationId,
+            facility_id: FacilityId,
+            camera_id: CameraId,
+            request: LocationProfileCreateRequest,
+            session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+        ) -> LocationProfileResponse:
+            return LocationProfileResponse.from_record(
+                location_profile_service.create(
+                    session=session,
+                    scope=FacilityScope(
+                        organization_id=organization_id,
+                        facility_id=facility_id,
+                    ),
+                    camera_id=camera_id,
+                    source_test_operation_id=request.source_test_operation_id,
+                    setup_snapshot_operation_id=request.setup_snapshot_operation_id,
+                    content=request.content,
+                )
+            )
+
+        @app.get(
+            "/api/v1/organizations/{organization_id}/facilities/{facility_id}/cameras/{camera_id}/location-profiles",
+            operation_id="listCameraLocationProfiles",
+            response_model=tuple[LocationProfileResponse, ...],
+            responses={401: {"model": SafeContractError}, 403: {"model": SafeContractError}},
+            summary="List immutable camera location-profile revisions newest first",
+        )
+        def list_camera_location_profiles(
+            organization_id: OrganizationId,
+            facility_id: FacilityId,
+            camera_id: CameraId,
+            session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+            limit: Annotated[int, Query(ge=1, le=200)] = 100,
+        ) -> tuple[LocationProfileResponse, ...]:
+            return tuple(
+                LocationProfileResponse.from_record(record)
+                for record in location_profile_service.list_for_camera(
+                    session=session,
+                    scope=FacilityScope(
+                        organization_id=organization_id,
+                        facility_id=facility_id,
+                    ),
+                    camera_id=camera_id,
+                    limit=limit,
+                )
+            )
+
+        @app.get(
+            "/api/v1/organizations/{organization_id}/facilities/{facility_id}/cameras/{camera_id}/location-profiles/{location_profile_id}/versions/{version}",
+            operation_id="getCameraLocationProfileVersion",
+            response_model=LocationProfileResponse,
+            responses={
+                401: {"model": SafeContractError},
+                403: {"model": SafeContractError},
+                404: {"model": SafeContractError},
+            },
+            summary="Read one scoped immutable camera location-profile revision",
+        )
+        def get_camera_location_profile_version(
+            organization_id: OrganizationId,
+            facility_id: FacilityId,
+            camera_id: CameraId,
+            location_profile_id: str,
+            version: int,
+            session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+        ) -> LocationProfileResponse:
+            return LocationProfileResponse.from_record(
+                location_profile_service.get(
+                    session=session,
+                    scope=FacilityScope(
+                        organization_id=organization_id,
+                        facility_id=facility_id,
+                    ),
+                    camera_id=camera_id,
+                    location_profile_id=location_profile_id,
+                    version=version,
+                )
+            )
+
     return app
 
 
@@ -1511,6 +1661,7 @@ def create_human_api(
     setup_service: FacilitySetupService | None = None,
     operations_service: OperationsAdministrationService | None = None,
     setup_operations_service: CameraSetupOperationService | None = None,
+    location_profile_service: CameraLocationProfileService | None = None,
 ) -> FastAPI:
     """Create the current human-only API surface with an injected authenticator."""
 
@@ -1522,6 +1673,7 @@ def create_human_api(
         setup_service=setup_service,
         operations_service=operations_service,
         setup_operations_service=setup_operations_service,
+        location_profile_service=location_profile_service,
     )
 
 
@@ -1536,6 +1688,7 @@ def create_lambda_handler(
     setup_service: FacilitySetupService | None = None,
     operations_service: OperationsAdministrationService | None = None,
     setup_operations_service: CameraSetupOperationService | None = None,
+    location_profile_service: CameraLocationProfileService | None = None,
 ) -> Any:
     """Create the thin API Gateway/Lambda adapter around the modular cloud app."""
 
@@ -1550,6 +1703,7 @@ def create_lambda_handler(
             setup_service=setup_service,
             operations_service=operations_service,
             setup_operations_service=setup_operations_service,
+            location_profile_service=location_profile_service,
         ),
         lifespan="off",
     )
@@ -1573,6 +1727,8 @@ __all__ = [
     "FacilityResponse",
     "FacilitySetupResponse",
     "HumanSessionResponse",
+    "LocationProfileCreateRequest",
+    "LocationProfileResponse",
     "OutboxDiagnosticsResponse",
     "PairingChallengeStatusResponse",
     "PlatformHealthResponse",

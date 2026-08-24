@@ -8,10 +8,11 @@ payload, filename, or provider-specific field anywhere in this module.
 
 from __future__ import annotations
 
+import math
 from enum import StrEnum
 from typing import Annotated, Literal, cast
 
-from pydantic import Field, StringConstraints, model_validator
+from pydantic import Field, StringConstraints, field_validator, model_validator
 
 from warehouse_vpc.contracts.canonical import JsonValue, canonical_sha256
 from warehouse_vpc.contracts.catalogue import (
@@ -123,6 +124,58 @@ class LocationProfileReference(ContractModel):
     version: BoundedVersion
     content_hash: Sha256Digest
     frame_space: FrameSpace
+
+
+class PixelPoint(ContractModel):
+    """One finite pixel coordinate in an exact, never-rescaled frame space."""
+
+    x: float
+    y: float
+
+    @field_validator("x", "y")
+    @classmethod
+    def _validate_finite_coordinate(cls, value: float) -> float:
+        if not math.isfinite(value):
+            raise ValueError("polygon coordinates must be finite")
+        if value == 0 and math.copysign(1.0, value) < 0:
+            raise ValueError("polygon coordinates must not use negative zero")
+        return value
+
+
+class LocationProfileZone(ContractModel):
+    """A named bounded polygon; server-side storage validates its topology."""
+
+    zone_id: BoundedIdentifier
+    name: Annotated[
+        str,
+        StringConstraints(strict=True, strip_whitespace=True, min_length=1, max_length=128),
+    ]
+    purpose: Literal["arrival", "dock", "staging", "restricted", "aisle", "exit", "other"]
+    polygon: tuple[PixelPoint, ...] = Field(min_length=3, max_length=64)
+
+    @model_validator(mode="after")
+    def _validate_normalized_name(self) -> LocationProfileZone:
+        if " ".join(self.name.split()) != self.name:
+            raise ValueError("zone name must use normalized whitespace")
+        return self
+
+
+class LocationProfileContent(ContractModel):
+    """Stable, W-SAF-004-compatible semantic content selected for one camera."""
+
+    location_profile_id: BoundedIdentifier
+    procedure_template_id: Literal["W-SAF-004"] = "W-SAF-004"
+    zones: tuple[LocationProfileZone, ...] = Field(min_length=1, max_length=32)
+
+    @model_validator(mode="after")
+    def _validate_unique_zone_names_and_ids(self) -> LocationProfileContent:
+        zone_ids = tuple(zone.zone_id for zone in self.zones)
+        normalized_names = tuple(zone.name.casefold() for zone in self.zones)
+        if len(set(zone_ids)) != len(zone_ids):
+            raise ValueError("location profile zone IDs must be unique")
+        if len(set(normalized_names)) != len(normalized_names):
+            raise ValueError("location profile zone names must be unique when normalized")
+        return self
 
 
 class ProcedureReference(ContractModel):
@@ -518,8 +571,11 @@ __all__ = [
     "LiveShadowCompatibility",
     "LiveShadowConfigurationBundle",
     "LiveShadowSemanticConfiguration",
+    "LocationProfileContent",
     "LocationProfileReference",
+    "LocationProfileZone",
     "ModelPipelineReference",
+    "PixelPoint",
     "ProcedureConfirmationReference",
     "ProcedureReference",
     "SafeDiagnostic",
