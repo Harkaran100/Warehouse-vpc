@@ -24,6 +24,14 @@ import type { LiveEventReviewResponse } from '../models/LiveEventReviewResponse'
 import type { LiveReviewCandidateResponse } from '../models/LiveReviewCandidateResponse';
 import type { LiveReviewReportResponse } from '../models/LiveReviewReportResponse';
 import type { LiveReviewSubmitRequest } from '../models/LiveReviewSubmitRequest';
+import type { LiveShadowConfigurationResponse } from '../models/LiveShadowConfigurationResponse';
+import type { LiveShadowConfirmationResponse } from '../models/LiveShadowConfirmationResponse';
+import type { LiveShadowControlRequest } from '../models/LiveShadowControlRequest';
+import type { LiveShadowPreviewRequest } from '../models/LiveShadowPreviewRequest';
+import type { LiveShadowPreviewResponse } from '../models/LiveShadowPreviewResponse';
+import type { LiveShadowPublishRequest } from '../models/LiveShadowPublishRequest';
+import type { LocationProfileCreateRequest } from '../models/LocationProfileCreateRequest';
+import type { LocationProfileResponse } from '../models/LocationProfileResponse';
 import type { PlatformHealthResponse } from '../models/PlatformHealthResponse';
 import type { SetupSnapshotOperationRequest } from '../models/SetupSnapshotOperationRequest';
 import type { SiteAgentCreateRequest } from '../models/SiteAgentCreateRequest';
@@ -553,6 +561,107 @@ export class DefaultService {
         });
     }
     /**
+     * List immutable live-shadow configuration history newest first
+     * @returns LiveShadowConfigurationResponse Successful Response
+     * @throws ApiError
+     */
+    public static listLiveShadowConfigurations({
+        organizationId,
+        facilityId,
+        agentInstallationId,
+        limit = 100,
+    }: {
+        organizationId: string,
+        facilityId: string,
+        agentInstallationId: string,
+        limit?: number,
+    }): CancelablePromise<Array<LiveShadowConfigurationResponse>> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/live-shadow/configurations',
+            path: {
+                'organization_id': organizationId,
+                'facility_id': facilityId,
+                'agent_installation_id': agentInstallationId,
+            },
+            query: {
+                'limit': limit,
+            },
+            errors: {
+                401: `Unauthorized`,
+                403: `Forbidden`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Publish one confirmed immutable live configuration in PAUSED state
+     * @returns LiveShadowConfigurationResponse Successful Response
+     * @throws ApiError
+     */
+    public static publishLiveShadowConfiguration({
+        organizationId,
+        facilityId,
+        agentInstallationId,
+        requestBody,
+    }: {
+        organizationId: string,
+        facilityId: string,
+        agentInstallationId: string,
+        requestBody: LiveShadowPublishRequest,
+    }): CancelablePromise<LiveShadowConfigurationResponse> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/live-shadow/configurations',
+            path: {
+                'organization_id': organizationId,
+                'facility_id': facilityId,
+                'agent_installation_id': agentInstallationId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                401: `Unauthorized`,
+                403: `Forbidden`,
+                422: `Unprocessable Entity`,
+            },
+        });
+    }
+    /**
+     * Request one audited SHADOW start or PAUSED transition for the selected live configuration
+     * @returns LiveShadowConfigurationResponse Successful Response
+     * @throws ApiError
+     */
+    public static requestLiveShadowControl({
+        organizationId,
+        facilityId,
+        agentInstallationId,
+        requestBody,
+    }: {
+        organizationId: string,
+        facilityId: string,
+        agentInstallationId: string,
+        requestBody: LiveShadowControlRequest,
+    }): CancelablePromise<LiveShadowConfigurationResponse> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/live-shadow/control',
+            path: {
+                'organization_id': organizationId,
+                'facility_id': facilityId,
+                'agent_installation_id': agentInstallationId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                401: `Unauthorized`,
+                403: `Forbidden`,
+                404: `Not Found`,
+                422: `Unprocessable Entity`,
+            },
+        });
+    }
+    /**
      * List current authorized agent/platform health for one facility
      * @returns PlatformHealthResponse Successful Response
      * @throws ApiError
@@ -821,6 +930,169 @@ export class DefaultService {
                 401: `Unauthorized`,
                 403: `Forbidden`,
                 422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * List immutable camera location-profile revisions newest first
+     * @returns LocationProfileResponse Successful Response
+     * @throws ApiError
+     */
+    public static listCameraLocationProfiles({
+        organizationId,
+        facilityId,
+        cameraId,
+        limit = 100,
+    }: {
+        organizationId: string,
+        facilityId: string,
+        cameraId: string,
+        limit?: number,
+    }): CancelablePromise<Array<LocationProfileResponse>> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/api/v1/organizations/{organization_id}/facilities/{facility_id}/cameras/{camera_id}/location-profiles',
+            path: {
+                'organization_id': organizationId,
+                'facility_id': facilityId,
+                'camera_id': cameraId,
+            },
+            query: {
+                'limit': limit,
+            },
+            errors: {
+                401: `Unauthorized`,
+                403: `Forbidden`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Create one immutable profile revision from verified setup provenance
+     * @returns LocationProfileResponse Successful Response
+     * @throws ApiError
+     */
+    public static createCameraLocationProfile({
+        organizationId,
+        facilityId,
+        cameraId,
+        requestBody,
+    }: {
+        organizationId: string,
+        facilityId: string,
+        cameraId: string,
+        requestBody: LocationProfileCreateRequest,
+    }): CancelablePromise<LocationProfileResponse> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/api/v1/organizations/{organization_id}/facilities/{facility_id}/cameras/{camera_id}/location-profiles',
+            path: {
+                'organization_id': organizationId,
+                'facility_id': facilityId,
+                'camera_id': cameraId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                401: `Unauthorized`,
+                403: `Forbidden`,
+                422: `Unprocessable Entity`,
+            },
+        });
+    }
+    /**
+     * Read one scoped immutable camera location-profile revision
+     * @returns LocationProfileResponse Successful Response
+     * @throws ApiError
+     */
+    public static getCameraLocationProfileVersion({
+        organizationId,
+        facilityId,
+        cameraId,
+        locationProfileId,
+        version,
+    }: {
+        organizationId: string,
+        facilityId: string,
+        cameraId: string,
+        locationProfileId: string,
+        version: number,
+    }): CancelablePromise<LocationProfileResponse> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/api/v1/organizations/{organization_id}/facilities/{facility_id}/cameras/{camera_id}/location-profiles/{location_profile_id}/versions/{version}',
+            path: {
+                'organization_id': organizationId,
+                'facility_id': facilityId,
+                'camera_id': cameraId,
+                'location_profile_id': locationProfileId,
+                'version': version,
+            },
+            errors: {
+                401: `Unauthorized`,
+                403: `Forbidden`,
+                404: `Not Found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Explicitly confirm one exact W-SAF-004 semantic configuration
+     * @returns LiveShadowConfirmationResponse Successful Response
+     * @throws ApiError
+     */
+    public static confirmLiveShadowConfiguration({
+        organizationId,
+        facilityId,
+        requestBody,
+    }: {
+        organizationId: string,
+        facilityId: string,
+        requestBody: LiveShadowPreviewRequest,
+    }): CancelablePromise<LiveShadowConfirmationResponse> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/api/v1/organizations/{organization_id}/facilities/{facility_id}/live-shadow/confirmations',
+            path: {
+                'organization_id': organizationId,
+                'facility_id': facilityId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                401: `Unauthorized`,
+                403: `Forbidden`,
+                422: `Unprocessable Entity`,
+            },
+        });
+    }
+    /**
+     * Render the exact W-SAF-004 shadow preview before confirmation
+     * @returns LiveShadowPreviewResponse Successful Response
+     * @throws ApiError
+     */
+    public static previewLiveShadowConfiguration({
+        organizationId,
+        facilityId,
+        requestBody,
+    }: {
+        organizationId: string,
+        facilityId: string,
+        requestBody: LiveShadowPreviewRequest,
+    }): CancelablePromise<LiveShadowPreviewResponse> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/api/v1/organizations/{organization_id}/facilities/{facility_id}/live-shadow/preview',
+            path: {
+                'organization_id': organizationId,
+                'facility_id': facilityId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                401: `Unauthorized`,
+                403: `Forbidden`,
+                422: `Unprocessable Entity`,
             },
         });
     }

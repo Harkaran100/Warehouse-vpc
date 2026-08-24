@@ -143,6 +143,11 @@
         "title": "AuditRecordResponse",
         "type": "object"
       },
+      "BoundedIdentifier": {
+        "maxLength": 128,
+        "minLength": 1,
+        "type": "string"
+      },
       "BoundedVersion": {
         "maximum": 2147483647.0,
         "minimum": 1.0,
@@ -391,6 +396,11 @@
         ],
         "title": "CameraSetupResponse",
         "type": "object"
+      },
+      "CapabilityName": {
+        "maxLength": 64,
+        "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
+        "type": "string"
       },
       "ConfigurationBundleId": {
         "pattern": "^cfg_[0-9a-f]{32}$",
@@ -802,6 +812,15 @@
         "title": "CredentialWriteRequest",
         "type": "object"
       },
+      "DesiredLiveState": {
+        "description": "The only administrator-requested Phase 2 live states.",
+        "enum": [
+          "SHADOW",
+          "PAUSED"
+        ],
+        "title": "DesiredLiveState",
+        "type": "string"
+      },
       "ErrorCode": {
         "enum": [
           "INVALID_REQUEST",
@@ -828,6 +847,15 @@
       },
       "EvidenceId": {
         "pattern": "^evd_[0-9a-f]{32}$",
+        "type": "string"
+      },
+      "EvidenceObjectKind": {
+        "description": "The only byte-bearing evidence kinds allowed in Phase 1.",
+        "enum": [
+          "EVENT_CLIP",
+          "SETUP_SNAPSHOT"
+        ],
+        "title": "EvidenceObjectKind",
         "type": "string"
       },
       "EvidencePlaybackGrantResponse": {
@@ -864,6 +892,51 @@
           "url"
         ],
         "title": "EvidencePlaybackGrantResponse",
+        "type": "object"
+      },
+      "EvidencePolicyReference": {
+        "additionalProperties": false,
+        "description": "The founder-approved narrow evidence policy, identified not reproduced.",
+        "properties": {
+          "allowed_object_kinds": {
+            "default": [
+              "EVENT_CLIP",
+              "SETUP_SNAPSHOT"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/EvidenceObjectKind"
+            },
+            "title": "Allowed Object Kinds",
+            "type": "array"
+          },
+          "content_hash": {
+            "$ref": "#/components/schemas/Sha256Digest"
+          },
+          "media_retention_days": {
+            "const": 30,
+            "default": 30,
+            "title": "Media Retention Days",
+            "type": "integer"
+          },
+          "metadata_retention_months": {
+            "const": 12,
+            "default": 12,
+            "title": "Metadata Retention Months",
+            "type": "integer"
+          },
+          "policy_id": {
+            "$ref": "#/components/schemas/BoundedIdentifier"
+          },
+          "version": {
+            "$ref": "#/components/schemas/BoundedVersion"
+          }
+        },
+        "required": [
+          "policy_id",
+          "version",
+          "content_hash"
+        ],
+        "title": "EvidencePolicyReference",
         "type": "object"
       },
       "FacilityCreateRequest": {
@@ -1389,6 +1462,458 @@
         "title": "LiveReviewSubmitRequest",
         "type": "object"
       },
+      "LiveShadowCompatibility": {
+        "additionalProperties": false,
+        "description": "Capability requirements for the new representation, not NON_LIVE v1.",
+        "properties": {
+          "maximum_schema_version": {
+            "$ref": "#/components/schemas/SchemaVersion",
+            "default": 1
+          },
+          "minimum_schema_version": {
+            "$ref": "#/components/schemas/SchemaVersion",
+            "default": 1
+          },
+          "required_capabilities": {
+            "default": [
+              "live-shadow.h264-no-audio",
+              "live-shadow.mps",
+              "live-shadow.rtsp-tcp"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CapabilityName"
+            },
+            "title": "Required Capabilities",
+            "type": "array"
+          }
+        },
+        "title": "LiveShadowCompatibility",
+        "type": "object"
+      },
+      "LiveShadowConfigurationBundle": {
+        "additionalProperties": false,
+        "description": "Immutable desired state whose confirmation cannot outlive semantic changes.",
+        "properties": {
+          "compatibility": {
+            "$ref": "#/components/schemas/LiveShadowCompatibility",
+            "default": {
+              "maximum_schema_version": 1,
+              "minimum_schema_version": 1,
+              "required_capabilities": [
+                "live-shadow.h264-no-audio",
+                "live-shadow.mps",
+                "live-shadow.rtsp-tcp"
+              ]
+            }
+          },
+          "configuration_bundle_id": {
+            "$ref": "#/components/schemas/ConfigurationBundleId"
+          },
+          "configuration_version": {
+            "$ref": "#/components/schemas/BoundedVersion"
+          },
+          "confirmation": {
+            "$ref": "#/components/schemas/ProcedureConfirmationReference"
+          },
+          "content_digest": {
+            "$ref": "#/components/schemas/Sha256Digest"
+          },
+          "desired_state": {
+            "$ref": "#/components/schemas/DesiredLiveState"
+          },
+          "semantic_configuration": {
+            "$ref": "#/components/schemas/LiveShadowSemanticConfiguration"
+          },
+          "semantic_digest": {
+            "$ref": "#/components/schemas/Sha256Digest"
+          }
+        },
+        "required": [
+          "configuration_bundle_id",
+          "configuration_version",
+          "content_digest",
+          "semantic_configuration",
+          "semantic_digest",
+          "confirmation",
+          "desired_state"
+        ],
+        "title": "LiveShadowConfigurationBundle",
+        "type": "object"
+      },
+      "LiveShadowConfigurationResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "bundle": {
+            "$ref": "#/components/schemas/LiveShadowConfigurationBundle"
+          },
+          "duplicate": {
+            "title": "Duplicate",
+            "type": "boolean"
+          },
+          "published_at": {
+            "$ref": "#/components/schemas/UtcDateTime-Output"
+          }
+        },
+        "required": [
+          "bundle",
+          "published_at",
+          "duplicate"
+        ],
+        "title": "LiveShadowConfigurationResponse",
+        "type": "object"
+      },
+      "LiveShadowConfirmationResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "confirmation_operation_id": {
+            "$ref": "#/components/schemas/OperationId"
+          },
+          "confirmed_at": {
+            "$ref": "#/components/schemas/UtcDateTime-Output"
+          },
+          "duplicate": {
+            "title": "Duplicate",
+            "type": "boolean"
+          },
+          "preview_text": {
+            "title": "Preview Text",
+            "type": "string"
+          },
+          "semantic_digest": {
+            "title": "Semantic Digest",
+            "type": "string"
+          }
+        },
+        "required": [
+          "confirmation_operation_id",
+          "semantic_digest",
+          "confirmed_at",
+          "preview_text",
+          "duplicate"
+        ],
+        "title": "LiveShadowConfirmationResponse",
+        "type": "object"
+      },
+      "LiveShadowControlRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "desired_state": {
+            "$ref": "#/components/schemas/DesiredLiveState"
+          },
+          "operation_id": {
+            "$ref": "#/components/schemas/OperationId"
+          }
+        },
+        "required": [
+          "operation_id",
+          "desired_state"
+        ],
+        "title": "LiveShadowControlRequest",
+        "type": "object"
+      },
+      "LiveShadowPreviewRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "semantic_configuration": {
+            "$ref": "#/components/schemas/LiveShadowSemanticConfiguration"
+          }
+        },
+        "required": [
+          "semantic_configuration"
+        ],
+        "title": "LiveShadowPreviewRequest",
+        "type": "object"
+      },
+      "LiveShadowPreviewResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "semantic_digest": {
+            "title": "Semantic Digest",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "semantic_digest",
+          "text"
+        ],
+        "title": "LiveShadowPreviewResponse",
+        "type": "object"
+      },
+      "LiveShadowPublishRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "confirmation_operation_id": {
+            "$ref": "#/components/schemas/OperationId"
+          },
+          "operation_id": {
+            "$ref": "#/components/schemas/OperationId"
+          }
+        },
+        "required": [
+          "operation_id",
+          "confirmation_operation_id"
+        ],
+        "title": "LiveShadowPublishRequest",
+        "type": "object"
+      },
+      "LiveShadowSemanticConfiguration": {
+        "additionalProperties": false,
+        "description": "Every fact whose change invalidates an existing procedure confirmation.",
+        "properties": {
+          "credential": {
+            "$ref": "#/components/schemas/CredentialReference"
+          },
+          "evidence_policy": {
+            "$ref": "#/components/schemas/EvidencePolicyReference"
+          },
+          "frame_space": {
+            "$ref": "#/components/schemas/FrameSpace"
+          },
+          "location_profile": {
+            "$ref": "#/components/schemas/LocationProfileReference"
+          },
+          "model_pipeline": {
+            "$ref": "#/components/schemas/ModelPipelineReference"
+          },
+          "procedure": {
+            "$ref": "#/components/schemas/ProcedureReference"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/CameraScope"
+          },
+          "threshold_policy": {
+            "$ref": "#/components/schemas/ThresholdPolicyReference"
+          }
+        },
+        "required": [
+          "scope",
+          "credential",
+          "frame_space",
+          "location_profile",
+          "procedure",
+          "evidence_policy",
+          "model_pipeline",
+          "threshold_policy"
+        ],
+        "title": "LiveShadowSemanticConfiguration",
+        "type": "object"
+      },
+      "LocationProfileContent": {
+        "additionalProperties": false,
+        "description": "Stable, W-SAF-004-compatible semantic content selected for one camera.",
+        "properties": {
+          "location_profile_id": {
+            "$ref": "#/components/schemas/BoundedIdentifier"
+          },
+          "procedure_template_id": {
+            "const": "W-SAF-004",
+            "default": "W-SAF-004",
+            "title": "Procedure Template Id",
+            "type": "string"
+          },
+          "zones": {
+            "items": {
+              "$ref": "#/components/schemas/LocationProfileZone"
+            },
+            "maxItems": 32,
+            "minItems": 1,
+            "title": "Zones",
+            "type": "array"
+          }
+        },
+        "required": [
+          "location_profile_id",
+          "zones"
+        ],
+        "title": "LocationProfileContent",
+        "type": "object"
+      },
+      "LocationProfileCreateRequest": {
+        "additionalProperties": false,
+        "description": "Create one immutable camera location-profile revision.",
+        "properties": {
+          "content": {
+            "$ref": "#/components/schemas/LocationProfileContent"
+          },
+          "setup_snapshot_operation_id": {
+            "$ref": "#/components/schemas/OperationId"
+          },
+          "source_test_operation_id": {
+            "$ref": "#/components/schemas/OperationId"
+          }
+        },
+        "required": [
+          "source_test_operation_id",
+          "setup_snapshot_operation_id",
+          "content"
+        ],
+        "title": "LocationProfileCreateRequest",
+        "type": "object"
+      },
+      "LocationProfileReference": {
+        "additionalProperties": false,
+        "description": "The immutable profile revision and canonical content selected for a camera.",
+        "properties": {
+          "camera_id": {
+            "$ref": "#/components/schemas/CameraId"
+          },
+          "content_hash": {
+            "$ref": "#/components/schemas/Sha256Digest"
+          },
+          "frame_space": {
+            "$ref": "#/components/schemas/FrameSpace"
+          },
+          "location_profile_id": {
+            "$ref": "#/components/schemas/BoundedIdentifier"
+          },
+          "version": {
+            "$ref": "#/components/schemas/BoundedVersion"
+          }
+        },
+        "required": [
+          "location_profile_id",
+          "camera_id",
+          "version",
+          "content_hash",
+          "frame_space"
+        ],
+        "title": "LocationProfileReference",
+        "type": "object"
+      },
+      "LocationProfileResponse": {
+        "additionalProperties": false,
+        "description": "Historical, media-free projection of one immutable profile revision.",
+        "properties": {
+          "camera_id": {
+            "$ref": "#/components/schemas/CameraId"
+          },
+          "content": {
+            "$ref": "#/components/schemas/LocationProfileContent"
+          },
+          "content_digest": {
+            "title": "Content Digest",
+            "type": "string"
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/UtcDateTime-Output"
+          },
+          "frame_height": {
+            "title": "Frame Height",
+            "type": "integer"
+          },
+          "frame_width": {
+            "title": "Frame Width",
+            "type": "integer"
+          },
+          "location_profile_id": {
+            "title": "Location Profile Id",
+            "type": "string"
+          },
+          "setup_snapshot_evidence_id": {
+            "$ref": "#/components/schemas/EvidenceId"
+          },
+          "setup_snapshot_operation_id": {
+            "$ref": "#/components/schemas/OperationId"
+          },
+          "source_test_operation_id": {
+            "$ref": "#/components/schemas/OperationId"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "location_profile_id",
+          "version",
+          "camera_id",
+          "source_test_operation_id",
+          "setup_snapshot_operation_id",
+          "setup_snapshot_evidence_id",
+          "frame_width",
+          "frame_height",
+          "content_digest",
+          "content",
+          "created_at"
+        ],
+        "title": "LocationProfileResponse",
+        "type": "object"
+      },
+      "LocationProfileZone": {
+        "additionalProperties": false,
+        "description": "A named bounded polygon; server-side storage validates its topology.",
+        "properties": {
+          "name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "polygon": {
+            "items": {
+              "$ref": "#/components/schemas/PixelPoint"
+            },
+            "maxItems": 64,
+            "minItems": 3,
+            "title": "Polygon",
+            "type": "array"
+          },
+          "purpose": {
+            "enum": [
+              "arrival",
+              "dock",
+              "staging",
+              "restricted",
+              "aisle",
+              "exit",
+              "other"
+            ],
+            "title": "Purpose",
+            "type": "string"
+          },
+          "zone_id": {
+            "$ref": "#/components/schemas/BoundedIdentifier"
+          }
+        },
+        "required": [
+          "zone_id",
+          "name",
+          "purpose",
+          "polygon"
+        ],
+        "title": "LocationProfileZone",
+        "type": "object"
+      },
+      "ModelPipelineReference": {
+        "additionalProperties": false,
+        "description": "An opaque, versioned inference/pipeline identity without accuracy claims.",
+        "properties": {
+          "model_id": {
+            "$ref": "#/components/schemas/BoundedIdentifier"
+          },
+          "model_version": {
+            "$ref": "#/components/schemas/BoundedIdentifier"
+          },
+          "pipeline_id": {
+            "$ref": "#/components/schemas/BoundedIdentifier"
+          },
+          "pipeline_version": {
+            "$ref": "#/components/schemas/BoundedIdentifier"
+          }
+        },
+        "required": [
+          "model_id",
+          "model_version",
+          "pipeline_id",
+          "pipeline_version"
+        ],
+        "title": "ModelPipelineReference",
+        "type": "object"
+      },
       "OperationId": {
         "pattern": "^op_[0-9a-f]{32}$",
         "type": "string"
@@ -1506,6 +2031,26 @@
           "agent_installation_id"
         ],
         "title": "PairingChallengeStatusResponse",
+        "type": "object"
+      },
+      "PixelPoint": {
+        "additionalProperties": false,
+        "description": "One finite pixel coordinate in an exact, never-rescaled frame space.",
+        "properties": {
+          "x": {
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y"
+        ],
+        "title": "PixelPoint",
         "type": "object"
       },
       "PlatformHealthResponse": {
@@ -1682,6 +2227,62 @@
         "title": "PrimaryLabel",
         "type": "string"
       },
+      "ProcedureConfirmationReference": {
+        "additionalProperties": false,
+        "description": "An audited confirmation reference bound to one exact semantic identity.",
+        "properties": {
+          "confirmation_operation_id": {
+            "$ref": "#/components/schemas/OperationId"
+          },
+          "confirmed_at": {
+            "$ref": "#/components/schemas/UtcDateTime-Output"
+          },
+          "semantic_digest": {
+            "$ref": "#/components/schemas/Sha256Digest"
+          }
+        },
+        "required": [
+          "confirmation_operation_id",
+          "semantic_digest",
+          "confirmed_at"
+        ],
+        "title": "ProcedureConfirmationReference",
+        "type": "object"
+      },
+      "ProcedureReference": {
+        "additionalProperties": false,
+        "description": "The exact Phase 2 W-SAF-004 procedure revision.",
+        "properties": {
+          "content_hash": {
+            "$ref": "#/components/schemas/Sha256Digest"
+          },
+          "mode": {
+            "const": "SHADOW",
+            "default": "SHADOW",
+            "title": "Mode",
+            "type": "string"
+          },
+          "procedure_id": {
+            "$ref": "#/components/schemas/BoundedIdentifier"
+          },
+          "template_id": {
+            "const": "W-SAF-004",
+            "default": "W-SAF-004",
+            "title": "Template Id",
+            "type": "string"
+          },
+          "version": {
+            "$ref": "#/components/schemas/BoundedVersion"
+          }
+        },
+        "required": [
+          "procedure_id",
+          "version",
+          "content_hash"
+        ],
+        "title": "ProcedureReference",
+        "type": "object"
+      },
       "RetryDisposition": {
         "enum": [
           "PERMANENT",
@@ -1747,6 +2348,11 @@
         ],
         "title": "SafeDiagnostic",
         "type": "object"
+      },
+      "SchemaVersion": {
+        "maximum": 2147483647.0,
+        "minimum": 1.0,
+        "type": "integer"
       },
       "SetupOperationTerminalState": {
         "description": "Terminal outcomes for one idempotent, serialized setup operation.",
@@ -1881,6 +2487,10 @@
         ],
         "title": "SetupSnapshotResult",
         "type": "object"
+      },
+      "Sha256Digest": {
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
       },
       "SiteAgentCreateRequest": {
         "additionalProperties": false,
@@ -2070,6 +2680,28 @@
           "fresh_until"
         ],
         "title": "SourceTestResult",
+        "type": "object"
+      },
+      "ThresholdPolicyReference": {
+        "additionalProperties": false,
+        "description": "The immutable detection/event threshold policy requiring reconfirmation.",
+        "properties": {
+          "content_hash": {
+            "$ref": "#/components/schemas/Sha256Digest"
+          },
+          "policy_id": {
+            "$ref": "#/components/schemas/BoundedIdentifier"
+          },
+          "version": {
+            "$ref": "#/components/schemas/BoundedVersion"
+          }
+        },
+        "required": [
+          "policy_id",
+          "version",
+          "content_hash"
+        ],
+        "title": "ThresholdPolicyReference",
         "type": "object"
       },
       "UserId": {
@@ -3643,6 +4275,305 @@
         "summary": "Explicitly confirm one pending installation pairing"
       }
     },
+    "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/live-shadow/configurations": {
+      "get": {
+        "operationId": "listLiveShadowConfigurations",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "pattern": "^org_[0-9a-f]{32}$",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fac_[0-9a-f]{32}$",
+              "title": "Facility Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "agent_installation_id",
+            "required": true,
+            "schema": {
+              "pattern": "^inst_[0-9a-f]{32}$",
+              "title": "Agent Installation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LiveShadowConfigurationResponse"
+                  },
+                  "title": "Response Listliveshadowconfigurations",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List immutable live-shadow configuration history newest first"
+      },
+      "post": {
+        "operationId": "publishLiveShadowConfiguration",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "pattern": "^org_[0-9a-f]{32}$",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fac_[0-9a-f]{32}$",
+              "title": "Facility Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "agent_installation_id",
+            "required": true,
+            "schema": {
+              "pattern": "^inst_[0-9a-f]{32}$",
+              "title": "Agent Installation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveShadowPublishRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveShadowConfigurationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Publish one confirmed immutable live configuration in PAUSED state"
+      }
+    },
+    "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/live-shadow/control": {
+      "post": {
+        "operationId": "requestLiveShadowControl",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "pattern": "^org_[0-9a-f]{32}$",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fac_[0-9a-f]{32}$",
+              "title": "Facility Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "agent_installation_id",
+            "required": true,
+            "schema": {
+              "pattern": "^inst_[0-9a-f]{32}$",
+              "title": "Agent Installation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveShadowControlRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveShadowConfigurationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Request one audited SHADOW start or PAUSED transition for the selected live configuration"
+      }
+    },
     "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agents/health": {
       "get": {
         "operationId": "listFacilityPlatformHealth",
@@ -4474,6 +5405,483 @@
           }
         ],
         "summary": "Read a bounded one-camera shadow review report without performance claims"
+      }
+    },
+    "/api/v1/organizations/{organization_id}/facilities/{facility_id}/cameras/{camera_id}/location-profiles": {
+      "get": {
+        "operationId": "listCameraLocationProfiles",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "pattern": "^org_[0-9a-f]{32}$",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fac_[0-9a-f]{32}$",
+              "title": "Facility Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "camera_id",
+            "required": true,
+            "schema": {
+              "pattern": "^cam_[0-9a-f]{32}$",
+              "title": "Camera Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LocationProfileResponse"
+                  },
+                  "title": "Response Listcameralocationprofiles",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List immutable camera location-profile revisions newest first"
+      },
+      "post": {
+        "operationId": "createCameraLocationProfile",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "pattern": "^org_[0-9a-f]{32}$",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fac_[0-9a-f]{32}$",
+              "title": "Facility Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "camera_id",
+            "required": true,
+            "schema": {
+              "pattern": "^cam_[0-9a-f]{32}$",
+              "title": "Camera Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocationProfileCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocationProfileResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create one immutable profile revision from verified setup provenance"
+      }
+    },
+    "/api/v1/organizations/{organization_id}/facilities/{facility_id}/cameras/{camera_id}/location-profiles/{location_profile_id}/versions/{version}": {
+      "get": {
+        "operationId": "getCameraLocationProfileVersion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "pattern": "^org_[0-9a-f]{32}$",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fac_[0-9a-f]{32}$",
+              "title": "Facility Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "camera_id",
+            "required": true,
+            "schema": {
+              "pattern": "^cam_[0-9a-f]{32}$",
+              "title": "Camera Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "location_profile_id",
+            "required": true,
+            "schema": {
+              "title": "Location Profile Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocationProfileResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read one scoped immutable camera location-profile revision"
+      }
+    },
+    "/api/v1/organizations/{organization_id}/facilities/{facility_id}/live-shadow/confirmations": {
+      "post": {
+        "operationId": "confirmLiveShadowConfiguration",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "pattern": "^org_[0-9a-f]{32}$",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fac_[0-9a-f]{32}$",
+              "title": "Facility Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveShadowPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveShadowConfirmationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Explicitly confirm one exact W-SAF-004 semantic configuration"
+      }
+    },
+    "/api/v1/organizations/{organization_id}/facilities/{facility_id}/live-shadow/preview": {
+      "post": {
+        "operationId": "previewLiveShadowConfiguration",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "pattern": "^org_[0-9a-f]{32}$",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fac_[0-9a-f]{32}$",
+              "title": "Facility Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveShadowPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveShadowPreviewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Render the exact W-SAF-004 shadow preview before confirmation"
       }
     },
     "/api/v1/organizations/{organization_id}/facilities/{facility_id}/setup": {

@@ -198,6 +198,70 @@ code {
   object-fit: contain;
 }
 
+.profile-workflow,
+.profile-editor,
+.profile-history,
+.profile-card,
+.configuration-flow,
+.zone-editor,
+.zone-list {
+  display: grid;
+  gap: 0.8rem;
+}
+
+.profile-editor,
+.profile-card,
+.zone-editor {
+  margin-top: 1rem;
+  padding: 1rem;
+  border: 1px solid #d6dfe3;
+  border-radius: 0.5rem;
+}
+
+.zone-drawing {
+  width: min(100%, 48rem);
+  max-height: 36rem;
+  border: 1px solid #91a6b0;
+  border-radius: 0.4rem;
+  background: #eef5f7;
+  cursor: crosshair;
+}
+
+.zone-drawing polygon {
+  fill: rgb(22 63 82 / 22%);
+  stroke: #163f52;
+  stroke-width: 3;
+}
+
+.zone-drawing polygon.active-zone {
+  fill: rgb(140 45 36 / 28%);
+  stroke: #8c2d24;
+}
+
+.point-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  align-items: end;
+  gap: 0.6rem;
+}
+
+.profile-version,
+.live-shadow-actions {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.profile-version {
+  padding: 0.8rem 0;
+  border-top: 1px solid #e4eaed;
+}
+
+.preview-text {
+  padding: 0.8rem;
+  border-left: 4px solid #7a9dab;
+  background: #eef5f7;
+}
+
 .danger {
   width: fit-content;
   background: #8c2d24;

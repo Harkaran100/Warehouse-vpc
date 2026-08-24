@@ -1076,6 +1076,27 @@ confirmed versus unconfirmed configuration publication, scope/role denial,
 accessible keyboard/error states, and generated-client drift. A UI action cannot
 substitute for a separate audit-required confirmation or direct edge command.
 
+**Completion note (2026-08-24):** Extended the existing static administration
+console and generated human API client with the P2-006 immutable-profile and
+P2-007 live-shadow workflow; no parallel profile, configuration, policy, or
+control service was added. A Site Administrator can begin a draft only from a
+verified in-memory setup snapshot, collect named polygon points through a
+pointer overlay or labelled coordinate fields, and submit the exact source-test
+and snapshot provenance to the existing authoritative server validator. The UI
+lists immutable revisions and visibly blocks reuse when a newer successful
+source test has a different frame space.
+
+For one paired installation with an active credential, the UI derives the fixed
+W-SAF-004 semantic configuration from the selected immutable profile and shows
+the existing server-rendered preview. Confirmation and PAUSED publication stay
+separate explicit actions; this ticket adds no Start/Pause control, direct edge
+command, browser video, source value, secret, free-form policy/threshold input,
+or configuration internals. The deterministic OpenAPI/client now includes the
+already-existing profile and configuration routes. Static browser coverage
+checks accessible geometry controls, separate preview/confirmation/publication
+paths, frame-change protection, generated client use, and absence of live video
+or control usage.
+
 ### P2-021 — Add truthful live operations and coverage UI
 
 **Depends on:** P2-015, P2-016, P2-020
@@ -1408,7 +1429,7 @@ is merged.
 | P2-017 | C — live event/evidence delivery | Complete | P2-012, P2-015 |
 | P2-018 | C — cloud review/report | Complete | P2-008, P2-017 |
 | P2-019 | D — setup UI | Complete | P2-014 |
-| P2-020 | D — profile/configuration UI | Planned | P2-006, P2-007, P2-019 |
+| P2-020 | D — profile/configuration UI | Complete | P2-006, P2-007, P2-019 |
 | P2-021 | D — operations UI | Planned | P2-015, P2-016, P2-020 |
 | P2-022 | D — review/report UI | Planned | P2-018, P2-019 |
 | P2-023 | E — failure/compatibility gate | Planned | P2-005–P2-022 |

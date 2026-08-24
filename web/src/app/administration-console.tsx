@@ -2,7 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element -- Exact version-specific evidence grants must not pass through an image proxy. */
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, MouseEvent, useCallback, useEffect, useMemo, useState } from "react";
 
 import {
   CognitoBrowserSession,
@@ -20,7 +20,14 @@ import {
   type CreatedPairingChallengeResponse,
   type FacilityResponse,
   type FacilitySetupResponse,
+  type LiveShadowConfigurationResponse,
+  type LiveShadowConfirmationResponse,
+  type LiveShadowPreviewResponse,
+  type LiveShadowSemanticConfiguration,
+  type LocationProfileResponse,
+  type LocationProfileZone,
   type PlatformHealthResponse,
+  type PixelPoint,
 } from "../generated/human-api";
 
 type ConsoleState = {
@@ -31,6 +38,8 @@ type ConsoleState = {
   readonly setup: FacilitySetupResponse | undefined;
   readonly configuration: readonly ConfigurationOperationsResponse[];
   readonly health: readonly PlatformHealthResponse[];
+  readonly liveShadowConfigurations: Readonly<Record<string, readonly LiveShadowConfigurationResponse[]>>;
+  readonly locationProfiles: Readonly<Record<string, readonly LocationProfileResponse[]>>;
   readonly audit: readonly AuditRecordResponse[];
 };
 
@@ -49,6 +58,58 @@ type SnapshotPlaybackGrant = {
   readonly operationId: string;
   readonly url: string;
 };
+
+type ZoneDraft = {
+  readonly name: string;
+  readonly polygon: readonly PixelPoint[];
+  readonly purpose: LocationProfileZone["purpose"];
+  readonly zoneId: string;
+};
+
+type ProfileDraft = {
+  readonly cameraId: string;
+  readonly frameHeight: number;
+  readonly frameWidth: number;
+  readonly locationProfileId: string;
+  readonly setupSnapshotOperationId: string;
+  readonly sourceTestOperationId: string;
+  readonly zones: readonly ZoneDraft[];
+};
+
+type LiveShadowFlow = {
+  readonly agentInstallationId: string;
+  readonly confirmation?: LiveShadowConfirmationResponse;
+  readonly error?: string;
+  readonly publishOperationId?: string;
+  readonly published?: LiveShadowConfigurationResponse;
+  readonly profile: LocationProfileResponse;
+  readonly preview?: LiveShadowPreviewResponse;
+  readonly semantic: LiveShadowSemanticConfiguration;
+};
+
+const liveShadowProcedure = {
+  evidence_policy: {
+    content_hash: "2222222222222222222222222222222222222222222222222222222222222222",
+    policy_id: "phase2-triggered-evidence",
+    version: 1,
+  },
+  model_pipeline: {
+    model_id: "yolo-base",
+    model_version: "11.0.0",
+    pipeline_id: "warehouse-shadow",
+    pipeline_version: "1.0.0",
+  },
+  procedure: {
+    content_hash: "1111111111111111111111111111111111111111111111111111111111111111",
+    procedure_id: "w-saf-004-shadow",
+    version: 1,
+  },
+  threshold_policy: {
+    content_hash: "3333333333333333333333333333333333333333333333333333333333333333",
+    policy_id: "person-presence-threshold",
+    version: 1,
+  },
+} as const;
 
 function safeMessage(error: unknown): string {
   if (typeof error === "object" && error !== null && "message" in error) {
@@ -73,6 +134,12 @@ function newOperationId(): string {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
   return `op_${Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("")}`;
+}
+
+function newBoundedId(prefix: string): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return `${prefix}-${Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("")}`;
 }
 
 function setupOperationLabel(view: SetupOperationView): string {
@@ -128,6 +195,9 @@ export default function AdministrationConsole() {
   const [snapshotPlaybackGrants, setSnapshotPlaybackGrants] = useState<
     readonly SnapshotPlaybackGrant[]
   >([]);
+  const [profileDraft, setProfileDraft] = useState<ProfileDraft>();
+  const [activeDraftZoneId, setActiveDraftZoneId] = useState<string>();
+  const [liveShadowFlows, setLiveShadowFlows] = useState<readonly LiveShadowFlow[]>([]);
 
   async function loadConsole(
     selectedOrganizationId?: string,
@@ -148,8 +218,8 @@ export default function AdministrationConsole() {
       ? undefined
       : await DefaultService.getFacilitySetup({ organizationId: selectedOrganization, facilityId: selectedFacility });
     const installations = setup?.installations ?? [];
-    const [health, audit, configuration] = selectedOrganization === undefined || selectedFacility === undefined
-      ? [[], [], []] as const
+    const [health, audit, configuration, locationProfileEntries, liveShadowEntries] = selectedOrganization === undefined || selectedFacility === undefined
+      ? [[], [], [], [], []] as const
       : await Promise.all([
         DefaultService.listFacilityPlatformHealth({ organizationId: selectedOrganization, facilityId: selectedFacility }),
         DefaultService.listFacilityAudit({ organizationId: selectedOrganization, facilityId: selectedFacility, limit: 50 }),
@@ -158,6 +228,22 @@ export default function AdministrationConsole() {
           facilityId: selectedFacility,
           agentInstallationId: installation.agent_installation_id,
         }))),
+        Promise.all((setup?.cameras ?? []).map(async (camera) => [
+          camera.camera_id,
+          await DefaultService.listCameraLocationProfiles({
+            organizationId: selectedOrganization,
+            facilityId: selectedFacility,
+            cameraId: camera.camera_id,
+          }),
+        ] as const)),
+        Promise.all(installations.map(async (installation) => [
+          installation.agent_installation_id,
+          await DefaultService.listLiveShadowConfigurations({
+            organizationId: selectedOrganization,
+            facilityId: selectedFacility,
+            agentInstallationId: installation.agent_installation_id,
+          }),
+        ] as const)),
       ]);
     setState({
       facilities,
@@ -167,6 +253,8 @@ export default function AdministrationConsole() {
       setup,
       configuration,
       health,
+      locationProfiles: Object.fromEntries(locationProfileEntries),
+      liveShadowConfigurations: Object.fromEntries(liveShadowEntries),
       audit,
     });
   }
@@ -328,6 +416,280 @@ export default function AdministrationConsole() {
     }
   }
 
+  const replaceLiveShadowFlow = useCallback((next: LiveShadowFlow): void => {
+    setLiveShadowFlows((current) => [
+      ...current.filter((item) => (
+        item.agentInstallationId !== next.agentInstallationId
+        || item.profile.location_profile_id !== next.profile.location_profile_id
+        || item.profile.version !== next.profile.version
+      )),
+      next,
+    ]);
+  }, []);
+
+  function sourceTestForSnapshot(snapshot: SetupOperationView): SetupOperationView | undefined {
+    return setupOperations.find((item) => (
+      item.kind === "source_test"
+      && item.operationId === snapshot.sourceTestOperationId
+      && item.response?.status === "SUCCEEDED"
+    ));
+  }
+
+  function startProfileDraft(snapshot: SetupOperationView): void {
+    const source = sourceTestForSnapshot(snapshot);
+    const facts = source === undefined ? undefined : sourceTestFacts(source);
+    if (
+      snapshot.kind !== "setup_snapshot"
+      || snapshot.response?.status !== "SUCCEEDED"
+      || source === undefined
+      || facts === undefined
+      || facts === null
+    ) {
+      setStatus("A verified setup snapshot with its successful source-test facts is required.");
+      return;
+    }
+    setStatus(undefined);
+    const initialZoneId = newBoundedId("zone");
+    setProfileDraft({
+      cameraId: snapshot.cameraId,
+      frameHeight: facts.frame_space.height,
+      frameWidth: facts.frame_space.width,
+      locationProfileId: newBoundedId("profile"),
+      setupSnapshotOperationId: snapshot.operationId,
+      sourceTestOperationId: source.operationId,
+      zones: [{ name: "", polygon: [], purpose: "dock", zoneId: initialZoneId }],
+    });
+    setActiveDraftZoneId(initialZoneId);
+  }
+
+  function updateProfileDraftZone(zoneId: string, update: Partial<ZoneDraft>): void {
+    setProfileDraft((current) => current === undefined ? current : {
+      ...current,
+      zones: current.zones.map((zone) => zone.zoneId === zoneId ? { ...zone, ...update } : zone),
+    });
+  }
+
+  function addProfileZone(): void {
+    const zoneId = newBoundedId("zone");
+    setProfileDraft((current) => current === undefined ? current : {
+      ...current,
+      zones: [...current.zones, { name: "", polygon: [], purpose: "other", zoneId }],
+    });
+    setActiveDraftZoneId(zoneId);
+  }
+
+  function removeProfileZone(zoneId: string): void {
+    setProfileDraft((current) => {
+      if (current === undefined || current.zones.length === 1) return current;
+      if (activeDraftZoneId === zoneId) setActiveDraftZoneId(current.zones.find((zone) => zone.zoneId !== zoneId)?.zoneId);
+      return { ...current, zones: current.zones.filter((zone) => zone.zoneId !== zoneId) };
+    });
+  }
+
+  function appendProfilePoint(zoneId: string, point: PixelPoint): void {
+    if (
+      profileDraft === undefined
+      || !Number.isFinite(point.x)
+      || !Number.isFinite(point.y)
+      || point.x < 0
+      || point.y < 0
+      || point.x > profileDraft.frameWidth
+      || point.y > profileDraft.frameHeight
+    ) {
+      setStatus("Zone points must be finite pixel coordinates inside the verified frame.");
+      return;
+    }
+    setStatus(undefined);
+    setProfileDraft((current) => current === undefined ? current : {
+      ...current,
+      zones: current.zones.map((zone) => zone.zoneId === zoneId
+        ? { ...zone, polygon: [...zone.polygon, point] }
+        : zone),
+    });
+  }
+
+  function onAddProfilePoint(event: FormEvent<HTMLFormElement>, zoneId: string): void {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const x = Number(form.get("x"));
+    const y = Number(form.get("y"));
+    appendProfilePoint(zoneId, { x, y });
+    event.currentTarget.reset();
+  }
+
+  function onProfileDrawingClick(event: MouseEvent<SVGSVGElement>, zoneId: string): void {
+    if (profileDraft === undefined) return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    if (bounds.width <= 0 || bounds.height <= 0) return;
+    appendProfilePoint(zoneId, {
+      x: Math.round(((event.clientX - bounds.left) / bounds.width) * profileDraft.frameWidth),
+      y: Math.round(((event.clientY - bounds.top) / bounds.height) * profileDraft.frameHeight),
+    });
+  }
+
+  function removeProfilePoint(zoneId: string, index: number): void {
+    setProfileDraft((current) => current === undefined ? current : {
+      ...current,
+      zones: current.zones.map((zone) => zone.zoneId === zoneId
+        ? { ...zone, polygon: zone.polygon.filter((_, pointIndex) => pointIndex !== index) }
+        : zone),
+    });
+  }
+
+  async function onSaveLocationProfile(): Promise<void> {
+    if (state === undefined || profileDraft === undefined) return;
+    if (profileDraft.zones.some((zone) => zone.name.trim() === "" || zone.polygon.length < 3)) {
+      setStatus("Each named zone needs a name and at least three points before it can be saved.");
+      return;
+    }
+    setBusy(true);
+    setStatus(undefined);
+    try {
+      await DefaultService.createCameraLocationProfile({
+        organizationId: state.selectedOrganizationId,
+        facilityId: state.selectedFacilityId,
+        cameraId: profileDraft.cameraId,
+        requestBody: {
+          source_test_operation_id: profileDraft.sourceTestOperationId,
+          setup_snapshot_operation_id: profileDraft.setupSnapshotOperationId,
+          content: {
+            location_profile_id: profileDraft.locationProfileId,
+            procedure_template_id: "W-SAF-004",
+            zones: profileDraft.zones.map((zone) => ({
+              name: zone.name.trim(),
+              polygon: [...zone.polygon],
+              purpose: zone.purpose,
+              zone_id: zone.zoneId,
+            })),
+          },
+        },
+      });
+      setProfileDraft(undefined);
+      setActiveDraftZoneId(undefined);
+      await refreshSetup();
+    } catch (error) {
+      setStatus(safeMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function semanticConfiguration(
+    installationId: string,
+    profile: LocationProfileResponse,
+  ): LiveShadowSemanticConfiguration | undefined {
+    if (state === undefined || state.setup === undefined) return undefined;
+    const installation = state.setup.installations.find(
+      (item) => item.agent_installation_id === installationId && item.pairing_state === "PAIRED",
+    );
+    const camera = state.setup.cameras.find((item) => item.camera_id === profile.camera_id);
+    if (installation === undefined || camera?.credential === null || camera === undefined) return undefined;
+    return {
+      ...liveShadowProcedure,
+      credential: {
+        credential_id: camera.credential.credential_id,
+        credential_version: camera.credential.credential_version,
+      },
+      frame_space: { width: profile.frame_width, height: profile.frame_height },
+      location_profile: {
+        camera_id: profile.camera_id,
+        content_hash: profile.content_digest,
+        frame_space: { width: profile.frame_width, height: profile.frame_height },
+        location_profile_id: profile.location_profile_id,
+        version: profile.version,
+      },
+      scope: {
+        agent_installation_id: installation.agent_installation_id,
+        camera_id: profile.camera_id,
+        facility_id: state.selectedFacilityId,
+        organization_id: state.selectedOrganizationId,
+        site_agent_id: installation.site_agent_id,
+      },
+    };
+  }
+
+  function profileHasChangedFrame(profile: LocationProfileResponse): boolean {
+    const latestSource = [...setupOperations].reverse().find((item) => (
+      item.kind === "source_test"
+      && item.cameraId === profile.camera_id
+      && item.response?.status === "SUCCEEDED"
+    ));
+    const facts = latestSource === undefined ? undefined : sourceTestFacts(latestSource);
+    return facts !== undefined && facts !== null && (
+      facts.frame_space.width !== profile.frame_width || facts.frame_space.height !== profile.frame_height
+    );
+  }
+
+  async function onPreviewLiveShadow(installationId: string, profile: LocationProfileResponse): Promise<void> {
+    if (state === undefined) return;
+    if (profileHasChangedFrame(profile)) {
+      setStatus("This immutable profile uses a different frame size than the latest source test. Create a new profile from a new verified snapshot.");
+      return;
+    }
+    const semantic = semanticConfiguration(installationId, profile);
+    if (semantic === undefined) {
+      setStatus("A paired installation and an active credential are required for this profile.");
+      return;
+    }
+    setBusy(true);
+    setStatus(undefined);
+    try {
+      const preview = await DefaultService.previewLiveShadowConfiguration({
+        organizationId: state.selectedOrganizationId,
+        facilityId: state.selectedFacilityId,
+        requestBody: { semantic_configuration: semantic },
+      });
+      replaceLiveShadowFlow({ agentInstallationId: installationId, profile, preview, semantic });
+    } catch (error) {
+      replaceLiveShadowFlow({ agentInstallationId: installationId, error: safeMessage(error), profile, semantic });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onConfirmLiveShadow(flow: LiveShadowFlow): Promise<void> {
+    if (state === undefined || flow.preview === undefined) return;
+    setBusy(true);
+    setStatus(undefined);
+    try {
+      const confirmation = await DefaultService.confirmLiveShadowConfiguration({
+        organizationId: state.selectedOrganizationId,
+        facilityId: state.selectedFacilityId,
+        requestBody: { semantic_configuration: flow.semantic },
+      });
+      replaceLiveShadowFlow({ ...flow, confirmation, error: undefined });
+    } catch (error) {
+      replaceLiveShadowFlow({ ...flow, error: safeMessage(error) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onPublishLiveShadow(flow: LiveShadowFlow): Promise<void> {
+    if (state === undefined || flow.confirmation === undefined || flow.published !== undefined) return;
+    const publishOperationId = flow.publishOperationId ?? newOperationId();
+    setBusy(true);
+    setStatus(undefined);
+    replaceLiveShadowFlow({ ...flow, publishOperationId });
+    try {
+      const published = await DefaultService.publishLiveShadowConfiguration({
+        organizationId: state.selectedOrganizationId,
+        facilityId: state.selectedFacilityId,
+        agentInstallationId: flow.agentInstallationId,
+        requestBody: {
+          confirmation_operation_id: flow.confirmation.confirmation_operation_id,
+          operation_id: publishOperationId,
+        },
+      });
+      replaceLiveShadowFlow({ ...flow, error: undefined, publishOperationId, published });
+      await refreshSetup();
+    } catch (error) {
+      replaceLiveShadowFlow({ ...flow, error: safeMessage(error), publishOperationId });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   useEffect(() => {
     if (state === undefined) return;
     const pending = setupOperations.filter(isPendingSetupOperation);
@@ -382,6 +744,9 @@ export default function AdministrationConsole() {
     setOneTimeChallenge(undefined);
     setSetupOperations([]);
     setSnapshotPlaybackGrants([]);
+    setProfileDraft(undefined);
+    setActiveDraftZoneId(undefined);
+    setLiveShadowFlows([]);
     try {
       await loadConsole(organizationId);
     } catch (error) {
@@ -400,6 +765,9 @@ export default function AdministrationConsole() {
     setOneTimeChallenge(undefined);
     setSetupOperations([]);
     setSnapshotPlaybackGrants([]);
+    setProfileDraft(undefined);
+    setActiveDraftZoneId(undefined);
+    setLiveShadowFlows([]);
     try {
       await loadConsole(state.selectedOrganizationId, facilityId);
     } catch (error) {
@@ -692,11 +1060,14 @@ export default function AdministrationConsole() {
     (organization) => organization.organization_id === state.selectedOrganizationId,
   );
   const setup = state.setup;
+  const draftSnapshotGrant = profileDraft === undefined
+    ? undefined
+    : snapshotPlaybackGrants.find((grant) => grant.operationId === profileDraft.setupSnapshotOperationId);
   return (
     <main className="shell">
       <header className="header">
         <div><p className="eyebrow">Warehouse VPC</p><h1>Facility setup</h1></div>
-        <button className="secondary" onClick={() => { session?.signOut(); setOneTimeChallenge(undefined); setSetupOperations([]); setSnapshotPlaybackGrants([]); setState(undefined); }} type="button">Sign out</button>
+        <button className="secondary" onClick={() => { session?.signOut(); setOneTimeChallenge(undefined); setSetupOperations([]); setSnapshotPlaybackGrants([]); setProfileDraft(undefined); setActiveDraftZoneId(undefined); setLiveShadowFlows([]); setState(undefined); }} type="button">Sign out</button>
       </header>
       <div className="selectors">
         <label className="selector">Organization
@@ -734,6 +1105,79 @@ export default function AdministrationConsole() {
           const snapshotVerified = view.kind === "setup_snapshot" && view.response?.status === "SUCCEEDED";
           return <li key={view.operationId}><div><strong>{view.kind === "source_test" ? "Source test" : "Setup snapshot"} · {setupOperationLabel(view)}</strong><span>{view.agentInstallationId} · {view.cameraId}</span><span>{view.operationId}</span>{view.response?.completed_at !== null && view.response?.completed_at !== undefined ? <span>Completed {formatTime(view.response.completed_at)}</span> : null}</div>{facts !== undefined && facts !== null ? <p>Safe source facts: {facts.codec} · {facts.frame_space.width}×{facts.frame_space.height} · {facts.sampled_frame_count} sampled frames · {facts.sampled_cadence_milliseconds} ms cadence.</p> : null}{result?.diagnostics?.length ? <p>Safe diagnostic: {result.diagnostics.map((diagnostic) => diagnostic.code).join(", ")}</p> : null}{result?.error !== null && result?.error !== undefined ? <p>Safe result: {result.error.code}</p> : null}{view.error !== undefined ? <p className="notice" role="status">{view.error}</p> : null}{isPendingSetupOperation(view) ? <div className="setup-actions"><button className="secondary" disabled={busy} onClick={() => void refreshSetupOperation(view)} type="button">Refresh operation status</button><button className="secondary" disabled={busy} onClick={() => void requestSetupOperation(view)} type="button">Retry same request</button><button className="danger" disabled={busy} onClick={() => void onCancelSetupOperation(view)} type="button">Cancel pending operation</button></div> : null}{sourceSucceeded ? <button disabled={busy} onClick={() => void onRequestSetupSnapshot(view)} type="button">Request one setup snapshot</button> : null}{snapshotVerified ? <div className="setup-actions"><button disabled={busy} onClick={() => void onRequestSnapshotPlaybackGrant(view)} type="button">View verified setup snapshot</button>{grant !== undefined ? <div className="verified-snapshot"><p>Verified snapshot grant expires {formatTime(grant.expiresAt)}.</p><img alt="Verified setup snapshot" onError={() => { setSnapshotPlaybackGrants((current) => current.filter((item) => item.operationId !== view.operationId)); setStatus("The verified setup snapshot grant expired or is unavailable."); }} src={grant.url} /></div> : null}</div> : null}</li>;
         })}</ul>}</section>
+        <section className="panel">
+          <h2>Zone profiles and W-SAF-004 confirmation</h2>
+          <p>Create a named-zone profile only from a verified setup snapshot. Geometry uses that snapshot’s exact frame coordinates and is validated by the server. A profile, procedure confirmation, and PAUSED live-shadow publication are separate auditable actions.</p>
+          <div className="profile-workflow">
+            {setupOperations.filter((view) => view.kind === "setup_snapshot" && view.response?.status === "SUCCEEDED").map((snapshot) => {
+              const source = sourceTestForSnapshot(snapshot);
+              const facts = source === undefined ? undefined : sourceTestFacts(source);
+              return <div className="profile-card" key={snapshot.operationId}>
+                <h3>Verified snapshot {snapshot.operationId}</h3>
+                <p>{facts === undefined || facts === null ? "Source-test frame facts are unavailable in this browser session." : `Frame space: ${facts.frame_space.width}×${facts.frame_space.height}.`}</p>
+                <div className="setup-actions">
+                  <button className="secondary" disabled={busy} onClick={() => void onRequestSnapshotPlaybackGrant(snapshot)} type="button">View verified setup snapshot</button>
+                  <button disabled={busy || facts === undefined || facts === null} onClick={() => startProfileDraft(snapshot)} type="button">Create named-zone profile</button>
+                </div>
+              </div>;
+            })}
+            {setupOperations.every((view) => view.kind !== "setup_snapshot" || view.response?.status !== "SUCCEEDED") ? <p>No verified setup snapshot is available in this browser session.</p> : null}
+          </div>
+          {profileDraft !== undefined ? <div className="profile-editor">
+            <h3>Draw profile for {profileDraft.frameWidth}×{profileDraft.frameHeight} frame</h3>
+            <p>Click the image to add a point to the selected zone, or use the labelled coordinate fields for keyboard access. The server remains authoritative for polygon topology and snapshot provenance.</p>
+            <label>Immutable profile identifier<input maxLength={128} onChange={(event) => setProfileDraft((current) => current === undefined ? current : { ...current, locationProfileId: event.target.value })} value={profileDraft.locationProfileId} /></label>
+            {draftSnapshotGrant !== undefined ? <svg aria-label="Verified setup snapshot zone drawing" className="zone-drawing" onClick={(event) => { if (activeDraftZoneId !== undefined) onProfileDrawingClick(event, activeDraftZoneId); }} role="img" viewBox={`0 0 ${profileDraft.frameWidth} ${profileDraft.frameHeight}`}><image aria-hidden="true" height={profileDraft.frameHeight} href={draftSnapshotGrant.url} onError={() => { setSnapshotPlaybackGrants((current) => current.filter((item) => item.operationId !== profileDraft.setupSnapshotOperationId)); setStatus("The verified setup snapshot grant expired or is unavailable."); }} width={profileDraft.frameWidth} />{profileDraft.zones.map((zone) => <polygon className={zone.zoneId === activeDraftZoneId ? "active-zone" : ""} key={zone.zoneId} points={zone.polygon.map((point) => `${point.x},${point.y}`).join(" ")} />)}</svg> : <p className="notice" role="status">Request a fresh verified snapshot playback grant to see the drawing surface. Existing draft coordinates remain in this browser only.</p>}
+            <div className="zone-list">{profileDraft.zones.map((zone, zoneIndex) => <fieldset className="zone-editor" key={zone.zoneId}><legend>Zone {zoneIndex + 1}</legend><label>Zone name<input maxLength={128} onChange={(event) => updateProfileDraftZone(zone.zoneId, { name: event.target.value })} value={zone.name} /></label><label>Purpose<select onChange={(event) => updateProfileDraftZone(zone.zoneId, { purpose: event.target.value as ZoneDraft["purpose"] })} value={zone.purpose}><option value="arrival">Arrival</option><option value="dock">Dock</option><option value="staging">Staging</option><option value="restricted">Restricted</option><option value="aisle">Aisle</option><option value="exit">Exit</option><option value="other">Other</option></select></label><div className="setup-actions"><button className="secondary" onClick={() => setActiveDraftZoneId(zone.zoneId)} type="button">{zone.zoneId === activeDraftZoneId ? "Selected drawing zone" : "Select drawing zone"}</button>{profileDraft.zones.length > 1 ? <button className="danger" onClick={() => removeProfileZone(zone.zoneId)} type="button">Remove zone</button> : null}</div><form className="point-form" onSubmit={(event) => onAddProfilePoint(event, zone.zoneId)}><label>X pixel<input inputMode="decimal" min="0" name="x" required step="any" type="number" /></label><label>Y pixel<input inputMode="decimal" min="0" name="y" required step="any" type="number" /></label><button className="secondary" type="submit">Add point coordinates</button></form><ol>{zone.polygon.map((point, pointIndex) => <li key={`${point.x}-${point.y}-${pointIndex}`}>{point.x}, {point.y} <button className="secondary" onClick={() => removeProfilePoint(zone.zoneId, pointIndex)} type="button">Remove point</button></li>)}</ol></fieldset>)}</div>
+            <div className="setup-actions"><button className="secondary" disabled={busy || profileDraft.zones.length >= 32} onClick={addProfileZone} type="button">Add named zone</button><button disabled={busy} onClick={() => void onSaveLocationProfile()} type="button">Save immutable zone profile</button><button className="secondary" disabled={busy} onClick={() => { setProfileDraft(undefined); setActiveDraftZoneId(undefined); }} type="button">Discard draft</button></div>
+          </div> : null}
+          <div className="profile-history">
+            <h3>Immutable profile history</h3>
+            {setup.cameras.map((camera) => (
+              <div className="profile-card" key={camera.camera_id}>
+                <h4>{camera.display_name}</h4>
+                {(state.locationProfiles[camera.camera_id] ?? []).map((profile) => {
+                  const changedFrame = profileHasChangedFrame(profile);
+                  return (
+                    <div className="profile-version" key={`${profile.location_profile_id}-${profile.version}`}>
+                      <strong>{profile.location_profile_id} v{profile.version}</strong>
+                      <span>{profile.frame_width}×{profile.frame_height} · {profile.content.zones.length} named zone(s)</span>
+                      <span>Snapshot operation {profile.setup_snapshot_operation_id}</span>
+                      {changedFrame ? <p className="notice" role="status">A newer source test has a different frame size. This profile cannot be reused; create a new profile.</p> : null}
+                      <div className="live-shadow-actions">
+                        {setup.installations.filter((installation) => installation.pairing_state === "PAIRED").map((installation) => {
+                          const flow = liveShadowFlows.find((item) => item.agentInstallationId === installation.agent_installation_id && item.profile.location_profile_id === profile.location_profile_id && item.profile.version === profile.version);
+                          return (
+                            <div className="configuration-flow" key={installation.agent_installation_id}>
+                              <p>Installation {installation.agent_installation_id}</p>
+                              {flow?.preview === undefined
+                                ? <button disabled={busy || changedFrame || camera.credential === null} onClick={() => void onPreviewLiveShadow(installation.agent_installation_id, profile)} type="button">Preview W-SAF-004 configuration</button>
+                                : <>
+                                  <p className="preview-text">{flow.preview.text}</p>
+                                  <p>Semantic digest {flow.preview.semantic_digest}</p>
+                                  {flow.confirmation === undefined
+                                    ? <button disabled={busy} onClick={() => void onConfirmLiveShadow(flow)} type="button">Confirm exact W-SAF-004 configuration</button>
+                                    : flow.published === undefined
+                                      ? <>
+                                        <p>Confirmed {formatTime(flow.confirmation.confirmed_at)}. Publication remains a separate action.</p>
+                                        <button disabled={busy} onClick={() => void onPublishLiveShadow(flow)} type="button">Publish confirmed PAUSED configuration</button>
+                                      </>
+                                      : <p>Published PAUSED configuration v{flow.published.bundle.configuration_version}. Start remains a separate later action.</p>}
+                                </>}
+                              {flow?.error !== undefined ? <p className="notice" role="status">{flow.error}</p> : null}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+            {setup.cameras.every((camera) => (state.locationProfiles[camera.camera_id] ?? []).length === 0) ? <p>No immutable location profile has been created for this facility.</p> : null}
+          </div>
+          <div className="profile-history"><h3>Live-shadow publication history</h3>{setup.installations.map((installation) => <div className="profile-card" key={installation.agent_installation_id}><h4>{installation.agent_installation_id}</h4><ul className="setup-list">{(state.liveShadowConfigurations[installation.agent_installation_id] ?? []).map((configuration) => <li key={configuration.bundle.configuration_bundle_id}><div><strong>v{configuration.bundle.configuration_version} · requested {configuration.bundle.desired_state}</strong><span>{configuration.bundle.semantic_configuration.location_profile.location_profile_id} v{configuration.bundle.semantic_configuration.location_profile.version}</span><span>Confirmed {formatTime(configuration.bundle.confirmation.confirmed_at)} · published {formatTime(configuration.published_at)}</span></div></li>)}</ul>{(state.liveShadowConfigurations[installation.agent_installation_id] ?? []).length === 0 ? <p>No live-shadow configuration is published for this installation.</p> : null}</div>)}</div>
+        </section>
         <section className="panel"><h2>Non-live configuration</h2><p>Publish immutable Phase 1 configuration only. Published state is not edge-active until the exact agent acknowledgement arrives.</p><form className="form" onSubmit={onPublishConfiguration}><label>Paired installation<select name="agent_installation_id" required>{setup.installations.filter((item) => item.pairing_state === "PAIRED").map((item) => <option key={item.agent_installation_id} value={item.agent_installation_id}>{item.agent_installation_id}</option>)}</select></label><fieldset><legend>Cameras</legend>{setup.cameras.map((camera) => <label key={camera.camera_id}><input name="camera_id" type="checkbox" value={camera.camera_id} />{camera.display_name}</label>)}</fieldset><fieldset><legend>Active credential references</legend>{setup.cameras.filter((camera) => camera.credential !== null).map((camera) => <label key={camera.camera_id}><input name="credential_id" type="checkbox" value={camera.credential?.credential_id} />{camera.display_name} · {camera.credential?.credential_id}</label>)}</fieldset><button disabled={busy || !setup.installations.some((item) => item.pairing_state === "PAIRED")} type="submit">Publish non-live bundle</button></form>{state.configuration.map((configuration) => <div className="operations-item" key={configuration.agent_installation_id}><h3>{configuration.agent_installation_id}</h3><p>Desired: {configuration.selected_bundle_id ?? "none"} · {configuration.delivery_status ?? "not published"} · acknowledgement: {configuration.application_status ?? "pending"}</p><p>Stale acknowledgements: {configuration.stale_acknowledgement_count}</p><ul className="setup-list">{configuration.bundles.map((bundle) => <li key={bundle.configuration_bundle_id}><div><strong>v{bundle.configuration_version}{bundle.is_selected ? " · selected" : ""}</strong><span>{bundle.configuration_bundle_id}</span><span>{bundle.content_digest}</span></div>{bundle.is_rollback_eligible ? <button disabled={busy} onClick={() => void onRollbackConfiguration(configuration.agent_installation_id, bundle.configuration_bundle_id)} type="button">Rollback to this applied bundle</button> : null}</li>)}</ul></div>)}</section>
         <section className="panel"><h2>Agent platform health</h2><p>These are current agent/platform facts, not a claim that a camera stream is connected.</p><ul className="setup-list">{state.health.map((item) => <li key={item.agent_installation_id}><div><strong>{item.health_state} · {item.pairing_state}</strong><span>{item.agent_installation_id} · pending outbox {item.outbox.pending_count ?? "unknown"} · quarantine {item.outbox.quarantine_count ?? "unknown"}</span><span>Last observed {item.last_observed_at === null ? "never" : formatTime(item.last_observed_at)}</span></div>{item.pairing_state !== "REVOKED" ? <button className="danger" disabled={busy} onClick={() => void onRevokeAgent(item.agent_installation_id)} type="button">Revoke agent</button> : null}</li>)}</ul>{state.health.length === 0 ? <p>No agent health observations are available.</p> : null}</section>
         <section className="panel"><h2>Facility audit history</h2><ul className="setup-list">{state.audit.map((record) => <li key={record.operation_id}><div><strong>{record.action} · {record.result}</strong><span>{record.resource_type} · {record.resource_id}</span><span>{formatTime(record.occurred_at)}</span></div></li>)}</ul>{state.audit.length === 0 ? <p>No permitted audit records are available.</p> : null}</section>

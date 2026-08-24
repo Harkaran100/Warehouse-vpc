@@ -94,6 +94,8 @@ def test_checked_in_openapi_is_deterministic_and_current() -> None:
         operations_service=_SchemaOperationsService(),  # type: ignore[arg-type]
         setup_operations_service=object(),  # type: ignore[arg-type]
         evidence_playback_service=object(),  # type: ignore[arg-type]
+        location_profile_service=object(),  # type: ignore[arg-type]
+        live_shadow_configuration_service=object(),  # type: ignore[arg-type]
         live_review_service=object(),  # type: ignore[arg-type]
     ).openapi()
     assert OPENAPI_ARTIFACT.read_bytes() == _render(schema)
@@ -123,6 +125,12 @@ def test_openapi_has_one_versioned_authenticated_human_surface_without_agent_aut
         "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/cameras/{camera_id}/setup-operations/{operation_id}",
         "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/cameras/{camera_id}/setup-operations/{operation_id}/cancel",
         "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/cameras/{camera_id}/setup-operations/{operation_id}/snapshot-playback-grant",
+        "/api/v1/organizations/{organization_id}/facilities/{facility_id}/cameras/{camera_id}/location-profiles",
+        "/api/v1/organizations/{organization_id}/facilities/{facility_id}/cameras/{camera_id}/location-profiles/{location_profile_id}/versions/{version}",
+        "/api/v1/organizations/{organization_id}/facilities/{facility_id}/live-shadow/preview",
+        "/api/v1/organizations/{organization_id}/facilities/{facility_id}/live-shadow/confirmations",
+        "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/live-shadow/configurations",
+        "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/live-shadow/control",
         "/api/v1/organizations/{organization_id}/facilities/{facility_id}/cameras/{camera_id}/live-review-candidates",
         "/api/v1/organizations/{organization_id}/facilities/{facility_id}/cameras/{camera_id}/live-review-candidates/{event_id}/reviews",
         "/api/v1/organizations/{organization_id}/facilities/{facility_id}/cameras/{camera_id}/live-review-candidates/{event_id}/playback-grant",
