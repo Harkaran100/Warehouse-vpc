@@ -70,6 +70,12 @@ class HumanAction(StrEnum):
     CAMERA_SETUP_OPERATION_CANCEL = "camera-setup.operation.cancel"
     LOCATION_PROFILE_CREATE = "location-profile.create"
     LOCATION_PROFILE_READ = "location-profile.read"
+    LIVE_SHADOW_CONFIGURATION_PREVIEW = "live-shadow-configuration.preview"
+    LIVE_SHADOW_CONFIGURATION_CONFIRM = "live-shadow-configuration.confirm"
+    LIVE_SHADOW_CONFIGURATION_PUBLISH = "live-shadow-configuration.publish"
+    LIVE_SHADOW_CONFIGURATION_START = "live-shadow-configuration.start"
+    LIVE_SHADOW_CONFIGURATION_PAUSE = "live-shadow-configuration.pause"
+    LIVE_SHADOW_CONFIGURATION_READ = "live-shadow-configuration.read"
     # This action is persisted for P1-036a audit history but is intentionally
     # absent from every browser-authorized role.  AWS IAM, not a human session,
     # authorizes the internal bootstrap invocation.
@@ -107,6 +113,12 @@ _SITE_ADMINISTRATOR_ACTIONS = frozenset(
         HumanAction.CAMERA_SETUP_OPERATION_CANCEL,
         HumanAction.LOCATION_PROFILE_CREATE,
         HumanAction.LOCATION_PROFILE_READ,
+        HumanAction.LIVE_SHADOW_CONFIGURATION_PREVIEW,
+        HumanAction.LIVE_SHADOW_CONFIGURATION_CONFIRM,
+        HumanAction.LIVE_SHADOW_CONFIGURATION_PUBLISH,
+        HumanAction.LIVE_SHADOW_CONFIGURATION_START,
+        HumanAction.LIVE_SHADOW_CONFIGURATION_PAUSE,
+        HumanAction.LIVE_SHADOW_CONFIGURATION_READ,
     }
 )
 _ORGANIZATION_SCOPE_ONLY_ACTIONS = frozenset(
@@ -148,6 +160,12 @@ _FACILITY_SCOPE_ONLY_ACTIONS = frozenset(
         HumanAction.CAMERA_SETUP_OPERATION_CANCEL,
         HumanAction.LOCATION_PROFILE_CREATE,
         HumanAction.LOCATION_PROFILE_READ,
+        HumanAction.LIVE_SHADOW_CONFIGURATION_PREVIEW,
+        HumanAction.LIVE_SHADOW_CONFIGURATION_CONFIRM,
+        HumanAction.LIVE_SHADOW_CONFIGURATION_PUBLISH,
+        HumanAction.LIVE_SHADOW_CONFIGURATION_START,
+        HumanAction.LIVE_SHADOW_CONFIGURATION_PAUSE,
+        HumanAction.LIVE_SHADOW_CONFIGURATION_READ,
     }
 )
 _ORGANIZATION_ADMINISTRATOR_ACTIONS = frozenset(HumanAction) - {

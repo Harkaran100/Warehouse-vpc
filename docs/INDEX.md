@@ -2,8 +2,8 @@
 
 **Baseline date:** 2026-08-06
 **Document version:** 1.0
-**Updated:** 2026-08-23
-**Status:** Founding baseline + approved roadmap + Phase 0/1 closeouts + Phase 2 founder-approved live-slice plan with P2-001 security design, P2-002 account controls, P2-003 isolated verification, P2-004 live contract core, P2-005 camera setup-operation ledger, and P2-006 immutable camera location profiles complete
+**Updated:** 2026-08-24
+**Status:** Founding baseline + approved roadmap + Phase 0/1 closeouts + Phase 2 founder-approved live-slice plan with P2-001 security design, P2-002 account controls, P2-003 isolated verification, P2-004 live contract core, P2-005 camera setup-operation ledger, P2-006 immutable camera location profiles, and P2-007 confirmed live-shadow configuration history complete
 
 This directory records the company and product definition, canonical VPD semantics, approved high-level architecture, and phased product roadmap. Detailed implementation architecture is created one phase at a time.
 
@@ -29,6 +29,7 @@ This directory records the company and product definition, canonical VPD semanti
 | `build/P2_003_ISOLATED_VERIFICATION.md` | How do Phase 2 tests remain run-scoped, synthetic-only, locally reproducible, and separate from Phase 1/AWS/camera state? |
 | `build/P2_005_CAMERA_SETUP_OPERATIONS.md` | How are the two finite, edge-polled camera setup requests authorized, scoped, recorded, and kept media-free? |
 | `build/P2_006_CAMERA_LOCATION_PROFILES.md` | How do immutable, frame-aware, camera-specific W-SAF-004 zone profiles remain scope-safe and media-free? |
+| `build/P2_007_LIVE_SHADOW_CONFIGURATIONS.md` | How do separately confirmed, immutable W-SAF-004 live-shadow desired-state configurations remain safe and non-live compatible? |
 | `architecture/IDENTITY_AND_DELIVERY_RETRY.md` | Which identities survive processing, sessions, evidence finalization, and at-least-once delivery retries? |
 | `architecture/PHASE_01_CONTRACT_IDENTITY_CORE.md` | What exact identity, canonicalization, envelope, timestamp, size, and safe-error rules govern Phase 1 contracts? |
 | `architecture/PHASE_01_TRUST_CONTRACT_POLICY.md` | How do enrollment, schema/capability negotiation, authenticated requests, and replay classification work without coupling contracts to AWS or storage? |

@@ -543,6 +543,21 @@ wrong scope, revoked credential, stale profile, unsupported capability, and
 confirmation mismatch fail closed; and no bundle/response/audit exposes a
 credential or source address.
 
+**Completion note (2026-08-24):** Added the forward-only `p2_007_001`
+migration and a separate `LiveShadowConfigurationService` ledger so P1
+`NON_LIVE` publication/polling remains unchanged.  A Site Administrator can
+preview and separately confirm one exact safe semantic configuration; the
+server records the confirmation actor/time/scope/digest and only then permits
+an immutable initial `PAUSED` bundle plus separately audited desired `START`
+and `PAUSE` transitions.  The service locks each paired installation, advances
+monotonic history, preserves exact retry convergence, rejects conflicting
+operation identities, current credential/profile/frame substitution, and stale
+profile revisions, and exposes no source or secret fields.  The fixed live
+compatibility declaration is persisted now; P2-015 owns comparison against a
+live authenticated edge capability report before application.  Docker coverage
+proves the confirmation/history/audit/retry/fail-closed/API behavior, and the
+complete P1 Docker failure gate remains green.
+
 #### P2-008 — Project bounded camera operation and coverage state in cloud
 
 **Depends on:** P2-004, P2-007
@@ -1261,7 +1276,7 @@ is merged.
 | P2-004 | A — live contract core | Complete | P2-001, P2-003 |
 | P2-005 | B — cloud setup operations | Complete | P2-004 |
 | P2-006 | B — cloud profile/zone | Complete | P2-004, P2-005 |
-| P2-007 | B — cloud live configuration | Planned | P2-004, P2-006 |
+| P2-007 | B — cloud live configuration | Complete | P2-004, P2-006 |
 | P2-008 | B — cloud camera coverage | Planned | P2-004, P2-007 |
 | P2-009 | B — edge live store | Planned | P2-004 |
 | P2-010 | B — protected source | Planned | P2-004, P2-009 |

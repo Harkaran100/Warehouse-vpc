@@ -40,6 +40,13 @@ from warehouse_vpc.cloud.credentials import (
     RtspCredentialSubmission,
 )
 from warehouse_vpc.cloud.health_diagnostics import PlatformHealthDiagnostics, PlatformHealthService
+from warehouse_vpc.cloud.live_configurations import (
+    ConfirmedLiveShadowConfiguration,
+    LiveShadowConfigurationError,
+    LiveShadowConfigurationService,
+    LiveShadowPreview,
+    PublishedLiveShadowConfiguration,
+)
 from warehouse_vpc.cloud.location_profiles import (
     CameraLocationProfileService,
     LocationProfileError,
@@ -100,6 +107,9 @@ from warehouse_vpc.contracts.identity import (
     new_identity,
 )
 from warehouse_vpc.contracts.live import (
+    DesiredLiveState,
+    LiveShadowConfigurationBundle,
+    LiveShadowSemanticConfiguration,
     LocationProfileContent,
     SetupSnapshotRequest,
     SetupSnapshotResult,
@@ -483,6 +493,71 @@ class LocationProfileResponse(ContractModel):
         )
 
 
+class LiveShadowPreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    semantic_configuration: LiveShadowSemanticConfiguration
+
+
+class LiveShadowPreviewResponse(ContractModel):
+    semantic_digest: str
+    text: str
+
+    @classmethod
+    def from_preview(cls, preview: LiveShadowPreview) -> "LiveShadowPreviewResponse":
+        return cls(semantic_digest=preview.semantic_digest, text=preview.text)
+
+
+class LiveShadowConfirmationResponse(ContractModel):
+    confirmation_operation_id: OperationId
+    semantic_digest: str
+    confirmed_at: UtcDateTime
+    preview_text: str
+    duplicate: bool
+
+    @classmethod
+    def from_confirmation(
+        cls, confirmation: ConfirmedLiveShadowConfiguration
+    ) -> "LiveShadowConfirmationResponse":
+        return cls(
+            confirmation_operation_id=confirmation.confirmation.confirmation_operation_id,
+            semantic_digest=confirmation.confirmation.semantic_digest,
+            confirmed_at=confirmation.confirmation.confirmed_at,
+            preview_text=confirmation.preview_text,
+            duplicate=confirmation.duplicate,
+        )
+
+
+class LiveShadowPublishRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    operation_id: OperationId
+    confirmation_operation_id: OperationId
+
+
+class LiveShadowControlRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    operation_id: OperationId
+    desired_state: DesiredLiveState
+
+
+class LiveShadowConfigurationResponse(ContractModel):
+    bundle: LiveShadowConfigurationBundle
+    published_at: UtcDateTime
+    duplicate: bool
+
+    @classmethod
+    def from_published(
+        cls, published: PublishedLiveShadowConfiguration
+    ) -> "LiveShadowConfigurationResponse":
+        return cls(
+            bundle=published.bundle,
+            published_at=published.published_at,
+            duplicate=published.duplicate,
+        )
+
+
 class ConfigurationBundleOperationsResponse(ContractModel):
     configuration_bundle_id: str
     configuration_version: int
@@ -604,6 +679,7 @@ def create_cloud_api(
     operations_service: OperationsAdministrationService | None = None,
     setup_operations_service: CameraSetupOperationService | None = None,
     location_profile_service: CameraLocationProfileService | None = None,
+    live_shadow_configuration_service: LiveShadowConfigurationService | None = None,
 ) -> FastAPI:
     """Create one modular cloud API, optionally including unauthenticated enrollment.
 
@@ -714,6 +790,13 @@ def create_cloud_api(
     @app.exception_handler(LocationProfileError)
     async def location_profile_error_handler(
         request: Request, error: LocationProfileError
+    ) -> JSONResponse:
+        del error
+        return _safe_response(request, ErrorCode.INVALID_REQUEST, 422)
+
+    @app.exception_handler(LiveShadowConfigurationError)
+    async def live_shadow_configuration_error_handler(
+        request: Request, error: LiveShadowConfigurationError
     ) -> JSONResponse:
         del error
         return _safe_response(request, ErrorCode.INVALID_REQUEST, 422)
@@ -1637,6 +1720,125 @@ def create_cloud_api(
                 )
             )
 
+    if live_shadow_configuration_service is not None:
+
+        @app.post(
+            "/api/v1/organizations/{organization_id}/facilities/{facility_id}/live-shadow/preview",
+            operation_id="previewLiveShadowConfiguration",
+            response_model=LiveShadowPreviewResponse,
+            responses={401: {"model": SafeContractError}, 403: {"model": SafeContractError}, 422: {"model": SafeContractError}},
+            summary="Render the exact W-SAF-004 shadow preview before confirmation",
+        )
+        def preview_live_shadow_configuration(
+            organization_id: OrganizationId,
+            facility_id: FacilityId,
+            request: LiveShadowPreviewRequest,
+            session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+        ) -> LiveShadowPreviewResponse:
+            return LiveShadowPreviewResponse.from_preview(
+                live_shadow_configuration_service.preview(
+                    session=session,
+                    scope=FacilityScope(organization_id=organization_id, facility_id=facility_id),
+                    semantic_configuration=request.semantic_configuration,
+                )
+            )
+
+        @app.post(
+            "/api/v1/organizations/{organization_id}/facilities/{facility_id}/live-shadow/confirmations",
+            operation_id="confirmLiveShadowConfiguration",
+            response_model=LiveShadowConfirmationResponse,
+            responses={401: {"model": SafeContractError}, 403: {"model": SafeContractError}, 422: {"model": SafeContractError}},
+            summary="Explicitly confirm one exact W-SAF-004 semantic configuration",
+        )
+        def confirm_live_shadow_configuration(
+            organization_id: OrganizationId,
+            facility_id: FacilityId,
+            request: LiveShadowPreviewRequest,
+            session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+        ) -> LiveShadowConfirmationResponse:
+            return LiveShadowConfirmationResponse.from_confirmation(
+                live_shadow_configuration_service.confirm(
+                    session=session,
+                    scope=FacilityScope(organization_id=organization_id, facility_id=facility_id),
+                    semantic_configuration=request.semantic_configuration,
+                )
+            )
+
+        @app.post(
+            "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/live-shadow/configurations",
+            operation_id="publishLiveShadowConfiguration",
+            response_model=LiveShadowConfigurationResponse,
+            responses={401: {"model": SafeContractError}, 403: {"model": SafeContractError}, 422: {"model": SafeContractError}},
+            summary="Publish one confirmed immutable live configuration in PAUSED state",
+        )
+        def publish_live_shadow_configuration(
+            organization_id: OrganizationId,
+            facility_id: FacilityId,
+            agent_installation_id: AgentInstallationId,
+            request: LiveShadowPublishRequest,
+            session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+        ) -> LiveShadowConfigurationResponse:
+            return LiveShadowConfigurationResponse.from_published(
+                live_shadow_configuration_service.publish(
+                    session=session,
+                    scope=FacilityScope(organization_id=organization_id, facility_id=facility_id),
+                    agent_installation_id=agent_installation_id,
+                    request_operation_id=request.operation_id,
+                    confirmation_operation_id=request.confirmation_operation_id,
+                )
+            )
+
+        @app.post(
+            "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/live-shadow/control",
+            operation_id="requestLiveShadowControl",
+            response_model=LiveShadowConfigurationResponse,
+            responses={401: {"model": SafeContractError}, 403: {"model": SafeContractError}, 404: {"model": SafeContractError}, 422: {"model": SafeContractError}},
+            summary="Request one audited SHADOW start or PAUSED transition for the selected live configuration",
+        )
+        def request_live_shadow_control(
+            organization_id: OrganizationId,
+            facility_id: FacilityId,
+            agent_installation_id: AgentInstallationId,
+            request: LiveShadowControlRequest,
+            session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+        ) -> LiveShadowConfigurationResponse:
+            parameters = {
+                "session": session,
+                "scope": FacilityScope(organization_id=organization_id, facility_id=facility_id),
+                "agent_installation_id": agent_installation_id,
+                "request_operation_id": request.operation_id,
+            }
+            published = (
+                live_shadow_configuration_service.request_start(**parameters)
+                if request.desired_state is DesiredLiveState.SHADOW
+                else live_shadow_configuration_service.request_pause(**parameters)
+            )
+            return LiveShadowConfigurationResponse.from_published(published)
+
+        @app.get(
+            "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/live-shadow/configurations",
+            operation_id="listLiveShadowConfigurations",
+            response_model=tuple[LiveShadowConfigurationResponse, ...],
+            responses={401: {"model": SafeContractError}, 403: {"model": SafeContractError}},
+            summary="List immutable live-shadow configuration history newest first",
+        )
+        def list_live_shadow_configurations(
+            organization_id: OrganizationId,
+            facility_id: FacilityId,
+            agent_installation_id: AgentInstallationId,
+            session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+            limit: Annotated[int, Query(ge=1, le=200)] = 100,
+        ) -> tuple[LiveShadowConfigurationResponse, ...]:
+            return tuple(
+                LiveShadowConfigurationResponse.from_published(item)
+                for item in live_shadow_configuration_service.list_for_installation(
+                    session=session,
+                    scope=FacilityScope(organization_id=organization_id, facility_id=facility_id),
+                    agent_installation_id=agent_installation_id,
+                    limit=limit,
+                )
+            )
+
     return app
 
 
@@ -1662,6 +1864,7 @@ def create_human_api(
     operations_service: OperationsAdministrationService | None = None,
     setup_operations_service: CameraSetupOperationService | None = None,
     location_profile_service: CameraLocationProfileService | None = None,
+    live_shadow_configuration_service: LiveShadowConfigurationService | None = None,
 ) -> FastAPI:
     """Create the current human-only API surface with an injected authenticator."""
 
@@ -1674,6 +1877,7 @@ def create_human_api(
         operations_service=operations_service,
         setup_operations_service=setup_operations_service,
         location_profile_service=location_profile_service,
+        live_shadow_configuration_service=live_shadow_configuration_service,
     )
 
 
@@ -1689,6 +1893,7 @@ def create_lambda_handler(
     operations_service: OperationsAdministrationService | None = None,
     setup_operations_service: CameraSetupOperationService | None = None,
     location_profile_service: CameraLocationProfileService | None = None,
+    live_shadow_configuration_service: LiveShadowConfigurationService | None = None,
 ) -> Any:
     """Create the thin API Gateway/Lambda adapter around the modular cloud app."""
 
@@ -1704,6 +1909,7 @@ def create_lambda_handler(
             operations_service=operations_service,
             setup_operations_service=setup_operations_service,
             location_profile_service=location_profile_service,
+            live_shadow_configuration_service=live_shadow_configuration_service,
         ),
         lifespan="off",
     )
@@ -1727,6 +1933,12 @@ __all__ = [
     "FacilityResponse",
     "FacilitySetupResponse",
     "HumanSessionResponse",
+    "LiveShadowConfigurationResponse",
+    "LiveShadowConfirmationResponse",
+    "LiveShadowControlRequest",
+    "LiveShadowPreviewRequest",
+    "LiveShadowPreviewResponse",
+    "LiveShadowPublishRequest",
     "LocationProfileCreateRequest",
     "LocationProfileResponse",
     "OutboxDiagnosticsResponse",
