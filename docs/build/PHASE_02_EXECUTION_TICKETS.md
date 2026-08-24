@@ -663,6 +663,18 @@ contract. It is not grandfathered as a live implementation. Automated tests use
 fake sources/resolvers/decoders and synthetic canaries only; this ticket opens
 no real source.
 
+**Completion note (2026-08-24):** Added the edge-only protected live-source
+boundary and its documented private-LAN admission policy. It reuses the Phase 1
+Keychain/local credential metadata path, pins eligible RFC1918/ULA resolution,
+rejects changed DNS answers and peer substitution before/after connector open,
+requires RTSP-over-TCP/H.264/no-audio through an injectable connector, bounds a
+twelve-frame source test, maps adapter failures to P2-004 safe diagnostics,
+and always attempts close. It creates no source persistence, listener, proxy,
+browser path, camera discovery, real connector, or real source test. Synthetic
+resolver/connector tests cover malformed endpoint, address/DNS substitution,
+credential/current-scope checks, codec/audio, timeout/close, decoder/auth
+errors, exact facts, and secret canary redaction.
+
 **Acceptance:** Tests prove private-LAN admission, RTSP-over-TCP/no-audio
 selection, timeout/close, malformed URI, DNS/address substitution, source
 authentication, unsupported codec, decoder error, redaction, and exact bounded
