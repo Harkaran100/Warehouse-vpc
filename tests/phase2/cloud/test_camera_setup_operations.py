@@ -31,7 +31,7 @@ from warehouse_vpc.contracts.live import (
     SourceTestFacts,
     SourceTestResult,
 )
-from warehouse_vpc.contracts.scope import FacilityScope
+from warehouse_vpc.contracts.scope import AgentInstallationScope, FacilityScope
 
 ORG = "org_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 FAC = "fac_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -195,6 +195,35 @@ def _source_success(operation: CameraSetupOperation) -> SourceTestResult:
             sampled_cadence_milliseconds=1000,
         ),
     )
+
+
+def test_edge_poll_returns_only_its_oldest_unexpired_setup_operation(
+    store: CloudRepositoryStore,
+) -> None:
+    clock = [NOW]
+    service = CameraSetupOperationService(store, now=lambda: clock[0])
+    created = service.request_source_test(
+        session=_session(),
+        scope=_scope(),
+        agent_installation_id=INSTALLATION,
+        camera_id=CAMERA,
+        operation_id=SOURCE_OPERATION,
+    )
+    agent_scope = AgentInstallationScope(
+        organization_id=ORG,
+        facility_id=FAC,
+        site_agent_id=AGENT,
+        agent_installation_id=INSTALLATION,
+    )
+
+    first = service.poll_next(scope=agent_scope)
+    replay = service.poll_next(scope=agent_scope)
+    clock[0] = NOW + timedelta(minutes=11)
+    expired = service.poll_next(scope=agent_scope)
+
+    assert first == created
+    assert replay == created
+    assert expired is None
 
 
 def test_setup_operations_are_scoped_idempotent_and_safe(

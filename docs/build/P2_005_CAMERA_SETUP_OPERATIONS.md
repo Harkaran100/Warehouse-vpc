@@ -35,10 +35,10 @@ a credential, receive media bytes, or call an edge execution endpoint.
 ## Ownership boundary
 
 P2-005 provides the transaction used to persist an already-authenticated edge
-result, but deliberately exposes no result-ingest route. P2-014 must first
-authenticate the paired edge agent, validate the delivered contract envelope,
-and then call that internal transaction. This separation prevents the new
-human API from becoming a direct camera-control or result-submission path.
+result, but deliberately exposes no result-ingest route. P2-014 authenticates
+the paired edge agent, validates the delivered contract envelope, and then
+calls that internal transaction. This separation prevents the new human API
+from becoming a direct camera-control or result-submission path.
 
 ## Verification
 

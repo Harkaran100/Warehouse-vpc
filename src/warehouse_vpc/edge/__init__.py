@@ -172,6 +172,15 @@ from warehouse_vpc.edge.recovery import (
     assess_edge_startup,
     enqueue_health_observation,
 )
+from warehouse_vpc.edge.setup_operations import (
+    LiveSetupOperationExecutor,
+    SetupOperationExecutionError,
+    SetupOperationExecutionResult,
+    SetupOperationPollingUnavailable,
+    SetupOperationTransport,
+    SetupSnapshotCapture,
+    SetupSourceTester,
+)
 from warehouse_vpc.edge.supervisor import (
     AdapterResult,
     AdapterStatus,
@@ -261,6 +270,7 @@ __all__ = [
     "LiveRecoveryResult",
     "LiveRuntimeSnapshot",
     "LiveSafeState",
+    "LiveSetupOperationExecutor",
     "LiveSetupOperationState",
     "LiveSourceAuthenticationFailed",
     "LiveSourceConnector",
@@ -291,6 +301,12 @@ __all__ = [
     "RtspTransport",
     "RuntimeMpsAdmission",
     "ServiceState",
+    "SetupOperationExecutionError",
+    "SetupOperationExecutionResult",
+    "SetupOperationPollingUnavailable",
+    "SetupOperationTransport",
+    "SetupSnapshotCapture",
+    "SetupSourceTester",
     "ShutdownCause",
     "ShutdownRequest",
     "SourceAuthenticationError",

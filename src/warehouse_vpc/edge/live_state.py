@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import cast
 
-from warehouse_vpc.contracts.canonical import JsonValue, canonical_bytes
+from warehouse_vpc.contracts.canonical import JsonValue, canonical_bytes, parse_json_strict
 from warehouse_vpc.contracts.identity import IdentityKind, require_identity
 from warehouse_vpc.contracts.live import (
     CameraObservedState,
@@ -24,6 +24,8 @@ from warehouse_vpc.contracts.live import (
     DesiredLiveState,
     LiveShadowConfigurationBundle,
     SetupOperationResult,
+    SetupSnapshotResult,
+    SourceTestResult,
 )
 from warehouse_vpc.contracts.scope import CameraScope
 from warehouse_vpc.edge.store import EdgeOperationalStore, EdgeTransaction
@@ -564,6 +566,29 @@ class LiveEdgeState:
                 raise LiveStateConflictError("setup-operation terminal receipt was reused differently")
             self._fault("after_setup_operation_complete")
             return state
+
+    def setup_operation_result(self, operation_id: str) -> SetupOperationResult | None:
+        """Restore one terminal safe receipt for report-only retry after loss."""
+
+        require_identity(operation_id, IdentityKind.OPERATION)
+        row = self._store.fetch_one(
+            """SELECT canonical_result FROM live_setup_operation_receipts
+               WHERE operation_id = ?""",
+            (operation_id,),
+        )
+        if row is None or row[0] is None:
+            return None
+        try:
+            document = parse_json_strict(bytes(row[0]))
+            if not isinstance(document, dict):
+                raise TypeError("result document is invalid")
+            if document.get("request_kind") == "source_test":
+                return SourceTestResult.model_validate(document)
+            if document.get("request_kind") == "setup_snapshot":
+                return SetupSnapshotResult.model_validate(document)
+        except (TypeError, ValueError) as exc:
+            raise LiveEdgeStateError("durable setup receipt is invalid") from exc
+        raise LiveEdgeStateError("durable setup receipt is invalid")
 
     def recover_after_restart(self) -> LiveRecoveryResult:
         """Converge interrupted live execution into explicit, non-observing state.

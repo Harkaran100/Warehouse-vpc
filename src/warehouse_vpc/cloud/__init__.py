@@ -139,6 +139,10 @@ from warehouse_vpc.cloud.retention import (
     EvidenceRetentionService,
     RetentionRunResult,
 )
+from warehouse_vpc.cloud.setup_operation_polling import (
+    SetupOperationPollingError,
+    SetupOperationPollingService,
+)
 
 __all__ = [
     "DEFAULT_OFFLINE_AFTER",
@@ -236,6 +240,8 @@ __all__ = [
     "RtspCredentialSubmission",
     "S3EvidenceObjectStore",
     "SessionAuthenticationError",
+    "SetupOperationPollingError",
+    "SetupOperationPollingService",
     "StoredCredentialSecret",
     "agent_request_rule_sql",
     "cloud_connection",

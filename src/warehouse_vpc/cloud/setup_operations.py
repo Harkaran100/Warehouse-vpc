@@ -45,7 +45,7 @@ from warehouse_vpc.contracts.live import (
     SourceTestResult,
     validate_setup_result_for_request,
 )
-from warehouse_vpc.contracts.scope import CameraScope, FacilityScope
+from warehouse_vpc.contracts.scope import AgentInstallationScope, CameraScope, FacilityScope
 from warehouse_vpc.contracts.timestamps import require_utc_datetime
 
 SETUP_OPERATION_LIFETIME = timedelta(minutes=10)
@@ -332,6 +332,46 @@ class CameraSetupOperationService:
                 )
             transitioned = self._update_result(transaction, row, result, digest, timestamp)
             return _record(transitioned)
+
+    def poll_next(self, *, scope: AgentInstallationScope) -> CameraSetupOperation | None:
+        """Return the oldest still-pending operation for this paired installation.
+
+        This is deliberately an internal, already-authenticated edge method.
+        Its caller derives ``scope`` from the mTLS identity and cannot provide a
+        camera or operation selector. A lost response remains a replay of the
+        same pending row; the edge's durable receipt decides whether execution
+        can be resumed or only reported.
+        """
+
+        facility_scope = FacilityScope(
+            organization_id=scope.organization_id,
+            facility_id=scope.facility_id,
+        )
+        with self._store.transaction(facility_scope) as transaction:
+            rows = (
+                transaction._execute(
+                    sa.select(camera_setup_operations)
+                    .where(
+                        camera_setup_operations.c.organization_id == scope.organization_id,
+                        camera_setup_operations.c.facility_id == scope.facility_id,
+                        camera_setup_operations.c.site_agent_id == scope.site_agent_id,
+                        camera_setup_operations.c.agent_installation_id == scope.agent_installation_id,
+                        camera_setup_operations.c.status == CameraSetupOperationStatus.PENDING.value,
+                    )
+                    .order_by(
+                        camera_setup_operations.c.requested_at,
+                        camera_setup_operations.c.operation_id,
+                    )
+                    .with_for_update()
+                )
+                .mappings()
+                .all()
+            )
+            for row in rows:
+                current = self._expire_if_needed(transaction, row)
+                if current["status"] == CameraSetupOperationStatus.PENDING.value:
+                    return _record(current)
+        return None
 
     def _request_for_current(
         self,

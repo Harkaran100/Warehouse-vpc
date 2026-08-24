@@ -843,6 +843,16 @@ failure, and exactly-once visible outcome; a snapshot has verified bounded
 provenance; no direct edge command, URL, credential, raw frame, or continuous
 upload exists.
 
+**Completion note (2026-08-24):** Added the authenticated installation-scoped
+poll/result contracts and a narrow outbound edge executor. It persists a local
+receipt before reporting, so a lost report replays the exact safe receipt
+without reopening the source. It rejects a setup operation while monitoring,
+rechecks snapshot credential currentness, and maps capture/delivery failures to
+safe terminal state. Tests cover cloud/edge scope substitution, empty work,
+monitoring exclusion, expiry, capture failure, and response-loss recovery; no
+browser-to-edge route, generic command, URL, credential, raw frame, or
+continuous upload was added.
+
 ### P2-015 — Apply live configurations and enforce start/pause/recovery policy
 
 **Depends on:** P2-007, P2-009, P2-011
@@ -1345,7 +1355,7 @@ is merged.
 | P2-011 | B — live execution adapter | Complete | P2-009, P2-010 |
 | P2-012 | B — live evidence finalization | Complete | P2-009, P2-011 |
 | P2-013 | B — local developer overlay | Complete | P2-001, P2-011 |
-| P2-014 | C — setup-operation bridge | Planned | P2-005, P2-009, P2-010, P2-012 |
+| P2-014 | C — setup-operation bridge | Complete | P2-005, P2-009, P2-010, P2-012 |
 | P2-015 | C — live control/recovery bridge | Planned | P2-007, P2-009, P2-011 |
 | P2-016 | C — camera state/coverage reporting | Planned | P2-008, P2-011, P2-015 |
 | P2-017 | C — live event/evidence delivery | Planned | P2-012, P2-015 |

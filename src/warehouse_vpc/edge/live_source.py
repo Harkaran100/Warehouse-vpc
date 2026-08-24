@@ -24,6 +24,7 @@ from warehouse_vpc.contracts.live import (
     FrameSpace,
     SafeDiagnostic,
     SetupOperationTerminalState,
+    SetupSnapshotRequest,
     SourceCodec,
     SourceTestFacts,
     SourceTestRequest,
@@ -279,7 +280,12 @@ class ProtectedLiveSource:
             facts=facts,
         )
 
-    def _has_current_credential(self, request: SourceTestRequest) -> bool:
+    def credential_is_current(self, request: SourceTestRequest | SetupSnapshotRequest) -> bool:
+        """Check the exact local credential revision without opening a source."""
+
+        return self._has_current_credential(request)
+
+    def _has_current_credential(self, request: SourceTestRequest | SetupSnapshotRequest) -> bool:
         with self._store.transaction() as transaction:
             row = transaction.execute(
                 """SELECT 1

@@ -30,6 +30,7 @@ from warehouse_vpc.contracts.identity import (
     CredentialId,
     EventId,
     EvidenceId,
+    MessageId,
     OperationId,
     OutboxItemId,
     ProcessingRunId,
@@ -39,6 +40,7 @@ from warehouse_vpc.contracts.model import ContractModel
 from warehouse_vpc.contracts.scope import CameraScope, ScopeKind
 from warehouse_vpc.contracts.synchronization import EvidenceObjectKind
 from warehouse_vpc.contracts.timestamps import UtcDateTime
+from warehouse_vpc.contracts.trust import AuthenticatedAgentRequest
 from warehouse_vpc.contracts.versions import SchemaVersion
 
 LIVE_SHADOW_SCHEMA_VERSION = 1
@@ -432,6 +434,30 @@ type SetupOperationRequest = SourceTestRequest | SetupSnapshotRequest
 type SetupOperationResult = SourceTestResult | SetupSnapshotResult
 
 
+class SetupOperationPollRequest(AuthenticatedAgentRequest):
+    """One outbound request for the caller's next setup operation.
+
+    The payload deliberately contains no camera selector. The paired agent's
+    authenticated installation scope is the sole authority for selection.
+    """
+
+    request_kind: Literal["live_setup_operation_poll"] = "live_setup_operation_poll"
+
+
+class SetupOperationPollResponse(ContractModel):
+    """The cloud's one scoped operation, or an explicit empty poll result."""
+
+    request_message_id: MessageId
+    operation: SetupOperationRequest | None = None
+
+
+class SetupOperationResultDelivery(AuthenticatedAgentRequest):
+    """One durable edge receipt for a previously polled setup operation."""
+
+    request_kind: Literal["live_setup_operation_result"] = "live_setup_operation_result"
+    result: SetupOperationResult
+
+
 def validate_setup_result_for_request(
     request: SetupOperationRequest,
     result: SetupOperationResult,
@@ -535,14 +561,21 @@ LIVE_CONTRACT_CATALOGUE = ContractCatalogue(
             contract_name="live-shadow.setup-operation",
             direction=ContractDirection.CLOUD_TO_EDGE,
             operation_kind="live_shadow_setup_operation",
-            allowed_scope_kinds=(ScopeKind.CAMERA,),
+            allowed_scope_kinds=(ScopeKind.AGENT_INSTALLATION, ScopeKind.CAMERA),
+            representations=(ContractRepresentation(schema_version=LIVE_SHADOW_SCHEMA_VERSION),),
+        ),
+        ContractDefinition(
+            contract_name="live-shadow.setup-poll",
+            direction=ContractDirection.EDGE_TO_CLOUD,
+            operation_kind="live_shadow_setup_poll",
+            allowed_scope_kinds=(ScopeKind.AGENT_INSTALLATION,),
             representations=(ContractRepresentation(schema_version=LIVE_SHADOW_SCHEMA_VERSION),),
         ),
         ContractDefinition(
             contract_name="live-shadow.setup-result",
             direction=ContractDirection.EDGE_TO_CLOUD,
             operation_kind="live_shadow_setup_result",
-            allowed_scope_kinds=(ScopeKind.CAMERA,),
+            allowed_scope_kinds=(ScopeKind.AGENT_INSTALLATION,),
             representations=(ContractRepresentation(schema_version=LIVE_SHADOW_SCHEMA_VERSION),),
         ),
         ContractDefinition(
@@ -579,6 +612,11 @@ __all__ = [
     "ProcedureConfirmationReference",
     "ProcedureReference",
     "SafeDiagnostic",
+    "SetupOperationPollRequest",
+    "SetupOperationPollResponse",
+    "SetupOperationRequest",
+    "SetupOperationResult",
+    "SetupOperationResultDelivery",
     "SetupOperationTerminalState",
     "SetupSnapshotRequest",
     "SetupSnapshotResult",
