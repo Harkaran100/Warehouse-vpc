@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import functools
 
-from shapely.geometry import Point, Polygon
+from shapely.geometry import Point, Polygon  # type: ignore[import-untyped]
 from shapely.geometry import box as shapely_box
 
 from warehouse_vpc.common.types import BoundingBox
@@ -29,19 +29,19 @@ def contains(zone: Zone, bbox: BoundingBox) -> bool:
 
     if rule == OccupancyRule.CENTER:
         cx, cy = bbox.center
-        return poly.covers(Point(cx, cy))
+        return bool(poly.covers(Point(cx, cy)))
 
     if rule == OccupancyRule.BOTTOM_CENTER:
         cx = (bbox.x1 + bbox.x2) / 2.0
-        return poly.covers(Point(cx, bbox.y2))
+        return bool(poly.covers(Point(cx, bbox.y2)))
 
     rect = shapely_box(bbox.x1, bbox.y1, bbox.x2, bbox.y2)
     if rule == OccupancyRule.ANY_OVERLAP:
-        return poly.intersects(rect)
+        return bool(poly.intersects(rect))
 
     if rule == OccupancyRule.OVERLAP_FRACTION:
         if rect.area <= 0:
             return False
-        return (poly.intersection(rect).area / rect.area) >= zone.min_overlap
+        return bool((poly.intersection(rect).area / rect.area) >= zone.min_overlap)
 
     raise ValueError(f"Unhandled occupancy rule: {rule}")

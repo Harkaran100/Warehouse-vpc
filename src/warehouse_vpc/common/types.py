@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
+from typing import cast
 
 import numpy as np
 
@@ -16,11 +17,11 @@ class Frame:
 
     @property
     def height(self) -> int:
-        return self.image.shape[0]
+        return cast(int, self.image.shape[0])
 
     @property
     def width(self) -> int:
-        return self.image.shape[1]
+        return cast(int, self.image.shape[1])
 
 
 class HealthStatus(str, Enum):

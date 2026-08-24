@@ -9,7 +9,7 @@ from enum import Enum
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from shapely.geometry import Polygon as _ShapelyPolygon
+from shapely.geometry import Polygon as _ShapelyPolygon  # type: ignore[import-untyped]
 
 
 class OccupancyRule(str, Enum):

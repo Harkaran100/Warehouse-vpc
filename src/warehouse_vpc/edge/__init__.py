@@ -87,6 +87,16 @@ from warehouse_vpc.edge.heartbeat_delivery import (
     HeartbeatDeliveryResult,
     HeartbeatDeliveryTransport,
 )
+from warehouse_vpc.edge.live_state import (
+    LiveBlockCode,
+    LiveConfigurationApplicationState,
+    LiveEdgeState,
+    LiveEdgeStateError,
+    LiveRecoveryResult,
+    LiveRuntimeSnapshot,
+    LiveSetupOperationState,
+    LiveStateConflictError,
+)
 from warehouse_vpc.edge.outbox_sync import (
     EdgeOutboxDispatcher,
     EdgeOutboxSyncError,
@@ -168,6 +178,14 @@ __all__ = [
     "HeartbeatPolicy",
     "HeartbeatPublishResult",
     "InvalidEdgeSchemaError",
+    "LiveBlockCode",
+    "LiveConfigurationApplicationState",
+    "LiveEdgeState",
+    "LiveEdgeStateError",
+    "LiveRecoveryResult",
+    "LiveRuntimeSnapshot",
+    "LiveSetupOperationState",
+    "LiveStateConflictError",
     "NewerEdgeSchemaError",
     "OutboxBackoffPolicy",
     "OutboxDispatchResult",

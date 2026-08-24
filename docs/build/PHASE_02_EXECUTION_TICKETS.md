@@ -4,7 +4,7 @@
 **Decision register:** [PHASE_02_DECISION_REGISTER.md](../architecture/PHASE_02_DECISION_REGISTER.md)
 **Version:** 0.1-draft
 **Date:** 2026-08-23
-**Status:** P2-001 security-design gate complete; remaining tickets planned. This document does not authorize an AWS deployment or a live-camera connection.
+**Status:** P2-001 through P2-009 complete; remaining tickets planned. This document does not authorize an AWS deployment or a live-camera connection.
 **Scope:** One authorized fixed-camera, shadow-only live vertical slice on the approved Apple Silicon/macOS/MPS development host.
 
 ## 1. Purpose
@@ -624,6 +624,18 @@ boundary, restart, corrupt/incomplete live rows, duplicate operation receipt,
 explicit pause, and old-store compatibility tests converge to a safe durable
 state; no migration stores a secret/frame; and existing P1 local-store/outbox
 tests pass unchanged.
+
+**Completion note (2026-08-24):** Added the forward-only
+`012_edge_live_state` migration and a strict `LiveEdgeState` transaction
+boundary for immutable live-configuration application facts, pre-frame live
+runs, valid-frame stream sessions, explicit coverage gaps, setup receipts, and
+bounded runtime state. It preserves the Phase 1 recorded/evidence run and
+outbox contracts, rejects opaque-ID substitution, accepts setup results only as
+strict safe P2-004 models, and recovers an interrupted process into an open
+gap/new-session-required state while preserving an explicit pause. Synthetic
+fault, upgrade, malformed-row, duplicate, secret-canary, and Phase 1 edge
+regression tests cover the durable boundary. No source, RTSP value, credential,
+frame, browser endpoint, or cloud delivery path was added.
 
 #### P2-010 — Implement protected RTSP source admission and bounded source test
 

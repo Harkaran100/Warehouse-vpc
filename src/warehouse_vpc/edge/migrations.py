@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-CURRENT_SCHEMA_VERSION = 11
+CURRENT_SCHEMA_VERSION = 12
 
 
 class EdgeMigrationError(RuntimeError):
@@ -974,6 +974,319 @@ def _migrate_10_to_11(connection: MigrationSession) -> None:
     )
 
 
+def _migrate_11_to_12(connection: MigrationSession) -> None:
+    """Add secret-free, restart-safe coordinates for the Phase 2 live adapter.
+
+    The Phase 1 ``processing_runs`` table remains the recorded/evidence outbox
+    boundary.  A live adapter starts before it has observed a valid frame, so
+    its durable run/session state needs a separate, forward-only representation
+    rather than weakening the older table's source-session invariant.
+    """
+    _execute_statements(
+        connection,
+        (
+            f"""CREATE TABLE live_configuration_applications (
+                configuration_bundle_id TEXT PRIMARY KEY,
+                agent_installation_id   TEXT NOT NULL
+                    REFERENCES agent_installations(agent_installation_id),
+                organization_id         TEXT NOT NULL,
+                facility_id             TEXT NOT NULL,
+                camera_id               TEXT NOT NULL,
+                configuration_version   INTEGER NOT NULL CHECK (configuration_version > 0),
+                content_digest          TEXT NOT NULL CHECK (
+                    length(content_digest) = 64
+                    AND content_digest NOT GLOB '*[^0-9a-f]*'
+                ),
+                semantic_digest         TEXT NOT NULL CHECK (
+                    length(semantic_digest) = 64
+                    AND semantic_digest NOT GLOB '*[^0-9a-f]*'
+                ),
+                confirmation_operation_id TEXT NOT NULL CHECK (
+                    {_opaque_id_check("confirmation_operation_id", "op_")}
+                ),
+                location_profile_id     TEXT NOT NULL CHECK (
+                    length(location_profile_id) BETWEEN 1 AND 128
+                ),
+                location_profile_version INTEGER NOT NULL CHECK (location_profile_version > 0),
+                location_profile_hash   TEXT NOT NULL CHECK (
+                    length(location_profile_hash) = 64
+                    AND location_profile_hash NOT GLOB '*[^0-9a-f]*'
+                ),
+                requested_state         TEXT NOT NULL CHECK (
+                    requested_state IN ('SHADOW', 'PAUSED')
+                ),
+                application_state       TEXT NOT NULL CHECK (
+                    application_state IN ('STAGED', 'ACKNOWLEDGED', 'BLOCKED', 'SUPERSEDED')
+                ),
+                staged_at               TEXT NOT NULL,
+                acknowledged_at         TEXT,
+                blocked_at              TEXT,
+                safe_block_code         TEXT CHECK (
+                    safe_block_code IN (
+                        'CONFIGURATION_INVALID', 'CAPABILITY_UNSUPPORTED',
+                        'CREDENTIAL_UNAVAILABLE', 'CONFIRMATION_STALE',
+                        'PROFILE_FRAME_MISMATCH', 'HOST_ADMISSION_FAILED',
+                        'DISK_RESERVE_LOW'
+                    )
+                ),
+                schema_version          INTEGER NOT NULL CHECK (schema_version > 0),
+                CHECK ({_opaque_id_check("configuration_bundle_id", "cfg_")}),
+                CHECK ({_opaque_id_check("camera_id", "cam_")}),
+                FOREIGN KEY (
+                    camera_id, agent_installation_id, organization_id, facility_id
+                ) REFERENCES cameras(
+                    camera_id, agent_installation_id, organization_id, facility_id
+                ),
+                UNIQUE (camera_id, configuration_bundle_id),
+                UNIQUE (agent_installation_id, configuration_version)
+            )""",
+            f"""CREATE TABLE live_processing_runs (
+                processing_run_id       TEXT PRIMARY KEY,
+                agent_installation_id   TEXT NOT NULL
+                    REFERENCES agent_installations(agent_installation_id),
+                organization_id         TEXT NOT NULL,
+                facility_id             TEXT NOT NULL,
+                camera_id               TEXT NOT NULL,
+                configuration_bundle_id TEXT NOT NULL,
+                status                  TEXT NOT NULL CHECK (
+                    status IN ('STARTED', 'COMPLETED', 'INTERRUPTED')
+                ),
+                started_at              TEXT NOT NULL,
+                finished_at             TEXT,
+                tracker_generation      INTEGER NOT NULL CHECK (tracker_generation > 0),
+                schema_version          INTEGER NOT NULL CHECK (schema_version > 0),
+                CHECK ({_opaque_id_check("processing_run_id", "run_")}),
+                CHECK ({_opaque_id_check("camera_id", "cam_")}),
+                CHECK ({_opaque_id_check("configuration_bundle_id", "cfg_")}),
+                FOREIGN KEY (
+                    camera_id, configuration_bundle_id
+                ) REFERENCES live_configuration_applications(
+                    camera_id, configuration_bundle_id
+                ),
+                FOREIGN KEY (
+                    camera_id, agent_installation_id, organization_id, facility_id
+                ) REFERENCES cameras(
+                    camera_id, agent_installation_id, organization_id, facility_id
+                )
+            )""",
+            f"""CREATE TABLE live_stream_sessions (
+                stream_session_id       TEXT PRIMARY KEY,
+                processing_run_id       TEXT NOT NULL
+                    REFERENCES live_processing_runs(processing_run_id),
+                agent_installation_id   TEXT NOT NULL,
+                organization_id         TEXT NOT NULL,
+                facility_id             TEXT NOT NULL,
+                camera_id               TEXT NOT NULL,
+                configuration_bundle_id TEXT NOT NULL,
+                started_at              TEXT NOT NULL,
+                ended_at                TEXT,
+                end_reason              TEXT CHECK (
+                    end_reason IN (
+                        'PAUSED', 'BLOCKED_CONFIGURATION', 'SOURCE_AUTHENTICATION_FAILED',
+                        'SOURCE_DECODE_FAILED', 'SOURCE_UNAVAILABLE', 'RESOLUTION_CHANGED',
+                        'RECOVERY_RESTART', 'SHUTDOWN'
+                    )
+                ),
+                tracker_generation      INTEGER NOT NULL CHECK (tracker_generation > 0),
+                schema_version          INTEGER NOT NULL CHECK (schema_version > 0),
+                CHECK ({_opaque_id_check("stream_session_id", "stream_")}),
+                CHECK ({_opaque_id_check("camera_id", "cam_")}),
+                CHECK ({_opaque_id_check("configuration_bundle_id", "cfg_")}),
+                FOREIGN KEY (
+                    camera_id, configuration_bundle_id
+                ) REFERENCES live_configuration_applications(
+                    camera_id, configuration_bundle_id
+                ),
+                FOREIGN KEY (
+                    camera_id, agent_installation_id, organization_id, facility_id
+                ) REFERENCES cameras(
+                    camera_id, agent_installation_id, organization_id, facility_id
+                )
+            )""",
+            f"""CREATE TABLE live_coverage_gaps (
+                coverage_gap_id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                agent_installation_id   TEXT NOT NULL,
+                organization_id         TEXT NOT NULL,
+                facility_id             TEXT NOT NULL,
+                camera_id               TEXT NOT NULL,
+                prior_stream_session_id TEXT,
+                started_at              TEXT NOT NULL,
+                ended_at                TEXT,
+                reason                  TEXT NOT NULL CHECK (
+                    reason IN (
+                        'AGENT_OFFLINE', 'PAUSED', 'BLOCKED_CONFIGURATION',
+                        'SOURCE_AUTHENTICATION_FAILED', 'SOURCE_DECODE_FAILED',
+                        'SOURCE_UNAVAILABLE', 'RESOLUTION_CHANGED', 'RECOVERY_RESTART'
+                    )
+                ),
+                schema_version          INTEGER NOT NULL CHECK (schema_version > 0),
+                CHECK ({_opaque_id_check("camera_id", "cam_")}),
+                CHECK ({_opaque_id_check("prior_stream_session_id", "stream_", nullable=True)}),
+                CHECK (ended_at IS NULL OR ended_at >= started_at),
+                FOREIGN KEY (prior_stream_session_id)
+                    REFERENCES live_stream_sessions(stream_session_id),
+                FOREIGN KEY (
+                    camera_id, agent_installation_id, organization_id, facility_id
+                ) REFERENCES cameras(
+                    camera_id, agent_installation_id, organization_id, facility_id
+                )
+            )""",
+            f"""CREATE TABLE live_setup_operation_receipts (
+                operation_id             TEXT PRIMARY KEY CHECK (
+                    {_opaque_id_check("operation_id", "op_")}
+                ),
+                agent_installation_id    TEXT NOT NULL,
+                organization_id          TEXT NOT NULL,
+                facility_id              TEXT NOT NULL,
+                camera_id                TEXT NOT NULL,
+                operation_kind           TEXT NOT NULL CHECK (
+                    operation_kind IN ('source_test', 'setup_snapshot')
+                ),
+                request_digest           TEXT NOT NULL CHECK (
+                    length(request_digest) = 64
+                    AND request_digest NOT GLOB '*[^0-9a-f]*'
+                ),
+                state                    TEXT NOT NULL CHECK (
+                    state IN ('PENDING', 'INTERRUPTED', 'SUCCEEDED', 'FAILED', 'CAMERA_BUSY', 'EXPIRED')
+                ),
+                requested_at             TEXT NOT NULL,
+                expires_at               TEXT NOT NULL,
+                completed_at             TEXT,
+                result_digest            TEXT CHECK (
+                    length(result_digest) = 64
+                    AND result_digest NOT GLOB '*[^0-9a-f]*'
+                ),
+                canonical_result         BLOB CHECK (
+                    canonical_result IS NULL OR typeof(canonical_result) = 'blob'
+                ),
+                schema_version           INTEGER NOT NULL CHECK (schema_version > 0),
+                CHECK ({_opaque_id_check("camera_id", "cam_")}),
+                CHECK (expires_at > requested_at),
+                CHECK (
+                    (state IN ('PENDING', 'INTERRUPTED')
+                     AND completed_at IS NULL AND result_digest IS NULL AND canonical_result IS NULL)
+                    OR
+                    (state IN ('SUCCEEDED', 'FAILED', 'CAMERA_BUSY', 'EXPIRED')
+                     AND completed_at IS NOT NULL AND result_digest IS NOT NULL
+                     AND canonical_result IS NOT NULL)
+                ),
+                FOREIGN KEY (
+                    camera_id, agent_installation_id, organization_id, facility_id
+                ) REFERENCES cameras(
+                    camera_id, agent_installation_id, organization_id, facility_id
+                )
+            )""",
+            f"""CREATE TABLE live_camera_operational_state (
+                camera_id                     TEXT PRIMARY KEY,
+                agent_installation_id         TEXT NOT NULL,
+                organization_id               TEXT NOT NULL,
+                facility_id                   TEXT NOT NULL,
+                current_configuration_bundle_id TEXT,
+                requested_state               TEXT NOT NULL CHECK (
+                    requested_state IN ('SHADOW', 'PAUSED')
+                ),
+                acknowledged_state            TEXT CHECK (
+                    acknowledged_state IN ('SHADOW', 'PAUSED')
+                ),
+                observed_state                TEXT NOT NULL CHECK (
+                    observed_state IN (
+                        'UNCONFIGURED', 'READY', 'TESTING', 'SETUP_READY',
+                        'SHADOW_STARTING', 'MONITORING', 'PAUSED',
+                        'BLOCKED_CONFIGURATION', 'AGENT_OFFLINE',
+                        'SOURCE_AUTHENTICATION_FAILED', 'SOURCE_DECODE_FAILED',
+                        'SOURCE_UNAVAILABLE'
+                    )
+                ),
+                active_processing_run_id      TEXT,
+                active_stream_session_id      TEXT,
+                last_observed_at              TEXT,
+                last_transition_reason        TEXT CHECK (
+                    last_transition_reason IN (
+                        'PAUSED', 'BLOCKED_CONFIGURATION', 'SOURCE_AUTHENTICATION_FAILED',
+                        'SOURCE_DECODE_FAILED', 'SOURCE_UNAVAILABLE', 'RESOLUTION_CHANGED',
+                        'RECOVERY_RESTART', 'SHUTDOWN'
+                    )
+                ),
+                updated_at                    TEXT NOT NULL,
+                schema_version                INTEGER NOT NULL CHECK (schema_version > 0),
+                CHECK ({_opaque_id_check("camera_id", "cam_")}),
+                CHECK ({_opaque_id_check("current_configuration_bundle_id", "cfg_", nullable=True)}),
+                CHECK ({_opaque_id_check("active_processing_run_id", "run_", nullable=True)}),
+                CHECK ({_opaque_id_check("active_stream_session_id", "stream_", nullable=True)}),
+                CHECK (
+                    (observed_state = 'MONITORING' AND requested_state = 'SHADOW'
+                     AND acknowledged_state = 'SHADOW'
+                     AND active_processing_run_id IS NOT NULL
+                     AND active_stream_session_id IS NOT NULL)
+                    OR observed_state <> 'MONITORING'
+                ),
+                FOREIGN KEY (
+                    camera_id, current_configuration_bundle_id
+                ) REFERENCES live_configuration_applications(
+                    camera_id, configuration_bundle_id
+                ),
+                FOREIGN KEY (active_processing_run_id)
+                    REFERENCES live_processing_runs(processing_run_id),
+                FOREIGN KEY (active_stream_session_id)
+                    REFERENCES live_stream_sessions(stream_session_id),
+                FOREIGN KEY (
+                    camera_id, agent_installation_id, organization_id, facility_id
+                ) REFERENCES cameras(
+                    camera_id, agent_installation_id, organization_id, facility_id
+                )
+            )""",
+            """CREATE TRIGGER immutable_live_configuration_coordinates
+                BEFORE UPDATE OF configuration_bundle_id, agent_installation_id,
+                    organization_id, facility_id, camera_id, configuration_version,
+                    content_digest, semantic_digest, confirmation_operation_id,
+                    location_profile_id, location_profile_version, location_profile_hash,
+                    requested_state, staged_at, schema_version
+                    ON live_configuration_applications
+                BEGIN
+                    SELECT RAISE(ABORT, 'live configuration coordinates are immutable');
+                END""",
+            """CREATE TRIGGER immutable_live_processing_run_coordinates
+                BEFORE UPDATE OF processing_run_id, agent_installation_id,
+                    organization_id, facility_id, camera_id, configuration_bundle_id,
+                    started_at, tracker_generation, schema_version
+                    ON live_processing_runs
+                BEGIN
+                    SELECT RAISE(ABORT, 'live processing-run coordinates are immutable');
+                END""",
+            """CREATE TRIGGER immutable_live_stream_session_coordinates
+                BEFORE UPDATE OF stream_session_id, processing_run_id,
+                    agent_installation_id, organization_id, facility_id, camera_id,
+                    configuration_bundle_id, started_at, tracker_generation, schema_version
+                    ON live_stream_sessions
+                BEGIN
+                    SELECT RAISE(ABORT, 'live stream-session coordinates are immutable');
+                END""",
+            """CREATE TRIGGER immutable_live_coverage_gap_coordinates
+                BEFORE UPDATE OF coverage_gap_id, agent_installation_id,
+                    organization_id, facility_id, camera_id, prior_stream_session_id,
+                    started_at, reason, schema_version
+                    ON live_coverage_gaps
+                BEGIN
+                    SELECT RAISE(ABORT, 'live coverage-gap coordinates are immutable');
+                END""",
+            """CREATE TRIGGER immutable_live_setup_operation_coordinates
+                BEFORE UPDATE OF operation_id, agent_installation_id, organization_id,
+                    facility_id, camera_id, operation_kind, request_digest,
+                    requested_at, expires_at, schema_version
+                    ON live_setup_operation_receipts
+                BEGIN
+                    SELECT RAISE(ABORT, 'live setup-operation coordinates are immutable');
+                END""",
+            """CREATE UNIQUE INDEX one_open_live_coverage_gap_per_camera
+                ON live_coverage_gaps(camera_id) WHERE ended_at IS NULL""",
+            """CREATE INDEX idx_live_stream_sessions_camera_started
+                ON live_stream_sessions(camera_id, started_at)""",
+            """CREATE INDEX idx_live_setup_operations_camera_state
+                ON live_setup_operation_receipts(camera_id, state, requested_at)""",
+        ),
+    )
+
+
 _CANONICAL_MIGRATIONS: tuple[Migration, ...] = (
     Migration(0, 1, "001_edge_identity_and_configuration", _migrate_0_to_1),
     Migration(1, 2, "002_edge_events_evidence_and_outbox", _migrate_1_to_2),
@@ -992,6 +1305,7 @@ _CANONICAL_MIGRATIONS: tuple[Migration, ...] = (
     Migration(8, 9, "009_edge_outbox_wire_payloads", _migrate_8_to_9),
     Migration(9, 10, "010_edge_heartbeat_publication_state", _migrate_9_to_10),
     Migration(10, 11, "011_edge_heartbeat_delivery_operations", _migrate_10_to_11),
+    Migration(11, 12, "012_edge_live_state", _migrate_11_to_12),
 )
 MIGRATIONS = _CANONICAL_MIGRATIONS
 
