@@ -1205,6 +1205,20 @@ named test; P0/P1 assertions pass unchanged; no open critical/high
 data-integrity or false-coverage defect remains; and the report demonstrates
 that all local tests use fakes/emulators rather than a real camera or AWS.
 
+**Completion note (2026-08-24):** Added `make test-phase2-failure`, which
+requires independent, verified P2 `RUN_ID` and P1 `PHASE1_RUN_ID` values and
+then composes the existing P2 suite, P1-040 durable gate, and Phase 0
+regression runner. Added the safe named-test mapping at
+`docs/architecture/PHASE_02_FAILURE_VERIFICATION.md`; it reports all required
+failure/compatibility boundaries without duplicating their owned fixtures or
+logic. The completed local execution used fresh Docker environments, fakes,
+emulators, and the established recorded-video regression only—no real camera
+or AWS account. Serial execution also exposed a macOS editable-package
+visibility defect in existing test runners; they now repair that local Python
+path before child processes, while the host runner explicitly passes only this
+checkout's `src` directory to its own children. No product authority, media
+flow, or existing P0/P1 assertion changed.
+
 ### P2-024 — Complete Phase 2 security, privacy, and negative-boundary verification
 
 **Depends on:** P2-023
@@ -1457,7 +1471,7 @@ is merged.
 | P2-020 | D — profile/configuration UI | Complete | P2-006, P2-007, P2-019 |
 | P2-021 | D — operations UI | Complete | P2-015, P2-016, P2-020 |
 | P2-022 | D — review/report UI | Complete | P2-018, P2-019 |
-| P2-023 | E — failure/compatibility gate | Planned | P2-005–P2-022 |
+| P2-023 | E — failure/compatibility gate | Complete | P2-005–P2-022 |
 | P2-024 | E — security/privacy gate | Planned | P2-023 |
 | P2-025 | E — local vertical-slice E2E | Planned | P2-024 |
 | P2-026 | E — controlled AWS verification | Planned | P2-002, P2-025 |

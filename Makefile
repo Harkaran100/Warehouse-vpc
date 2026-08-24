@@ -10,7 +10,7 @@ EDGE_RUNTIME_DETECTOR_CONFIG ?= $(CURDIR)/config/detector.json
 	lint lint-python lint-node typecheck typecheck-python typecheck-node \
 	test test-phase0 test-phase0-regression test-phase1 test-cloud test-edge test-contracts test-shared \
 	test-web test-infra test-phase1-failure test-phase1-security test-phase1-foundation-scenario test-phase1-e2e phase1-env phase1-env-verify phase1-env-clean build synth \
-	test-phase2 test-phase2-contracts test-phase2-cloud test-phase2-edge test-phase2-shared test-phase2-web test-phase2-infra phase2-env phase2-env-verify phase2-env-clean \
+	test-phase2 test-phase2-contracts test-phase2-cloud test-phase2-edge test-phase2-shared test-phase2-web test-phase2-infra test-phase2-failure phase2-env phase2-env-verify phase2-env-clean \
 	audit-python audit-node scan-secrets gitleaks-self-test scan-generated-artifacts \
 	check-ci-security openapi-check openapi-write security-scan check \
 	edge-runtime-install edge-runtime-capabilities edge-runtime-status \
@@ -104,7 +104,9 @@ test-phase0-regression:
 	$(MAKE) --no-print-directory repair-python-visibility
 	@mkdir -p build/reports
 	$(PYTHON) -m pytest tests/test_*.py -m 'not integration' --junitxml=build/reports/pytest-phase0-unit.xml
+	$(MAKE) --no-print-directory repair-python-visibility
 	$(PYTHON) -m pytest tests/test_agent.py -m integration --junitxml=build/reports/pytest-phase0-mps.xml
+	$(MAKE) --no-print-directory repair-python-visibility
 	$(PYTHON) scripts/phase1_e2e_host.py --artifact-root build/phase1-e2e
 
 test-phase1: test-cloud test-edge test-contracts test-web test-infra
@@ -117,6 +119,7 @@ test-phase1-failure:
 	@test -n "$${RUN_ID}" || (echo "RUN_ID from make phase1-env is required" >&2; exit 2)
 	@mkdir -p build/reports
 	$(PYTHON) -m pytest tests/phase1/cloud --phase1-run-id "$${RUN_ID}" --junitxml=build/reports/pytest-phase1-failure-cloud.xml
+	$(MAKE) --no-print-directory repair-python-visibility
 	$(PYTHON) -m pytest tests/phase1/edge tests/phase1/contracts tests/phase1/shared --junitxml=build/reports/pytest-phase1-failure-local.xml
 	$(NPM) run test --workspace @warehouse-vpc/web
 	$(NPM) run test --workspace @warehouse-vpc/infra
@@ -238,6 +241,22 @@ test-phase2-web:
 
 test-phase2-infra:
 	$(NPM) run test:phase2 --workspace @warehouse-vpc/infra
+
+# P2-023 is the serial failure/compatibility gate. It composes the existing
+# run-scoped P2 suite with the already-complete P1 durable gate and Phase 0
+# regression runner; it creates no cloud account, camera, or alternate harness.
+# Both run identities are mandatory so either durable-cloud boundary fails loudly
+# instead of silently skipping tests that require its isolated environment.
+test-phase2-failure:
+	$(MAKE) --no-print-directory repair-python-visibility
+	@test -n "$${RUN_ID}" || (echo "RUN_ID from make phase2-env is required" >&2; exit 2)
+	@test -n "$${PHASE1_RUN_ID}" || (echo "PHASE1_RUN_ID from make phase1-env is required" >&2; exit 2)
+	@mkdir -p build/reports
+	$(MAKE) --no-print-directory phase2-env-verify RUN_ID="$${RUN_ID}"
+	$(MAKE) --no-print-directory phase1-env-verify RUN_ID="$${PHASE1_RUN_ID}"
+	$(MAKE) --no-print-directory test-phase2 RUN_ID="$${RUN_ID}"
+	$(MAKE) --no-print-directory test-phase1-failure RUN_ID="$${PHASE1_RUN_ID}"
+	$(MAKE) --no-print-directory test-phase0-regression
 
 phase2-env:
 	$(MAKE) --no-print-directory repair-python-visibility

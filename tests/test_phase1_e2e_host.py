@@ -5,11 +5,32 @@ from pathlib import Path
 import pytest
 
 from scripts.phase1_e2e_host import (
+    _child_environment,
+    _editable_visibility_paths,
     _phase0_commands,
     _retain_runtime_diagnostic,
     _runtime_commands,
     _under_build,
 )
+
+
+def test_e2e_host_visibility_repair_targets_only_its_editable_package_chain(tmp_path: Path) -> None:
+    executable = tmp_path / ".venv" / "bin" / "python"
+
+    assert _editable_visibility_paths(executable, major=3, minor=12) == (
+        tmp_path / ".venv",
+        tmp_path / ".venv" / "lib",
+        tmp_path / ".venv" / "lib" / "python3.12",
+        tmp_path / ".venv" / "lib" / "python3.12" / "site-packages",
+        tmp_path / ".venv" / "lib" / "python3.12" / "site-packages" / "_editable_impl_warehouse_vpc.pth",
+    )
+
+
+def test_e2e_host_child_environment_prepends_only_the_checkout_source(tmp_path: Path) -> None:
+    assert _child_environment(tmp_path, {"PYTHONPATH": "/existing", "SAFE": "value"}) == {
+        "PYTHONPATH": f"{tmp_path / 'src'}:/existing",
+        "SAFE": "value",
+    }
 
 
 def test_e2e_host_plan_keeps_every_phase0_write_under_the_private_run_root(tmp_path: Path) -> None:

@@ -15,6 +15,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from shutil import copyfile
@@ -101,14 +102,54 @@ def _phase0_commands(repository: Path, run_root: Path) -> tuple[Command, ...]:
     )
 
 
+def _editable_visibility_paths(executable: Path, *, major: int, minor: int) -> tuple[Path, ...]:
+    """Return the exact editable-package path chain that macOS may hide."""
+
+    environment = executable.absolute().parent.parent
+    library = environment / "lib"
+    python_library = library / f"python{major}.{minor}"
+    site_packages = python_library / "site-packages"
+    editable_path = site_packages / "_editable_impl_warehouse_vpc.pth"
+    return environment, library, python_library, site_packages, editable_path
+
+
+def _repair_python_visibility() -> None:
+    """Keep the editable package visible to every macOS child Python process."""
+
+    if sys.platform != "darwin":
+        return
+    subprocess.run(
+        [
+            "chflags",
+            "nohidden",
+            *(str(path) for path in _editable_visibility_paths(
+                Path(sys.executable), major=sys.version_info.major, minor=sys.version_info.minor
+            )),
+        ],
+        check=True,
+    )
+
+
+def _child_environment(repository: Path, inherited: Mapping[str, str]) -> dict[str, str]:
+    """Make this source checkout importable to its own local Python children."""
+
+    environment = dict(inherited)
+    source = str(repository / "src")
+    existing = environment.get("PYTHONPATH")
+    environment["PYTHONPATH"] = source if not existing else f"{source}{os.pathsep}{existing}"
+    return environment
+
+
 def _run(command: Command, *, repository: Path) -> None:
     print(f"P1-042: {command.name}", flush=True)
+    _repair_python_visibility()
     subprocess.run(
         [sys.executable, *command.arguments],
         cwd=repository,
         input=command.input_text,
         text=True,
         check=True,
+        env=_child_environment(repository, os.environ),
     )
 
 
