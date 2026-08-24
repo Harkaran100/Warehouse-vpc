@@ -237,6 +237,54 @@ class CameraSetupOperationService:
             mutation=mutation,
         )
 
+    def resolve_verified_setup_snapshot_evidence(
+        self,
+        *,
+        session: AuthenticatedHumanSession,
+        scope: FacilityScope,
+        agent_installation_id: str,
+        camera_id: str,
+        operation_id: str,
+    ) -> str:
+        """Resolve only this scoped successful snapshot to its evidence identity.
+
+        This remains an operation-ledger read: P1's ``EvidencePlaybackService``
+        independently reauthorizes current verified retention and creates the
+        exact version-specific grant.  No URL or object detail is issued here.
+        """
+
+        operation = require_identity(operation_id, IdentityKind.OPERATION)
+        installation = require_identity(agent_installation_id, IdentityKind.AGENT_INSTALLATION)
+        camera = require_identity(camera_id, IdentityKind.CAMERA)
+
+        def mutation(transaction: CloudRepositoryTransaction) -> str:
+            row = self._operation_row(
+                transaction,
+                scope=scope,
+                agent_installation_id=installation,
+                camera_id=camera,
+                operation_id=operation,
+                lock=True,
+            )
+            snapshot = _record(self._expire_if_needed(transaction, row))
+            if (
+                not isinstance(snapshot.request, SetupSnapshotRequest)
+                or snapshot.status is not CameraSetupOperationStatus.SUCCEEDED
+                or not isinstance(snapshot.result, SetupSnapshotResult)
+                or snapshot.result.evidence_id is None
+            ):
+                raise CameraSetupOperationError("a verified completed setup snapshot is required")
+            return snapshot.result.evidence_id
+
+        return self._executor.execute(
+            session=session,
+            scope=scope,
+            action=HumanAction.CAMERA_SETUP_OPERATION_READ,
+            target=AuditTarget("camera", camera),
+            payload=AuditPayload.create({"operation_id": operation}),
+            mutation=mutation,
+        )
+
     def cancel(
         self,
         *,

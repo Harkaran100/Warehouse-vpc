@@ -179,6 +179,25 @@ code {
   max-width: 36rem;
 }
 
+.setup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.verified-snapshot {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.verified-snapshot img {
+  max-width: min(100%, 48rem);
+  max-height: 36rem;
+  border: 1px solid #91a6b0;
+  border-radius: 0.4rem;
+  object-fit: contain;
+}
+
 .danger {
   width: fit-content;
   background: #8c2d24;

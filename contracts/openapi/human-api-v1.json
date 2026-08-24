@@ -143,6 +143,11 @@
         "title": "AuditRecordResponse",
         "type": "object"
       },
+      "BoundedVersion": {
+        "maximum": 2147483647.0,
+        "minimum": 1.0,
+        "type": "integer"
+      },
       "CameraCreateRequest": {
         "additionalProperties": false,
         "description": "Safe camera registration metadata; schedules remain configuration-owned.",
@@ -235,6 +240,94 @@
       "CameraId": {
         "pattern": "^cam_[0-9a-f]{32}$",
         "type": "string"
+      },
+      "CameraScope": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_installation_id": {
+            "$ref": "#/components/schemas/AgentInstallationId"
+          },
+          "camera_id": {
+            "$ref": "#/components/schemas/CameraId"
+          },
+          "facility_id": {
+            "$ref": "#/components/schemas/FacilityId"
+          },
+          "organization_id": {
+            "$ref": "#/components/schemas/OrganizationId"
+          },
+          "scope_kind": {
+            "const": "camera",
+            "default": "camera",
+            "title": "Scope Kind",
+            "type": "string"
+          },
+          "site_agent_id": {
+            "$ref": "#/components/schemas/SiteAgentId"
+          }
+        },
+        "required": [
+          "organization_id",
+          "facility_id",
+          "site_agent_id",
+          "agent_installation_id",
+          "camera_id"
+        ],
+        "title": "CameraScope",
+        "type": "object"
+      },
+      "CameraSetupOperationResponse": {
+        "additionalProperties": false,
+        "description": "Secret- and media-free setup operation projection for a Site Administrator.",
+        "properties": {
+          "completed_at": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UtcDateTime-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "request": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceTestRequest"
+              },
+              {
+                "$ref": "#/components/schemas/SetupSnapshotRequest"
+              }
+            ],
+            "title": "Request"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceTestResult"
+              },
+              {
+                "$ref": "#/components/schemas/SetupSnapshotResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request",
+          "status",
+          "completed_at",
+          "result"
+        ],
+        "title": "CameraSetupOperationResponse",
+        "type": "object"
       },
       "CameraSetupResponse": {
         "additionalProperties": false,
@@ -665,6 +758,24 @@
         "pattern": "^cred_[0-9a-f]{32}$",
         "type": "string"
       },
+      "CredentialReference": {
+        "additionalProperties": false,
+        "description": "A secret-free reference to the exact credential revision an edge resolves.",
+        "properties": {
+          "credential_id": {
+            "$ref": "#/components/schemas/CredentialId"
+          },
+          "credential_version": {
+            "$ref": "#/components/schemas/BoundedVersion"
+          }
+        },
+        "required": [
+          "credential_id",
+          "credential_version"
+        ],
+        "title": "CredentialReference",
+        "type": "object"
+      },
       "CredentialWriteRequest": {
         "additionalProperties": false,
         "description": "Write-only request; `SecretStr` prevents accidental model representation.",
@@ -907,6 +1018,30 @@
         "maxLength": 160,
         "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*|\\[[0-9]{1,4}\\])*$",
         "type": "string"
+      },
+      "FrameSpace": {
+        "additionalProperties": false,
+        "description": "Exact decoded pixel coordinates; resolution changes are never scaled.",
+        "properties": {
+          "height": {
+            "maximum": 8192.0,
+            "minimum": 1.0,
+            "title": "Height",
+            "type": "integer"
+          },
+          "width": {
+            "maximum": 8192.0,
+            "minimum": 1.0,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "width",
+          "height"
+        ],
+        "title": "FrameSpace",
+        "type": "object"
       },
       "HTTPValidationError": {
         "properties": {
@@ -1534,6 +1669,11 @@
         "title": "PlatformHealthResponse",
         "type": "object"
       },
+      "PositiveMilliseconds": {
+        "maximum": 120000.0,
+        "minimum": 1.0,
+        "type": "integer"
+      },
       "PrimaryLabel": {
         "enum": [
           "CORRECT",
@@ -1586,6 +1726,162 @@
         "title": "SafeContractError",
         "type": "object"
       },
+      "SafeDiagnostic": {
+        "additionalProperties": false,
+        "description": "A bounded allowlisted diagnostic fact; it never includes exception text.",
+        "properties": {
+          "code": {
+            "enum": [
+              "SOURCE_AUTHENTICATION_FAILED",
+              "SOURCE_DECODE_FAILED",
+              "SOURCE_UNAVAILABLE",
+              "CAMERA_BUSY",
+              "OPERATION_EXPIRED"
+            ],
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "SafeDiagnostic",
+        "type": "object"
+      },
+      "SetupOperationTerminalState": {
+        "description": "Terminal outcomes for one idempotent, serialized setup operation.",
+        "enum": [
+          "SUCCEEDED",
+          "FAILED",
+          "CAMERA_BUSY",
+          "EXPIRED"
+        ],
+        "title": "SetupOperationTerminalState",
+        "type": "string"
+      },
+      "SetupSnapshotOperationRequest": {
+        "additionalProperties": false,
+        "description": "One snapshot only after the named source-test receipt succeeded.",
+        "properties": {
+          "operation_id": {
+            "$ref": "#/components/schemas/OperationId"
+          },
+          "successful_source_test_operation_id": {
+            "$ref": "#/components/schemas/OperationId"
+          }
+        },
+        "required": [
+          "operation_id",
+          "successful_source_test_operation_id"
+        ],
+        "title": "SetupSnapshotOperationRequest",
+        "type": "object"
+      },
+      "SetupSnapshotRequest": {
+        "additionalProperties": false,
+        "description": "One idempotent explicit snapshot request, serialized against monitoring.",
+        "properties": {
+          "credential": {
+            "$ref": "#/components/schemas/CredentialReference"
+          },
+          "expires_at": {
+            "$ref": "#/components/schemas/UtcDateTime-Output"
+          },
+          "operation_id": {
+            "$ref": "#/components/schemas/OperationId"
+          },
+          "request_kind": {
+            "const": "setup_snapshot",
+            "default": "setup_snapshot",
+            "title": "Request Kind",
+            "type": "string"
+          },
+          "requested_at": {
+            "$ref": "#/components/schemas/UtcDateTime-Output"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/CameraScope"
+          },
+          "successful_source_test_operation_id": {
+            "$ref": "#/components/schemas/OperationId"
+          }
+        },
+        "required": [
+          "operation_id",
+          "scope",
+          "credential",
+          "successful_source_test_operation_id",
+          "requested_at",
+          "expires_at"
+        ],
+        "title": "SetupSnapshotRequest",
+        "type": "object"
+      },
+      "SetupSnapshotResult": {
+        "additionalProperties": false,
+        "description": "A terminal snapshot receipt referring only to verified evidence identity.",
+        "properties": {
+          "diagnostics": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SafeDiagnostic"
+            },
+            "maxItems": 8,
+            "title": "Diagnostics",
+            "type": "array"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SafeContractError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "evidence_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EvidenceId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fresh_until": {
+            "$ref": "#/components/schemas/UtcDateTime-Output"
+          },
+          "observed_at": {
+            "$ref": "#/components/schemas/UtcDateTime-Output"
+          },
+          "operation_id": {
+            "$ref": "#/components/schemas/OperationId"
+          },
+          "request_kind": {
+            "const": "setup_snapshot",
+            "default": "setup_snapshot",
+            "title": "Request Kind",
+            "type": "string"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/CameraScope"
+          },
+          "terminal_state": {
+            "$ref": "#/components/schemas/SetupOperationTerminalState"
+          }
+        },
+        "required": [
+          "operation_id",
+          "scope",
+          "terminal_state",
+          "observed_at",
+          "fresh_until"
+        ],
+        "title": "SetupSnapshotResult",
+        "type": "object"
+      },
       "SiteAgentCreateRequest": {
         "additionalProperties": false,
         "properties": {
@@ -1622,6 +1918,158 @@
           "display_name"
         ],
         "title": "SiteAgentSetupResponse",
+        "type": "object"
+      },
+      "SourceCodec": {
+        "description": "The single approved first-slice video codec fact.",
+        "enum": [
+          "H264"
+        ],
+        "title": "SourceCodec",
+        "type": "string"
+      },
+      "SourceTestFacts": {
+        "additionalProperties": false,
+        "description": "Safe sampled source facts, deliberately excluding samples and frame bytes.",
+        "properties": {
+          "codec": {
+            "$ref": "#/components/schemas/SourceCodec"
+          },
+          "frame_space": {
+            "$ref": "#/components/schemas/FrameSpace"
+          },
+          "sampled_cadence_milliseconds": {
+            "$ref": "#/components/schemas/PositiveMilliseconds"
+          },
+          "sampled_frame_count": {
+            "maximum": 120.0,
+            "minimum": 1.0,
+            "title": "Sampled Frame Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "frame_space",
+          "codec",
+          "sampled_frame_count",
+          "sampled_cadence_milliseconds"
+        ],
+        "title": "SourceTestFacts",
+        "type": "object"
+      },
+      "SourceTestOperationRequest": {
+        "additionalProperties": false,
+        "description": "Explicit client-owned opaque ID for a bounded source test.",
+        "properties": {
+          "operation_id": {
+            "$ref": "#/components/schemas/OperationId"
+          }
+        },
+        "required": [
+          "operation_id"
+        ],
+        "title": "SourceTestOperationRequest",
+        "type": "object"
+      },
+      "SourceTestRequest": {
+        "additionalProperties": false,
+        "description": "One idempotent edge-polled setup test; it cannot carry source material.",
+        "properties": {
+          "credential": {
+            "$ref": "#/components/schemas/CredentialReference"
+          },
+          "expires_at": {
+            "$ref": "#/components/schemas/UtcDateTime-Output"
+          },
+          "operation_id": {
+            "$ref": "#/components/schemas/OperationId"
+          },
+          "request_kind": {
+            "const": "source_test",
+            "default": "source_test",
+            "title": "Request Kind",
+            "type": "string"
+          },
+          "requested_at": {
+            "$ref": "#/components/schemas/UtcDateTime-Output"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/CameraScope"
+          }
+        },
+        "required": [
+          "operation_id",
+          "scope",
+          "credential",
+          "requested_at",
+          "expires_at"
+        ],
+        "title": "SourceTestRequest",
+        "type": "object"
+      },
+      "SourceTestResult": {
+        "additionalProperties": false,
+        "description": "A terminal source-test receipt with bounded freshness and diagnostics.",
+        "properties": {
+          "diagnostics": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SafeDiagnostic"
+            },
+            "maxItems": 8,
+            "title": "Diagnostics",
+            "type": "array"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SafeContractError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "facts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceTestFacts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fresh_until": {
+            "$ref": "#/components/schemas/UtcDateTime-Output"
+          },
+          "observed_at": {
+            "$ref": "#/components/schemas/UtcDateTime-Output"
+          },
+          "operation_id": {
+            "$ref": "#/components/schemas/OperationId"
+          },
+          "request_kind": {
+            "const": "source_test",
+            "default": "source_test",
+            "title": "Request Kind",
+            "type": "string"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/CameraScope"
+          },
+          "terminal_state": {
+            "$ref": "#/components/schemas/SetupOperationTerminalState"
+          }
+        },
+        "required": [
+          "operation_id",
+          "scope",
+          "terminal_state",
+          "observed_at",
+          "fresh_until"
+        ],
+        "title": "SourceTestResult",
         "type": "object"
       },
       "UserId": {
@@ -2270,6 +2718,561 @@
           }
         ],
         "summary": "Revoke one agent installation and immediately remove cloud authority"
+      }
+    },
+    "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/cameras/{camera_id}/setup-operations/{operation_id}": {
+      "get": {
+        "operationId": "getCameraSetupOperation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "pattern": "^org_[0-9a-f]{32}$",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fac_[0-9a-f]{32}$",
+              "title": "Facility Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "agent_installation_id",
+            "required": true,
+            "schema": {
+              "pattern": "^inst_[0-9a-f]{32}$",
+              "title": "Agent Installation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "camera_id",
+            "required": true,
+            "schema": {
+              "pattern": "^cam_[0-9a-f]{32}$",
+              "title": "Camera Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "operation_id",
+            "required": true,
+            "schema": {
+              "pattern": "^op_[0-9a-f]{32}$",
+              "title": "Operation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CameraSetupOperationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read one scoped bounded setup-operation receipt"
+      }
+    },
+    "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/cameras/{camera_id}/setup-operations/{operation_id}/cancel": {
+      "post": {
+        "operationId": "cancelCameraSetupOperation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "pattern": "^org_[0-9a-f]{32}$",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fac_[0-9a-f]{32}$",
+              "title": "Facility Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "agent_installation_id",
+            "required": true,
+            "schema": {
+              "pattern": "^inst_[0-9a-f]{32}$",
+              "title": "Agent Installation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "camera_id",
+            "required": true,
+            "schema": {
+              "pattern": "^cam_[0-9a-f]{32}$",
+              "title": "Camera Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "operation_id",
+            "required": true,
+            "schema": {
+              "pattern": "^op_[0-9a-f]{32}$",
+              "title": "Operation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CameraSetupOperationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Cancel one unexecuted bounded setup operation"
+      }
+    },
+    "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/cameras/{camera_id}/setup-operations/{operation_id}/snapshot-playback-grant": {
+      "post": {
+        "operationId": "createCameraSetupSnapshotPlaybackGrant",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "pattern": "^org_[0-9a-f]{32}$",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fac_[0-9a-f]{32}$",
+              "title": "Facility Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "agent_installation_id",
+            "required": true,
+            "schema": {
+              "pattern": "^inst_[0-9a-f]{32}$",
+              "title": "Agent Installation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "camera_id",
+            "required": true,
+            "schema": {
+              "pattern": "^cam_[0-9a-f]{32}$",
+              "title": "Camera Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "operation_id",
+            "required": true,
+            "schema": {
+              "pattern": "^op_[0-9a-f]{32}$",
+              "title": "Operation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidencePlaybackGrantResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create an audited exact-version grant for one verified setup snapshot"
+      }
+    },
+    "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/cameras/{camera_id}/setup/snapshot": {
+      "post": {
+        "operationId": "requestCameraSetupSnapshot",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "pattern": "^org_[0-9a-f]{32}$",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fac_[0-9a-f]{32}$",
+              "title": "Facility Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "agent_installation_id",
+            "required": true,
+            "schema": {
+              "pattern": "^inst_[0-9a-f]{32}$",
+              "title": "Agent Installation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "camera_id",
+            "required": true,
+            "schema": {
+              "pattern": "^cam_[0-9a-f]{32}$",
+              "title": "Camera Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupSnapshotOperationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CameraSetupOperationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Request exactly one snapshot after a fresh successful source test"
+      }
+    },
+    "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/cameras/{camera_id}/setup/source-test": {
+      "post": {
+        "operationId": "requestCameraSourceTest",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "pattern": "^org_[0-9a-f]{32}$",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fac_[0-9a-f]{32}$",
+              "title": "Facility Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "agent_installation_id",
+            "required": true,
+            "schema": {
+              "pattern": "^inst_[0-9a-f]{32}$",
+              "title": "Agent Installation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "camera_id",
+            "required": true,
+            "schema": {
+              "pattern": "^cam_[0-9a-f]{32}$",
+              "title": "Camera Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceTestOperationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CameraSetupOperationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Request one bounded edge-polled camera source test"
       }
     },
     "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/configuration": {

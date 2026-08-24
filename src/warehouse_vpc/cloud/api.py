@@ -46,6 +46,7 @@ from warehouse_vpc.cloud.credentials import (
     CredentialError,
     RtspCredentialSubmission,
 )
+from warehouse_vpc.cloud.evidence import EvidencePlaybackService
 from warehouse_vpc.cloud.health_diagnostics import PlatformHealthDiagnostics, PlatformHealthService
 from warehouse_vpc.cloud.live_configurations import (
     ConfirmedLiveShadowConfiguration,
@@ -851,6 +852,7 @@ def create_cloud_api(
     setup_service: FacilitySetupService | None = None,
     operations_service: OperationsAdministrationService | None = None,
     setup_operations_service: CameraSetupOperationService | None = None,
+    evidence_playback_service: EvidencePlaybackService | None = None,
     location_profile_service: CameraLocationProfileService | None = None,
     live_shadow_configuration_service: LiveShadowConfigurationService | None = None,
     camera_operation_service: CameraOperationProjectionService | None = None,
@@ -1814,6 +1816,44 @@ def create_cloud_api(
                 )
             )
 
+        if evidence_playback_service is not None:
+
+            @app.post(
+                "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/cameras/{camera_id}/setup-operations/{operation_id}/snapshot-playback-grant",
+                operation_id="createCameraSetupSnapshotPlaybackGrant",
+                response_model=EvidencePlaybackGrantResponse,
+                responses={
+                    401: {"model": SafeContractError},
+                    403: {"model": SafeContractError},
+                    404: {"model": SafeContractError},
+                    422: {"model": SafeContractError},
+                },
+                summary="Create an audited exact-version grant for one verified setup snapshot",
+            )
+            def create_camera_setup_snapshot_playback_grant(
+                organization_id: OrganizationId,
+                facility_id: FacilityId,
+                agent_installation_id: AgentInstallationId,
+                camera_id: CameraId,
+                operation_id: OperationId,
+                session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+            ) -> EvidencePlaybackGrantResponse:
+                scope = FacilityScope(organization_id=organization_id, facility_id=facility_id)
+                evidence_id = setup_operations_service.resolve_verified_setup_snapshot_evidence(
+                    session=session,
+                    scope=scope,
+                    agent_installation_id=agent_installation_id,
+                    camera_id=camera_id,
+                    operation_id=operation_id,
+                )
+                return EvidencePlaybackGrantResponse.from_grant(
+                    evidence_playback_service.create_grant(
+                        session=session,
+                        scope=scope,
+                        evidence_id=evidence_id,
+                    )
+                )
+
     if location_profile_service is not None:
 
         @app.post(
@@ -2219,6 +2259,7 @@ def create_human_api(
     setup_service: FacilitySetupService | None = None,
     operations_service: OperationsAdministrationService | None = None,
     setup_operations_service: CameraSetupOperationService | None = None,
+    evidence_playback_service: EvidencePlaybackService | None = None,
     location_profile_service: CameraLocationProfileService | None = None,
     live_shadow_configuration_service: LiveShadowConfigurationService | None = None,
     camera_operation_service: CameraOperationProjectionService | None = None,
@@ -2234,6 +2275,7 @@ def create_human_api(
         setup_service=setup_service,
         operations_service=operations_service,
         setup_operations_service=setup_operations_service,
+        evidence_playback_service=evidence_playback_service,
         location_profile_service=location_profile_service,
         live_shadow_configuration_service=live_shadow_configuration_service,
         camera_operation_service=camera_operation_service,
@@ -2252,6 +2294,7 @@ def create_lambda_handler(
     setup_service: FacilitySetupService | None = None,
     operations_service: OperationsAdministrationService | None = None,
     setup_operations_service: CameraSetupOperationService | None = None,
+    evidence_playback_service: EvidencePlaybackService | None = None,
     location_profile_service: CameraLocationProfileService | None = None,
     live_shadow_configuration_service: LiveShadowConfigurationService | None = None,
     camera_operation_service: CameraOperationProjectionService | None = None,
@@ -2270,6 +2313,7 @@ def create_lambda_handler(
             setup_service=setup_service,
             operations_service=operations_service,
             setup_operations_service=setup_operations_service,
+            evidence_playback_service=evidence_playback_service,
             location_profile_service=location_profile_service,
             live_shadow_configuration_service=live_shadow_configuration_service,
             camera_operation_service=camera_operation_service,

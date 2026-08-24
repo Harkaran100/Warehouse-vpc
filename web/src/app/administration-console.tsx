@@ -1,6 +1,8 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+/* eslint-disable @next/next/no-img-element -- Exact version-specific evidence grants must not pass through an image proxy. */
+
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 
 import {
   CognitoBrowserSession,
@@ -12,6 +14,7 @@ import {
   OpenAPI,
   type AdministrationOrganizationResponse,
   type AuditRecordResponse,
+  type CameraSetupOperationResponse,
   type CameraSetupResponse,
   type ConfigurationOperationsResponse,
   type CreatedPairingChallengeResponse,
@@ -31,6 +34,22 @@ type ConsoleState = {
   readonly audit: readonly AuditRecordResponse[];
 };
 
+type SetupOperationView = {
+  readonly agentInstallationId: string;
+  readonly cameraId: string;
+  readonly kind: "source_test" | "setup_snapshot";
+  readonly operationId: string;
+  readonly sourceTestOperationId?: string;
+  readonly response?: CameraSetupOperationResponse;
+  readonly error?: string;
+};
+
+type SnapshotPlaybackGrant = {
+  readonly expiresAt: string;
+  readonly operationId: string;
+  readonly url: string;
+};
+
 function safeMessage(error: unknown): string {
   if (typeof error === "object" && error !== null && "message" in error) {
     const message = (error as { message?: unknown }).message;
@@ -48,6 +67,35 @@ function formatTime(value: string): string {
 function configureHumanApi(session: CognitoBrowserSession): void {
   OpenAPI.BASE = window.location.origin;
   OpenAPI.TOKEN = () => session.accessToken();
+}
+
+function newOperationId(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return `op_${Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("")}`;
+}
+
+function setupOperationLabel(view: SetupOperationView): string {
+  const status = view.response?.status;
+  if (view.error !== undefined && status === undefined) return "Request rejected or unavailable";
+  if (status === undefined) return "Pending submission";
+  if (status === "PENDING") return "Pending edge result";
+  if (status === "EXPIRED") return "Expired";
+  if (status === "CAMERA_BUSY") return "Blocked — camera busy";
+  if (status === "CANCELLED") return "Rejected or cancelled";
+  if (status === "FAILED") return "Failed";
+  if (status === "SUCCEEDED" && view.kind === "setup_snapshot") return "Verified setup snapshot";
+  if (status === "SUCCEEDED") return "Source test succeeded";
+  return status;
+}
+
+function isPendingSetupOperation(view: SetupOperationView): boolean {
+  return view.response === undefined || view.response.status === "PENDING";
+}
+
+function sourceTestFacts(view: SetupOperationView) {
+  const result = view.response?.result;
+  return result !== null && result !== undefined && "facts" in result ? result.facts : undefined;
 }
 
 export default function AdministrationConsole() {
@@ -76,6 +124,10 @@ export default function AdministrationConsole() {
   const [status, setStatus] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [oneTimeChallenge, setOneTimeChallenge] = useState<CreatedPairingChallengeResponse>();
+  const [setupOperations, setSetupOperations] = useState<readonly SetupOperationView[]>([]);
+  const [snapshotPlaybackGrants, setSnapshotPlaybackGrants] = useState<
+    readonly SnapshotPlaybackGrant[]
+  >([]);
 
   async function loadConsole(
     selectedOrganizationId?: string,
@@ -126,6 +178,180 @@ export default function AdministrationConsole() {
     await loadConsole(state.selectedOrganizationId, state.selectedFacilityId);
   }
 
+  const replaceSetupOperation = useCallback((next: SetupOperationView): void => {
+    setSetupOperations((current) => [
+      ...current.filter((item) => item.operationId !== next.operationId),
+      next,
+    ]);
+  }, []);
+
+  async function requestSetupOperation(view: SetupOperationView): Promise<void> {
+    if (state === undefined) return;
+    if (view.kind === "setup_snapshot" && view.sourceTestOperationId === undefined) {
+      const error = "A successful source test is required before requesting a setup snapshot.";
+      replaceSetupOperation({ ...view, error });
+      setStatus(error);
+      return;
+    }
+    replaceSetupOperation(view);
+    setSnapshotPlaybackGrants((current) => current.filter((item) => item.operationId !== view.operationId));
+    setStatus(undefined);
+    try {
+      let response: CameraSetupOperationResponse;
+      if (view.kind === "source_test") {
+        response = await DefaultService.requestCameraSourceTest({
+          organizationId: state.selectedOrganizationId,
+          facilityId: state.selectedFacilityId,
+          agentInstallationId: view.agentInstallationId,
+          cameraId: view.cameraId,
+          requestBody: { operation_id: view.operationId },
+        });
+      } else {
+        const sourceTestOperationId = view.sourceTestOperationId;
+        if (sourceTestOperationId === undefined) return;
+        response = await DefaultService.requestCameraSetupSnapshot({
+          organizationId: state.selectedOrganizationId,
+          facilityId: state.selectedFacilityId,
+          agentInstallationId: view.agentInstallationId,
+          cameraId: view.cameraId,
+          requestBody: {
+            operation_id: view.operationId,
+            successful_source_test_operation_id: sourceTestOperationId,
+          },
+        });
+      }
+      replaceSetupOperation({ ...view, response });
+    } catch (error) {
+      const message = safeMessage(error);
+      replaceSetupOperation({ ...view, error: message });
+      setStatus(message);
+    }
+  }
+
+  const refreshSetupOperation = useCallback(async (view: SetupOperationView): Promise<void> => {
+    if (state === undefined) return;
+    try {
+      const response = await DefaultService.getCameraSetupOperation({
+        organizationId: state.selectedOrganizationId,
+        facilityId: state.selectedFacilityId,
+        agentInstallationId: view.agentInstallationId,
+        cameraId: view.cameraId,
+        operationId: view.operationId,
+      });
+      replaceSetupOperation({ ...view, response, error: undefined });
+    } catch (error) {
+      replaceSetupOperation({ ...view, error: safeMessage(error) });
+    }
+  }, [replaceSetupOperation, state]);
+
+  async function onRequestSourceTest(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const agentInstallationId = form.get("agent_installation_id");
+    const cameraId = form.get("camera_id");
+    if (typeof agentInstallationId !== "string" || typeof cameraId !== "string") return;
+    setBusy(true);
+    try {
+      await requestSetupOperation({
+        kind: "source_test",
+        operationId: newOperationId(),
+        agentInstallationId,
+        cameraId,
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onRequestSetupSnapshot(source: SetupOperationView): Promise<void> {
+    setBusy(true);
+    try {
+      await requestSetupOperation({
+        kind: "setup_snapshot",
+        operationId: newOperationId(),
+        agentInstallationId: source.agentInstallationId,
+        cameraId: source.cameraId,
+        sourceTestOperationId: source.operationId,
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onCancelSetupOperation(view: SetupOperationView): Promise<void> {
+    if (state === undefined) return;
+    setBusy(true);
+    setStatus(undefined);
+    try {
+      const response = await DefaultService.cancelCameraSetupOperation({
+        organizationId: state.selectedOrganizationId,
+        facilityId: state.selectedFacilityId,
+        agentInstallationId: view.agentInstallationId,
+        cameraId: view.cameraId,
+        operationId: view.operationId,
+      });
+      replaceSetupOperation({ ...view, response, error: undefined });
+    } catch (error) {
+      const message = safeMessage(error);
+      replaceSetupOperation({ ...view, error: message });
+      setStatus(message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onRequestSnapshotPlaybackGrant(view: SetupOperationView): Promise<void> {
+    if (
+      state === undefined
+      || view.kind !== "setup_snapshot"
+      || view.response?.status !== "SUCCEEDED"
+    ) return;
+    setBusy(true);
+    setStatus(undefined);
+    try {
+      const grant = await DefaultService.createCameraSetupSnapshotPlaybackGrant({
+        organizationId: state.selectedOrganizationId,
+        facilityId: state.selectedFacilityId,
+        agentInstallationId: view.agentInstallationId,
+        cameraId: view.cameraId,
+        operationId: view.operationId,
+      });
+      setSnapshotPlaybackGrants((current) => [
+        ...current.filter((item) => item.operationId !== view.operationId),
+        { operationId: view.operationId, expiresAt: grant.expires_at, url: grant.url },
+      ]);
+    } catch {
+      setStatus("The verified setup snapshot is unavailable or its playback grant has expired.");
+      setSnapshotPlaybackGrants((current) => current.filter((item) => item.operationId !== view.operationId));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    if (state === undefined) return;
+    const pending = setupOperations.filter(isPendingSetupOperation);
+    if (pending.length === 0) return;
+    const timer = window.setTimeout(() => {
+      void Promise.all(pending.map((view) => refreshSetupOperation(view)));
+    }, 3_000);
+    return () => window.clearTimeout(timer);
+  }, [refreshSetupOperation, setupOperations, state]);
+
+  useEffect(() => {
+    if (snapshotPlaybackGrants.length === 0) return;
+    const nextExpiry = Math.min(
+      ...snapshotPlaybackGrants.map((grant) => new Date(grant.expiresAt).getTime()),
+    );
+    const timer = window.setTimeout(() => {
+      const now = Date.now();
+      setSnapshotPlaybackGrants((current) => current.filter(
+        (grant) => new Date(grant.expiresAt).getTime() > now,
+      ));
+    }, Math.max(0, nextExpiry - Date.now()) + 100);
+    return () => window.clearTimeout(timer);
+  }, [snapshotPlaybackGrants]);
+
   async function onSignIn(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     if (session === undefined) {
@@ -154,6 +380,8 @@ export default function AdministrationConsole() {
     setBusy(true);
     setStatus(undefined);
     setOneTimeChallenge(undefined);
+    setSetupOperations([]);
+    setSnapshotPlaybackGrants([]);
     try {
       await loadConsole(organizationId);
     } catch (error) {
@@ -170,6 +398,8 @@ export default function AdministrationConsole() {
     setBusy(true);
     setStatus(undefined);
     setOneTimeChallenge(undefined);
+    setSetupOperations([]);
+    setSnapshotPlaybackGrants([]);
     try {
       await loadConsole(state.selectedOrganizationId, facilityId);
     } catch (error) {
@@ -466,7 +696,7 @@ export default function AdministrationConsole() {
     <main className="shell">
       <header className="header">
         <div><p className="eyebrow">Warehouse VPC</p><h1>Facility setup</h1></div>
-        <button className="secondary" onClick={() => { session?.signOut(); setOneTimeChallenge(undefined); setState(undefined); }} type="button">Sign out</button>
+        <button className="secondary" onClick={() => { session?.signOut(); setOneTimeChallenge(undefined); setSetupOperations([]); setSnapshotPlaybackGrants([]); setState(undefined); }} type="button">Sign out</button>
       </header>
       <div className="selectors">
         <label className="selector">Organization
@@ -496,6 +726,14 @@ export default function AdministrationConsole() {
           <ul className="camera-list">{setup.cameras.map((camera) => <li key={camera.camera_id}><div><strong>{camera.display_name}</strong><span>{camera.status} · {camera.time_zone} · {camera.frame_width ?? "unknown"}×{camera.frame_height ?? "unknown"}</span><span>{camera.camera_id}</span></div>{camera.credential !== null ? <p>Credential version {camera.credential.credential_version}, user hint {camera.credential.username_hint}, rotated {formatTime(camera.credential.rotated_at)}</p> : <p>No active credential.</p>}<form className="form credential-form" onSubmit={(event) => void onWriteCredential(event, camera)}><label>Username hint<input defaultValue={camera.credential?.username_hint ?? ""} name="username_hint" required maxLength={64} /></label><label>RTSP URI<input autoComplete="new-password" name="rtsp_uri" required type="password" /></label><button disabled={busy} type="submit">{camera.credential === null ? "Save credential" : "Replace credential"}</button></form>{camera.credential !== null ? <button className="danger" disabled={busy} onClick={() => void onRevokeCredential(camera)} type="button">Revoke credential</button> : null}</li>)}</ul>
           {setup.cameras.length === 0 ? <p>No cameras are registered for this facility.</p> : null}
         </section>
+        <section className="panel"><h2>Live camera setup</h2><p>Request one bounded source test from a paired installation. A setup snapshot can be requested only after the server records a successful source test; this page never opens a camera connection or displays continuous video.</p><form className="form" onSubmit={onRequestSourceTest}><label>Paired installation<select name="agent_installation_id" required>{setup.installations.filter((item) => item.pairing_state === "PAIRED").map((item) => <option key={item.agent_installation_id} value={item.agent_installation_id}>{item.agent_installation_id}</option>)}</select></label><label>Registered camera<select name="camera_id" required>{setup.cameras.map((camera) => <option key={camera.camera_id} value={camera.camera_id}>{camera.display_name}</option>)}</select></label><button disabled={busy || !setup.installations.some((item) => item.pairing_state === "PAIRED") || setup.cameras.length === 0} type="submit">Request bounded source test</button></form>{setupOperations.length === 0 ? <p>No live camera setup operation has been requested in this browser session.</p> : <ul className="camera-list">{setupOperations.map((view) => {
+          const facts = sourceTestFacts(view);
+          const grant = snapshotPlaybackGrants.find((item) => item.operationId === view.operationId);
+          const result = view.response?.result;
+          const sourceSucceeded = view.kind === "source_test" && view.response?.status === "SUCCEEDED";
+          const snapshotVerified = view.kind === "setup_snapshot" && view.response?.status === "SUCCEEDED";
+          return <li key={view.operationId}><div><strong>{view.kind === "source_test" ? "Source test" : "Setup snapshot"} · {setupOperationLabel(view)}</strong><span>{view.agentInstallationId} · {view.cameraId}</span><span>{view.operationId}</span>{view.response?.completed_at !== null && view.response?.completed_at !== undefined ? <span>Completed {formatTime(view.response.completed_at)}</span> : null}</div>{facts !== undefined && facts !== null ? <p>Safe source facts: {facts.codec} · {facts.frame_space.width}×{facts.frame_space.height} · {facts.sampled_frame_count} sampled frames · {facts.sampled_cadence_milliseconds} ms cadence.</p> : null}{result?.diagnostics?.length ? <p>Safe diagnostic: {result.diagnostics.map((diagnostic) => diagnostic.code).join(", ")}</p> : null}{result?.error !== null && result?.error !== undefined ? <p>Safe result: {result.error.code}</p> : null}{view.error !== undefined ? <p className="notice" role="status">{view.error}</p> : null}{isPendingSetupOperation(view) ? <div className="setup-actions"><button className="secondary" disabled={busy} onClick={() => void refreshSetupOperation(view)} type="button">Refresh operation status</button><button className="secondary" disabled={busy} onClick={() => void requestSetupOperation(view)} type="button">Retry same request</button><button className="danger" disabled={busy} onClick={() => void onCancelSetupOperation(view)} type="button">Cancel pending operation</button></div> : null}{sourceSucceeded ? <button disabled={busy} onClick={() => void onRequestSetupSnapshot(view)} type="button">Request one setup snapshot</button> : null}{snapshotVerified ? <div className="setup-actions"><button disabled={busy} onClick={() => void onRequestSnapshotPlaybackGrant(view)} type="button">View verified setup snapshot</button>{grant !== undefined ? <div className="verified-snapshot"><p>Verified snapshot grant expires {formatTime(grant.expiresAt)}.</p><img alt="Verified setup snapshot" onError={() => { setSnapshotPlaybackGrants((current) => current.filter((item) => item.operationId !== view.operationId)); setStatus("The verified setup snapshot grant expired or is unavailable."); }} src={grant.url} /></div> : null}</div> : null}</li>;
+        })}</ul>}</section>
         <section className="panel"><h2>Non-live configuration</h2><p>Publish immutable Phase 1 configuration only. Published state is not edge-active until the exact agent acknowledgement arrives.</p><form className="form" onSubmit={onPublishConfiguration}><label>Paired installation<select name="agent_installation_id" required>{setup.installations.filter((item) => item.pairing_state === "PAIRED").map((item) => <option key={item.agent_installation_id} value={item.agent_installation_id}>{item.agent_installation_id}</option>)}</select></label><fieldset><legend>Cameras</legend>{setup.cameras.map((camera) => <label key={camera.camera_id}><input name="camera_id" type="checkbox" value={camera.camera_id} />{camera.display_name}</label>)}</fieldset><fieldset><legend>Active credential references</legend>{setup.cameras.filter((camera) => camera.credential !== null).map((camera) => <label key={camera.camera_id}><input name="credential_id" type="checkbox" value={camera.credential?.credential_id} />{camera.display_name} · {camera.credential?.credential_id}</label>)}</fieldset><button disabled={busy || !setup.installations.some((item) => item.pairing_state === "PAIRED")} type="submit">Publish non-live bundle</button></form>{state.configuration.map((configuration) => <div className="operations-item" key={configuration.agent_installation_id}><h3>{configuration.agent_installation_id}</h3><p>Desired: {configuration.selected_bundle_id ?? "none"} · {configuration.delivery_status ?? "not published"} · acknowledgement: {configuration.application_status ?? "pending"}</p><p>Stale acknowledgements: {configuration.stale_acknowledgement_count}</p><ul className="setup-list">{configuration.bundles.map((bundle) => <li key={bundle.configuration_bundle_id}><div><strong>v{bundle.configuration_version}{bundle.is_selected ? " · selected" : ""}</strong><span>{bundle.configuration_bundle_id}</span><span>{bundle.content_digest}</span></div>{bundle.is_rollback_eligible ? <button disabled={busy} onClick={() => void onRollbackConfiguration(configuration.agent_installation_id, bundle.configuration_bundle_id)} type="button">Rollback to this applied bundle</button> : null}</li>)}</ul></div>)}</section>
         <section className="panel"><h2>Agent platform health</h2><p>These are current agent/platform facts, not a claim that a camera stream is connected.</p><ul className="setup-list">{state.health.map((item) => <li key={item.agent_installation_id}><div><strong>{item.health_state} · {item.pairing_state}</strong><span>{item.agent_installation_id} · pending outbox {item.outbox.pending_count ?? "unknown"} · quarantine {item.outbox.quarantine_count ?? "unknown"}</span><span>Last observed {item.last_observed_at === null ? "never" : formatTime(item.last_observed_at)}</span></div>{item.pairing_state !== "REVOKED" ? <button className="danger" disabled={busy} onClick={() => void onRevokeAgent(item.agent_installation_id)} type="button">Revoke agent</button> : null}</li>)}</ul>{state.health.length === 0 ? <p>No agent health observations are available.</p> : null}</section>
         <section className="panel"><h2>Facility audit history</h2><ul className="setup-list">{state.audit.map((record) => <li key={record.operation_id}><div><strong>{record.action} · {record.result}</strong><span>{record.resource_type} · {record.resource_id}</span><span>{formatTime(record.occurred_at)}</span></div></li>)}</ul>{state.audit.length === 0 ? <p>No permitted audit records are available.</p> : null}</section>

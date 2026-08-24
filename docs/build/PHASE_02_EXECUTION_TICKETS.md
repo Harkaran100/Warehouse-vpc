@@ -1037,6 +1037,19 @@ rendering, no credential/source address/browser stream state, and generated
 client/OpenAPI synchronization. Existing pairing/credential UI tests remain
 unchanged.
 
+**Completion note (2026-08-24):** Extended the existing static administration
+console and generated human API client with an in-memory, retry-safe source-test
+and setup-snapshot workflow. The browser submits generated opaque operation IDs,
+polls only scoped server receipts, shows bounded safe facts/diagnostics, and can
+request a snapshot only after a successful source-test receipt. It holds a
+snapshot grant only in the current page, removes it at expiry, and renders only
+a successful snapshot through the existing audited, exact-version P1 playback
+service. The API composes the established setup-operation ledger with that P1
+grant service; it introduces no source connection, credentials, raw JSON input,
+camera URL, continuous media, or browser-to-edge command path. Added Docker API
+coverage for verified snapshot, installation/camera substitution, disabled user,
+and audit behavior, plus static-browser contract coverage.
+
 ### P2-020 — Add zone/profile, W-SAF-004 confirmation, and configuration UI
 
 **Depends on:** P2-006, P2-007, P2-019
@@ -1394,7 +1407,7 @@ is merged.
 | P2-016 | C — camera state/coverage reporting | Complete | P2-008, P2-011, P2-015 |
 | P2-017 | C — live event/evidence delivery | Complete | P2-012, P2-015 |
 | P2-018 | C — cloud review/report | Complete | P2-008, P2-017 |
-| P2-019 | D — setup UI | Planned | P2-014 |
+| P2-019 | D — setup UI | Complete | P2-014 |
 | P2-020 | D — profile/configuration UI | Planned | P2-006, P2-007, P2-019 |
 | P2-021 | D — operations UI | Planned | P2-015, P2-016, P2-020 |
 | P2-022 | D — review/report UI | Planned | P2-018, P2-019 |

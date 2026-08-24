@@ -8,6 +8,7 @@ import type { AgentRevocationResponse } from '../models/AgentRevocationResponse'
 import type { AuditRecordResponse } from '../models/AuditRecordResponse';
 import type { CameraCreateRequest } from '../models/CameraCreateRequest';
 import type { CameraCredentialMetadata } from '../models/CameraCredentialMetadata';
+import type { CameraSetupOperationResponse } from '../models/CameraSetupOperationResponse';
 import type { CameraSetupResponse } from '../models/CameraSetupResponse';
 import type { ConfigurationBundleOperationsResponse } from '../models/ConfigurationBundleOperationsResponse';
 import type { ConfigurationOperationsResponse } from '../models/ConfigurationOperationsResponse';
@@ -24,8 +25,10 @@ import type { LiveReviewCandidateResponse } from '../models/LiveReviewCandidateR
 import type { LiveReviewReportResponse } from '../models/LiveReviewReportResponse';
 import type { LiveReviewSubmitRequest } from '../models/LiveReviewSubmitRequest';
 import type { PlatformHealthResponse } from '../models/PlatformHealthResponse';
+import type { SetupSnapshotOperationRequest } from '../models/SetupSnapshotOperationRequest';
 import type { SiteAgentCreateRequest } from '../models/SiteAgentCreateRequest';
 import type { SiteAgentSetupResponse } from '../models/SiteAgentSetupResponse';
+import type { SourceTestOperationRequest } from '../models/SourceTestOperationRequest';
 import type { UtcDateTime_Input } from '../models/UtcDateTime_Input';
 import type { CancelablePromise } from '../core/CancelablePromise';
 import { OpenAPI } from '../core/OpenAPI';
@@ -238,6 +241,186 @@ export class DefaultService {
                 'facility_id': facilityId,
                 'agent_installation_id': agentInstallationId,
             },
+            errors: {
+                401: `Unauthorized`,
+                403: `Forbidden`,
+                422: `Unprocessable Entity`,
+            },
+        });
+    }
+    /**
+     * Read one scoped bounded setup-operation receipt
+     * @returns CameraSetupOperationResponse Successful Response
+     * @throws ApiError
+     */
+    public static getCameraSetupOperation({
+        organizationId,
+        facilityId,
+        agentInstallationId,
+        cameraId,
+        operationId,
+    }: {
+        organizationId: string,
+        facilityId: string,
+        agentInstallationId: string,
+        cameraId: string,
+        operationId: string,
+    }): CancelablePromise<CameraSetupOperationResponse> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/cameras/{camera_id}/setup-operations/{operation_id}',
+            path: {
+                'organization_id': organizationId,
+                'facility_id': facilityId,
+                'agent_installation_id': agentInstallationId,
+                'camera_id': cameraId,
+                'operation_id': operationId,
+            },
+            errors: {
+                401: `Unauthorized`,
+                403: `Forbidden`,
+                404: `Not Found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Cancel one unexecuted bounded setup operation
+     * @returns CameraSetupOperationResponse Successful Response
+     * @throws ApiError
+     */
+    public static cancelCameraSetupOperation({
+        organizationId,
+        facilityId,
+        agentInstallationId,
+        cameraId,
+        operationId,
+    }: {
+        organizationId: string,
+        facilityId: string,
+        agentInstallationId: string,
+        cameraId: string,
+        operationId: string,
+    }): CancelablePromise<CameraSetupOperationResponse> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/cameras/{camera_id}/setup-operations/{operation_id}/cancel',
+            path: {
+                'organization_id': organizationId,
+                'facility_id': facilityId,
+                'agent_installation_id': agentInstallationId,
+                'camera_id': cameraId,
+                'operation_id': operationId,
+            },
+            errors: {
+                401: `Unauthorized`,
+                403: `Forbidden`,
+                404: `Not Found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Create an audited exact-version grant for one verified setup snapshot
+     * @returns EvidencePlaybackGrantResponse Successful Response
+     * @throws ApiError
+     */
+    public static createCameraSetupSnapshotPlaybackGrant({
+        organizationId,
+        facilityId,
+        agentInstallationId,
+        cameraId,
+        operationId,
+    }: {
+        organizationId: string,
+        facilityId: string,
+        agentInstallationId: string,
+        cameraId: string,
+        operationId: string,
+    }): CancelablePromise<EvidencePlaybackGrantResponse> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/cameras/{camera_id}/setup-operations/{operation_id}/snapshot-playback-grant',
+            path: {
+                'organization_id': organizationId,
+                'facility_id': facilityId,
+                'agent_installation_id': agentInstallationId,
+                'camera_id': cameraId,
+                'operation_id': operationId,
+            },
+            errors: {
+                401: `Unauthorized`,
+                403: `Forbidden`,
+                404: `Not Found`,
+                422: `Unprocessable Entity`,
+            },
+        });
+    }
+    /**
+     * Request exactly one snapshot after a fresh successful source test
+     * @returns CameraSetupOperationResponse Successful Response
+     * @throws ApiError
+     */
+    public static requestCameraSetupSnapshot({
+        organizationId,
+        facilityId,
+        agentInstallationId,
+        cameraId,
+        requestBody,
+    }: {
+        organizationId: string,
+        facilityId: string,
+        agentInstallationId: string,
+        cameraId: string,
+        requestBody: SetupSnapshotOperationRequest,
+    }): CancelablePromise<CameraSetupOperationResponse> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/cameras/{camera_id}/setup/snapshot',
+            path: {
+                'organization_id': organizationId,
+                'facility_id': facilityId,
+                'agent_installation_id': agentInstallationId,
+                'camera_id': cameraId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                401: `Unauthorized`,
+                403: `Forbidden`,
+                422: `Unprocessable Entity`,
+            },
+        });
+    }
+    /**
+     * Request one bounded edge-polled camera source test
+     * @returns CameraSetupOperationResponse Successful Response
+     * @throws ApiError
+     */
+    public static requestCameraSourceTest({
+        organizationId,
+        facilityId,
+        agentInstallationId,
+        cameraId,
+        requestBody,
+    }: {
+        organizationId: string,
+        facilityId: string,
+        agentInstallationId: string,
+        cameraId: string,
+        requestBody: SourceTestOperationRequest,
+    }): CancelablePromise<CameraSetupOperationResponse> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/cameras/{camera_id}/setup/source-test',
+            path: {
+                'organization_id': organizationId,
+                'facility_id': facilityId,
+                'agent_installation_id': agentInstallationId,
+                'camera_id': cameraId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
             errors: {
                 401: `Unauthorized`,
                 403: `Forbidden`,

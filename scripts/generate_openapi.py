@@ -93,6 +93,8 @@ def render_openapi() -> bytes:
         health_service=_SchemaOnlyHealthService(),  # type: ignore[arg-type]
         setup_service=object(),  # type: ignore[arg-type]
         operations_service=_SchemaOnlyOperationsService(),  # type: ignore[arg-type]
+        setup_operations_service=object(),  # type: ignore[arg-type]
+        evidence_playback_service=object(),  # type: ignore[arg-type]
         live_review_service=object(),  # type: ignore[arg-type]
     ).openapi()
     return (json.dumps(schema, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode()
