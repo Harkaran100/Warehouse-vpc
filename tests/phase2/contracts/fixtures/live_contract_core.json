@@ -1,0 +1,172 @@
+{
+  "happy": {
+    "semantic_configuration": {
+      "scope": {
+        "scope_kind": "camera",
+        "organization_id": "org_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "facility_id": "fac_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "site_agent_id": "agent_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "agent_installation_id": "inst_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "camera_id": "cam_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "credential": {
+        "credential_id": "cred_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "credential_version": 3
+      },
+      "frame_space": {"width": 1920, "height": 1080},
+      "location_profile": {
+        "location_profile_id": "dock-camera-profile",
+        "camera_id": "cam_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "version": 4,
+        "content_hash": "1111111111111111111111111111111111111111111111111111111111111111",
+        "frame_space": {"width": 1920, "height": 1080}
+      },
+      "procedure": {
+        "procedure_id": "proc-w-saf-004-dock",
+        "version": 2,
+        "content_hash": "2222222222222222222222222222222222222222222222222222222222222222",
+        "template_id": "W-SAF-004",
+        "mode": "SHADOW"
+      },
+      "evidence_policy": {
+        "policy_id": "phase2-triggered-evidence",
+        "version": 1,
+        "content_hash": "3333333333333333333333333333333333333333333333333333333333333333",
+        "allowed_object_kinds": ["EVENT_CLIP", "SETUP_SNAPSHOT"],
+        "media_retention_days": 30,
+        "metadata_retention_months": 12
+      },
+      "model_pipeline": {
+        "model_id": "yolo-base",
+        "model_version": "11.0.0",
+        "pipeline_id": "warehouse-shadow",
+        "pipeline_version": "1.0.0"
+      },
+      "threshold_policy": {
+        "policy_id": "dock-person-threshold",
+        "version": 1,
+        "content_hash": "4444444444444444444444444444444444444444444444444444444444444444"
+      }
+    },
+    "confirmation": {
+      "confirmation_operation_id": "op_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "semantic_digest": "417bab8b04ff0785e5036a28ba2e6bed239b0f4ac4f541a0e9da756b89890cf9",
+      "confirmed_at": "2026-08-23T12:00:00.000000Z"
+    },
+    "bundle": {
+      "configuration_bundle_id": "cfg_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "configuration_version": 1,
+      "content_digest": "239c267bbd023eca7ff6af775526f77e405b85427cf156ab5ceb4cae634acd10",
+      "semantic_configuration": "[FROM_HAPPY_SEMANTIC_CONFIGURATION]",
+      "semantic_digest": "417bab8b04ff0785e5036a28ba2e6bed239b0f4ac4f541a0e9da756b89890cf9",
+      "confirmation": "[FROM_HAPPY_CONFIRMATION]",
+      "desired_state": "SHADOW",
+      "compatibility": {
+        "minimum_schema_version": 1,
+        "maximum_schema_version": 1,
+        "required_capabilities": [
+          "live-shadow.h264-no-audio",
+          "live-shadow.mps",
+          "live-shadow.rtsp-tcp"
+        ]
+      }
+    }
+  },
+  "operations": {
+    "source_test_request": {
+      "request_kind": "source_test",
+      "operation_id": "op_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "scope": {
+        "scope_kind": "camera",
+        "organization_id": "org_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "facility_id": "fac_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "site_agent_id": "agent_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "agent_installation_id": "inst_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "camera_id": "cam_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "credential": {
+        "credential_id": "cred_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "credential_version": 3
+      },
+      "requested_at": "2026-08-23T12:01:00Z",
+      "expires_at": "2026-08-23T12:06:00Z"
+    },
+    "source_test_success": {
+      "request_kind": "source_test",
+      "operation_id": "op_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "scope": {
+        "scope_kind": "camera",
+        "organization_id": "org_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "facility_id": "fac_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "site_agent_id": "agent_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "agent_installation_id": "inst_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "camera_id": "cam_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "terminal_state": "SUCCEEDED",
+      "observed_at": "2026-08-23T12:01:03Z",
+      "fresh_until": "2026-08-23T12:06:03Z",
+      "facts": {
+        "frame_space": {"width": 1920, "height": 1080},
+        "codec": "H264",
+        "sampled_frame_count": 12,
+        "sampled_cadence_milliseconds": 34
+      },
+      "diagnostics": [],
+      "error": null
+    },
+    "camera_busy": {
+      "request_kind": "source_test",
+      "operation_id": "op_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "scope": {
+        "scope_kind": "camera",
+        "organization_id": "org_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "facility_id": "fac_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "site_agent_id": "agent_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "agent_installation_id": "inst_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "camera_id": "cam_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "terminal_state": "CAMERA_BUSY",
+      "observed_at": "2026-08-23T12:02:00Z",
+      "fresh_until": "2026-08-23T12:02:00Z",
+      "facts": null,
+      "diagnostics": [{"code": "CAMERA_BUSY"}],
+      "error": null
+    }
+  },
+  "capability_advertisements": {
+    "old": {
+      "agent_software_version": "1.0.0",
+      "supported_contracts": [
+        {"contract_name": "live-shadow.configuration", "schema_versions": [0]}
+      ],
+      "capabilities": [
+        "live-shadow.h264-no-audio",
+        "live-shadow.mps",
+        "live-shadow.rtsp-tcp"
+      ]
+    },
+    "current": {
+      "agent_software_version": "2.0.0",
+      "supported_contracts": [
+        {"contract_name": "live-shadow.configuration", "schema_versions": [1]}
+      ],
+      "capabilities": [
+        "live-shadow.h264-no-audio",
+        "live-shadow.mps",
+        "live-shadow.rtsp-tcp"
+      ]
+    },
+    "next": {
+      "agent_software_version": "2.1.0",
+      "supported_contracts": [
+        {"contract_name": "live-shadow.configuration", "schema_versions": [2, 1]}
+      ],
+      "capabilities": [
+        "live-shadow.h264-no-audio",
+        "live-shadow.mps",
+        "live-shadow.rtsp-tcp"
+      ]
+    }
+  },
+  "redaction_canary": "WVPC_P2_CANARY_live-contract-core_SOURCE_URI_SYNTHETIC"
+}

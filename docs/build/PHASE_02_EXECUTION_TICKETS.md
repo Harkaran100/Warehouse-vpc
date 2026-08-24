@@ -402,6 +402,17 @@ cloud and edge consumers; a legacy NON_LIVE fixture retains identical canonical
 meaning; no safe result can contain a secret/URL/frame; and all existing
 contract tests pass without modification.
 
+**Completion note (2026-08-23):** Added the separate version-1
+`live-shadow.*` contract catalogue and strict, immutable live configuration,
+semantic-confirmation, setup-operation, operational/coverage, and provenance
+models. The core reuses established opaque IDs, camera scope, canonical hashing,
+safe errors, evidence kinds, and existing Phase 1 configuration unchanged.
+Phase 2 fixtures prove cloud/edge parsing convergence, confirmation invalidation,
+scope substitution rejection, bounded diagnostics, source-field redaction,
+version negotiation, state/gap semantics, provenance, and literal legacy
+`NON_LIVE` compatibility. No connection, secret, source URL, media byte,
+browser route, storage behavior, or cloud action was added.
+
 ## 7. Parallel Foundation Wave B — cloud domain and edge execution
 
 The foundation lanes may run in parallel after P2-004. They must share only
@@ -1221,7 +1232,7 @@ is merged.
 | P2-001 | A — live security design | Complete | P1 closeout, approved HD2 decisions |
 | P2-002 | A — AWS account controls | Complete | P2-001 |
 | P2-003 | A — isolated test harness | Complete | P2-001 |
-| P2-004 | A — live contract core | Planned | P2-001, P2-003 |
+| P2-004 | A — live contract core | Complete | P2-001, P2-003 |
 | P2-005 | B — cloud setup operations | Planned | P2-004 |
 | P2-006 | B — cloud profile/zone | Planned | P2-004, P2-005 |
 | P2-007 | B — cloud live configuration | Planned | P2-004, P2-006 |
