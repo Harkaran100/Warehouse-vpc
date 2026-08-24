@@ -160,6 +160,8 @@ class EvidenceRing(Protocol):
 
     def push(self, frame: Frame, detections: list[TrackedDetection]) -> None: ...
 
+    def frames_since(self, timestamp_s: float) -> list[tuple[Frame, list[TrackedDetection]]]: ...
+
 
 class LiveFrameStream(Protocol):
     """Opened pre-admitted stream with no URI/credential surface.
@@ -189,7 +191,7 @@ class ReconnectBackoff(Protocol):
 class LiveExecutionObserver(Protocol):
     """Safe callbacks reserved for later evidence/status/control bridges."""
 
-    def on_candidate(self, candidate: CandidateEvent, *, occurrence_at: datetime, monotonic_at: float) -> None: ...
+    def on_candidate(self, observation: LiveCandidateObservation) -> None: ...
 
     def on_safe_state(self, state: LiveSafeState) -> None: ...
 
@@ -202,6 +204,24 @@ class LiveSafeState(StrEnum):
     RESOLUTION_BLOCKED = "RESOLUTION_BLOCKED"
     HOST_ADMISSION_FAILED = "HOST_ADMISSION_FAILED"
     CONFIGURATION_CHANGED = "CONFIGURATION_CHANGED"
+
+
+@dataclass(frozen=True, slots=True)
+class LiveCandidateObservation:
+    """One in-process candidate that is still bound to an active live session.
+
+    The observation never leaves the edge process. P2-012 uses the ring only to
+    create a triggered artifact; later bridges receive its durable result, not
+    raw frames or this process-local object.
+    """
+
+    candidate: CandidateEvent
+    scope: CameraScope
+    processing_run_id: str
+    stream_session_id: str
+    occurrence_at: datetime
+    monotonic_at: float
+    evidence_ring: EvidenceRing
 
 
 @dataclass(frozen=True, slots=True)
@@ -243,8 +263,8 @@ class BoundedLatestFrameQueue:
 
 
 class _NoopObserver:
-    def on_candidate(self, candidate: CandidateEvent, *, occurrence_at: datetime, monotonic_at: float) -> None:
-        del candidate, occurrence_at, monotonic_at
+    def on_candidate(self, observation: LiveCandidateObservation) -> None:
+        del observation
 
     def on_safe_state(self, state: LiveSafeState) -> None:
         del state
@@ -412,12 +432,26 @@ class ContinuousLiveShadowAdapter:
                             self._safe_state(LiveSafeState.CONFIGURATION_CHANGED)
                             summary.terminal_safe_state = LiveSafeState.CONFIGURATION_CHANGED
                             return _completed(summary, interrupted=False)
+                        snapshot = self._state.snapshot(self._scope)
+                        if (
+                            snapshot is None
+                            or snapshot.processing_run_id is None
+                            or snapshot.stream_session_id is None
+                        ):
+                            self._end_boundary(CoverageGapReason.BLOCKED_CONFIGURATION)
+                            self._safe_state(LiveSafeState.CONFIGURATION_CHANGED)
+                            summary.terminal_safe_state = LiveSafeState.CONFIGURATION_CHANGED
+                            return _completed(summary, interrupted=False)
                         for candidate in candidates:
-                            self._observer.on_candidate(
-                                candidate,
+                            self._observer.on_candidate(LiveCandidateObservation(
+                                candidate=candidate,
+                                scope=self._scope,
+                                processing_run_id=snapshot.processing_run_id,
+                                stream_session_id=snapshot.stream_session_id,
                                 occurrence_at=clock_observation.observed_at,
                                 monotonic_at=clock_observation.monotonic_seconds,
-                            )
+                                evidence_ring=ring,
+                            ))
                             summary.candidates_emitted += 1
                         summary.frames_inferred += 1
                         self._state.record_observed_frame(self._scope)
@@ -589,6 +623,7 @@ __all__ = [
     "ContinuousLiveShadowAdapter",
     "ContinuousLiveSource",
     "EvidenceRing",
+    "LiveCandidateObservation",
     "LiveEvaluator",
     "LiveExecutionError",
     "LiveExecutionObserver",

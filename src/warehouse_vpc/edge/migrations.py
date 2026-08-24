@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-CURRENT_SCHEMA_VERSION = 12
+CURRENT_SCHEMA_VERSION = 13
 
 
 class EdgeMigrationError(RuntimeError):
@@ -1287,6 +1287,153 @@ def _migrate_11_to_12(connection: MigrationSession) -> None:
     )
 
 
+def _migrate_12_to_13(connection: MigrationSession) -> None:
+    """Persist one triggered live clip finalization without a new delivery path."""
+
+    _execute_statements(
+        connection,
+        (
+            f"""CREATE TABLE live_event_evidence_finalizations (
+                event_id                    TEXT PRIMARY KEY,
+                occurrence_id               TEXT NOT NULL UNIQUE,
+                evidence_id                 TEXT NOT NULL UNIQUE,
+                outbox_item_id              TEXT NOT NULL UNIQUE,
+                candidate_digest            TEXT NOT NULL UNIQUE CHECK (
+                    length(candidate_digest) = 64
+                    AND candidate_digest NOT GLOB '*[^0-9a-f]*'
+                ),
+                agent_installation_id       TEXT NOT NULL,
+                organization_id             TEXT NOT NULL,
+                facility_id                 TEXT NOT NULL,
+                camera_id                   TEXT NOT NULL,
+                processing_run_id           TEXT NOT NULL,
+                stream_session_id           TEXT NOT NULL,
+                configuration_bundle_id     TEXT NOT NULL,
+                configuration_content_digest TEXT NOT NULL CHECK (
+                    length(configuration_content_digest) = 64
+                    AND configuration_content_digest NOT GLOB '*[^0-9a-f]*'
+                ),
+                semantic_digest             TEXT NOT NULL CHECK (
+                    length(semantic_digest) = 64
+                    AND semantic_digest NOT GLOB '*[^0-9a-f]*'
+                ),
+                confirmation_operation_id   TEXT NOT NULL,
+                procedure_id                TEXT NOT NULL,
+                procedure_version           INTEGER NOT NULL CHECK (procedure_version > 0),
+                procedure_hash              TEXT NOT NULL CHECK (
+                    length(procedure_hash) = 64
+                    AND procedure_hash NOT GLOB '*[^0-9a-f]*'
+                ),
+                location_profile_id         TEXT NOT NULL,
+                location_profile_version    INTEGER NOT NULL CHECK (location_profile_version > 0),
+                location_profile_hash       TEXT NOT NULL CHECK (
+                    length(location_profile_hash) = 64
+                    AND location_profile_hash NOT GLOB '*[^0-9a-f]*'
+                ),
+                model_id                    TEXT NOT NULL,
+                model_version               TEXT NOT NULL,
+                pipeline_id                 TEXT NOT NULL,
+                pipeline_version            TEXT NOT NULL,
+                occurrence_at               TEXT NOT NULL,
+                monotonic_at                REAL NOT NULL CHECK (monotonic_at >= 0),
+                state                       TEXT NOT NULL CHECK (
+                    state IN ('STAGING', 'FINALIZED', 'BLOCKED')
+                ),
+                block_code                  TEXT CHECK (
+                    block_code IN (
+                        'GAP_BOUNDARY', 'DISK_RESERVE_LOW', 'INSUFFICIENT_FRAMES',
+                        'ENCODER_FAILED', 'ARTIFACT_INVALID', 'RECOVERY_FAILED'
+                    )
+                ),
+                local_relative_path         TEXT CHECK (
+                    local_relative_path IS NULL OR (
+                        length(local_relative_path) > 0
+                        AND substr(local_relative_path, 1, 1) <> '/'
+                        AND instr(local_relative_path, '\\') = 0
+                        AND instr(local_relative_path, ':') = 0
+                        AND local_relative_path NOT LIKE '../%'
+                        AND local_relative_path NOT LIKE '%/../%'
+                    )
+                ),
+                byte_size                   INTEGER CHECK (byte_size IS NULL OR byte_size > 0),
+                sha256_digest               TEXT CHECK (
+                    sha256_digest IS NULL OR (
+                        length(sha256_digest) = 64
+                        AND sha256_digest NOT GLOB '*[^0-9a-f]*'
+                    )
+                ),
+                capture_status              TEXT CHECK (
+                    capture_status IN ('COMPLETE', 'TRUNCATED')
+                ),
+                capture_end_reason          TEXT,
+                media_start_timestamp_s     REAL,
+                media_end_timestamp_s       REAL,
+                created_at                  TEXT NOT NULL,
+                finalized_at                TEXT,
+                schema_version              INTEGER NOT NULL CHECK (schema_version > 0),
+                CHECK ({_opaque_id_check("event_id", "evt_")} ),
+                CHECK ({_opaque_id_check("occurrence_id", "occ_")} ),
+                CHECK ({_opaque_id_check("evidence_id", "evd_")} ),
+                CHECK ({_opaque_id_check("outbox_item_id", "outbox_")} ),
+                CHECK ({_opaque_id_check("camera_id", "cam_")} ),
+                CHECK ({_opaque_id_check("processing_run_id", "run_")} ),
+                CHECK ({_opaque_id_check("stream_session_id", "stream_")} ),
+                CHECK ({_opaque_id_check("configuration_bundle_id", "cfg_")} ),
+                CHECK ({_opaque_id_check("confirmation_operation_id", "op_")} ),
+                CHECK (
+                    (state = 'STAGING' AND block_code IS NULL
+                     AND local_relative_path IS NULL AND byte_size IS NULL
+                     AND sha256_digest IS NULL AND capture_status IS NULL
+                     AND capture_end_reason IS NULL
+                     AND media_start_timestamp_s IS NULL AND media_end_timestamp_s IS NULL
+                     AND finalized_at IS NULL)
+                    OR
+                    (state = 'FINALIZED' AND block_code IS NULL
+                     AND local_relative_path IS NOT NULL AND byte_size IS NOT NULL
+                     AND sha256_digest IS NOT NULL AND capture_status IS NOT NULL
+                     AND capture_end_reason IS NOT NULL
+                     AND media_start_timestamp_s IS NOT NULL AND media_end_timestamp_s IS NOT NULL
+                     AND finalized_at IS NOT NULL)
+                    OR
+                    (state = 'BLOCKED' AND block_code IS NOT NULL
+                     AND local_relative_path IS NULL AND byte_size IS NULL
+                     AND sha256_digest IS NULL AND capture_status IS NULL
+                     AND capture_end_reason IS NULL
+                     AND media_start_timestamp_s IS NULL AND media_end_timestamp_s IS NULL
+                     AND finalized_at IS NOT NULL)
+                ),
+                CHECK (
+                    (media_start_timestamp_s IS NULL AND media_end_timestamp_s IS NULL)
+                    OR (media_start_timestamp_s >= 0 AND media_end_timestamp_s >= media_start_timestamp_s)
+                ),
+                FOREIGN KEY (camera_id, agent_installation_id, organization_id, facility_id)
+                    REFERENCES cameras(camera_id, agent_installation_id, organization_id, facility_id),
+                FOREIGN KEY (processing_run_id) REFERENCES live_processing_runs(processing_run_id),
+                FOREIGN KEY (stream_session_id) REFERENCES live_stream_sessions(stream_session_id),
+                FOREIGN KEY (camera_id, configuration_bundle_id)
+                    REFERENCES live_configuration_applications(camera_id, configuration_bundle_id)
+            )""",
+            """CREATE TRIGGER immutable_live_event_evidence_finalization_coordinates
+                BEFORE UPDATE OF event_id, occurrence_id, evidence_id, outbox_item_id,
+                    candidate_digest, agent_installation_id, organization_id, facility_id,
+                    camera_id, processing_run_id, stream_session_id,
+                    configuration_bundle_id, configuration_content_digest, semantic_digest,
+                    confirmation_operation_id, procedure_id, procedure_version,
+                    procedure_hash, location_profile_id, location_profile_version,
+                    location_profile_hash, model_id, model_version, pipeline_id,
+                    pipeline_version, occurrence_at, monotonic_at, created_at,
+                    schema_version ON live_event_evidence_finalizations
+                BEGIN
+                    SELECT RAISE(ABORT, 'live event evidence coordinates are immutable');
+                END""",
+            """CREATE INDEX idx_live_event_evidence_finalizations_state
+                ON live_event_evidence_finalizations(state, created_at)""",
+            """CREATE INDEX idx_live_event_evidence_finalizations_camera
+                ON live_event_evidence_finalizations(camera_id, occurrence_at)""",
+        ),
+    )
+
+
 _CANONICAL_MIGRATIONS: tuple[Migration, ...] = (
     Migration(0, 1, "001_edge_identity_and_configuration", _migrate_0_to_1),
     Migration(1, 2, "002_edge_events_evidence_and_outbox", _migrate_1_to_2),
@@ -1306,6 +1453,7 @@ _CANONICAL_MIGRATIONS: tuple[Migration, ...] = (
     Migration(9, 10, "010_edge_heartbeat_publication_state", _migrate_9_to_10),
     Migration(10, 11, "011_edge_heartbeat_delivery_operations", _migrate_10_to_11),
     Migration(11, 12, "012_edge_live_state", _migrate_11_to_12),
+    Migration(12, 13, "013_edge_live_event_evidence_finalization", _migrate_12_to_13),
 )
 MIGRATIONS = _CANONICAL_MIGRATIONS
 

@@ -755,6 +755,14 @@ artifact tests result in either one durable, correctly attributed local effect
 or a visible safe block/quarantine; raw continuous frames never enter the
 outbox; and existing Phase 0/P1 evidence/outbox tests remain intact.
 
+**Completion note (2026-08-24):** Added the forward-only live evidence
+finalization journal, triggered annotated-MP4 adapter, exact immutable local
+provenance/outbox record, and safe staging/recovery/quarantine behavior. P2-011
+now passes only a process-local candidate observation to this boundary; its
+ring never reaches persistence or the outbox. Synthetic tests cover the stated
+success and fault cases, while P2-017 remains responsible for compatible cloud
+delivery.
+
 #### P2-013 — Add the opt-in local-only developer inference overlay
 
 **Depends on:** P2-001, P2-011
@@ -1327,7 +1335,7 @@ is merged.
 | P2-009 | B — edge live store | Complete | P2-004 |
 | P2-010 | B — protected source | Complete | P2-004, P2-009 |
 | P2-011 | B — live execution adapter | Complete | P2-009, P2-010 |
-| P2-012 | B — live evidence finalization | Planned | P2-009, P2-011 |
+| P2-012 | B — live evidence finalization | Complete | P2-009, P2-011 |
 | P2-013 | B — local developer overlay | Planned | P2-001, P2-011 |
 | P2-014 | C — setup-operation bridge | Planned | P2-005, P2-009, P2-010, P2-012 |
 | P2-015 | C — live control/recovery bridge | Planned | P2-007, P2-009, P2-011 |

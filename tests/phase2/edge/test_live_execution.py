@@ -210,6 +210,10 @@ class _Ring:
         del detections
         self.indices.append(frame.index)
 
+    def frames_since(self, timestamp_s: float) -> list[tuple[Frame, list[TrackedDetection]]]:
+        del timestamp_s
+        return []
+
 
 class _MpsAdmission:
     def __init__(self, *, fails: bool = False) -> None:
@@ -227,8 +231,10 @@ class _Observer:
         self.candidates: list[tuple[CandidateEvent, datetime, float]] = []
         self.safe_states: list[LiveSafeState] = []
 
-    def on_candidate(self, candidate: CandidateEvent, *, occurrence_at: datetime, monotonic_at: float) -> None:
-        self.candidates.append((candidate, occurrence_at, monotonic_at))
+    def on_candidate(self, observation: Any) -> None:
+        self.candidates.append(
+            (observation.candidate, observation.occurrence_at, observation.monotonic_at)
+        )
 
     def on_safe_state(self, state: LiveSafeState) -> None:
         self.safe_states.append(state)
