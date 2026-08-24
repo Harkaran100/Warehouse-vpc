@@ -219,8 +219,9 @@ test-phase2-contracts:
 
 test-phase2-cloud:
 	$(MAKE) --no-print-directory repair-python-visibility
+	@test -n "$${RUN_ID}" || (echo "RUN_ID from make phase2-env is required" >&2; exit 2)
 	@mkdir -p build/reports
-	$(PYTHON) -m pytest tests/phase2/cloud --junitxml=build/reports/pytest-phase2-cloud.xml
+	$(PYTHON) -m pytest tests/phase2/cloud --phase2-run-id "$${RUN_ID}" --junitxml=build/reports/pytest-phase2-cloud.xml
 
 test-phase2-edge:
 	$(MAKE) --no-print-directory repair-python-visibility

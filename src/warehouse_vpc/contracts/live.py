@@ -16,6 +16,7 @@ from pydantic import Field, StringConstraints, field_validator, model_validator
 
 from warehouse_vpc.contracts.canonical import JsonValue, canonical_sha256
 from warehouse_vpc.contracts.catalogue import (
+    AgentCapabilityAdvertisement,
     CapabilityName,
     ContractCatalogue,
     ContractDefinition,
@@ -320,6 +321,31 @@ class LiveShadowConfigurationBundle(ContractModel):
         )
 
 
+class LiveShadowConfigurationPollRequest(AuthenticatedAgentRequest):
+    """One outbound request for the paired installation's selected live bundle."""
+
+    request_kind: Literal["live_shadow_configuration_poll"] = "live_shadow_configuration_poll"
+    correlation_id: BoundedIdentifier
+    advertisement: AgentCapabilityAdvertisement
+    active_configuration_bundle_id: ConfigurationBundleId | None = None
+    active_configuration_content_digest: Sha256Digest | None = None
+
+    @model_validator(mode="after")
+    def _validate_active_identity(self) -> LiveShadowConfigurationPollRequest:
+        if (self.active_configuration_bundle_id is None) != (
+            self.active_configuration_content_digest is None
+        ):
+            raise ValueError("active live configuration identity must contain both ID and digest or neither")
+        return self
+
+
+class LiveShadowConfigurationPollResponse(ContractModel):
+    """A selected immutable live bundle, or an exact no-change response."""
+
+    request_message_id: MessageId
+    bundle: LiveShadowConfigurationBundle | None = None
+
+
 class SourceTestRequest(ContractModel):
     """One idempotent edge-polled setup test; it cannot carry source material."""
 
@@ -545,7 +571,7 @@ LIVE_CONTRACT_CATALOGUE = ContractCatalogue(
             contract_name="live-shadow.configuration",
             direction=ContractDirection.CLOUD_TO_EDGE,
             operation_kind="live_shadow_configuration_delivery",
-            allowed_scope_kinds=(ScopeKind.CAMERA,),
+            allowed_scope_kinds=(ScopeKind.AGENT_INSTALLATION, ScopeKind.CAMERA),
             representations=(
                 ContractRepresentation(
                     schema_version=LIVE_SHADOW_SCHEMA_VERSION,
@@ -556,6 +582,13 @@ LIVE_CONTRACT_CATALOGUE = ContractCatalogue(
                     ),
                 ),
             ),
+        ),
+        ContractDefinition(
+            contract_name="live-shadow.configuration-poll",
+            direction=ContractDirection.EDGE_TO_CLOUD,
+            operation_kind="live_shadow_configuration_poll",
+            allowed_scope_kinds=(ScopeKind.AGENT_INSTALLATION,),
+            representations=(ContractRepresentation(schema_version=LIVE_SHADOW_SCHEMA_VERSION),),
         ),
         ContractDefinition(
             contract_name="live-shadow.setup-operation",
@@ -603,6 +636,8 @@ __all__ = [
     "LiveEventEvidenceProvenance",
     "LiveShadowCompatibility",
     "LiveShadowConfigurationBundle",
+    "LiveShadowConfigurationPollRequest",
+    "LiveShadowConfigurationPollResponse",
     "LiveShadowSemanticConfiguration",
     "LocationProfileContent",
     "LocationProfileReference",

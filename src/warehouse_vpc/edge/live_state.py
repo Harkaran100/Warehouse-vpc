@@ -16,7 +16,12 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import cast
 
-from warehouse_vpc.contracts.canonical import JsonValue, canonical_bytes, parse_json_strict
+from warehouse_vpc.contracts.canonical import (
+    JsonValue,
+    canonical_bytes,
+    canonical_sha256,
+    parse_json_strict,
+)
 from warehouse_vpc.contracts.identity import IdentityKind, require_identity
 from warehouse_vpc.contracts.live import (
     CameraObservedState,
@@ -27,7 +32,7 @@ from warehouse_vpc.contracts.live import (
     SetupSnapshotResult,
     SourceTestResult,
 )
-from warehouse_vpc.contracts.scope import CameraScope
+from warehouse_vpc.contracts.scope import AgentInstallationScope, CameraScope
 from warehouse_vpc.edge.store import EdgeOperationalStore, EdgeTransaction
 
 _LIVE_SCHEMA_VERSION = 1
@@ -167,6 +172,31 @@ class LiveEdgeState:
                 )
             elif existing != values:
                 raise LiveStateConflictError("live configuration identity was reused differently")
+            document = canonical_bytes(bundle.model_dump(mode="json"))
+            stored_document = transaction.execute(
+                """SELECT content_digest, canonical_bundle
+                   FROM live_configuration_documents WHERE configuration_bundle_id = ?""",
+                (bundle.configuration_bundle_id,),
+            ).fetchone()
+            if stored_document is None:
+                transaction.execute(
+                    """INSERT INTO live_configuration_documents(
+                           configuration_bundle_id, content_digest, canonical_bundle, stored_at,
+                           schema_version
+                       ) VALUES (?, ?, ?, ?, ?)""",
+                    (
+                        bundle.configuration_bundle_id,
+                        bundle.content_digest,
+                        document,
+                        staged_at,
+                        _LIVE_SCHEMA_VERSION,
+                    ),
+                )
+            elif (
+                str(stored_document[0]) != bundle.content_digest
+                or bytes(stored_document[1]) != document
+            ):
+                raise LiveStateConflictError("live configuration document was reused differently")
             self._ensure_runtime_row(transaction, scope, staged_at)
             self._fault("after_configuration_stage")
 
@@ -714,6 +744,57 @@ class LiveEdgeState:
             last_observed_at=str(row[6]) if row[6] is not None else None,
             last_transition_reason=str(row[7]) if row[7] is not None else None,
         )
+
+    def configuration_bundle(self, scope: CameraScope) -> LiveShadowConfigurationBundle | None:
+        """Load one exact canonical local live bundle for restart-safe revalidation."""
+
+        self._require_scope(scope)
+        row = self._store.fetch_one(
+            """SELECT document.content_digest, document.canonical_bundle
+               FROM live_camera_operational_state AS runtime
+               JOIN live_configuration_documents AS document
+                 ON document.configuration_bundle_id = runtime.current_configuration_bundle_id
+               WHERE runtime.camera_id = ?""",
+            (scope.camera_id,),
+        )
+        if row is None:
+            return None
+        try:
+            raw = bytes(row[1])
+            bundle = LiveShadowConfigurationBundle.model_validate(parse_json_strict(raw))
+            if (
+                bundle.semantic_configuration.scope != scope
+                or bundle.content_digest != str(row[0])
+                or canonical_bytes(bundle.model_dump(mode="json")) != raw
+                or canonical_sha256(bundle.content_for_digest()) != bundle.content_digest
+            ):
+                raise ValueError("live configuration document integrity mismatch")
+            return bundle
+        except (TypeError, ValueError) as exc:
+            raise LiveEdgeStateError("live configuration document is invalid") from exc
+
+    def active_configuration_identity(
+        self, scope: AgentInstallationScope
+    ) -> tuple[str, str] | None:
+        """Return the sole active P2 bundle identity for an installation poll."""
+
+        rows = self._store.fetch_all(
+            """SELECT runtime.current_configuration_bundle_id, document.content_digest
+               FROM live_camera_operational_state AS runtime
+               JOIN live_configuration_documents AS document
+                 ON document.configuration_bundle_id = runtime.current_configuration_bundle_id
+               WHERE runtime.agent_installation_id = ?
+                 AND runtime.organization_id = ? AND runtime.facility_id = ?
+                 AND runtime.current_configuration_bundle_id IS NOT NULL
+                 AND runtime.acknowledged_state IS NOT NULL
+                 AND runtime.observed_state <> 'BLOCKED_CONFIGURATION'""",
+            (scope.agent_installation_id, scope.organization_id, scope.facility_id),
+        )
+        if not rows:
+            return None
+        if len(rows) != 1:
+            raise LiveEdgeStateError("live installation has an ambiguous active configuration")
+        return str(rows[0][0]), str(rows[0][1])
 
     def _end_active_session(
         self,

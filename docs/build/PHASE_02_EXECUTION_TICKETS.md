@@ -4,7 +4,7 @@
 **Decision register:** [PHASE_02_DECISION_REGISTER.md](../architecture/PHASE_02_DECISION_REGISTER.md)
 **Version:** 0.1-draft
 **Date:** 2026-08-23
-**Status:** P2-001 through P2-009 complete; remaining tickets planned. This document does not authorize an AWS deployment or a live-camera connection.
+**Status:** P2-001 through P2-015 complete; remaining tickets planned. This document does not authorize an AWS deployment or a live-camera connection.
 **Scope:** One authorized fixed-camera, shadow-only live vertical slice on the approved Apple Silicon/macOS/MPS development host.
 
 ## 1. Purpose
@@ -884,6 +884,18 @@ bounded reconnect tests preserve the approved requested-versus-acknowledged
 state and never start a source before safe acknowledgement. P1 NON_LIVE apply
 and rollback behavior remains unchanged.
 
+**Completion note (2026-08-24):** Added the separate authenticated
+`live-shadow.configuration-poll` bridge; it reads only P2-007's selected
+immutable live ledger and leaves Phase 1 `NON_LIVE` polling untouched. The edge
+durably stores the exact canonical, secret-free bundle before acknowledgement,
+checks live capability, protected credential currentness, disk reserve, and MPS
+admission, and records only a bounded block on failure. A blocked bundle is
+redelivered after recovery; an explicit pause is never restart-admitted. The
+P2-011 adapter can be prepared only from an exact acknowledged `SHADOW` bundle.
+The P2-003 Make target now requires its run ID, so cloud coverage cannot silently
+skip. Docker cloud and synthetic recovery/control tests pass; no real source,
+browser-to-edge command, AWS deployment, or live-camera connection was added.
+
 ### P2-016 — Report camera state and coverage gaps through the existing control plane
 
 **Depends on:** P2-008, P2-011, P2-015
@@ -1356,7 +1368,7 @@ is merged.
 | P2-012 | B — live evidence finalization | Complete | P2-009, P2-011 |
 | P2-013 | B — local developer overlay | Complete | P2-001, P2-011 |
 | P2-014 | C — setup-operation bridge | Complete | P2-005, P2-009, P2-010, P2-012 |
-| P2-015 | C — live control/recovery bridge | Planned | P2-007, P2-009, P2-011 |
+| P2-015 | C — live control/recovery bridge | Complete | P2-007, P2-009, P2-011 |
 | P2-016 | C — camera state/coverage reporting | Planned | P2-008, P2-011, P2-015 |
 | P2-017 | C — live event/evidence delivery | Planned | P2-012, P2-015 |
 | P2-018 | C — cloud review/report | Planned | P2-008, P2-017 |

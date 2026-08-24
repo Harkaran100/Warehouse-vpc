@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-CURRENT_SCHEMA_VERSION = 13
+CURRENT_SCHEMA_VERSION = 14
 
 
 class EdgeMigrationError(RuntimeError):
@@ -1434,6 +1434,39 @@ def _migrate_12_to_13(connection: MigrationSession) -> None:
     )
 
 
+def _migrate_13_to_14(connection: MigrationSession) -> None:
+    """Retain the exact safe live bundle needed after restart before execution.
+
+    P2-009 intentionally retained only immutable coordinates.  P2-015 must be
+    able to revalidate and construct the exact acknowledged configuration after
+    a process restart, without re-polling or reconstructing semantics from
+    mutable local references.  This canonical document contains no source URI,
+    credential material, or media.
+    """
+
+    _execute_statements(
+        connection,
+        (
+            f"""CREATE TABLE live_configuration_documents (
+                configuration_bundle_id TEXT PRIMARY KEY REFERENCES live_configuration_applications(configuration_bundle_id),
+                content_digest          TEXT NOT NULL CHECK (
+                    length(content_digest) = 64
+                    AND content_digest NOT GLOB '*[^0-9a-f]*'
+                ),
+                canonical_bundle        BLOB NOT NULL CHECK (typeof(canonical_bundle) = 'blob'),
+                stored_at               TEXT NOT NULL,
+                schema_version          INTEGER NOT NULL CHECK (schema_version > 0),
+                CHECK ({_opaque_id_check("configuration_bundle_id", "cfg_")})
+            )""",
+            """CREATE TRIGGER immutable_live_configuration_document
+                BEFORE UPDATE ON live_configuration_documents
+                BEGIN
+                    SELECT RAISE(ABORT, 'live configuration document is immutable');
+                END""",
+        ),
+    )
+
+
 _CANONICAL_MIGRATIONS: tuple[Migration, ...] = (
     Migration(0, 1, "001_edge_identity_and_configuration", _migrate_0_to_1),
     Migration(1, 2, "002_edge_events_evidence_and_outbox", _migrate_1_to_2),
@@ -1454,6 +1487,7 @@ _CANONICAL_MIGRATIONS: tuple[Migration, ...] = (
     Migration(10, 11, "011_edge_heartbeat_delivery_operations", _migrate_10_to_11),
     Migration(11, 12, "012_edge_live_state", _migrate_11_to_12),
     Migration(12, 13, "013_edge_live_event_evidence_finalization", _migrate_12_to_13),
+    Migration(13, 14, "014_edge_live_configuration_documents", _migrate_13_to_14),
 )
 MIGRATIONS = _CANONICAL_MIGRATIONS
 

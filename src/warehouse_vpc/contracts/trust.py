@@ -423,6 +423,20 @@ TRUST_CONTRACT_CATALOGUE = ContractCatalogue(
             ),
         ),
         ContractDefinition(
+            contract_name="live-shadow.configuration",
+            direction=ContractDirection.CLOUD_TO_EDGE,
+            operation_kind="live_shadow_configuration_delivery",
+            allowed_scope_kinds=(ScopeKind.AGENT_INSTALLATION, ScopeKind.CAMERA),
+            representations=(ContractRepresentation(schema_version=1),),
+        ),
+        ContractDefinition(
+            contract_name="live-shadow.configuration-poll",
+            direction=ContractDirection.EDGE_TO_CLOUD,
+            operation_kind="live_shadow_configuration_poll",
+            allowed_scope_kinds=(ScopeKind.AGENT_INSTALLATION,),
+            representations=(ContractRepresentation(schema_version=1),),
+        ),
+        ContractDefinition(
             contract_name="live-shadow.setup-operation",
             direction=ContractDirection.CLOUD_TO_EDGE,
             operation_kind="live_shadow_setup_operation",

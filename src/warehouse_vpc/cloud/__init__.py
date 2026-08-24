@@ -110,6 +110,10 @@ from warehouse_vpc.cloud.health_diagnostics import (
     PlatformHealthDiagnostics,
     PlatformHealthService,
 )
+from warehouse_vpc.cloud.live_configuration_polling import (
+    LiveConfigurationPollingError,
+    LiveConfigurationPollingService,
+)
 from warehouse_vpc.cloud.migrations import CloudMigrationError, upgrade_database
 from warehouse_vpc.cloud.object_store import (
     ObjectStorageConfigurationError,
@@ -216,6 +220,8 @@ __all__ = [
     "InvitationAcceptanceError",
     "InvitationRecord",
     "InvitationStatus",
+    "LiveConfigurationPollingError",
+    "LiveConfigurationPollingService",
     "ObjectStorageConfigurationError",
     "ObjectStorageError",
     "ObjectStorageNotFoundError",

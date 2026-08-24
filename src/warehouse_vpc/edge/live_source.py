@@ -22,6 +22,7 @@ from urllib.parse import urlsplit, urlunsplit
 from warehouse_vpc.contracts.canonical import parse_json_strict
 from warehouse_vpc.contracts.live import (
     FrameSpace,
+    LiveShadowConfigurationBundle,
     SafeDiagnostic,
     SetupOperationTerminalState,
     SetupSnapshotRequest,
@@ -30,6 +31,7 @@ from warehouse_vpc.contracts.live import (
     SourceTestRequest,
     SourceTestResult,
 )
+from warehouse_vpc.contracts.scope import CameraScope
 from warehouse_vpc.contracts.timestamps import require_utc_datetime
 from warehouse_vpc.edge.local_secrets import LocalSecretPurpose, LocalSecretRef, LocalSecretStore
 from warehouse_vpc.edge.store import EdgeOperationalStore
@@ -285,7 +287,30 @@ class ProtectedLiveSource:
 
         return self._has_current_credential(request)
 
+    def credential_is_current_for(self, bundle: LiveShadowConfigurationBundle) -> bool:
+        """Check a live bundle's exact credential revision without opening a source."""
+
+        semantic = bundle.semantic_configuration
+        return self._has_current_credential_coordinates(
+            scope=semantic.scope,
+            credential_id=semantic.credential.credential_id,
+            credential_version=semantic.credential.credential_version,
+        )
+
     def _has_current_credential(self, request: SourceTestRequest | SetupSnapshotRequest) -> bool:
+        return self._has_current_credential_coordinates(
+            scope=request.scope,
+            credential_id=request.credential.credential_id,
+            credential_version=request.credential.credential_version,
+        )
+
+    def _has_current_credential_coordinates(
+        self,
+        *,
+        scope: CameraScope,
+        credential_id: str,
+        credential_version: int,
+    ) -> bool:
         with self._store.transaction() as transaction:
             row = transaction.execute(
                 """SELECT 1
@@ -319,13 +344,13 @@ class ProtectedLiveSource:
                            AND current_credential.status = 'RECEIVED'
                      )""",
                 (
-                    request.scope.agent_installation_id,
-                    request.scope.organization_id,
-                    request.scope.facility_id,
-                    request.scope.site_agent_id,
-                    request.scope.camera_id,
-                    request.credential.credential_id,
-                    request.credential.credential_version,
+                    scope.agent_installation_id,
+                    scope.organization_id,
+                    scope.facility_id,
+                    scope.site_agent_id,
+                    scope.camera_id,
+                    credential_id,
+                    credential_version,
                 ),
             ).fetchone()
         return row is not None
