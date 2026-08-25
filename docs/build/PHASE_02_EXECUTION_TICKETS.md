@@ -1287,6 +1287,17 @@ integration-grade test; all required P0/P1 regressions pass intact; generated
 artifacts are ignored/scanned; and the result makes no claim about a real
 camera, MPS performance, AWS deployment, or pilot readiness.
 
+**Completion note (2026-08-25):** Added `make test-phase2-vertical-slice-scenario`
+and `make test-phase2-e2e`. The ordered runner selects sixteen feature-owned
+synthetic source/setup/profile/configuration/control/execution/evidence/review/
+report/recovery/block/pause assertions, then runs the existing Phase 2 browser
+and infrastructure boundaries. The E2E gate re-runs the P1 durable failure
+boundary, Phase 0 unit/fault assertions excluding only the real-MPS integration
+marker, and a fresh generated-artifact scan. Fresh P2-003/P1-006 execution
+passed and both environments were cleaned. It opened no RTSP connection, used
+no camera or real AWS account, required no MPS hardware, and retained no
+non-ignored evidence artifact.
+
 ### P2-026 — Deploy and verify the controlled AWS integration environment
 
 **Depends on:** P2-002, P2-025
@@ -1486,7 +1497,7 @@ is merged.
 | P2-022 | D — review/report UI | Complete | P2-018, P2-019 |
 | P2-023 | E — failure/compatibility gate | Complete | P2-005–P2-022 |
 | P2-024 | E — security/privacy gate | Complete | P2-023 |
-| P2-025 | E — local vertical-slice E2E | Planned | P2-024 |
+| P2-025 | E — local vertical-slice E2E | Complete | P2-024 |
 | P2-026 | E — controlled AWS verification | Planned | P2-002, P2-025 |
 | P2-027 | E — iPhone lab integration | Planned | P2-026 |
 | P2-028 | E — fixed-camera measurement | Planned | P2-027 |

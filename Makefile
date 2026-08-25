@@ -10,7 +10,7 @@ EDGE_RUNTIME_DETECTOR_CONFIG ?= $(CURDIR)/config/detector.json
 	lint lint-python lint-node typecheck typecheck-python typecheck-node \
 	test test-phase0 test-phase0-regression test-phase1 test-cloud test-edge test-contracts test-shared \
 	test-web test-infra test-phase1-failure test-phase1-security test-phase1-foundation-scenario test-phase1-e2e phase1-env phase1-env-verify phase1-env-clean build synth \
-	test-phase2 test-phase2-contracts test-phase2-cloud test-phase2-edge test-phase2-shared test-phase2-web test-phase2-infra test-phase2-failure test-phase2-security phase2-env phase2-env-verify phase2-env-clean \
+	test-phase2 test-phase2-contracts test-phase2-cloud test-phase2-edge test-phase2-shared test-phase2-web test-phase2-infra test-phase2-failure test-phase2-security test-phase2-vertical-slice-scenario test-phase2-e2e test-phase0-synthetic-regression phase2-env phase2-env-verify phase2-env-clean \
 	audit-python audit-node scan-secrets gitleaks-self-test scan-generated-artifacts \
 	check-ci-security openapi-check openapi-write security-scan check \
 	edge-runtime-install edge-runtime-capabilities edge-runtime-status \
@@ -270,6 +270,55 @@ test-phase2-security:
 	$(MAKE) --no-print-directory test-phase2-failure RUN_ID="$${RUN_ID}" PHASE1_RUN_ID="$${PHASE1_RUN_ID}"
 	$(MAKE) --no-print-directory security-scan
 	$(PYTHON) scripts/phase2_security_verification.py --phase2-run-id "$${RUN_ID}"
+
+# P2-025 is a synthetic, integration-grade user-journey runner. Its selectors
+# are ordered to match the documented one-camera workflow and use only fake
+# sources/frames, isolated P2 services, and the static browser boundary.
+test-phase2-vertical-slice-scenario:
+	$(MAKE) --no-print-directory repair-python-visibility
+	@test -n "$${RUN_ID}" || (echo "RUN_ID from make phase2-env is required" >&2; exit 2)
+	@mkdir -p build/reports
+	$(PYTHON) -m pytest \
+		tests/phase2/edge/test_live_source.py::test_source_test_admits_private_rtsp_tcp_h264_without_audio_and_returns_safe_facts \
+		tests/phase2/cloud/test_camera_setup_operations.py::test_setup_operations_are_scoped_idempotent_and_safe \
+		tests/phase2/cloud/test_setup_snapshot_playback.py::test_snapshot_playback_is_scoped_verified_exact_and_audited \
+		tests/phase2/cloud/test_location_profiles.py::test_location_profiles_are_immutable_scoped_and_audited \
+		tests/phase2/cloud/test_live_shadow_configurations.py::test_confirmed_live_history_has_distinct_publish_start_pause_audit \
+		tests/phase2/cloud/test_live_configuration_polling.py::test_poll_delivers_only_the_authenticated_installation_selected_bundle_then_converges \
+		tests/phase2/edge/test_live_control.py::test_shadow_bundle_is_durably_acknowledged_before_monitoring_admission \
+		tests/phase2/edge/test_live_execution.py::test_supervisor_hosts_one_uninterrupted_session_and_closes_it_on_shutdown \
+		tests/phase2/edge/test_live_evidence.py::test_finalizes_exact_triggered_clip_and_metadata_only_outbox \
+		tests/phase2/edge/test_live_evidence_sync.py::test_existing_dispatcher_delivers_live_event_then_manifest_without_a_live_uploader \
+		tests/phase2/cloud/test_live_review_reporting.py::test_review_is_two_step_idempotent_concurrent_and_append_only \
+		tests/phase2/cloud/test_live_review_reporting.py::test_report_has_honest_denominator_and_existing_coverage_gaps \
+		tests/phase2/edge/test_live_execution.py::test_reconnect_ends_old_session_opens_gap_and_resets_pipeline \
+		tests/phase2/edge/test_live_execution.py::test_configuration_change_during_detection_cannot_emit_a_gap_spanning_candidate \
+		tests/phase2/edge/test_live_control.py::test_credential_or_storage_failure_blocks_without_monitoring \
+		tests/phase2/edge/test_live_control.py::test_explicit_pause_is_acknowledged_but_cannot_admit_restart_recovery \
+		--phase2-run-id "$${RUN_ID}" --junitxml=build/reports/pytest-phase2-vertical-slice.xml
+	$(NPM) run test:phase2 --workspace @warehouse-vpc/web
+	$(NPM) run test:phase2 --workspace @warehouse-vpc/infra
+
+# P2-025 deliberately excludes the Phase 0 real-MPS integration marker. The
+# P2 local scenario is synthetic and must remain executable without MPS; P2-028
+# owns supported-host and camera measurement. Phase 0 unit/fault assertions are
+# still re-run unchanged.
+test-phase0-synthetic-regression:
+	$(MAKE) --no-print-directory repair-python-visibility
+	@mkdir -p build/reports
+	$(PYTHON) -m pytest tests/test_*.py -m 'not integration' --junitxml=build/reports/pytest-phase0-synthetic.xml
+
+# P2-025 composes the ordered synthetic user journey with the durable Phase 1
+# regression boundary and fresh generated-artifact scan. P2-024 security is an
+# already-complete prerequisite; this target makes no AWS, RTSP, or MPS claim.
+test-phase2-e2e:
+	$(MAKE) --no-print-directory repair-python-visibility
+	@test -n "$${RUN_ID}" || (echo "RUN_ID from make phase2-env is required" >&2; exit 2)
+	@test -n "$${PHASE1_RUN_ID}" || (echo "PHASE1_RUN_ID from make phase1-env is required" >&2; exit 2)
+	$(MAKE) --no-print-directory test-phase2-vertical-slice-scenario RUN_ID="$${RUN_ID}"
+	$(MAKE) --no-print-directory test-phase1-failure RUN_ID="$${PHASE1_RUN_ID}"
+	$(MAKE) --no-print-directory test-phase0-synthetic-regression
+	$(MAKE) --no-print-directory scan-generated-artifacts
 
 phase2-env:
 	$(MAKE) --no-print-directory repair-python-visibility
