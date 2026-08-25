@@ -17,7 +17,7 @@ def upgrade() -> None:
         sa.Column("setup_operation_id", sa.String(35), nullable=True),
     )
     op.create_check_constraint(
-        "ck_evidence_manifests_setup_operation_binding",
+        "setup_operation_binding",
         "evidence_manifests",
         "setup_operation_id IS NULL OR (object_kind = 'SETUP_SNAPSHOT' "
         "AND setup_operation_id ~ '^op_[0-9a-f]{32}$')",

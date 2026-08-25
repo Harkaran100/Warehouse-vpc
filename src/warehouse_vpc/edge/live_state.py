@@ -341,7 +341,7 @@ class LiveEdgeState:
             self._require_paired_camera(transaction, scope)
             setup_operation = transaction.execute(
                 """SELECT 1 FROM live_setup_operation_receipts
-                   WHERE camera_id = ? AND state IN ('PENDING', 'INTERRUPTED') LIMIT 1""",
+                   WHERE camera_id = ? AND state = 'PENDING' LIMIT 1""",
                 (scope.camera_id,),
             ).fetchone()
             if setup_operation is not None:
@@ -580,6 +580,23 @@ class LiveEdgeState:
                 raise LiveStateConflictError("setup-operation identity was reused differently")
             else:
                 state = LiveSetupOperationState(existing[8])
+                if state is LiveSetupOperationState.INTERRUPTED:
+                    active = transaction.execute(
+                        """SELECT 1 FROM live_setup_operation_receipts
+                           WHERE camera_id = ? AND operation_id <> ?
+                             AND state = 'PENDING' LIMIT 1""",
+                        (scope.camera_id, operation_id),
+                    ).fetchone()
+                    if active is not None:
+                        raise LiveEdgeStateError(
+                            "a setup operation is already pending for this camera"
+                        )
+                    transaction.execute(
+                        """UPDATE live_setup_operation_receipts SET state = 'PENDING'
+                           WHERE operation_id = ? AND state = 'INTERRUPTED'""",
+                        (operation_id,),
+                    )
+                    state = LiveSetupOperationState.PENDING
             self._fault("after_setup_operation_begin")
             return state
 

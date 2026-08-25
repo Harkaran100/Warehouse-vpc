@@ -238,6 +238,43 @@ def test_pending_setup_receipt_serializes_live_processing_start(tmp_path: Path) 
         state.start_processing_run(scope, _RUN_ID)
 
 
+def test_interrupted_setup_receipt_is_reclaimed_only_while_execution_resumes(
+    tmp_path: Path,
+) -> None:
+    clock = fixed_clock()
+    with _paired_store(tmp_path / "edge.db") as store:
+        state, scope = _acknowledged_state(store, clock)
+
+        def begin() -> LiveSetupOperationState:
+            return state.begin_setup_operation(
+                scope=scope,
+                operation_id=_OPERATION_ID,
+                operation_kind="source_test",
+                request_digest="a" * 64,
+                requested_at="2026-08-23T00:00:00Z",
+                expires_at="2026-08-23T00:01:00Z",
+            )
+
+        begin()
+        state.recover_after_restart()
+
+        # An abandoned interrupted receipt is history, not an active camera
+        # claim, so it cannot permanently prevent SHADOW recovery.
+        state.start_processing_run(scope, _RUN_ID)
+        state.end_stream_session(scope, CoverageGapReason.RECOVERY_RESTART)
+
+        # Re-polling the same exact operation atomically claims it as PENDING;
+        # from that point a competing live start is excluded until completion.
+        assert begin() is LiveSetupOperationState.PENDING
+        with pytest.raises(LiveEdgeStateError, match="setup operation"):
+            state.start_processing_run(scope, "run_" + "e" * 32)
+
+        state.complete_setup_operation(
+            _OPERATION_ID, result=_source_test_result(_OPERATION_ID)
+        )
+        state.start_processing_run(scope, "run_" + "e" * 32)
+
+
 def test_acknowledged_shadow_run_and_session_make_a_single_observation_boundary(
     tmp_path: Path,
 ) -> None:

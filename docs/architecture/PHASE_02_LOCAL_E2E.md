@@ -21,11 +21,12 @@ endpoint nor a camera, MPS hardware, a real AWS account, or hand-edited JSON.
 
 | Step | Composed integration evidence | What it proves |
 |---|---|---|
-| 1 | `test_composed_configuration_evidence_delivery_and_review_journey` invokes the cloud setup-operation, verified snapshot, profile, confirmation, publish, and start services in one test state. | One server-authorized bundle is produced from the same completed setup/profile history. |
-| 2 | The same test stages that exact bundle in edge SQLite, opens one processing/session boundary, and finalizes one synthetic triggered clip. | Configuration, session, candidate, and evidence identities remain joined across the cloud-to-edge boundary. |
-| 3 | The existing edge dispatcher calls the real cloud event-ingest, manifest-authorization, and version-verification services through a controlled in-process transport. | The actual outbox and cloud idempotency/evidence paths converge to one verified cloud effect. |
-| 4 | The same cloud event is listed, immutably reviewed, and counted by the live-review service. | Review/report consumes the delivered event rather than an independently seeded look-alike. |
-| 5 | Separate source, reconnect/configuration-boundary, credential/storage-block, and PAUSE selectors. | Explicit safety behaviors supplement the composed journey without being represented as cross-component composition. |
+| 1 | `test_composed_configuration_evidence_delivery_and_review_journey` requests cloud setup operations, then executes and reports them through the real edge setup poller/executor using controlled source and snapshot adapters. | The completed source test and bound verified snapshot are the same operations that authorize the location profile. |
+| 2 | The cloud confirms, publishes, and starts a bundle; the real edge configuration poller/control service fetches, validates, persists, and acknowledges that exact bundle. | Server authority crosses the actual configuration delivery and edge admission boundary. |
+| 3 | The real continuous live adapter and supervisor consume that persisted bundle, evaluate a synthetic frame, and finalize the emitted candidate through the evidence observer. | Configuration, processing/session, candidate, and evidence identities remain joined across the execution boundary. |
+| 4 | The existing edge dispatcher calls the real cloud event-ingest, manifest-authorization, and version-verification services through a controlled in-process transport. | The actual outbox and cloud idempotency/evidence paths converge to one verified cloud effect. |
+| 5 | The same cloud event is listed, immutably reviewed, and counted by the live-review service. | Review/report consumes the delivered event rather than an independently seeded look-alike. |
+| 6 | Separate source, reconnect/configuration-boundary, credential/storage-block, and PAUSE selectors. | Explicit safety behaviors supplement the composed journey without being represented as cross-component composition. |
 
 The composed cloud test and all selected supplements run in the P2-003
 Docker/PostgreSQL environment and use synthetic frames, fakes, or controlled
@@ -44,7 +45,10 @@ P2-027, and P2-028 own those later boundaries.
 
 On 2026-08-25, the scenario was strengthened from sixteen independently seeded
 selectors to one cross-boundary cloud-to-edge-to-cloud evidence/review test plus
-five explicitly labeled safety supplements. The complete vertical-slice target,
+five explicitly labeled safety supplements. The composed test now exercises the
+real setup polling/executor, configuration polling/control, continuous live
+adapter/supervisor, evidence finalization, and delivery seams. The complete
+vertical-slice target,
 Phase 2 browser suite, and infrastructure suite passed against an isolated
 P2-003 environment. The broader E2E target continues to own the P1 durable
 failure boundary, Phase 0 non-integration unit/fault suite, and generated-

@@ -112,7 +112,7 @@ def test_fresh_migration_creates_only_ratified_foundation_tables(
         revision = connection.scalar(sa.text("SELECT version_num FROM alembic_version"))
 
     assert tables == set(FOUNDATION_TABLE_NAMES) | {"alembic_version"}
-    assert revision == "p2_018_001"
+    assert revision == "p2_025_001"
     assert not tables & {"events", "evidence", "health", "bundles", "acknowledgements"}
 
 
@@ -258,7 +258,7 @@ def test_concurrent_migration_attempts_are_serialized(
     assert results == [None, None]
     with _database_connection(isolated_cloud_database_url) as connection:
         assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == (
-            "p2_018_001"
+            "p2_025_001"
         )
 
 
@@ -295,7 +295,7 @@ def test_unknown_revision_and_downgrade_fail_without_schema_damage(
 
     with _database_connection(isolated_cloud_database_url) as connection:
         assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == (
-            "p2_018_001"
+            "p2_025_001"
         )
         assert set(FOUNDATION_TABLE_NAMES) <= set(sa.inspect(connection).get_table_names())
 

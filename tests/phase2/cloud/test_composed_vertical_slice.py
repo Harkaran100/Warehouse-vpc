@@ -23,21 +23,44 @@ from tests.phase2.cloud.test_location_profiles import (
     NOW,
     ORG,
     USER,
+    _content,
     _scope,
     _session,
 )
 from tests.phase2.edge import test_live_evidence as edge_evidence
-from tests.phase2.edge.test_live_state import _RUN_ID, _STREAM_ID, _paired_store
+from tests.phase2.edge import test_live_execution as execution
+from tests.phase2.edge.test_live_state import _paired_store
 from warehouse_vpc.cloud.agent_auth import AgentRequestAuthenticator, AgentRequestPolicy
 from warehouse_vpc.cloud.event_ingest import EventLifecycleIngestionService
+from warehouse_vpc.cloud.evidence import EvidenceObjectKind
 from warehouse_vpc.cloud.evidence_delivery import EvidenceObjectDeliveryService
+from warehouse_vpc.cloud.live_configuration_polling import LiveConfigurationPollingService
 from warehouse_vpc.cloud.live_configurations import LiveShadowConfigurationService
 from warehouse_vpc.cloud.live_review import LiveReviewService
+from warehouse_vpc.cloud.location_profiles import CameraLocationProfileService
 from warehouse_vpc.cloud.object_store import ObjectStoreConfig, S3EvidenceObjectStore
 from warehouse_vpc.cloud.repositories import CloudRepositoryStore
 from warehouse_vpc.cloud.schema import agent_device_certificates, pairing_challenges
+from warehouse_vpc.cloud.setup_operation_polling import SetupOperationPollingService
+from warehouse_vpc.cloud.setup_operations import CameraSetupOperationService
 from warehouse_vpc.contracts.envelope import ContractEnvelope
-from warehouse_vpc.contracts.live import DesiredLiveState
+from warehouse_vpc.contracts.live import (
+    DesiredLiveState,
+    FrameSpace,
+    LiveShadowConfigurationBundle,
+    LiveShadowConfigurationPollRequest,
+    LiveShadowConfigurationPollResponse,
+    SetupOperationPollRequest,
+    SetupOperationPollResponse,
+    SetupOperationResultDelivery,
+    SetupOperationTerminalState,
+    SetupSnapshotRequest,
+    SetupSnapshotResult,
+    SourceCodec,
+    SourceTestFacts,
+    SourceTestRequest,
+    SourceTestResult,
+)
 from warehouse_vpc.contracts.scope import AgentInstallationScope
 from warehouse_vpc.contracts.synchronization import (
     EventLifecycle,
@@ -52,14 +75,21 @@ from warehouse_vpc.edge.installation import (
     InstallationPairingState,
     InstallationRecord,
 )
+from warehouse_vpc.edge.live_control import LiveShadowControlService
+from warehouse_vpc.edge.live_evidence import LiveEvidenceFinalizationState, LiveEvidenceObserver
 from warehouse_vpc.edge.live_evidence_sync import LiveEvidenceSyncAdapter
-from warehouse_vpc.edge.live_execution import LiveCandidateObservation
+from warehouse_vpc.edge.live_execution import (
+    ClockObservation,
+    ContinuousLiveShadowAdapter,
+)
 from warehouse_vpc.edge.live_state import LiveEdgeState
 from warehouse_vpc.edge.outbox_sync import (
     EdgeOutboxDispatcher,
     EvidenceManifestAuthorization,
     EvidenceUploadGrant,
 )
+from warehouse_vpc.edge.setup_operations import LiveSetupOperationExecutor
+from warehouse_vpc.edge.supervisor import EdgeSupervisor
 
 pytest_plugins = ("tests.phase2.cloud.test_location_profiles",)
 
@@ -145,6 +175,103 @@ class _CloudTransport:
         )
 
 
+class _SetupTransport:
+    def __init__(self, polling: SetupOperationPollingService) -> None:
+        self._polling = polling
+
+    def poll(
+        self, request: ContractEnvelope[SetupOperationPollRequest]
+    ) -> ContractEnvelope[SetupOperationPollResponse]:
+        return self._polling.poll(
+            certificate_principal=phase1.PRINCIPAL, request=request
+        )
+
+    def report_result(
+        self, request: ContractEnvelope[SetupOperationResultDelivery]
+    ) -> None:
+        self._polling.record_result(
+            certificate_principal=phase1.PRINCIPAL, request=request
+        )
+
+
+class _ConfigurationTransport:
+    def __init__(self, polling: LiveConfigurationPollingService) -> None:
+        self._polling = polling
+
+    def poll(
+        self, request: ContractEnvelope[LiveShadowConfigurationPollRequest]
+    ) -> ContractEnvelope[LiveShadowConfigurationPollResponse]:
+        return self._polling.poll(
+            certificate_principal=phase1.PRINCIPAL,
+            request=request,
+        )
+
+
+class _SetupSource:
+    def test(self, request: SourceTestRequest) -> SourceTestResult:
+        return SourceTestResult(
+            operation_id=request.operation_id,
+            scope=request.scope,
+            terminal_state=SetupOperationTerminalState.SUCCEEDED,
+            observed_at=NOW,
+            fresh_until=NOW + timedelta(minutes=5),
+            facts=SourceTestFacts(
+                frame_space=FrameSpace(width=1920, height=1080),
+                codec=SourceCodec.H264,
+                sampled_frame_count=12,
+                sampled_cadence_milliseconds=33,
+            ),
+        )
+
+    def credential_is_current(self, _request: SetupSnapshotRequest) -> bool:
+        return True
+
+
+class _SetupSnapshotCapture:
+    def __init__(self, store: CloudRepositoryStore) -> None:
+        self._store = store
+
+    def capture(self, request: SetupSnapshotRequest) -> SetupSnapshotResult:
+        with self._store.transaction(_scope()) as transaction:
+            manifest = transaction.evidence.create(
+                camera_id=request.scope.camera_id,
+                setup_operation_id=request.operation_id,
+                object_kind=EvidenceObjectKind.SETUP_SNAPSHOT,
+                media_type="image/jpeg",
+                expected_byte_size=3,
+                expected_sha256="a" * 64,
+                created_at=NOW,
+            )
+            transaction.evidence.mark_verified(
+                manifest.evidence_id,
+                version_id="composed-setup-snapshot-version",
+                verified_at=NOW,
+            )
+        return SetupSnapshotResult(
+            operation_id=request.operation_id,
+            scope=request.scope,
+            terminal_state=SetupOperationTerminalState.SUCCEEDED,
+            observed_at=NOW,
+            fresh_until=NOW + timedelta(minutes=5),
+            evidence_id=manifest.evidence_id,
+        )
+
+
+class _CredentialCurrentness:
+    def credential_is_current_for(self, _bundle: LiveShadowConfigurationBundle) -> bool:
+        return True
+
+
+class _MpsAdmission:
+    def require_mps(self) -> None:
+        return None
+
+
+class _StorageReadiness:
+    def require_live_reserve(self) -> None:
+        return None
+
+
 def _seed_agent_certificate(store: CloudRepositoryStore) -> None:
     certificate_arn = f"arn:aws:iot:us-east-1:123456789012:cert/{phase1.PRINCIPAL}"
     with store.transaction(_scope()) as transaction:
@@ -201,11 +328,64 @@ def _installation(tmp_path: Path) -> EdgeInstallation:
 def test_composed_configuration_evidence_delivery_and_review_journey(
     store: CloudRepositoryStore, tmp_path: Path
 ) -> None:
-    """Carry the same IDs through cloud authority, edge evidence, and review."""
+    """Carry the same IDs through setup, control, execution, delivery, and review."""
 
     _seed_agent_certificate(store)
     clock = [NOW]
-    profile = configurations._profile(store, clock)
+    authenticator = AgentRequestAuthenticator(
+        store,
+        policy=AgentRequestPolicy(
+            maximum_age=timedelta(minutes=2),
+            maximum_future_skew=timedelta(seconds=10),
+        ),
+        now=lambda: NOW,
+    )
+    installation = _installation(tmp_path)
+    edge_store = _paired_store(tmp_path / "edge.db")
+    edge_state = LiveEdgeState(edge_store, now=lambda: NOW)
+
+    setup_operations = CameraSetupOperationService(store, now=lambda: clock[0])
+    setup_polling = SetupOperationPollingService(
+        setup_operations, authenticator, now=lambda: clock[0]
+    )
+    setup_executor = LiveSetupOperationExecutor(
+        installation,
+        edge_state,
+        _SetupSource(),
+        _SetupSnapshotCapture(store),
+        _SetupTransport(setup_polling),
+        now=lambda: NOW,
+    )
+    source_operation = setup_operations.request_source_test(
+        session=_session(),
+        scope=_scope(),
+        agent_installation_id=INSTALLATION,
+        camera_id=CAMERA,
+        operation_id="op_11111111111111111111111111111111",
+    )
+    source_execution = setup_executor.poll_once()
+    assert source_execution.disposition == "DELIVERED"
+    assert source_execution.terminal_state is SetupOperationTerminalState.SUCCEEDED
+    snapshot_operation = setup_operations.request_setup_snapshot(
+        session=_session(),
+        scope=_scope(),
+        agent_installation_id=INSTALLATION,
+        camera_id=CAMERA,
+        operation_id="op_22222222222222222222222222222222",
+        successful_source_test_operation_id=source_operation.operation_id,
+    )
+    snapshot_execution = setup_executor.poll_once()
+    assert snapshot_execution.disposition == "DELIVERED"
+    assert snapshot_execution.terminal_state is SetupOperationTerminalState.SUCCEEDED
+
+    profile = CameraLocationProfileService(store, now=lambda: clock[0]).create(
+        session=_session(),
+        scope=_scope(),
+        camera_id=CAMERA,
+        source_test_operation_id=source_operation.operation_id,
+        setup_snapshot_operation_id=snapshot_operation.operation_id,
+        content=_content(),
+    )
     configuration_service = LiveShadowConfigurationService(
         store, now=lambda: clock[0]
     )
@@ -229,36 +409,67 @@ def test_composed_configuration_evidence_delivery_and_review_journey(
     )
     assert started.bundle.desired_state is DesiredLiveState.SHADOW
 
-    edge_store = _paired_store(tmp_path / "edge.db")
-    edge_state = LiveEdgeState(edge_store, now=lambda: NOW)
-    edge_state.stage_configuration(started.bundle)
-    edge_state.acknowledge_configuration(
-        started.bundle.semantic_configuration.scope,
-        started.bundle.configuration_bundle_id,
+    configuration_polling = LiveConfigurationPollingService(
+        store, authenticator, now=lambda: clock[0]
     )
-    edge_state.start_processing_run(started.bundle.semantic_configuration.scope, _RUN_ID)
-    edge_state.open_stream_session(started.bundle.semantic_configuration.scope, _STREAM_ID)
-    observation = LiveCandidateObservation(
-        candidate=edge_evidence._candidate(started.bundle),
-        scope=started.bundle.semantic_configuration.scope,
-        processing_run_id=_RUN_ID,
-        stream_session_id=_STREAM_ID,
-        occurrence_at=NOW,
-        monotonic_at=12.5,
-        evidence_ring=edge_evidence._ring(),
+    control = LiveShadowControlService(
+        installation,
+        edge_state,
+        _ConfigurationTransport(configuration_polling),
+        _CredentialCurrentness(),
+        _MpsAdmission(),
+        _StorageReadiness(),
+        now=lambda: NOW,
     )
+    applied = control.poll_and_apply()
+    assert applied.disposition == "ACKNOWLEDGED"
+    assert control.monitoring_bundle(started.bundle.semantic_configuration.scope) == started.bundle
+
     evidence_root = tmp_path / "evidence"
     with edge_store:
-        finalized = edge_evidence._finalizer(
+        finalizer = edge_evidence._finalizer(
             edge_store,
             edge_state,
             started.bundle,
             evidence_root,
             edge_evidence._Encoder(),
-        ).finalize(observation)
+        )
+        observer = LiveEvidenceObserver(finalizer)
+        holder: list[ContinuousLiveShadowAdapter] = []
+        tracker = execution._Tracker(
+            on_detect=lambda _frame: holder[0].request_shutdown(
+                execution._shutdown_request()
+            )
+        )
+        adapter = ContinuousLiveShadowAdapter(
+            state=edge_state,
+            scope=started.bundle.semantic_configuration.scope,
+            expected_frame_space=(
+                started.bundle.semantic_configuration.frame_space
+            ),
+            source=execution._ScriptedSource(
+                [execution._ScriptedStream([[execution._frame(1)]])]
+            ),
+            tracker=tracker,
+            evaluator_factory=lambda: execution._Evaluator(
+                [edge_evidence._candidate(started.bundle)]
+            ),
+            mps_admission=execution._MpsAdmission(),
+            evidence_ring_factory=lambda _capacity: edge_evidence._ring(),
+            observer=observer,
+            monotonic=lambda: 10.0,
+            clock=execution._clock_sequence(ClockObservation(NOW, 1.0, 0)),
+        )
+        holder.append(adapter)
+        execution_result = EdgeSupervisor(adapter).run()
+        assert execution_result.succeeded
+        assert execution_result.adapter_result is not None
+        assert execution_result.adapter_result.payload.candidates_emitted == 1
+        assert len(observer.results) == 1
+        finalized = observer.results[0]
+        assert finalized.state is LiveEvidenceFinalizationState.FINALIZED
     assert finalized.event_id is not None
 
-    installation = _installation(tmp_path)
     transport = _CloudTransport(store)
     dispatcher = EdgeOutboxDispatcher(
         installation,

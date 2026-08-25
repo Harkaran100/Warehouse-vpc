@@ -1289,9 +1289,10 @@ camera, MPS performance, AWS deployment, or pilot readiness.
 
 **Completion note (2026-08-25):** Added `make test-phase2-vertical-slice-scenario`
 and `make test-phase2-e2e`. A follow-up independent review replaced the original
-chain of sixteen independently seeded selectors with one composed cloud setup/
-profile/configuration → edge evidence/outbox → cloud verification/review test
-and five explicitly labeled source/recovery safety supplements. The browser and
+chain of sixteen independently seeded selectors with one composed cloud setup
+polling/execution → profile/configuration polling/control → continuous edge
+execution/evidence/outbox → cloud verification/review test and five explicitly
+labeled source/recovery safety supplements. The browser and
 infrastructure suites remain separate boundaries and are not described as part
 of the in-process composition. The E2E gate re-runs the P1 durable failure
 boundary, Phase 0 unit/fault assertions excluding only the real-MPS integration
