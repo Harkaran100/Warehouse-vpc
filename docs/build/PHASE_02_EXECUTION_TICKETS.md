@@ -1247,6 +1247,19 @@ source-admission controls hold; fresh supply-chain/repository/generated/CI scans
 pass; no critical/high security or privacy finding remains; and no existing
 security test was weakened to achieve the result.
 
+**Completion note (2026-08-25):** Added `make test-phase2-security`, which
+requires fresh P2 and P1 run identities, re-runs the complete P2-023 durable
+boundary, clears only stale generated JUnit XML, and then runs fresh dependency,
+repository/generated-artifact, and CI scans. The gate adds the complete
+eight-class synthetic canary taxonomy plus a fail-closed four-channel inventory
+for fresh JUnit reports, static browser output, generated human API client, and
+CDK synthesis. Focused source, evidence, overlay, review, browser, and fixture
+tests retain ownership of their dynamic output paths and are re-run by P2-023.
+Fresh isolated execution passed with no Critical/High security, privacy,
+false-coverage, or data-integrity finding; the P1/P2 environments were cleaned.
+No real source, AWS account, camera, account fact, credential, footage, or
+canary value was used or retained.
+
 ### P2-025 — Pass the isolated local Phase 2 vertical-slice scenario
 
 **Depends on:** P2-024
@@ -1472,7 +1485,7 @@ is merged.
 | P2-021 | D — operations UI | Complete | P2-015, P2-016, P2-020 |
 | P2-022 | D — review/report UI | Complete | P2-018, P2-019 |
 | P2-023 | E — failure/compatibility gate | Complete | P2-005–P2-022 |
-| P2-024 | E — security/privacy gate | Planned | P2-023 |
+| P2-024 | E — security/privacy gate | Complete | P2-023 |
 | P2-025 | E — local vertical-slice E2E | Planned | P2-024 |
 | P2-026 | E — controlled AWS verification | Planned | P2-002, P2-025 |
 | P2-027 | E — iPhone lab integration | Planned | P2-026 |

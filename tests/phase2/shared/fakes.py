@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
+from warehouse_vpc.phase2.security import phase2_canary
+
 
 @dataclass(frozen=True, slots=True)
 class SyntheticFrame:
@@ -73,13 +75,10 @@ def synthetic_frame(
     return SyntheticFrame(sequence, observed_at, width, height, pixels)
 
 
-def source_canary(run_id: str, kind: str) -> str:
+def source_canary(run_id: str, kind: str, *, suffix: str = "SYNTHETIC") -> str:
     """Return a non-routable marker that a test may scan for leakage."""
 
-    normalized_kind = kind.upper()
-    if normalized_kind not in {"RTSP_URI", "RTSP_USER", "RTSP_PASSWORD"}:
-        raise ValueError("unsupported Phase 2 source canary kind")
-    return f"WVPC_P2_CANARY_{run_id}_{normalized_kind}_SYNTHETIC"
+    return phase2_canary(run_id, kind, suffix=suffix)
 
 
 def fixed_clock() -> FakeClock:

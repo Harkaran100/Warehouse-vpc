@@ -10,7 +10,7 @@ EDGE_RUNTIME_DETECTOR_CONFIG ?= $(CURDIR)/config/detector.json
 	lint lint-python lint-node typecheck typecheck-python typecheck-node \
 	test test-phase0 test-phase0-regression test-phase1 test-cloud test-edge test-contracts test-shared \
 	test-web test-infra test-phase1-failure test-phase1-security test-phase1-foundation-scenario test-phase1-e2e phase1-env phase1-env-verify phase1-env-clean build synth \
-	test-phase2 test-phase2-contracts test-phase2-cloud test-phase2-edge test-phase2-shared test-phase2-web test-phase2-infra test-phase2-failure phase2-env phase2-env-verify phase2-env-clean \
+	test-phase2 test-phase2-contracts test-phase2-cloud test-phase2-edge test-phase2-shared test-phase2-web test-phase2-infra test-phase2-failure test-phase2-security phase2-env phase2-env-verify phase2-env-clean \
 	audit-python audit-node scan-secrets gitleaks-self-test scan-generated-artifacts \
 	check-ci-security openapi-check openapi-write security-scan check \
 	edge-runtime-install edge-runtime-capabilities edge-runtime-status \
@@ -257,6 +257,19 @@ test-phase2-failure:
 	$(MAKE) --no-print-directory test-phase2 RUN_ID="$${RUN_ID}"
 	$(MAKE) --no-print-directory test-phase1-failure RUN_ID="$${PHASE1_RUN_ID}"
 	$(MAKE) --no-print-directory test-phase0-regression
+
+# P2-024 re-runs the durable P2-023 boundary before fresh dependency, secret,
+# generated-artifact, CI, and adversarial output-inventory verification. Clear
+# only stale JUnit reports so every scanned report belongs to this gate.
+test-phase2-security:
+	$(MAKE) --no-print-directory repair-python-visibility
+	@test -n "$${RUN_ID}" || (echo "RUN_ID from make phase2-env is required" >&2; exit 2)
+	@test -n "$${PHASE1_RUN_ID}" || (echo "PHASE1_RUN_ID from make phase1-env is required" >&2; exit 2)
+	@mkdir -p build/reports
+	@find build/reports -maxdepth 1 -type f -name '*.xml' -delete
+	$(MAKE) --no-print-directory test-phase2-failure RUN_ID="$${RUN_ID}" PHASE1_RUN_ID="$${PHASE1_RUN_ID}"
+	$(MAKE) --no-print-directory security-scan
+	$(PYTHON) scripts/phase2_security_verification.py --phase2-run-id "$${RUN_ID}"
 
 phase2-env:
 	$(MAKE) --no-print-directory repair-python-visibility

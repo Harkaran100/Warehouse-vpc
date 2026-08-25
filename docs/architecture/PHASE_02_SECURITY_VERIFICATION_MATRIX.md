@@ -3,7 +3,7 @@
 **Ticket:** P2-001 — Define Phase 2 live threat model and verification matrix
 **Version:** 0.1
 **Date:** 2026-08-23
-**Status:** Security-design gate complete; all feature controls and executions remain planned
+**Status:** Security-design gate and P2-024 local security/privacy gate complete; live-source and AWS/fixed-camera final gates remain planned
 **Threat model:** [PHASE_02_THREAT_MODEL.md](PHASE_02_THREAT_MODEL.md)
 **Execution backlog:** [PHASE_02_EXECUTION_TICKETS.md](../build/PHASE_02_EXECUTION_TICKETS.md)
 

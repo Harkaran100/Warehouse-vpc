@@ -55,6 +55,7 @@ This directory records the company and product definition, canonical VPD semanti
 | `architecture/PHASE_01_RETENTION_ENFORCEMENT.md` | How are fixed evidence deadlines executed, reconciled, retried, and cleaned up without policy overrides? |
 | `architecture/PHASE_01_FAILURE_VERIFICATION.md` | How does the P1-040 gate run all durable-boundary and compatibility tests without skipped cloud coverage? |
 | `architecture/PHASE_02_FAILURE_VERIFICATION.md` | How does the P2-023 gate compose failure and compatibility evidence without skipped P1/P2 durable-cloud coverage? |
+| `architecture/PHASE_02_SECURITY_VERIFICATION.md` | How does the P2-024 gate re-run live security/privacy controls and verify the complete synthetic output inventory? |
 | `architecture/PHASE_01_SECURITY_VERIFICATION.md` | How does the P1-041 gate re-run all security controls with fresh dependency and secret scans? |
 | `architecture/PHASE_01_FOUNDATION_E2E.md` | How does P1-042 prove the approved 15-step foundation scenario and complete Phase 0 regressions on the supported host? |
 | `audits/PHASE_01_CLOSEOUT_REPORT.md` | What Phase 1 evidence supports the founder's gate decision before Phase 2? |
