@@ -53,7 +53,7 @@ safe diagnostic codes.
 
 The current implementation intentionally supplies no production camera
 connector: P2-010 requires fake resolver/connector tests and must not open a
-real source. P2-011/P2-027 must provide and verify the supported-host connector
+real source. P2-011/P2-028 must provide and verify the supported-host connector
 without weakening this admission contract.
 
 ## Verification

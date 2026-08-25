@@ -15,7 +15,9 @@ EDGE_RUNTIME_DETECTOR_CONFIG ?= $(CURDIR)/config/detector.json
 	check-ci-security openapi-check openapi-write security-scan check \
 	edge-runtime-install edge-runtime-capabilities edge-runtime-status \
 	edge-runtime-start edge-runtime-stop edge-runtime-restart \
-	edge-runtime-diagnostics edge-runtime-uninstall
+	edge-runtime-diagnostics edge-runtime-uninstall \
+	phase2-aws-package phase2-aws-policy phase2-aws-preflight phase2-aws-bootstrap \
+	phase2-aws-deploy phase2-aws-verify phase2-aws-teardown
 
 # Command-line RUN_ID values are exported directly to the Python process. Never
 # expand them into recipe text, where shell metacharacters would be re-parsed.
@@ -290,7 +292,7 @@ test-phase2-vertical-slice-scenario:
 	$(NPM) run test:phase2 --workspace @warehouse-vpc/infra
 
 # P2-025 deliberately excludes the Phase 0 real-MPS integration marker. The
-# P2 local scenario is synthetic and must remain executable without MPS; P2-028
+# P2 local scenario is synthetic and must remain executable without MPS; P2-029
 # owns supported-host and camera measurement. Phase 0 unit/fault assertions are
 # still re-run unchanged.
 test-phase0-synthetic-regression:
@@ -321,6 +323,37 @@ phase2-env-verify:
 phase2-env-clean:
 	$(MAKE) --no-print-directory repair-python-visibility
 	PATH="$(HOME)/.docker/bin:$(PATH)" $(PYTHON) scripts/phase2_environment.py cleanup
+
+# P2-026 local assembly and P2-027 explicitly authorized account operations.
+# Package/policy are credential-free. Every mutating target fails closed unless
+# the caller supplies its exact action-specific CONFIRM phrase.
+phase2-aws-package:
+	$(MAKE) --no-print-directory repair-python-visibility
+	$(PYTHON) scripts/phase2_aws_package.py
+
+phase2-aws-policy:
+	$(MAKE) --no-print-directory repair-python-visibility
+	$(PYTHON) scripts/phase2_aws_environment.py policy
+
+phase2-aws-preflight:
+	$(MAKE) --no-print-directory repair-python-visibility
+	$(PYTHON) scripts/phase2_aws_environment.py preflight
+
+phase2-aws-bootstrap:
+	$(MAKE) --no-print-directory repair-python-visibility
+	$(PYTHON) scripts/phase2_aws_environment.py bootstrap --confirm "$(CONFIRM)"
+
+phase2-aws-deploy:
+	$(MAKE) --no-print-directory repair-python-visibility
+	$(PYTHON) scripts/phase2_aws_environment.py deploy --confirm "$(CONFIRM)"
+
+phase2-aws-verify:
+	$(MAKE) --no-print-directory repair-python-visibility
+	$(PYTHON) scripts/phase2_aws_environment.py verify
+
+phase2-aws-teardown:
+	$(MAKE) --no-print-directory repair-python-visibility
+	$(PYTHON) scripts/phase2_aws_environment.py teardown --confirm "$(CONFIRM)"
 
 build:
 	$(NPM) run build

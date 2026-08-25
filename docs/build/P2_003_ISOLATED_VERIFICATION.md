@@ -15,7 +15,7 @@ boundaries.
 This is not a camera, RTSP, browser-video, or AWS integration environment. It
 does not authenticate to AWS, read an ambient AWS credential, connect to an
 endpoint, decode media, or create a cloud resource. Real AWS verification is
-P2-026; a real source remains P2-027.
+P2-027; a real source remains P2-028.
 
 ## Test layout and targets
 

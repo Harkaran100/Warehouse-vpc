@@ -37,7 +37,7 @@ risk level and the approved Phase 2 boundaries decide treatment.
 
 | Level | Phase 2 meaning | Gate treatment |
 |---|---|---|
-| `CRITICAL` | A credible secret, private-video, cross-tenant, or control-plane failure that can create broad unauthorized camera observation or irreversible exposure | Blocks the owning ticket, P2-024, P2-027/P2-028 when applicable, and P2-029 closeout |
+| `CRITICAL` | A credible secret, private-video, cross-tenant, or control-plane failure that can create broad unauthorized camera observation or irreversible exposure | Blocks the owning ticket, P2-024, P2-028/P2-029 when applicable, and P2-030 closeout |
 | `HIGH` | A credible scope, credential, evidence, false-coverage, durable-integrity, or unauthorized-operation failure | Blocks the owning ticket and its required final gate until fixed or formally reassessed below High with evidence |
 | `MEDIUM` | Bounded availability, diagnosis, cost, or integrity risk with a compensating control that does not violate a mandatory requirement | Requires an owner, control, evidence, and review date; blocks a gate if it violates a mandatory requirement |
 | `LOW` | Limited impact without a mandatory-boundary violation | May be deferred only with a recorded owner and rationale |
@@ -46,12 +46,12 @@ risk level and the approved Phase 2 boundaries decide treatment.
 |---|---|
 | `PLANNED` | A future owner ticket and required verification are named, but the control is not yet evidenced. |
 | `IMPLEMENTED` | The owner merged the control and focused test. |
-| `VERIFIED` | The applicable P2-023/P2-024/P2-025 and, where required, P2-026/P2-027/P2-028 gate passed against the audited commit. |
+| `VERIFIED` | The applicable P2-023/P2-024/P2-025 and, where required, P2-027/P2-028/P2-029 gate passed against the audited commit. |
 | `ACCEPTED` | The founder approved a bounded Medium/Low residual risk, owner, and review date. |
 | `BLOCKED` | A required control or test is absent or failed. |
 
 No unresolved product-risk `CRITICAL` or `HIGH` finding may pass P2-024 or
-P2-029. A scanner severity is evidence, not an automatic product-risk decision;
+P2-030. A scanner severity is evidence, not an automatic product-risk decision;
 any contextual reassessment must record exposure, reachability, compensating
 control, owner, review date, and verification command.
 
@@ -63,11 +63,11 @@ safe. The distinction is intentional:
 
 | Approved decision fact | Later implementation claim that still requires evidence |
 |---|---|
-| One controlled RTSP-over-TCP/H.264 source on the private LAN; audio and ONVIF are excluded | P2-010 proves source admission and protocol enforcement; P2-027/P2-028 prove the allowed physical sources only at their gates. |
+| One controlled RTSP-over-TCP/H.264 source on the private LAN; audio and ONVIF are excluded | P2-010 proves source admission and protocol enforcement; P2-028/P2-029 prove the allowed physical sources only at their gates. |
 | Triggered clips and explicit setup snapshots are the only transferable pixels; objects retain for 30 days and metadata for 12 months | P2-012/P2-014/P2-017 prove bounded capture and reuse of the existing evidence/retention paths; P2-024 verifies absence of bypasses. |
 | A process-local developer overlay is optional, disabled by default, and not network accessible | P2-013 proves its isolation and non-blocking behavior; it is never evidence that browser video is allowed. |
 | A Site Administrator explicitly starts/pauses shadow monitoring; bounded recovery may resume only while every safety condition remains valid | P2-007/P2-015/P2-016 prove distinct requested and operational state, acknowledgement, blocking, recovery, and audit. |
-| One eight-observable-hour fixed-camera exercise informs Phase 3 hardware selection | P2-028 supplies safe aggregate measurement only; it cannot establish capacity, model accuracy, activation readiness, or pilot readiness. |
+| One eight-observable-hour fixed-camera exercise informs Phase 3 hardware selection | P2-029 supplies safe aggregate measurement only; it cannot establish capacity, model accuracy, activation readiness, or pilot readiness. |
 
 ## 4. System model
 
@@ -108,8 +108,8 @@ overlay network, audio, ONVIF, or generic media-upload arrow.
 
 ### 4.2 Explicit Phase 2 absences
 
-- No real source connection before P2-027; no final fixed-camera exercise
-  before P2-028.
+- No real source connection before P2-028; no final fixed-camera exercise
+  before P2-029.
 - No browser live video, live detections, raw-frame endpoint, cloud proxy,
   public camera exposure, port forwarding, or inbound edge listener.
 - No audio, ONVIF discovery/provisioning, another camera, CPU fallback,
@@ -167,8 +167,8 @@ gate, and safe evidence. All rows are `PLANNED` at P2-001 completion.
 
 | ID | Threat or failure | Initial risk | Required prevention/detection | Owners |
 |---|---|---|---|---|
-| `LIVE-01` | A supplied source URI, hostname, redirect, scheme, port, or resolved address causes SSRF-like fetches, public/internet connection, cloud/browser proxy, or unapproved private target access | Critical | Strict RTSP/TCP/H.264-only source admission, private-LAN policy, no redirect/discovery/proxy path, safe validation before connection, negative network-effect tests | P2-001, P2-010, P2-024, P2-027, P2-028 |
-| `LIVE-02` | Audio, ONVIF, unsupported codec/protocol, second camera, or implicit CPU fallback is admitted as a convenient source/runtime variation | High | Exact compatibility/capability gate, audio disabled, one configured camera, MPS-only admission, explicit reject/block states | P2-004, P2-010, P2-011, P2-027, P2-028 |
+| `LIVE-01` | A supplied source URI, hostname, redirect, scheme, port, or resolved address causes SSRF-like fetches, public/internet connection, cloud/browser proxy, or unapproved private target access | Critical | Strict RTSP/TCP/H.264-only source admission, private-LAN policy, no redirect/discovery/proxy path, safe validation before connection, negative network-effect tests | P2-001, P2-010, P2-024, P2-028, P2-029 |
+| `LIVE-02` | Audio, ONVIF, unsupported codec/protocol, second camera, or implicit CPU fallback is admitted as a convenient source/runtime variation | High | Exact compatibility/capability gate, audio disabled, one configured camera, MPS-only admission, explicit reject/block states | P2-004, P2-010, P2-011, P2-028, P2-029 |
 | `LIVE-03` | URI/credential/client string leaks through process arguments, library exceptions, logs, metrics, diagnostics, environment, SQLite/files, browser/generated artifacts, or overlay rendering | Critical | Existing write-only/Keychain boundary, memory-only construction, argument-free process integration, centralized safe errors/redaction, synthetic canary traversal and generated-artifact scan | P2-010, P2-013, P2-024 |
 | `LIVE-04` | Wrong tenant/facility/installation/camera/credential version can source-test, snapshot, configure, monitor, or recover another camera | Critical | Complete server/installation-derived scope, paired current identity and credential-version checks, opaque references, non-disclosing denial, audited allowed actions | P2-005, P2-007, P2-010, P2-014, P2-015, P2-024 |
 
@@ -178,7 +178,7 @@ gate, and safe evidence. All rows are `PLANNED` at P2-001 completion.
 |---|---|---|---|---|
 | `CFG2-01` | A non-live bundle is reinterpreted, a tampered/wrong-scope/incompatible live bundle applies, or a replay/downgrade changes active behavior | High | New explicit live capability/version, canonical immutable digest, exact scope, stage/validate/atomic swap, old/new complete-state recovery, capability rejection | P2-004, P2-007, P2-009, P2-015, P2-023 |
 | `CTRL-01` | Configuration publication, camera change, or a browser request silently substitutes for separate procedure confirmation, start, pause, or review authority | High | Separate server-authorized/audited actions with exact identities; browser remains non-authoritative; pause removes requested monitoring | P2-007, P2-018, P2-019–P2-022, P2-025 |
-| `CTRL-02` | Restart/reconnect auto-resumes after explicit pause, revoked trust/credential, invalid profile/frame space, unsafe host/disk condition, or configuration change | High | Requested versus acknowledged state, complete safety revalidation, bounded retry, visible block reason, no implicit pause override | P2-015, P2-016, P2-023, P2-028 |
+| `CTRL-02` | Restart/reconnect auto-resumes after explicit pause, revoked trust/credential, invalid profile/frame space, unsafe host/disk condition, or configuration change | High | Requested versus acknowledged state, complete safety revalidation, bounded retry, visible block reason, no implicit pause override | P2-015, P2-016, P2-023, P2-029 |
 | `SETUP-01` | A source test or snapshot opens a second connection while monitoring, accepts a stale/invalid test, or creates unbounded/periodic preview capture | High | Per-camera operation exclusivity, monitoring pause/defer behavior, bounded test state, explicit single snapshot request only after valid test | P2-005, P2-010, P2-014, P2-019, P2-023 |
 | `SETUP-02` | Snapshot bytes, dimensions, type, size, identity, grant, or profile-zone frame space are forged, cross-scoped, corrupt, or reused outside the setup flow | High | Existing verified object/manifests/grants plus frame-aware immutable profile validation and exact snapshot kind/limits | P2-005, P2-006, P2-014, P2-020, P2-024 |
 
@@ -186,8 +186,8 @@ gate, and safe evidence. All rows are `PLANNED` at P2-001 completion.
 
 | ID | Threat or failure | Initial risk | Required prevention/detection | Owners |
 |---|---|---|---|---|
-| `OBS-01` | Authentication/open/decode failure, stale frame, source loss, reconnect storm, or resolution change produces a false healthy/monitoring state | High | Explicit bounded source state/retry, safe failure reason, last-observable-frame projection, frame-space block, no false event | P2-010, P2-011, P2-016, P2-023, P2-028 |
-| `OBS-02` | An event spans an unobserved interval or tracker/evaluator state crosses reconnect, restart, source replacement, configuration replacement, credential replacement, or resolution boundary | Critical | New stream session at every observation boundary, explicit coverage gap, reset/flush semantics, no inferred unseen behavior | P2-009, P2-011, P2-012, P2-016, P2-023, P2-028 |
+| `OBS-01` | Authentication/open/decode failure, stale frame, source loss, reconnect storm, or resolution change produces a false healthy/monitoring state | High | Explicit bounded source state/retry, safe failure reason, last-observable-frame projection, frame-space block, no false event | P2-010, P2-011, P2-016, P2-023, P2-029 |
+| `OBS-02` | An event spans an unobserved interval or tracker/evaluator state crosses reconnect, restart, source replacement, configuration replacement, credential replacement, or resolution boundary | Critical | New stream session at every observation boundary, explicit coverage gap, reset/flush semantics, no inferred unseen behavior | P2-009, P2-011, P2-012, P2-016, P2-023, P2-029 |
 | `OBS-03` | Unsafe offset or wall-clock jump creates an untrustworthy occurrence time, reorders effects, or claims normal coverage | High | Controlled clock admission, timezone-aware occurrence instant plus monotonic timing, visible no-event safe state, bounded diagnostics | P2-004, P2-011, P2-016, P2-023 |
 | `EDGE2-01` | Disk reserve, SQLite/migration, evidence finalization, cloud outage, crash, or shutdown loses/mutates live event/evidence state or creates duplicate cloud effects | High | Existing transactional local event/outbox, reserve/corruption/recovery rules, exact dispatcher reconciliation, bounded safe stop | P2-009, P2-012, P2-017, P2-023, P2-025 |
 | `EVID-01` | Continuous frames, preview media, generic uploads, or non-triggered clips obtain an object route, broker message, manifest, grant, report field, support archive, or storage object | Critical | Reuse only allowed event-clip/setup-snapshot kinds; deny all generic/continuous kinds and paths; repository/API/IaC/output negative tests | P2-004, P2-012, P2-014, P2-017, P2-024, P2-025 |
@@ -197,17 +197,17 @@ gate, and safe evidence. All rows are `PLANNED` at P2-001 completion.
 
 | ID | Threat or failure | Initial risk | Required prevention/detection | Owners |
 |---|---|---|---|---|
-| `OVERLAY-01` | The developer overlay opens a network/control surface, persists/exports/logs frames, exposes source secrets, alters inference/evidence, or blocks normal shutdown | High | Host-local default-off setting, no listener/socket/persistence/telemetry, post-inference best-effort drop behavior, secret-free renderer, process-boundary tests | P2-013, P2-024, P2-027 |
+| `OVERLAY-01` | The developer overlay opens a network/control surface, persists/exports/logs frames, exposes source secrets, alters inference/evidence, or blocks normal shutdown | High | Host-local default-off setting, no listener/socket/persistence/telemetry, post-inference best-effort drop behavior, secret-free renderer, process-boundary tests | P2-013, P2-024, P2-028 |
 | `REVIEW-01` | Unauthorized user enumerates or plays evidence, labels/reviews another scope, modifies original event/configuration, injects unsafe note content, or receives live camera data | High | Existing scope-before-lookup and audited grant; immutable provenance; two-step review constraints; bounded safely rendered notes; no live-media API/UI shape | P2-018, P2-022, P2-024, P2-025 |
-| `PRIV-01` | Real footage, identifiers, credentials, or private intake facts enter fixtures, documentation, test output, telemetry, repository history, or support artifacts | High | Synthetic-only automated fixtures/canaries, safe aggregate evidence, output-channel inventory/scans, private records outside repository | P2-001, P2-003, P2-024, P2-027, P2-028 |
-| `PRIV-02` | The live slice grows a facial/identity or model-training/fine-tuning path, or a diagnostic score is presented as validated performance | High | Schema/route/dependency absence assertions, no identity fields, no training sink, calibration record without performance claim, closeout wording review | P2-007, P2-013, P2-024, P2-029 |
+| `PRIV-01` | Real footage, identifiers, credentials, or private intake facts enter fixtures, documentation, test output, telemetry, repository history, or support artifacts | High | Synthetic-only automated fixtures/canaries, safe aggregate evidence, output-channel inventory/scans, private records outside repository | P2-001, P2-003, P2-024, P2-028, P2-029 |
+| `PRIV-02` | The live slice grows a facial/identity or model-training/fine-tuning path, or a diagnostic score is presented as validated performance | High | Schema/route/dependency absence assertions, no identity fields, no training sink, calibration record without performance claim, closeout wording review | P2-007, P2-013, P2-024, P2-030 |
 
 ### 7.5 Cloud account and delivery boundary
 
 | ID | Threat or failure | Initial risk | Required prevention/detection | Owners |
 |---|---|---|---|---|
-| `AWS2-01` | Wrong/shared account, broad human/CI role, untagged resource, uncontrolled cost, NAT/interface endpoint, unsafe teardown, or committed account fact undermines the controlled integration environment | High | Private account record, MFA/recovery and least privilege, OIDC only, tags/budget alerts/cost threshold, guarded teardown, synth/policy checks | P2-002, P2-026, P2-029 |
-| `CLOUD2-01` | Cloud/object outage, ambiguous acknowledgement, retry, or delayed projection causes blind duplicate PUT/delivery, lost local work, unsafe continued monitoring, or false coverage/report state | High | Existing immutable identities/idempotency receipts/outbox reconciliation, local reserve gate, truthful awaiting/degraded state, fault injection | P2-012, P2-015–P2-018, P2-023, P2-025, P2-028 |
+| `AWS2-01` | Wrong/shared account, broad human/CI role, untagged resource, uncontrolled cost, NAT/interface endpoint, unsafe teardown, or committed account fact undermines the controlled integration environment | High | Private account record, MFA/recovery and least privilege, OIDC only, tags/budget alerts/cost threshold, guarded teardown, synth/policy checks | P2-002, P2-026, P2-027, P2-030 |
+| `CLOUD2-01` | Cloud/object outage, ambiguous acknowledgement, retry, or delayed projection causes blind duplicate PUT/delivery, lost local work, unsafe continued monitoring, or false coverage/report state | High | Existing immutable identities/idempotency receipts/outbox reconciliation, local reserve gate, truthful awaiting/degraded state, fault injection | P2-012, P2-015–P2-018, P2-023, P2-025, P2-029 |
 
 ## 8. Synthetic canaries and safe aggregate evidence
 
@@ -248,10 +248,11 @@ that could contain one.
   add focused tests without weakening Phase 0/1 tests.
 - P2-023 verifies failure/compatibility behavior, P2-024 re-exercises security
   and privacy controls, and P2-025 composes the synthetic local user journey.
-- P2-026 verifies the controlled AWS environment, P2-027 the approved iPhone
-  lab source, and P2-028 the authorized fixed-camera measurement. Those gates
+- P2-026 assembles and locally verifies the bounded AWS deployment; P2-027
+  verifies the controlled AWS environment, P2-028 the approved iPhone
+  lab source, and P2-029 the authorized fixed-camera measurement. Those gates
   produce safe aggregate evidence only.
-- P2-029 records the final threat disposition, residual risks, measured limits,
+- P2-030 records the final threat disposition, residual risks, measured limits,
   and founder review. It does not convert a Phase 2 measurement into a pilot or
   production claim.
 

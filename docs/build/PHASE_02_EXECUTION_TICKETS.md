@@ -4,7 +4,7 @@
 **Decision register:** [PHASE_02_DECISION_REGISTER.md](../architecture/PHASE_02_DECISION_REGISTER.md)
 **Version:** 0.1-draft
 **Date:** 2026-08-23
-**Status:** P2-001 through P2-015 complete; remaining tickets planned. This document does not authorize an AWS deployment or a live-camera connection.
+**Status:** P2-001 through P2-026 complete; P2-027 through P2-030 planned. This document does not authorize an AWS deployment or a live-camera connection.
 **Scope:** One authorized fixed-camera, shadow-only live vertical slice on the approved Apple Silicon/macOS/MPS development host.
 
 ## 1. Purpose
@@ -55,9 +55,9 @@ Those approvals do not remove the ticket-specific gates below.
 | Security design is executable | P2-001 | A Phase 2 threat model and verification matrix map every new live-data risk to a control, test, and gate. | A source connection, a cloud deployment, or a customer workflow. |
 | Controlled AWS integration account | P2-002 | The designated development account, access posture, budget alert, tags, and teardown record meet the existing Phase 1 environment and cost decisions. | Use of real camera credentials or a customer deployment. |
 | Isolated local test environment | P2-003 | A fresh local Docker/emulator/PostgreSQL run can test P2 without sharing persistent state with P1 or a real account. | Any real AWS or camera connection. |
-| Controlled iPhone lab source | P2-027 | The private operator intake record confirms the mounted, powered, private-LAN development source and authority to test it. | Final Phase 2 acceptance or a pilot claim. |
-| Authorized fixed-camera validation | P2-028 | A separate private intake record confirms the fixed camera, physical view, network boundary, and authority to observe the area. | Hardware purchase, multi-camera capacity, active enforcement, or pilot readiness. |
-| Phase closure | P2-029 | The founder reviews the measurement, security, fault, and user-journey evidence. | Phase 3 implementation or a production release. |
+| Controlled iPhone lab source | P2-028 | The private operator intake record confirms the mounted, powered, private-LAN development source and authority to test it. | Final Phase 2 acceptance or a pilot claim. |
+| Authorized fixed-camera validation | P2-029 | A separate private intake record confirms the fixed camera, physical view, network boundary, and authority to observe the area. | Hardware purchase, multi-camera capacity, active enforcement, or pilot readiness. |
+| Phase closure | P2-030 | The founder reviews the measurement, security, fault, and user-journey evidence. | Phase 3 implementation or a production release. |
 
 Account IDs, endpoints, camera IP addresses, serial numbers, credentials,
 customer identifiers, footage, and private intake records are never committed
@@ -159,8 +159,8 @@ or Phase 2 scope does.
 8. No ticket may place a secret, RTSP URL, preview frame, raw stream bytes, or
    private-camera fact into a fixture, snapshot, log assertion, audit payload,
    metric, diagnostics output, browser state, documentation example, or commit.
-9. Real AWS verification is P2-026 only. A real RTSP connection is P2-027 only.
-   P2-028 is the only final fixed-camera acceptance exercise. Earlier tickets
+9. Real AWS verification is P2-027 only. A real RTSP connection is P2-028 only.
+   P2-029 is the only final fixed-camera acceptance exercise. Earlier tickets
    may test their adapters only through controlled fakes.
 10. The integration owner controls shared contracts, root tooling, migrations,
     generated API artifacts, and conflict resolution. A parallel lane may
@@ -169,8 +169,8 @@ or Phase 2 scope does.
     client, contract fixtures, and affected browser tests in the same commit.
     If it changes AWS transport, policy, or deployment resources, that same
     ticket also owns the least-privilege CDK change and focused Phase 2
-    infrastructure tests; P2-026 verifies the assembled environment rather than
-    becoming a catch-all infrastructure implementation ticket.
+    infrastructure tests. P2-026 owns the complete deployable assembly and
+    P2-027 verifies that reviewed assembly in the controlled account.
 
 Suggested branch names are phase2/p2-001-live-security,
 phase2/p2-010-source-boundary, and phase2/p2-021-operations-ui. Use separate
@@ -212,10 +212,11 @@ Review/report:P2-018 + P2-019 → P2-022
 SERIAL VERIFICATION AND LIVE-EXERCISE GATE E
 P2-023 failure/compatibility → P2-024 security/privacy
                              → P2-025 local vertical-slice E2E
-P2-002 + P2-025             → P2-026 controlled AWS verification
-P2-026                       → P2-027 iPhone lab-stream integration
-P2-027                       → P2-028 fixed-camera eight-hour exercise
-P2-028                       → P2-029 closeout and founder approval
+P2-002 + P2-025             → P2-026 deployable AWS assembly
+P2-026                       → P2-027 controlled AWS verification
+P2-027                       → P2-028 iPhone lab-stream integration
+P2-028                       → P2-029 fixed-camera eight-hour exercise
+P2-029                       → P2-030 closeout and founder approval
 ~~~
 
 P2-005, P2-009, and P2-010 may be developed in parallel once P2-004 is merged.
@@ -267,7 +268,7 @@ decisions from unverified implementation claims. No source endpoint, credential,
 footage, account identifier, AWS deployment, camera connection, or runtime code
 was introduced. P2-002 and P2-003 may now begin independently; live feature
 work remains gated on P2-003 and P2-004, and a real source remains gated on
-P2-027. See
+P2-028. See
 [`PHASE_02_THREAT_MODEL.md`](../architecture/PHASE_02_THREAT_MODEL.md) and
 [`PHASE_02_SECURITY_VERIFICATION_MATRIX.md`](../architecture/PHASE_02_SECURITY_VERIFICATION_MATRIX.md).
 
@@ -276,7 +277,7 @@ P2-027. See
 **Depends on:** P2-001
 **Commit:** docs: establish Phase 2 AWS integration controls
 **References:** Phase 1 HD-001–HD-003 and TD-010; Phase 2 plan Sections 3 and
-8; P2-026
+8; P2-026–P2-027
 
 Prepare the approved AWS development environment before any real-cloud
 verification. Add a safe operator runbook for the designated, non-pilot AWS
@@ -294,7 +295,7 @@ paid interface endpoint. The account setup record stores account-specific facts
 privately; this repository stores neither account IDs nor billing data.
 
 Keep the local Docker/PostgreSQL/AWS-emulator workflow as the default for
-development and automated tests. Define a narrow P2-026 deploy/verify/teardown
+development and automated tests. Define a narrow P2-027 deploy/verify/teardown
 checklist for synthetic cloud effects only. It must preserve the existing CDK,
 OIDC, KMS, S3, Cognito, IoT, Secrets Manager, audit, and private-object posture;
 it must not create a public camera endpoint or make a real camera a dependency
@@ -315,8 +316,8 @@ approved region, billing-alert posture, and no permanent access key. The local
 infrastructure test, lint, typecheck, and synthesis gates passed; the repository
 secret scan passed. No deployment, real camera connection, credential, account
 identifier, billing data, or footage was introduced. P2-026 remains responsible
-for the separate narrowly scoped OIDC deployment role and any real-cloud
-verification.
+for the separate narrowly scoped OIDC deployment role and deployable assembly;
+P2-027 owns real-cloud verification.
 
 ### P2-003 — Scaffold the isolated Phase 2 verification environment
 
@@ -1175,7 +1176,7 @@ notes are bounded plain text and original events/configurations remain immutable
 ## 10. Serial Verification and Live-Exercise Gate E
 
 No real AWS deployment begins until the local failure, security, and synthetic
-vertical-slice gates pass. No real RTSP source opens until P2-027. The optional
+vertical-slice gates pass. No real RTSP source opens until P2-028. The optional
 local overlay is disabled during final acceptance.
 
 ### P2-023 — Run Phase 2 cross-component failure and compatibility verification
@@ -1300,9 +1301,62 @@ marker, and a fresh generated-artifact scan. It opens no RTSP connection, uses
 no camera or real AWS account, requires no MPS hardware, and retains no non-
 ignored evidence artifact.
 
-### P2-026 — Deploy and verify the controlled AWS integration environment
+### P2-026 — Assemble the deployable controlled AWS environment
 
 **Depends on:** P2-002, P2-025
+**Commit:** feat: assemble Phase 2 AWS deployment
+**References:** P2-002; Phase 1 TD-001–TD-007 and TD-012; Phase 2 plan Sections
+3, 8, and 11
+
+Turn the locally verified cloud domain, edge contracts, and static UI into one
+reviewable development-only AWS composition before any real account deployment.
+Add a repository/branch-scoped GitHub OIDC deployment identity and a bounded
+local operator-assumption path, with no long-lived access key. Define the exact
+tagged resource inventory and a permissions boundary so deployment cannot create
+an unapproved NAT gateway, paid interface endpoint, public evidence path, or
+unbounded cleanup authority.
+
+Compose the approved private dual-stack/no-NAT network, zero-minimum-capacity
+Aurora PostgreSQL writer, forward-only serialized migration runner, Lambda/API
+application boundary, Cognito identity, IoT request/status boundary, Secrets
+Manager credential boundary, private KMS/versioned evidence storage, bounded
+observability, and private static administration delivery. Deployment inputs
+that contain account/operator facts remain outside Git; application artifacts
+are immutable and identified by the source commit.
+
+Provide guarded package, synth, policy, deploy, verify, and teardown commands.
+The commands must resolve exact stacks/resources before mutation, reject the
+wrong account/region/environment, preserve the P2-002 cost thresholds, emit
+only safe aggregate evidence, and never connect to RTSP or accept camera media.
+Local tests must prove the role trust/policy, private network, zero-ACU/no-NAT
+database posture, migration serialization, API/device/secret/object authority,
+retention, tags, and teardown guards without requiring AWS credentials.
+
+**Acceptance:** The repository can produce one immutable, complete development
+deployment and exact resource inventory from a clean checkout; all local
+failure/security/E2E and infrastructure policy gates pass; an independent
+review finds no unapproved public, fixed-cost, destructive, secret, or media
+path; deployment remains a separately authorized P2-027 operation; and no real
+AWS resource is created by ordinary build/test commands.
+
+**Completion note (2026-08-25):** Added separate asset-free deployment-bootstrap
+and complete development templates; exact OIDC/signed-in-operator trust and permissions
+boundary; private dual-stack/no-NAT data plane; zero-minimum Aurora writer;
+serialized migrations; fully composed human, broker-authentication, isolated
+credential, bootstrap, and evidence Lambdas; TLS 1.2 administration delivery;
+API Gateway mTLS credential
+delivery; exact pinned ARM64/static packaging; and account/region/confirmation-
+guarded deploy, verify, and teardown tooling. Focused Python and infrastructure
+tests, lint, typecheck, and local synthesis pass. The independent review removed
+an implicit CDK bootstrap asset, corrected the S3 endpoint boundary, bounded all
+runtime roles, isolated credential delivery from the public administration
+Lambda, and made DNS/certificate/truststore inputs explicit. No AWS
+resource, account identifier, endpoint, credential, or media was created or
+committed. See [P2_026_DEPLOYABLE_AWS_ASSEMBLY.md](P2_026_DEPLOYABLE_AWS_ASSEMBLY.md).
+
+### P2-027 — Deploy and verify the controlled AWS integration environment
+
+**Depends on:** P2-026
 **Commit:** test: verify Phase 2 AWS integration environment
 **References:** P2-002; Phase 1 HD-001–HD-003 and TD-010; Phase 2 plan Sections
 3, 8, and 11
@@ -1331,9 +1385,9 @@ audit boundaries; synthetic integration effects are exact and scoped; no
 unapproved fixed-cost resource or budget breach is introduced; and all local
 security/failure gates remain green.
 
-### P2-027 — Exercise the controlled iPhone lab stream on the MPS host
+### P2-028 — Exercise the controlled iPhone lab stream on the MPS host
 
-**Depends on:** P2-026
+**Depends on:** P2-027
 **Commit:** test: verify Phase 2 lab camera integration
 **References:** HD2-001–HD2-005; Phase 2 plan Sections 3, 11, and 12
 
@@ -1342,7 +1396,7 @@ powered iPhone RTSP/H.264 source on the same private LAN as the existing
 Apple-Silicon/macOS/MPS host. Before connection, complete the private operator
 intake record and verify its authority, network/codec observations, scope, and
 no-repository-data rule. Use the actual paired installation and controlled AWS
-environment only after P2-026.
+environment only after P2-027.
 
 Execute the bounded UI-to-edge workflow: source test, explicit snapshot,
 profile/zone, explicit confirmation, acknowledged shadow start, live inference,
@@ -1372,9 +1426,9 @@ the site; any discovered defect is fixed and reverified through the applicable
 local gates; and the safe record explicitly states that fixed-camera acceptance
 remains pending.
 
-### P2-028 — Run the authorized fixed-camera eight-observable-hour shadow exercise
+### P2-029 — Run the authorized fixed-camera eight-observable-hour shadow exercise
 
-**Depends on:** P2-027
+**Depends on:** P2-028
 **Commit:** test: measure the Phase 2 one-camera live slice
 **References:** HD2-001–HD2-005; NFR-008, NFR-012–NFR-014; Phase 2 plan
 Sections 11–12
@@ -1413,11 +1467,11 @@ external footage/credential controls hold; defects are remediated and relevant
 gates re-run; and the result contains no premature capacity, pilot, accuracy,
 or hardware-purchase claim.
 
-### P2-029 — Produce the Phase 2 closeout report and obtain founder approval
+### P2-030 — Produce the Phase 2 closeout report and obtain founder approval
 
-**Depends on:** P2-028
+**Depends on:** P2-029
 **Commit:** docs: record Phase 2 live-slice closeout
-**References:** Phase 2 plan Section 14; P2-001–P2-028; Phase 3 roadmap entry
+**References:** Phase 2 plan Section 14; P2-001–P2-029; Phase 3 roadmap entry
 conditions
 
 Produce the evidence-backed Phase 2 closeout report. It records all ticket
@@ -1448,21 +1502,21 @@ task.
 
 | Requirement / risk | Primary implementation tickets | Verification gate |
 |---|---|---|
-| Live RTSP security, private-LAN admission, redaction, no audio/ONVIF/browser proxy | P2-001, P2-010 | P2-024, P2-027, P2-028 |
-| Setup test and one explicit snapshot only | P2-004, P2-005, P2-010, P2-014, P2-019 | P2-023–P2-025, P2-027 |
-| Immutable frame-aware zones/profiles | P2-006, P2-007, P2-020 | P2-023, P2-025, P2-028 |
+| Live RTSP security, private-LAN admission, redaction, no audio/ONVIF/browser proxy | P2-001, P2-010 | P2-024, P2-028, P2-029 |
+| Setup test and one explicit snapshot only | P2-004, P2-005, P2-010, P2-014, P2-019 | P2-023–P2-025, P2-028 |
+| Immutable frame-aware zones/profiles | P2-006, P2-007, P2-020 | P2-023, P2-025, P2-029 |
 | Separate confirmation, start, pause, and review audit actions | P2-007, P2-018, P2-020–P2-022 | P2-023–P2-025 |
 | Non-live compatibility and atomic live configuration | P2-004, P2-007, P2-009, P2-015 | P2-023, P2-025 |
-| One session per continuous observation and explicit gaps/reset | P2-009, P2-011, P2-016 | P2-023, P2-027, P2-028 |
+| One session per continuous observation and explicit gaps/reset | P2-009, P2-011, P2-016 | P2-023, P2-028, P2-029 |
 | Trusted occurrence time and clock-jump safety | P2-004, P2-011, P2-016 | P2-023–P2-025 |
-| Triggered-only local evidence and exact delivery | P2-012, P2-017 | P2-023–P2-028 |
-| Fixed retention and safe deletion/recovery | P2-012, P2-014, P2-017 | P2-023, P2-024, P2-026 |
-| Local-only overlay isolation | P2-013 | P2-024, P2-027 |
-| Controlled threshold calibration without model training | P2-007, P2-013, P2-027 | P2-027, P2-028 |
-| Truthful state/coverage UI | P2-008, P2-016, P2-021 | P2-023, P2-025, P2-028 |
+| Triggered-only local evidence and exact delivery | P2-012, P2-017 | P2-023–P2-029 |
+| Fixed retention and safe deletion/recovery | P2-012, P2-014, P2-017 | P2-023, P2-024, P2-027 |
+| Local-only overlay isolation | P2-013 | P2-024, P2-028 |
+| Controlled threshold calibration without model training | P2-007, P2-013, P2-028 | P2-028, P2-029 |
+| Truthful state/coverage UI | P2-008, P2-016, P2-021 | P2-023, P2-025, P2-029 |
 | Scoped review, playback, labels, and report | P2-018, P2-022 | P2-023–P2-025 |
-| AWS account controls and real-cloud verification | P2-002, P2-026 | P2-026, P2-029 |
-| MPS-only one-camera measurement, no capacity claim | P2-011, P2-027, P2-028 | P2-028, P2-029 |
+| Deployable AWS composition and real-cloud verification | P2-002, P2-026, P2-027 | P2-026, P2-027, P2-030 |
+| MPS-only one-camera measurement, no capacity claim | P2-011, P2-028, P2-029 | P2-029, P2-030 |
 | P0/P1 non-regression | Every shared ticket | P2-003, P2-023–P2-025 |
 
 ## 12. Progress ledger
@@ -1500,10 +1554,11 @@ is merged.
 | P2-023 | E — failure/compatibility gate | Complete | P2-005–P2-022 |
 | P2-024 | E — security/privacy gate | Complete | P2-023 |
 | P2-025 | E — local vertical-slice E2E | Complete | P2-024 |
-| P2-026 | E — controlled AWS verification | Planned | P2-002, P2-025 |
-| P2-027 | E — iPhone lab integration | Planned | P2-026 |
-| P2-028 | E — fixed-camera measurement | Planned | P2-027 |
-| P2-029 | E — closeout/approval | Planned | P2-028 |
+| P2-026 | E — deployable AWS assembly | Complete | P2-002, P2-025 |
+| P2-027 | E — controlled AWS verification | Planned | P2-026 |
+| P2-028 | E — iPhone lab integration | Planned | P2-027 |
+| P2-029 | E — fixed-camera measurement | Planned | P2-028 |
+| P2-030 | E — closeout/approval | Planned | P2-029 |
 
 ## 13. Phase boundary reminder
 

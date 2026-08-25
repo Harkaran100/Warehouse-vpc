@@ -1,6 +1,6 @@
 """One bounded, MPS-only Phase 2 live-shadow execution adapter.
 
-The adapter deliberately owns orchestration only: a future P2-027 source
+The adapter deliberately owns orchestration only: a future P2-028 source
 connector supplies admitted frames, and P2-012 owns event/evidence finalization.
 This boundary never accepts a URI, credentials, or a browser/cloud command.
 """
@@ -174,7 +174,7 @@ class LiveFrameStream(Protocol):
 
     A read may return a small decoded batch. The adapter owns the bounded
     latest-frame queue, so an overfull batch cannot make inference lag without
-    bound. P2-027 will adapt the admitted connector to this narrow seam.
+    bound. P2-028 will adapt the admitted connector to this narrow seam.
     """
 
     def read_frames(self, *, timeout_seconds: float) -> Sequence[LiveSourceFrame]: ...
@@ -183,7 +183,7 @@ class LiveFrameStream(Protocol):
 
 
 class ContinuousLiveSource(Protocol):
-    """Source factory used by tests now and a P2-027 connector later."""
+    """Source factory used by tests now and a P2-028 connector later."""
 
     def open(self, *, timeout_seconds: float) -> LiveFrameStream: ...
 

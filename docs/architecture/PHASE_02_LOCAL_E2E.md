@@ -38,8 +38,8 @@ test. The runner writes only ignored JUnit and generated artifacts.
 
 This gate demonstrates local synthetic composition only. It does not establish
 a camera connection, MPS cadence, real-cloud behavior, a pilot claim, hardware
-capacity, model accuracy, active enforcement, or Phase 2 closeout. P2-026,
-P2-027, and P2-028 own those later boundaries.
+capacity, model accuracy, active enforcement, or Phase 2 closeout. P2-027,
+P2-028, and P2-029 own those later boundaries.
 
 ## Completion evidence
 

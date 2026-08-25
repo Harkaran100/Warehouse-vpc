@@ -328,8 +328,8 @@ authorization and its own ticket dependencies.
 | D — outbound integration and review | Join cloud/edge setup, control/recovery, coverage, exact delivery, and server-side review/report behavior. | Packages B and C | P2-014–P2-018 prove one bounded, outbound-controlled workflow. |
 | E — human workflow | Extend the static generated-client UI for setup, profiles/configuration, operations/coverage, review, and report. | Package D and its owning cloud services | P2-019–P2-022 keep server authority and exclude browser video. |
 | F — local verification | Run cross-component failure, security/privacy, and synthetic local vertical-slice gates. | Packages B–E | P2-023–P2-025 prove all implemented boundaries before real-cloud work. |
-| G — controlled integration and measurement | Verify controlled AWS, then iPhone lab integration, then the fixed-camera eight-observable-hour exercise. | Package F and controlled account/camera gates | P2-026–P2-028 produce safe aggregate evidence without a pilot claim. |
-| H — closeout | Record results, limitations, Phase 3 handoff, and founder gate. | Package G | P2-029 closes Phase 2 only after founder review. |
+| G — controlled integration and measurement | Assemble and verify controlled AWS, then run iPhone lab integration and the fixed-camera eight-observable-hour exercise. | Package F and controlled account/camera gates | P2-026–P2-029 produce safe aggregate evidence without a pilot claim. |
+| H — closeout | Record results, limitations, Phase 3 handoff, and founder gate. | Package G | P2-030 closes Phase 2 only after founder review. |
 
 ## 10. Required failure behavior
 
@@ -385,7 +385,7 @@ identifier.
 
 ## 12. One-camera acceptance scenario
 
-The final P2-028 fixed-camera measurement gate must prove this ordered scenario:
+The final P2-029 fixed-camera measurement gate must prove this ordered scenario:
 
 1. Authorize the controlled camera and pair the existing supported host.
 2. Register camera metadata and write its credential through the existing
@@ -419,17 +419,17 @@ The final P2-028 fixed-camera measurement gate must prove this ordered scenario:
 | FR-032–FR-034, FR-040–FR-042 | P2-004, P2-007, P2-011, P2-015, and P2-020–P2-021 immutable confirmed W-SAF-004 shadow configuration and continuous stateful execution. |
 | FR-048–FR-053, FR-074–FR-081 | P2-012, P2-017, P2-018, and P2-022 shadow evidence, immutable events, review labels, and scoped output. |
 | FR-085a/FR-085c, FR-110–FR-114 | P2-008, P2-016, and P2-021 camera operation, coverage gaps, pause/audit, and truthful display. |
-| NFR-008, NFR-012–NFR-014 | P2-011, P2-016, P2-027, and P2-028 measured event latency, disconnection visibility, recovery, and no inferred coverage. |
+| NFR-008, NFR-012–NFR-014 | P2-011, P2-016, P2-028, and P2-029 measured event latency, disconnection visibility, recovery, and no inferred coverage. |
 | NFR-025–NFR-031a, NFR-040–NFR-043 | All packages preserve encryption, scope, audit, triggered-only transfer, retention, edge execution, local outbox, and secret boundaries. |
-| NFR-037–NFR-039 | P2-002, P2-026, and P2-028 record one-camera processing/evidence cost inputs without making a capacity or revenue claim. |
+| NFR-037–NFR-039 | P2-002, P2-026, P2-027, and P2-029 record one-camera processing/evidence cost inputs without making a capacity or revenue claim. |
 
 ## 14. Decision checkpoints and definition of done
 
 The HD2-001 through HD2-005 founder decision gate is complete. P2-001 of the
 execution backlog is the remaining technical threat-model and verification-matrix
 gate; it does not reopen those decisions. No live source may be opened before
-P2-027, after the local failure/security/E2E gates and P2-026 controlled AWS
-verification have passed. P2-029 founder review is required before Phase 2 is
+P2-028, after the local failure/security/E2E gates and P2-027 controlled AWS
+verification have passed. P2-030 founder review is required before Phase 2 is
 closed and Phase 3 hardware/pilot decisions begin.
 
 Phase 2 is complete only when the approved scope has a traceable implementation

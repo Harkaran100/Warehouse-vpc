@@ -9,6 +9,7 @@ import { Construct } from "constructs";
 import type { PlatformEnvironment } from "./platform-observability.js";
 
 export interface EvidenceStorageProps {
+  readonly bucketName?: string;
   readonly environment: PlatformEnvironment;
 }
 
@@ -34,6 +35,7 @@ export class EvidenceStorage extends Construct {
     this.bucket = new s3.Bucket(this, "EvidenceBucket", {
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
       bucketKeyEnabled: true,
+      bucketName: props.bucketName,
       encryption: s3.BucketEncryption.KMS,
       encryptionKey: this.encryptionKey,
       enforceSSL: true,

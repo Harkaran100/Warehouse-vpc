@@ -11,16 +11,16 @@
 ## 1. Purpose and boundary
 
 This runbook establishes the operational posture for the one designated,
-non-pilot AWS development account that P2-026 will later use for controlled
+non-pilot AWS development account that P2-027 will later use for controlled
 synthetic-cloud verification. Local Docker/PostgreSQL/AWS-emulator tests remain
 the normal development and automated-test path. P2-002 neither deploys nor
 connects a camera, stores an account identifier, creates a real secret, or
-authorizes P2-026.
+authorizes P2-027.
 
 The account is a controlled engineering environment, not a customer, pilot, or
 production environment. It must preserve the existing AWS/CDK, OIDC, private
 object, KMS, Cognito, IoT, Secrets Manager, audit, retention, and no-NAT
-posture. A real RTSP source remains prohibited until P2-027.
+posture. A real RTSP source remains prohibited until P2-028.
 
 ## 2. Public repository controls versus private account record
 
@@ -46,13 +46,13 @@ placement/migration decision, not a casual console change.
 The current account may remain on AWS's Free plan for P2-002 and local-first
 development. Do not create or join an AWS Organization, Control Tower landing
 zone, or IAM Identity Center organization instance while it is on that plan:
-AWS treats that as a deliberate conversion to a paid account. Before P2-026,
+AWS treats that as a deliberate conversion to a paid account. Before P2-027,
 the account owner makes an explicit cost/plan decision based on the synthesized
 deployment and the then-current AWS terms; this ticket does not require an
 upgrade or a real deployment.
 
 The account must be capable of using the approved managed-service stack when
-P2-026 arrives. The local emulator remains sufficient before that gate. Do not
+P2-027 arrives. The local emulator remains sufficient before that gate. Do not
 assume introductory credits make the architecture free: the approved light-use
 baseline is CAD 15–35/month, the target ceiling is CAD 50/month, and a
 projected or actual recurring baseline above CAD 75/month requires founder
@@ -92,7 +92,7 @@ result in the private account-control record.
    Center *account instance* for this purpose: account instances do not grant
    AWS-account access or support permission sets. The private record identifies
    the accountable person, not a reusable credential.
-3. Before P2-026, create a separate narrowly scoped deployment role for the
+3. Before P2-027, create a separate narrowly scoped deployment role for the
    repository/environment and GitHub Actions OIDC. Its trust policy is limited
    to the intended repository, branch/environment, and deployment purpose.
    Long-lived AWS access keys are never GitHub secrets.
@@ -156,9 +156,9 @@ Do not use `aws configure` to create a permanent developer access key merely to
 make automation convenient. GitHub Actions uses its own later OIDC role rather
 than any laptop credential.
 
-## 6. P2-026 controlled-cloud preflight
+## 6. P2-027 controlled-cloud preflight
 
-P2-026—not P2-002—may perform a real deployment. Before it does, the accountable
+P2-027—not P2-002—may perform a real deployment. Before it does, the accountable
 operator confirms all of the following in the private record:
 
 1. This checklist is complete and current; root MFA, recovery contacts, named
@@ -177,12 +177,14 @@ operator confirms all of the following in the private record:
 
 ## 7. Repository-side verification
 
-`infra/lib/phase1-foundation-stack.ts` applies the three required non-sensitive
-tags to the composed stack. `infra/tests/phase2-account-controls.test.ts`
-asserts that each synthesized taggable development resource retains them and
-does not require any account access. The existing Phase 1 tests continue to
-prove no NAT gateway, private evidence/object controls, environment-specific
-removal policy, and bounded observability.
+`infra/lib/phase2-deployment-bootstrap-stack.ts` and
+`infra/lib/phase2-deployment-stack.ts` define the bounded identity and complete
+development composition. `infra/tests/phase2-account-controls.test.ts` and
+`infra/tests/phase2-deployment-assembly.test.ts` assert the trust, permissions
+boundary, tags, no-NAT/S3-gateway-only network, zero-minimum private database,
+immutable functions, modern TLS, mTLS route, object controls, and teardown
+shape without requiring account access. The existing Phase 1 tests continue to
+prove the inherited domain and retention boundaries.
 
 Run the local infrastructure gate with:
 
@@ -194,7 +196,7 @@ npm run synth --workspace @warehouse-vpc/infra
 ```
 
 These commands synthesize locally; they do not authenticate to or deploy into
-AWS. P2-026 owns real-cloud verification and P2-029 owns the final cost/evidence
+AWS. P2-027 owns real-cloud verification and P2-030 owns the final cost/evidence
 disposition.
 
 ## 8. P2-002 completion note
@@ -206,6 +208,6 @@ the approved region, and billing-alert posture. The repository adds stable
 non-sensitive tags and a synthesis test for them. Local test, lint, typecheck,
 and synthesis gates passed. No real AWS deployment, account-specific fact,
 credential, camera connection, or footage was introduced. The temporary founder
-bootstrap authority is not a deployment identity; P2-026 must still create and
-use its separate, narrowly scoped OIDC deployment role before any real-cloud
-verification.
+bootstrap authority is not a deployment identity; P2-026 creates and locally
+verifies its separate, narrowly scoped OIDC deployment role, and P2-027 assumes
+that role before any real-cloud verification.

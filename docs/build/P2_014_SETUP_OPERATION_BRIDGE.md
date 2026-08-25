@@ -43,7 +43,7 @@ path, not the live event-evidence finalizer or a new uploader.
 ## Deliberate scope
 
 The bridge is fully testable without a real camera: source and one-shot
-snapshot capture are narrow injected edge seams. P2-027 supplies the approved
+snapshot capture are narrow injected edge seams. P2-028 supplies the approved
 real iPhone lab-stream composition only after the local/AWS/security gates;
 P2-014 does not open a physical source, embed an endpoint, or accept footage in
 tests. P2-017 remains the owner of live-event exact synchronization, so this

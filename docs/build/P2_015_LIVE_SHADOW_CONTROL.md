@@ -1,6 +1,6 @@
 # P2-015 — Live Shadow Control and Recovery
 
-**Status:** Implemented and verified locally with the P2-003 isolated Docker environment. P2-016 owns cloud camera-state/coverage reporting; P2-027 owns a real RTSP connector and controlled camera exercise.
+**Status:** Implemented and verified locally with the P2-003 isolated Docker environment. P2-016 owns cloud camera-state/coverage reporting; P2-028 owns a real RTSP connector and controlled camera exercise.
 
 ## Purpose and boundary
 

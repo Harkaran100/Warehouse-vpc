@@ -80,4 +80,4 @@ secret scans, CI workflow validation, and the four-channel output inventory.
 No Critical or High security, privacy, false-coverage, or data-integrity finding
 was identified. The environments were then cleaned through their exact
 run-scoped cleanup commands. This is local synthetic verification only and does
-not authorize P2-026 or any live-source exercise.
+not authorize P2-027 or any live-source exercise.
