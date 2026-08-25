@@ -112,6 +112,7 @@ def test_tampered_finalized_artifact_is_quarantined_before_sync(tmp_path: Path) 
     ).materialize_due(_scope(observation))
 
     assert result[0].disposition == "QUARANTINED"
+    assert not (root / finalized.event_id).exists()
     with EdgeOperationalStore(tmp_path / "edge.db") as store:
         assert store.fetch_one(
             "SELECT state, block_code FROM live_event_evidence_finalizations"

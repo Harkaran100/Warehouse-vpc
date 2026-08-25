@@ -477,6 +477,59 @@ def test_stale_source_reconnect_exhaustion_is_bounded_and_visible(tmp_path: Path
     assert tracker.detected_indices == []
 
 
+def test_one_frame_flapping_cannot_reset_the_reconnect_budget(tmp_path: Path) -> None:
+    state, scope = _acknowledged_state(tmp_path)
+    streams = [
+        _ScriptedStream(
+            [[_frame(index)], LiveSourceUnavailable("synthetic one-frame disconnect")]
+        )
+        for index in range(1, 4)
+    ]
+    backoff = _Backoff()
+    adapter = _adapter(
+        state,
+        scope,
+        _ScriptedSource(streams),
+        _Tracker(),
+        _Evaluator,
+        backoff=backoff,
+        policy=LiveExecutionPolicy(
+            reconnect_limit=2,
+            reconnect_reset_after_frames=2,
+        ),
+    )
+
+    result = adapter.execute(SupervisorControl())
+
+    assert result.status is AdapterStatus.COMPLETED
+    assert result.payload.frames_inferred == 3
+    assert result.payload.reconnect_attempts == 3
+    assert result.payload.terminal_safe_state is LiveSafeState.RECONNECT_EXHAUSTED
+    assert backoff.attempts == [1, 2]
+
+
+def test_no_frame_startup_failure_opens_a_durable_coverage_gap(tmp_path: Path) -> None:
+    state, scope = _acknowledged_state(tmp_path)
+    adapter = _adapter(
+        state,
+        scope,
+        _ScriptedSource([_ScriptedStream([[]])]),
+        _Tracker(),
+        _Evaluator,
+        policy=LiveExecutionPolicy(reconnect_limit=0),
+    )
+
+    result = adapter.execute(SupervisorControl())
+
+    assert result.payload.terminal_safe_state is LiveSafeState.RECONNECT_EXHAUSTED
+    assert state._store.fetch_one(
+        "SELECT prior_stream_session_id, reason FROM live_coverage_gaps"
+    ) == (None, "SOURCE_UNAVAILABLE")
+    assert state._store.fetch_one(
+        "SELECT status FROM live_processing_runs"
+    ) == ("INTERRUPTED",)
+
+
 def test_resolution_change_blocks_without_scaling_or_inferring_wrong_frame(tmp_path: Path) -> None:
     state, scope = _acknowledged_state(tmp_path)
     stream = _ScriptedStream([[_frame(1), _frame(2, width=1280, height=720)]])

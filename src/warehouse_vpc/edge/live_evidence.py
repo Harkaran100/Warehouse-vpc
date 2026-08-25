@@ -297,6 +297,7 @@ class LiveEvidenceFinalizer:
                 expected_size=int(byte_size),
             ):
                 try:
+                    remove_invalid_final_directory(final, self._root, event_id=event)
                     publish_directory(staging, final, self._root)
                 except Exception:  # noqa: BLE001 - retain for another bounded recovery attempt.
                     results.append(LiveEvidenceFinalizationResult(
@@ -313,6 +314,8 @@ class LiveEvidenceFinalizer:
                 continue
             try:
                 _remove_tree_if_present(staging, self._root)
+                if state == "FINALIZED":
+                    remove_invalid_final_directory(final, self._root, event_id=event)
                 with self._store.transaction() as transaction:
                     transaction.execute(
                         """UPDATE live_event_evidence_finalizations
@@ -652,6 +655,19 @@ def _remove_tree_if_present(path: Path, root: Path) -> None:
     shutil.rmtree(path)
 
 
+def remove_invalid_final_directory(path: Path, root: Path, *, event_id: str) -> None:
+    """Remove only the exact owned final directory for one invalid journal row."""
+
+    if not path.exists() and not path.is_symlink():
+        return
+    if path.parent != root or path.name != event_id:
+        raise LiveEvidenceFinalizationError("refusing to remove an unowned evidence path")
+    metadata = os.lstat(path)
+    if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISDIR(metadata.st_mode):
+        raise LiveEvidenceFinalizationError("refusing to remove a non-directory evidence path")
+    shutil.rmtree(path)
+
+
 def _verified_final_clip(
     directory: Path,
     root: Path,
@@ -712,4 +728,5 @@ __all__ = [
     "LiveEvidencePolicy",
     "TriggeredClipEncoder",
     "TriggeredClipRequest",
+    "remove_invalid_final_directory",
 ]

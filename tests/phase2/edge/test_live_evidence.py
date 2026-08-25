@@ -259,10 +259,16 @@ def test_post_commit_publication_interruption_recovers_one_effect(
         assert interrupted.state is LiveEvidenceFinalizationState.DEFERRED
         assert store.fetch_one("SELECT state FROM live_event_evidence_finalizations") == ("FINALIZED",)
         assert store.fetch_one("SELECT COUNT(*) FROM outbox_operations") == (1,)
+        event_row = store.fetch_one("SELECT event_id FROM live_event_evidence_finalizations")
+        assert event_row is not None
+        invalid_final = tmp_path / "evidence" / str(event_row[0])
+        invalid_final.mkdir()
+        (invalid_final / "event.mp4").write_bytes(b"invalid partial publish")
 
         monkeypatch.undo()
         recovered = finalizer.recover()
         assert recovered[0].state is LiveEvidenceFinalizationState.REUSED
+        assert (invalid_final / "event.mp4").read_bytes() != b"invalid partial publish"
         assert store.fetch_one("SELECT COUNT(*) FROM outbox_operations") == (1,)
 
 
@@ -282,3 +288,4 @@ def test_unverified_artifact_is_quarantined_after_restart_recovery(tmp_path: Pat
         assert store.fetch_one("SELECT state, last_error_code FROM outbox_operations") == (
             "QUARANTINED", "LIVE_EVIDENCE_RECOVERY_FAILED",
         )
+        assert not (tmp_path / "evidence" / str(result.event_id)).exists()

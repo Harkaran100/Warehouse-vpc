@@ -109,6 +109,7 @@ class LiveExecutionPolicy:
     frame_read_timeout_seconds: float = DEFAULT_FRAME_READ_TIMEOUT_SECONDS
     stale_frame_age_seconds: float = DEFAULT_STALE_FRAME_AGE_SECONDS
     reconnect_limit: int = DEFAULT_RECONNECT_LIMIT
+    reconnect_reset_after_frames: int = 30
     frame_queue_capacity: int = DEFAULT_FRAME_QUEUE_CAPACITY
     evidence_ring_capacity: int = DEFAULT_EVIDENCE_RING_CAPACITY
     clock_trust: ClockTrustPolicy = ClockTrustPolicy()
@@ -125,6 +126,8 @@ class LiveExecutionPolicy:
             raise ValueError("live execution timeouts must be finite and positive")
         if not 0 <= self.reconnect_limit <= 12:
             raise ValueError("live reconnect limit must be from 0 to 12")
+        if not 1 <= self.reconnect_reset_after_frames <= 7_200:
+            raise ValueError("live reconnect reset frames must be from 1 to 7200")
         if not 1 <= self.frame_queue_capacity <= 120:
             raise ValueError("live frame queue capacity must be from 1 to 120")
         if not 1 <= self.evidence_ring_capacity <= 7_200:
@@ -368,6 +371,7 @@ class ContinuousLiveShadowAdapter:
         last_clock: ClockObservation | None = None
         clock_was_safe = True
         reconnects = 0
+        fresh_frames_since_reconnect = 0
 
         while not self._should_stop(control):
             stream: LiveFrameStream | None = None
@@ -390,10 +394,6 @@ class ContinuousLiveShadowAdapter:
                         before_drop = queue.dropped
                         queue.offer(packet)
                         summary.queue_frames_dropped += queue.dropped - before_drop
-
-                    # A connection is recovered only after it delivered at
-                    # least one fresh decoded frame, never merely after open.
-                    reconnects = 0
 
                     while not self._should_stop(control) and (current := queue.take()) is not None:
                         if self._configuration_id() != active_configuration_id:
@@ -483,6 +483,12 @@ class ContinuousLiveShadowAdapter:
                             )
                             summary.candidates_emitted += 1
                         summary.frames_inferred += 1
+                        fresh_frames_since_reconnect += 1
+                        if (
+                            fresh_frames_since_reconnect
+                            >= self._policy.reconnect_reset_after_frames
+                        ):
+                            reconnects = 0
                         self._state.record_observed_frame(self._scope)
             except LiveSourceAuthenticationFailed:
                 self._end_boundary(CoverageGapReason.SOURCE_AUTHENTICATION_FAILED)
@@ -495,6 +501,7 @@ class ContinuousLiveShadowAdapter:
                 ring = None
                 last_clock = None
                 clock_was_safe = True
+                fresh_frames_since_reconnect = 0
                 reconnects += 1
                 summary.reconnect_attempts += 1
                 if reconnects > self._policy.reconnect_limit:

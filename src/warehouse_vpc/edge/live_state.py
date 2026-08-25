@@ -173,6 +173,18 @@ class LiveEdgeState:
                 (bundle.configuration_bundle_id,),
             ).fetchone()
             if existing is None:
+                latest = transaction.execute(
+                    """SELECT MAX(configuration_version)
+                       FROM live_configuration_applications
+                       WHERE agent_installation_id = ? AND camera_id = ?""",
+                    (scope.agent_installation_id, scope.camera_id),
+                ).fetchone()
+                if latest is not None and latest[0] is not None and bundle.configuration_version <= int(
+                    latest[0]
+                ):
+                    raise LiveStateConflictError(
+                        "live configuration version must advance monotonically"
+                    )
                 transaction.execute(
                     """INSERT INTO live_configuration_applications(
                            configuration_bundle_id, agent_installation_id, organization_id,
@@ -327,6 +339,15 @@ class LiveEdgeState:
         now = self._time_text()
         with self._store.transaction() as transaction:
             self._require_paired_camera(transaction, scope)
+            setup_operation = transaction.execute(
+                """SELECT 1 FROM live_setup_operation_receipts
+                   WHERE camera_id = ? AND state IN ('PENDING', 'INTERRUPTED') LIMIT 1""",
+                (scope.camera_id,),
+            ).fetchone()
+            if setup_operation is not None:
+                raise LiveEdgeStateError(
+                    "a setup operation must finish before live monitoring can start"
+                )
             runtime = self._runtime_for_camera(transaction, scope.camera_id)
             if (
                 runtime[0] is None
@@ -878,10 +899,13 @@ class LiveEdgeState:
                    WHERE stream_session_id = ? AND ended_at IS NULL""",
                 (at, _stream_end_reason(reason), session_id),
             )
+        if session_id is not None or run_id is not None:
             self._open_gap_if_needed(
                 transaction,
                 scope,
-                prior_stream_session_id=str(session_id),
+                prior_stream_session_id=(
+                    str(session_id) if session_id is not None else None
+                ),
                 reason=reason,
                 at=at,
             )

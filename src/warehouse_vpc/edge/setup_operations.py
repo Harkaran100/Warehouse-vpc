@@ -214,13 +214,19 @@ class LiveSetupOperationExecutor:
         try:
             result = self._snapshot_capture.capture(operation)
             validate_setup_result_for_request(operation, result)
+            if not self._source.credential_is_current(operation):
+                return _unavailable_snapshot_result(operation, self._now())
             return result
         except Exception:  # noqa: BLE001 - capture/delivery details must never enter the result.
             return _unavailable_snapshot_result(operation, self._now())
 
     def _is_monitoring(self, operation: SetupOperationRequest) -> bool:
         snapshot = self._state.snapshot(operation.scope)
-        return snapshot is not None and snapshot.observed_state == CameraObservedState.MONITORING.value
+        return snapshot is not None and (
+            snapshot.observed_state == CameraObservedState.MONITORING.value
+            or snapshot.processing_run_id is not None
+            or snapshot.stream_session_id is not None
+        )
 
     def _report(self, scope: AgentInstallationScope, result: SetupOperationResult) -> None:
         request = ContractEnvelope[SetupOperationResultDelivery].create(

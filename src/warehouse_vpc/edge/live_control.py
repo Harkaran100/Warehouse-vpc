@@ -123,7 +123,11 @@ class LiveShadowControlService:
                 return LiveControlApplicationResult("NO_CHANGE")
             self._validate_bundle_scope(installation_scope, bundle)
             self._state.stage_configuration(bundle)
-            block = self._application_block(bundle)
+            block = (
+                None
+                if bundle.desired_state is DesiredLiveState.PAUSED
+                else self._application_block(bundle)
+            )
             if block is not None:
                 self._state.acknowledge_configuration(
                     bundle.semantic_configuration.scope,

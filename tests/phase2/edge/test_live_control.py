@@ -184,6 +184,27 @@ def test_explicit_pause_is_acknowledged_but_cannot_admit_restart_recovery(tmp_pa
     assert snapshot.observed_state == "PAUSED"
 
 
+def test_explicit_pause_bypasses_start_only_credential_host_and_storage_gates(
+    tmp_path: Path,
+) -> None:
+    bundle = _bundle(desired=DesiredLiveState.PAUSED)
+    service, state = _service(
+        tmp_path,
+        _Transport(bundle),
+        _Credential(current=False),
+        _Mps(available=False),
+        _Storage(ready=False),
+    )
+
+    result = service.poll_and_apply()
+
+    assert result.disposition == "ACKNOWLEDGED"
+    snapshot = state.snapshot(_scope())
+    assert snapshot is not None
+    assert snapshot.requested_state is DesiredLiveState.PAUSED
+    assert snapshot.observed_state == "PAUSED"
+
+
 def test_acknowledged_bundle_reports_no_change_on_next_outbound_poll(tmp_path: Path) -> None:
     bundle = _bundle()
     transport = _Transport(bundle)

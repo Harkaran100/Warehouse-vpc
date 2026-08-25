@@ -148,11 +148,14 @@ class _Source:
 class _Snapshot:
     calls: int = 0
     fail: bool = False
+    credential_to_rotate: _Source | None = None
 
     def capture(self, request: SetupSnapshotRequest) -> SetupSnapshotResult:
         self.calls += 1
         if self.fail:
             raise RuntimeError("synthetic encoder or object failure")
+        if self.credential_to_rotate is not None:
+            self.credential_to_rotate.current = False
         return SetupSnapshotResult(
             operation_id=request.operation_id,
             scope=request.scope,
@@ -277,6 +280,22 @@ def test_snapshot_rechecks_current_credential_and_never_calls_capture_when_rotat
     receipt = transport.reports[0].payload.result
     assert isinstance(receipt, SetupSnapshotResult)
     assert receipt.diagnostics == (SafeDiagnostic(code="SOURCE_UNAVAILABLE"),)
+
+
+def test_snapshot_rechecks_credential_after_capture_before_reporting_success(
+    tmp_path: Path,
+) -> None:
+    installation, state = _paired_installation(tmp_path)
+    source = _Source()
+    snapshot = _Snapshot(credential_to_rotate=source)
+    transport = _Transport(_snapshot_request())
+
+    result = _executor(installation, state, source, snapshot, transport).poll_once()
+
+    assert snapshot.calls == 1
+    assert result.terminal_state is SetupOperationTerminalState.FAILED
+    assert isinstance(transport.reports[0].payload.result, SetupSnapshotResult)
+    assert transport.reports[0].payload.result.evidence_id is None
 
 
 def test_snapshot_capture_failure_records_only_a_safe_terminal_receipt(tmp_path: Path) -> None:

@@ -26,6 +26,10 @@ from warehouse_vpc.contracts.canonical import (
 from warehouse_vpc.contracts.identity import IdentityKind, new_identity
 from warehouse_vpc.contracts.scope import AgentInstallationScope
 from warehouse_vpc.contracts.synchronization import LiveEventProvenance
+from warehouse_vpc.edge.live_evidence import (
+    LiveEvidenceFinalizationError,
+    remove_invalid_final_directory,
+)
 from warehouse_vpc.edge.migrations import utc_now_text
 from warehouse_vpc.edge.store import EdgeOperationalStore, EdgeTransaction
 
@@ -100,8 +104,15 @@ class LiveEvidenceSyncAdapter:
             try:
                 results.append(self._materialize_one(scope, finalization_id))
             except (LiveEvidenceSyncError, sqlite3.IntegrityError):
-                self._quarantine_invalid(scope, finalization_id)
-                results.append(LiveEvidenceMaterialization(finalization_id, None, None, "QUARANTINED"))
+                quarantined = self._quarantine_invalid(scope, finalization_id)
+                results.append(
+                    LiveEvidenceMaterialization(
+                        finalization_id,
+                        None,
+                        None,
+                        "QUARANTINED" if quarantined else "DEFERRED",
+                    )
+                )
         return tuple(results)
 
     def _materialize_one(
@@ -253,7 +264,9 @@ class LiveEvidenceSyncAdapter:
             ),
         )
 
-    def _quarantine_invalid(self, scope: AgentInstallationScope, finalization_id: str) -> None:
+    def _quarantine_invalid(
+        self, scope: AgentInstallationScope, finalization_id: str
+    ) -> bool:
         with EdgeOperationalStore(self._database_path) as store, store.transaction() as tx:
             row = tx.execute(
                 """SELECT event_id FROM live_event_evidence_finalizations
@@ -261,7 +274,13 @@ class LiveEvidenceSyncAdapter:
                 (finalization_id, scope.agent_installation_id),
             ).fetchone()
             if row is None:
-                return
+                return False
+            try:
+                remove_invalid_final_directory(
+                    self._root / str(row[0]), self._root, event_id=str(row[0])
+                )
+            except (LiveEvidenceFinalizationError, OSError):
+                return False
             now_text = utc_now_text()
             tx.execute(
                 """UPDATE live_event_evidence_finalizations
@@ -278,6 +297,7 @@ class LiveEvidenceSyncAdapter:
                        last_error_retryable = 0 WHERE outbox_item_id = ?""",
                 (finalization_id,),
             )
+            return True
 
 
 def load_live_evidence_sync_facts(

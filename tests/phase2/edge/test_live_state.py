@@ -181,6 +181,63 @@ def test_fresh_store_stages_secret_free_configuration_and_initializes_safe_runti
         assert "frame_bytes" not in schema.casefold()
 
 
+def test_configuration_versions_cannot_downgrade_or_reuse_a_version(
+    tmp_path: Path,
+) -> None:
+    clock = fixed_clock()
+    with _paired_store(tmp_path / "edge.db") as store:
+        state = _state(store, clock)
+        current = _bundle(
+            configuration_bundle_id="cfg_" + "e" * 32,
+            configuration_version=2,
+        )
+        state.stage_configuration(current)
+
+        with pytest.raises(LiveStateConflictError, match="monotonically"):
+            state.stage_configuration(
+                _bundle(
+                    configuration_bundle_id="cfg_" + "f" * 32,
+                    configuration_version=1,
+                )
+            )
+        with pytest.raises(LiveStateConflictError, match="monotonically"):
+            state.stage_configuration(
+                _bundle(
+                    configuration_bundle_id="cfg_" + "1" * 32,
+                    configuration_version=2,
+                )
+            )
+
+        state.stage_configuration(
+            _bundle(
+                configuration_bundle_id="cfg_" + "2" * 32,
+                configuration_version=3,
+            )
+        )
+
+
+def test_pending_setup_receipt_serializes_live_processing_start(tmp_path: Path) -> None:
+    clock = fixed_clock()
+    with _paired_store(tmp_path / "edge.db") as store:
+        state, scope = _acknowledged_state(store, clock)
+        state.begin_setup_operation(
+            scope=scope,
+            operation_id=_OPERATION_ID,
+            operation_kind="source_test",
+            request_digest="a" * 64,
+            requested_at="2026-08-23T00:00:00Z",
+            expires_at="2026-08-23T00:01:00Z",
+        )
+
+        with pytest.raises(LiveEdgeStateError, match="setup operation"):
+            state.start_processing_run(scope, _RUN_ID)
+
+        state.complete_setup_operation(
+            _OPERATION_ID, result=_source_test_result(_OPERATION_ID)
+        )
+        state.start_processing_run(scope, _RUN_ID)
+
+
 def test_acknowledged_shadow_run_and_session_make_a_single_observation_boundary(
     tmp_path: Path,
 ) -> None:
