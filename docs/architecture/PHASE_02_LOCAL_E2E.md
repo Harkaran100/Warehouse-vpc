@@ -17,21 +17,21 @@ boundary, Phase 0 unit/fault regressions excluding the real-MPS integration
 marker, and a fresh generated-artifact scan. It requires neither a live RTSP
 endpoint nor a camera, MPS hardware, a real AWS account, or hand-edited JSON.
 
-## Ordered synthetic scenario
+## Composed synthetic scenario
 
-| Step | Feature-owned integration evidence | What it proves |
+| Step | Composed integration evidence | What it proves |
 |---|---|---|
-| 1–2 | protected source-test, setup-operation, and verified snapshot tests | A bounded fake source produces only safe facts; one explicit snapshot follows a valid test. |
-| 3 | immutable location-profile test | A named frame-aware zone is scoped, immutable, and audited. |
-| 4–6 | confirmation/publish, configuration-poll, and edge-control tests | W-SAF-004 confirmation, immutable bundle delivery, acknowledgement, and requested SHADOW remain separate and durable. |
-| 7–8 | live-execution, finalization, and existing-dispatcher tests | A fake-source session produces one bounded event/evidence effect through the existing exact-sync path. |
-| 9 | review/report tests plus Phase 2 browser tests | A scoped reviewer labels immutable evidence and sees truthful report denominators through the generated static client. |
-| 10–12 | reconnect/configuration boundary, credential/storage blocking, and explicit-pause tests | A discontinuity opens a gap and resets state; unsafe credential/configuration conditions block; pause cannot auto-resume. |
+| 1 | `test_composed_configuration_evidence_delivery_and_review_journey` invokes the cloud setup-operation, verified snapshot, profile, confirmation, publish, and start services in one test state. | One server-authorized bundle is produced from the same completed setup/profile history. |
+| 2 | The same test stages that exact bundle in edge SQLite, opens one processing/session boundary, and finalizes one synthetic triggered clip. | Configuration, session, candidate, and evidence identities remain joined across the cloud-to-edge boundary. |
+| 3 | The existing edge dispatcher calls the real cloud event-ingest, manifest-authorization, and version-verification services through a controlled in-process transport. | The actual outbox and cloud idempotency/evidence paths converge to one verified cloud effect. |
+| 4 | The same cloud event is listed, immutably reviewed, and counted by the live-review service. | Review/report consumes the delivered event rather than an independently seeded look-alike. |
+| 5 | Separate source, reconnect/configuration-boundary, credential/storage-block, and PAUSE selectors. | Explicit safety behaviors supplement the composed journey without being represented as cross-component composition. |
 
-Every selected Python test runs in the P2-003 Docker/PostgreSQL/AWS-emulator
-environment and uses synthetic frames, fakes, or controlled test adapters. The
-browser and infrastructure boundaries run from their existing Phase 2 test
-targets. The runner writes only ignored JUnit and generated artifacts.
+The composed cloud test and all selected supplements run in the P2-003
+Docker/PostgreSQL environment and use synthetic frames, fakes, or controlled
+test adapters. The browser and infrastructure boundaries remain separate Phase
+2 targets; the gate does not claim that a browser drives the composed backend
+test. The runner writes only ignored JUnit and generated artifacts.
 
 ## Scope boundary
 
@@ -42,11 +42,12 @@ P2-027, and P2-028 own those later boundaries.
 
 ## Completion evidence
 
-On 2026-08-25, `make test-phase2-e2e` passed in fresh isolated P2-003 and
-P1-006 environments. The run completed all sixteen ordered scenario selectors,
-the Phase 2 browser and infrastructure suites, the P1 durable failure boundary,
-the Phase 0 non-integration unit/fault suite, and the generated-artifact scan.
-Both environments were cleaned through their exact run-scoped cleanup commands.
-The result is synthetic-only and is not evidence of a camera connection, MPS
-performance, AWS deployment, capacity, model accuracy, pilot readiness, or
-active enforcement.
+On 2026-08-25, the scenario was strengthened from sixteen independently seeded
+selectors to one cross-boundary cloud-to-edge-to-cloud evidence/review test plus
+five explicitly labeled safety supplements. The complete vertical-slice target,
+Phase 2 browser suite, and infrastructure suite passed against an isolated
+P2-003 environment. The broader E2E target continues to own the P1 durable
+failure boundary, Phase 0 non-integration unit/fault suite, and generated-
+artifact scan. The result is synthetic-only and is not evidence of a camera
+connection, MPS performance, AWS deployment, capacity, model accuracy, pilot
+readiness, or active enforcement.

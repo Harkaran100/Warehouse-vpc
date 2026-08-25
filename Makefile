@@ -271,30 +271,20 @@ test-phase2-security:
 	$(MAKE) --no-print-directory security-scan
 	$(PYTHON) scripts/phase2_security_verification.py --phase2-run-id "$${RUN_ID}"
 
-# P2-025 is a synthetic, integration-grade user-journey runner. Its selectors
-# are ordered to match the documented one-camera workflow and use only fake
-# sources/frames, isolated P2 services, and the static browser boundary.
+# P2-025 runs one genuinely composed cloud-authority -> edge-evidence -> cloud-
+# review journey. The remaining selectors are explicit source/recovery safety
+# supplements, not substitutes for cross-boundary composition.
 test-phase2-vertical-slice-scenario:
 	$(MAKE) --no-print-directory repair-python-visibility
 	@test -n "$${RUN_ID}" || (echo "RUN_ID from make phase2-env is required" >&2; exit 2)
 	@mkdir -p build/reports
 	$(PYTHON) -m pytest \
+		tests/phase2/cloud/test_composed_vertical_slice.py::test_composed_configuration_evidence_delivery_and_review_journey \
 		tests/phase2/edge/test_live_source.py::test_source_test_admits_private_rtsp_tcp_h264_without_audio_and_returns_safe_facts \
-		tests/phase2/cloud/test_camera_setup_operations.py::test_setup_operations_are_scoped_idempotent_and_safe \
-		tests/phase2/cloud/test_setup_snapshot_playback.py::test_snapshot_playback_is_scoped_verified_exact_and_audited \
-		tests/phase2/cloud/test_location_profiles.py::test_location_profiles_are_immutable_scoped_and_audited \
-		tests/phase2/cloud/test_live_shadow_configurations.py::test_confirmed_live_history_has_distinct_publish_start_pause_audit \
-		tests/phase2/cloud/test_live_configuration_polling.py::test_poll_delivers_only_the_authenticated_installation_selected_bundle_then_converges \
-		tests/phase2/edge/test_live_control.py::test_shadow_bundle_is_durably_acknowledged_before_monitoring_admission \
-		tests/phase2/edge/test_live_execution.py::test_supervisor_hosts_one_uninterrupted_session_and_closes_it_on_shutdown \
-		tests/phase2/edge/test_live_evidence.py::test_finalizes_exact_triggered_clip_and_metadata_only_outbox \
-		tests/phase2/edge/test_live_evidence_sync.py::test_existing_dispatcher_delivers_live_event_then_manifest_without_a_live_uploader \
-		tests/phase2/cloud/test_live_review_reporting.py::test_review_is_two_step_idempotent_concurrent_and_append_only \
-		tests/phase2/cloud/test_live_review_reporting.py::test_report_has_honest_denominator_and_existing_coverage_gaps \
 		tests/phase2/edge/test_live_execution.py::test_reconnect_ends_old_session_opens_gap_and_resets_pipeline \
 		tests/phase2/edge/test_live_execution.py::test_configuration_change_during_detection_cannot_emit_a_gap_spanning_candidate \
 		tests/phase2/edge/test_live_control.py::test_credential_or_storage_failure_blocks_without_monitoring \
-		tests/phase2/edge/test_live_control.py::test_explicit_pause_is_acknowledged_but_cannot_admit_restart_recovery \
+		tests/phase2/edge/test_live_control.py::test_explicit_pause_bypasses_start_only_credential_host_and_storage_gates \
 		--phase2-run-id "$${RUN_ID}" --junitxml=build/reports/pytest-phase2-vertical-slice.xml
 	$(NPM) run test:phase2 --workspace @warehouse-vpc/web
 	$(NPM) run test:phase2 --workspace @warehouse-vpc/infra

@@ -1288,15 +1288,16 @@ artifacts are ignored/scanned; and the result makes no claim about a real
 camera, MPS performance, AWS deployment, or pilot readiness.
 
 **Completion note (2026-08-25):** Added `make test-phase2-vertical-slice-scenario`
-and `make test-phase2-e2e`. The ordered runner selects sixteen feature-owned
-synthetic source/setup/profile/configuration/control/execution/evidence/review/
-report/recovery/block/pause assertions, then runs the existing Phase 2 browser
-and infrastructure boundaries. The E2E gate re-runs the P1 durable failure
+and `make test-phase2-e2e`. A follow-up independent review replaced the original
+chain of sixteen independently seeded selectors with one composed cloud setup/
+profile/configuration → edge evidence/outbox → cloud verification/review test
+and five explicitly labeled source/recovery safety supplements. The browser and
+infrastructure suites remain separate boundaries and are not described as part
+of the in-process composition. The E2E gate re-runs the P1 durable failure
 boundary, Phase 0 unit/fault assertions excluding only the real-MPS integration
-marker, and a fresh generated-artifact scan. Fresh P2-003/P1-006 execution
-passed and both environments were cleaned. It opened no RTSP connection, used
-no camera or real AWS account, required no MPS hardware, and retained no
-non-ignored evidence artifact.
+marker, and a fresh generated-artifact scan. It opens no RTSP connection, uses
+no camera or real AWS account, requires no MPS hardware, and retains no non-
+ignored evidence artifact.
 
 ### P2-026 — Deploy and verify the controlled AWS integration environment
 

@@ -21,6 +21,13 @@ def _fixture_repository(tmp_path: Path, content: str, suffix: str = ".py") -> Pa
         ('KEY = "' + "AK" + "IA" + "0123456789ABCDEF" + '"\n', ".py", "credential material"),
         ("synthetic bytes", ".mp4", "video fixture"),
         ('SOURCE = "' + "https" + '://camera.invalid/live"\n', ".py", "non-loopback endpoint"),
+        ('SOURCE = "' + "rtsp" + '://camera.invalid/live"\n', ".tsx", "live source URI"),
+        ('key: "' + "AK" + "IA" + '0123456789ABCDEF"\n', ".yaml", "credential material"),
+        (
+            "-----BEGIN " + "OPENSSH PRIVATE KEY-----\nsynthetic\n",
+            ".md",
+            "credential material",
+        ),
     ],
 )
 def test_fixture_guard_rejects_real_material(
@@ -30,3 +37,15 @@ def test_fixture_guard_rejects_real_material(
 
     with pytest.raises(pytest.fail.Exception, match=message):
         assert_phase2_fixture_safety(repository)
+
+
+def test_fixture_guard_includes_phase2_documentation_material(tmp_path: Path) -> None:
+    target = tmp_path / "docs" / "build" / "PHASE_02_UNSAFE_FIXTURE.md"
+    target.parent.mkdir(parents=True)
+    target.write_text(
+        "camera source: " + "rtsp" + "://camera.invalid/live\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(pytest.fail.Exception, match="live source URI"):
+        assert_phase2_fixture_safety(tmp_path)

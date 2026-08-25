@@ -57,6 +57,15 @@ def test_output_inventory_requires_each_collectable_channel_and_rejects_every_ca
         with pytest.raises(Phase2SecurityVerificationError, match="marker reached"):
             scan_output_inventory(root, run_id="run123", suffix="RANDOM123")
 
+    unrelated = _output_tree(tmp_path / "different-run")
+    target = unrelated / OUTPUT_CHANNELS[1] / "unsafe-output.txt"
+    target.write_text(
+        phase2_canary("another-run", "FRAME_BYTES", suffix="OTHERSUFFIX"),
+        encoding="utf-8",
+    )
+    with pytest.raises(Phase2SecurityVerificationError, match="marker reached"):
+        scan_output_inventory(unrelated, run_id="run123", suffix="RANDOM123")
+
 
 def test_output_inventory_fails_closed_when_a_required_channel_is_missing(tmp_path: Path) -> None:
     root = _output_tree(tmp_path)

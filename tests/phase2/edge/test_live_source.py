@@ -291,6 +291,14 @@ def test_source_test_admits_private_rtsp_tcp_h264_without_audio_and_returns_safe
         (b"not-json", ((_PRIVATE_ADDRESS,),)),
         (_secret("public"), ((ipaddress.ip_address("8.8.8.8"),),)),
     ),
+    ids=(
+        "unsupported-scheme",
+        "unsupported-port",
+        "localhost-name",
+        "query-component",
+        "malformed-document",
+        "public-address",
+    ),
 )
 def test_source_admission_rejects_malformed_public_or_unapproved_endpoints_before_open(
     tmp_path: Path,

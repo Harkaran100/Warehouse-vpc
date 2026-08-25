@@ -1,9 +1,9 @@
 """P2-024 safe aggregate output-inventory verification.
 
-The P2 security gate runs focused adversarial tests before this command.  This
-last step scans the generated and collectable local output channels for one
-fresh synthetic marker in every Phase 2 sensitive-data class.  It prints only
-aggregate counts and never prints the markers themselves.
+The P2 security gate runs focused adversarial tests before this command. This
+last step scans generated and collectable local output channels for any Phase
+2 synthetic sensitive-data marker, regardless of the run or random suffix that
+created it. It prints only aggregate counts and never prints marker values.
 """
 
 from __future__ import annotations
@@ -47,13 +47,17 @@ def scan_output_inventory(
     run_id: str,
     suffix: str | None = None,
 ) -> OutputInventoryReport:
-    """Require every collectable output channel and prove fresh marker absence."""
+    """Require every collectable output channel and reject every P2 marker."""
 
+    # Constructing the complete class set validates the caller-controlled run
+    # coordinate, but scanning uses the stable prefix so it can catch markers
+    # produced by any earlier focused traversal, process, run, or suffix.
     marker_suffix = suffix or secrets.token_hex(12)
-    canaries = tuple(
-        phase2_canary(run_id, kind, suffix=marker_suffix).encode("ascii")
+    _ = tuple(
+        phase2_canary(run_id, kind, suffix=marker_suffix)
         for kind in sorted(PHASE2_CANARY_CLASSES)
     )
+    marker_prefix = b"WVPC_P2_CANARY_"
     file_count = 0
     for relative in OUTPUT_CHANNELS:
         directory = root / relative
@@ -72,7 +76,7 @@ def scan_output_inventory(
                     f"Phase 2 output channel contains a symbolic link: {relative}"
                 )
             content = path.read_bytes()
-            if any(canary in content for canary in canaries):
+            if marker_prefix in content:
                 raise Phase2SecurityVerificationError(
                     f"synthetic sensitive-data marker reached output channel: {relative}"
                 )

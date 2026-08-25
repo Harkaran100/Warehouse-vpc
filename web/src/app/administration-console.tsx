@@ -36,6 +36,7 @@ import {
   type IncorrectCause,
   type PrimaryLabel,
 } from "../generated/human-api";
+import { admitBrowserPlaybackGrant } from "./browser-playback-grant";
 
 type ConsoleState = {
   readonly facilities: FacilityResponse[];
@@ -566,9 +567,16 @@ export default function AdministrationConsole() {
         cameraId: view.cameraId,
         operationId: view.operationId,
       });
+      const admitted = admitBrowserPlaybackGrant(grant);
+      if (!admitted.accepted) {
+        setStatus(admitted.reason === "HEADERS_REQUIRED"
+          ? "The verified setup snapshot grant requires headers this browser cannot safely apply."
+          : "The verified setup snapshot grant has already expired.");
+        return;
+      }
       setSnapshotPlaybackGrants((current) => [
         ...current.filter((item) => item.operationId !== view.operationId),
-        { operationId: view.operationId, expiresAt: grant.expires_at, url: grant.url },
+        { operationId: view.operationId, expiresAt: admitted.expiresAt, url: admitted.url },
       ]);
     } catch {
       setStatus("The verified setup snapshot is unavailable or its playback grant has expired.");
@@ -996,13 +1004,16 @@ export default function AdministrationConsole() {
         cameraId: candidate.camera_id,
         eventId: candidate.event_id,
       });
-      if (Object.keys(grant.required_headers).length > 0) {
-        setStatus("The verified evidence playback grant requires headers this browser cannot safely apply.");
+      const admitted = admitBrowserPlaybackGrant(grant);
+      if (!admitted.accepted) {
+        setStatus(admitted.reason === "HEADERS_REQUIRED"
+          ? "The verified evidence playback grant requires headers this browser cannot safely apply."
+          : "The verified evidence playback grant has already expired.");
         return;
       }
       setReviewPlaybackGrants((current) => [
         ...current.filter((item) => item.eventId !== candidate.event_id),
-        { eventId: candidate.event_id, expiresAt: grant.expires_at, url: grant.url },
+        { eventId: candidate.event_id, expiresAt: admitted.expiresAt, url: admitted.url },
       ]);
     } catch {
       setStatus("The verified evidence is unavailable or its playback grant has expired or been revoked.");

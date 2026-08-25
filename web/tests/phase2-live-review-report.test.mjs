@@ -24,7 +24,33 @@ test("P2 review UI uses scoped verified evidence and immutable review/report pat
   assert.match(consoleSource, /Append-only review history/);
   assert.match(consoleSource, /Review denominator:/);
   assert.match(consoleSource, /does not make a model-performance/);
-  assert.match(consoleSource, /required_headers/);
+  assert.match(consoleSource, /admitBrowserPlaybackGrant/);
   assert.match(consoleSource, /<video aria-label="Verified event evidence" controls/);
   assert.doesNotMatch(consoleSource, /autoPlay|loop|MediaDevices|getUserMedia|rtsp:\/\//i);
+});
+
+test("browser playback admission rejects required headers and expired grants", async () => {
+  const { admitBrowserPlaybackGrant } = await import(
+    "../src/app/browser-playback-grant.ts"
+  );
+  const now = Date.parse("2026-08-25T12:00:00Z");
+  const base = {
+    expires_at: "2026-08-25T12:05:00Z",
+    required_headers: {},
+    url: "http://127.0.0.1:4444/exact-version",
+  };
+
+  assert.deepEqual(admitBrowserPlaybackGrant(base, now), {
+    accepted: true,
+    expiresAt: base.expires_at,
+    url: base.url,
+  });
+  assert.deepEqual(admitBrowserPlaybackGrant({
+    ...base,
+    required_headers: { "x-required": "value" },
+  }, now), { accepted: false, reason: "HEADERS_REQUIRED" });
+  assert.deepEqual(admitBrowserPlaybackGrant({
+    ...base,
+    expires_at: "2026-08-25T11:59:59Z",
+  }, now), { accepted: false, reason: "EXPIRED" });
 });
