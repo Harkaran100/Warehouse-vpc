@@ -297,6 +297,7 @@ class CameraLocationProfileService:
                 evidence_manifests.c.facility_id == scope.facility_id,
                 evidence_manifests.c.camera_id == camera_id,
                 evidence_manifests.c.evidence_id == snapshot_result.evidence_id,
+                evidence_manifests.c.setup_operation_id == setup_snapshot_operation_id,
                 evidence_manifests.c.object_kind == EvidenceObjectKind.SETUP_SNAPSHOT.value,
                 evidence_manifests.c.verification_state == EvidenceVerificationState.VERIFIED.value,
             )

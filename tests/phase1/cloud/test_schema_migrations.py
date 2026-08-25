@@ -177,6 +177,7 @@ def test_every_supported_forward_revision_upgrades_cleanly(
         "p2_016_001": set(),
         "p2_017_001": {"live_event_evidence_provenance"},
         "p2_018_001": {"live_event_reviews"},
+        "p2_025_001": set(),
     }
     accumulated = {"alembic_version"}
     for revision, added_tables in expected_by_revision.items():

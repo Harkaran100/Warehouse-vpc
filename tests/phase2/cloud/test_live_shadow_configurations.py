@@ -31,7 +31,7 @@ from warehouse_vpc.cloud.location_profiles import (
     CameraLocationProfileService,
     LocationProfileRecord,
 )
-from warehouse_vpc.cloud.repositories import CloudRepositoryStore
+from warehouse_vpc.cloud.repositories import CloudRepositoryStore, RepositoryConflictError
 from warehouse_vpc.cloud.schema import audit_records, metadata
 from warehouse_vpc.contracts.live import (
     CredentialReference,
@@ -227,6 +227,120 @@ def test_live_configuration_fails_closed_for_stale_profile_and_revoked_credentia
         service.confirm(
             session=_session(), scope=_scope(), semantic_configuration=_semantic(updated_profile)
         )
+
+
+def test_pause_remains_available_after_profile_credential_and_pairing_invalidation(
+    store: CloudRepositoryStore,
+) -> None:
+    clock = [NOW]
+    profile = _profile(store, clock)
+    service = LiveShadowConfigurationService(store, now=lambda: clock[0])
+    confirmed = service.confirm(
+        session=_session(), scope=_scope(), semantic_configuration=_semantic(profile)
+    )
+    service.publish(
+        session=_session(),
+        scope=_scope(),
+        agent_installation_id=INSTALLATION,
+        request_operation_id=PUBLISH_OPERATION,
+        confirmation_operation_id=confirmed.confirmation.confirmation_operation_id,
+    )
+    service.request_start(
+        session=_session(),
+        scope=_scope(),
+        agent_installation_id=INSTALLATION,
+        request_operation_id=START_OPERATION,
+    )
+    CameraLocationProfileService(store, now=lambda: clock[0]).create(
+        session=_session(),
+        scope=_scope(),
+        camera_id=CAMERA,
+        source_test_operation_id=SOURCE_OPERATION,
+        setup_snapshot_operation_id=SNAPSHOT_OPERATION,
+        content=_content(zone_name="Replacement dock"),
+    )
+    with store.transaction(_scope()) as transaction:
+        transaction._execute(
+            sa.update(metadata.tables["camera_credentials"])
+            .where(metadata.tables["camera_credentials"].c.credential_id == CREDENTIAL)
+            .values(status="REVOKED")
+        )
+        transaction._execute(
+            sa.update(metadata.tables["agent_installations"])
+            .where(
+                metadata.tables["agent_installations"].c.agent_installation_id
+                == INSTALLATION
+            )
+            .values(pairing_state="REVOKED")
+        )
+
+    paused = service.request_pause(
+        session=_session(),
+        scope=_scope(),
+        agent_installation_id=INSTALLATION,
+        request_operation_id=PAUSE_OPERATION,
+    )
+
+    assert paused.bundle.desired_state.value == "PAUSED"
+
+
+def test_server_rejects_browser_substitution_of_approved_live_semantics(
+    store: CloudRepositoryStore,
+) -> None:
+    clock = [NOW]
+    profile = _profile(store, clock)
+    service = LiveShadowConfigurationService(store, now=lambda: clock[0])
+    semantic = _semantic(profile)
+    substituted = semantic.model_copy(
+        update={
+            "procedure": semantic.procedure.model_copy(update={"content_hash": "f" * 64})
+        }
+    )
+
+    with pytest.raises(LiveShadowConfigurationError, match="server-approved"):
+        service.confirm(
+            session=_session(), scope=_scope(), semantic_configuration=substituted
+        )
+
+
+def test_phase2_profile_confirmation_and_bundle_ledgers_reject_row_changes(
+    store: CloudRepositoryStore,
+) -> None:
+    clock = [NOW]
+    profile = _profile(store, clock)
+    service = LiveShadowConfigurationService(store, now=lambda: clock[0])
+    confirmed = service.confirm(
+        session=_session(), scope=_scope(), semantic_configuration=_semantic(profile)
+    )
+    published = service.publish(
+        session=_session(),
+        scope=_scope(),
+        agent_installation_id=INSTALLATION,
+        request_operation_id=PUBLISH_OPERATION,
+        confirmation_operation_id=confirmed.confirmation.confirmation_operation_id,
+    )
+    attempts = (
+        sa.update(metadata.tables["camera_location_profiles"])
+        .where(
+            metadata.tables["camera_location_profiles"].c.location_profile_id
+            == profile.location_profile_id
+        )
+        .values(content_digest="f" * 64),
+        sa.update(metadata.tables["live_shadow_configuration_confirmations"])
+        .where(
+            metadata.tables["live_shadow_configuration_confirmations"].c.confirmation_operation_id
+            == confirmed.confirmation.confirmation_operation_id
+        )
+        .values(semantic_digest="f" * 64),
+        sa.delete(metadata.tables["live_shadow_configuration_bundles"]).where(
+            metadata.tables["live_shadow_configuration_bundles"].c.configuration_bundle_id
+            == published.bundle.configuration_bundle_id
+        ),
+    )
+
+    for statement in attempts:
+        with pytest.raises(RepositoryConflictError), store.transaction(_scope()) as transaction:
+            transaction._execute(statement)
 
 
 def test_human_api_has_confirmation_then_paused_publish_and_control_only(

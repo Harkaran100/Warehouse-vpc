@@ -21,9 +21,12 @@ from warehouse_vpc.cloud.schema import (
     event_lifecycle_receipts,
     idempotency_receipts,
     live_event_evidence_provenance,
+    live_shadow_configuration_bundles,
 )
+from warehouse_vpc.contracts.canonical import canonical_sha256
 from warehouse_vpc.contracts.envelope import ContractEnvelope, OperationReference
 from warehouse_vpc.contracts.identity import IdentityKind, new_identity, require_identity
+from warehouse_vpc.contracts.live import DesiredLiveState, LiveShadowConfigurationBundle
 from warehouse_vpc.contracts.scope import AgentInstallationScope, FacilityScope
 from warehouse_vpc.contracts.synchronization import (
     EventLifecycle,
@@ -211,6 +214,9 @@ class EventLifecycleIngestionService:
             or payload.stream_session_id != provenance.stream_session_id
         ):
             raise EventIngestionError("live event provenance conflicts")
+        EventLifecycleIngestionService._require_authoritative_live_provenance(
+            transaction, scope, payload
+        )
         values: dict[str, object] = {
             "event_id": payload.event_id,
             "evidence_id": provenance.evidence_id,
@@ -258,6 +264,63 @@ class EventLifecycleIngestionService:
             .with_for_update()
         ).mappings().one_or_none()
         if existing is None or any(existing[key] != value for key, value in values.items() if key != "created_at"):
+            raise EventIngestionError("live event provenance conflicts")
+
+    @staticmethod
+    def _require_authoritative_live_provenance(
+        transaction: CloudRepositoryTransaction,
+        scope: AgentInstallationScope,
+        payload: EventLifecycle,
+    ) -> None:
+        provenance = payload.live_provenance
+        assert provenance is not None
+        row = (
+            transaction._execute(
+                sa.select(live_shadow_configuration_bundles).where(
+                    live_shadow_configuration_bundles.c.configuration_bundle_id
+                    == provenance.configuration_bundle_id,
+                    live_shadow_configuration_bundles.c.organization_id
+                    == scope.organization_id,
+                    live_shadow_configuration_bundles.c.facility_id == scope.facility_id,
+                    live_shadow_configuration_bundles.c.site_agent_id == scope.site_agent_id,
+                    live_shadow_configuration_bundles.c.agent_installation_id
+                    == scope.agent_installation_id,
+                    live_shadow_configuration_bundles.c.camera_id == payload.camera_id,
+                )
+            )
+            .mappings()
+            .one_or_none()
+        )
+        if row is None:
+            raise EventIngestionError("live event provenance is unavailable")
+        try:
+            bundle = LiveShadowConfigurationBundle.model_validate(row["bundle_document"])
+        except ValueError as exc:
+            raise EventIngestionError("live event provenance is unavailable") from exc
+        semantic = bundle.semantic_configuration
+        model = semantic.model_pipeline
+        if (
+            bundle.desired_state is not DesiredLiveState.SHADOW
+            or bundle.content_digest != str(row["content_digest"])
+            or bundle.semantic_digest != str(row["semantic_digest"])
+            or canonical_sha256(bundle.model_dump(mode="json")) != str(row["bundle_digest"])
+            or provenance.configuration_content_digest != bundle.content_digest
+            or provenance.semantic_digest != bundle.semantic_digest
+            or provenance.confirmation_operation_id
+            != bundle.confirmation.confirmation_operation_id
+            or provenance.procedure_id != semantic.procedure.procedure_id
+            or provenance.procedure_version != semantic.procedure.version
+            or provenance.procedure_hash != semantic.procedure.content_hash
+            or provenance.location_profile_id
+            != semantic.location_profile.location_profile_id
+            or provenance.location_profile_version != semantic.location_profile.version
+            or provenance.location_profile_hash != semantic.location_profile.content_hash
+            or provenance.model_id != model.model_id
+            or provenance.model_version != model.model_version
+            or provenance.pipeline_id != model.pipeline_id
+            or provenance.pipeline_version != model.pipeline_version
+            or provenance.template_id != semantic.procedure.template_id
+        ):
             raise EventIngestionError("live event provenance conflicts")
 
     def _lock_or_create_event(

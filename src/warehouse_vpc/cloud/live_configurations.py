@@ -45,6 +45,19 @@ class LiveShadowConfigurationError(RuntimeError):
     """A safe live-shadow configuration validation or publication failure."""
 
 
+# Phase 2 has exactly one approved live semantic set.  These values are owned
+# and enforced by the server; the browser merely submits a candidate document.
+_APPROVED_PROCEDURE = ("w-saf-004-shadow", 1, "1" * 64)
+_APPROVED_EVIDENCE_POLICY = ("phase2-triggered-evidence", 1, "2" * 64)
+_APPROVED_MODEL_PIPELINE = (
+    "yolo-base",
+    "11.0.0",
+    "warehouse-shadow",
+    "1.0.0",
+)
+_APPROVED_THRESHOLD_POLICY = ("person-presence-threshold", 1, "3" * 64)
+
+
 @dataclass(frozen=True, slots=True)
 class LiveShadowPreview:
     semantic_digest: str
@@ -325,7 +338,14 @@ class LiveShadowConfigurationService:
         request = require_identity(request_operation_id, IdentityKind.OPERATION)
 
         def mutation(transaction: CloudRepositoryTransaction) -> PublishedLiveShadowConfiguration:
-            self._installation_row(transaction, scope, installation, lock=True)
+            require_paired = desired_state is DesiredLiveState.SHADOW
+            self._installation_row(
+                transaction,
+                scope,
+                installation,
+                lock=True,
+                require_paired=require_paired,
+            )
             existing = self._existing_request(
                 transaction,
                 installation_id=installation,
@@ -337,15 +357,16 @@ class LiveShadowConfigurationService:
                 return existing
             selected = self._selected_bundle_row(transaction, scope, installation)
             bundle = _bundle_record(selected, duplicate=False).bundle
-            self._validate_semantic(transaction, scope, bundle.semantic_configuration)
-            self._confirmation_row(
-                transaction,
-                scope,
-                installation,
-                bundle.semantic_configuration.scope.camera_id,
-                bundle.confirmation.confirmation_operation_id,
-                bundle.semantic_digest,
-            )
+            if desired_state is DesiredLiveState.SHADOW:
+                self._validate_semantic(transaction, scope, bundle.semantic_configuration)
+                self._confirmation_row(
+                    transaction,
+                    scope,
+                    installation,
+                    bundle.semantic_configuration.scope.camera_id,
+                    bundle.confirmation.confirmation_operation_id,
+                    bundle.semantic_digest,
+                )
             return self._write_bundle(
                 transaction,
                 session=session,
@@ -355,6 +376,7 @@ class LiveShadowConfigurationService:
                 request_operation_id=request,
                 request_kind=request_kind,
                 desired_state=desired_state,
+                require_paired=require_paired,
             )
 
         return self._executor.execute(
@@ -431,9 +453,16 @@ class LiveShadowConfigurationService:
         request_operation_id: str,
         request_kind: str,
         desired_state: DesiredLiveState,
+        require_paired: bool = True,
     ) -> PublishedLiveShadowConfiguration:
         installation = semantic.scope.agent_installation_id
-        self._installation_row(transaction, scope, installation, lock=True)
+        self._installation_row(
+            transaction,
+            scope,
+            installation,
+            lock=True,
+            require_paired=require_paired,
+        )
         request_document: dict[str, str] = {
             "request_kind": request_kind,
             "confirmation_operation_id": confirmation.confirmation_operation_id,
@@ -579,6 +608,7 @@ class LiveShadowConfigurationService:
         semantic: LiveShadowSemanticConfiguration,
     ) -> LocationProfileContent:
         self._require_semantic(semantic, scope)
+        self._require_approved_semantics(semantic)
         installation = self._installation_row(
             transaction, scope, semantic.scope.agent_installation_id, lock=True
         )
@@ -644,6 +674,31 @@ class LiveShadowConfigurationService:
         return content
 
     @staticmethod
+    def _require_approved_semantics(semantic: LiveShadowSemanticConfiguration) -> None:
+        procedure = semantic.procedure
+        evidence = semantic.evidence_policy
+        model = semantic.model_pipeline
+        threshold = semantic.threshold_policy
+        if (
+            (procedure.procedure_id, procedure.version, procedure.content_hash)
+            != _APPROVED_PROCEDURE
+            or (evidence.policy_id, evidence.version, evidence.content_hash)
+            != _APPROVED_EVIDENCE_POLICY
+            or (
+                model.model_id,
+                model.model_version,
+                model.pipeline_id,
+                model.pipeline_version,
+            )
+            != _APPROVED_MODEL_PIPELINE
+            or (threshold.policy_id, threshold.version, threshold.content_hash)
+            != _APPROVED_THRESHOLD_POLICY
+        ):
+            raise LiveShadowConfigurationError(
+                "live configuration semantics are not server-approved"
+            )
+
+    @staticmethod
     def _require_semantic(
         semantic: LiveShadowSemanticConfiguration,
         scope: FacilityScope,
@@ -675,13 +730,16 @@ class LiveShadowConfigurationService:
         installation_id: str,
         *,
         lock: bool = False,
+        require_paired: bool = True,
     ) -> sa.RowMapping:
-        statement = sa.select(agent_installations).where(
+        conditions: list[sa.ColumnElement[bool]] = [
             agent_installations.c.agent_installation_id == installation_id,
             agent_installations.c.organization_id == scope.organization_id,
             agent_installations.c.facility_id == scope.facility_id,
-            agent_installations.c.pairing_state == "PAIRED",
-        )
+        ]
+        if require_paired:
+            conditions.append(agent_installations.c.pairing_state == "PAIRED")
+        statement = sa.select(agent_installations).where(*conditions)
         if lock:
             statement = statement.with_for_update()
         row = transaction._execute(statement).mappings().one_or_none()

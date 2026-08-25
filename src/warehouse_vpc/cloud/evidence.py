@@ -98,6 +98,7 @@ class EvidenceManifestRecord:
     organization_id: str
     facility_id: str
     camera_id: str
+    setup_operation_id: str | None
     object_kind: EvidenceObjectKind
     object_key: str
     media_type: str
@@ -152,6 +153,9 @@ def _evidence_manifest_record(row: RowMapping) -> EvidenceManifestRecord:
         organization_id=str(row["organization_id"]),
         facility_id=str(row["facility_id"]),
         camera_id=str(row["camera_id"]),
+        setup_operation_id=(
+            None if row["setup_operation_id"] is None else str(row["setup_operation_id"])
+        ),
         object_kind=EvidenceObjectKind(row["object_kind"]),
         object_key=str(row["object_key"]),
         media_type=str(row["media_type"]),
@@ -276,11 +280,19 @@ class EvidenceManifestRepository:
         expected_byte_size: int,
         expected_sha256: str,
         created_at: datetime,
+        setup_operation_id: str | None = None,
     ) -> EvidenceManifestRecord:
         scope = self._scope
         validated_camera_id = require_identity(camera_id, IdentityKind.CAMERA)
         _validate_kind_media_size(object_kind, media_type, expected_byte_size)
         validated_sha256 = _validate_sha256(expected_sha256)
+        validated_setup_operation = (
+            None
+            if setup_operation_id is None
+            else require_identity(setup_operation_id, IdentityKind.OPERATION)
+        )
+        if validated_setup_operation is not None and object_kind is not EvidenceObjectKind.SETUP_SNAPSHOT:
+            raise ValueError("only a setup snapshot may reference a setup operation")
         if created_at.tzinfo is None or created_at.utcoffset() is None:
             raise ValueError("evidence creation timestamp must be timezone-aware")
         timestamp = created_at.astimezone(UTC)
@@ -315,6 +327,7 @@ class EvidenceManifestRepository:
                 organization_id=scope.organization_id,
                 facility_id=scope.facility_id,
                 camera_id=validated_camera_id,
+                setup_operation_id=validated_setup_operation,
                 object_kind=object_kind.value,
                 object_key=object_key,
                 media_type=media_type,

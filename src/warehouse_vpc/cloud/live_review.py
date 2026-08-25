@@ -437,6 +437,7 @@ class LiveReviewService:
             statement = statement.where(
                 event_lifecycle_events.c.evidence_status == "VERIFIED",
                 evidence_manifests.c.verification_state == "VERIFIED",
+                evidence_manifests.c.object_kind == "EVENT_CLIP",
                 evidence_manifests.c.object_version_id.is_not(None),
                 evidence_manifests.c.deletion_state == "RETAINED",
                 evidence_manifests.c.object_retain_until > self._aware_now(),

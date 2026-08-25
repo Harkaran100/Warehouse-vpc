@@ -41,6 +41,8 @@ from warehouse_vpc.review.model import IncorrectCause, PrimaryLabel
 
 pytest_plugins = ("tests.phase2.cloud.test_live_evidence_delivery",)
 
+PROCEDURE_ID = "w-saf-004-shadow"
+
 
 def _seed_live_candidate(
     store: CloudRepositoryStore, *, verified: bool = True
@@ -88,10 +90,10 @@ def test_review_queue_requires_verified_live_evidence_and_complete_provenance(
     event, evidence, client = _seed_live_candidate(cloud_store, verified=False)
     service = _service(cloud_store)
     assert service.list_candidates(
-        session=_session(), scope=_scope(), camera_id=CAMERA, procedure_id="W-SAF-004"
+        session=_session(), scope=_scope(), camera_id=CAMERA, procedure_id=PROCEDURE_ID
     ) == ()
     pending_report = service.report(
-        session=_session(), scope=_scope(), camera_id=CAMERA, procedure_id="W-SAF-004"
+        session=_session(), scope=_scope(), camera_id=CAMERA, procedure_id=PROCEDURE_ID
     )
     assert (pending_report.candidate_count, pending_report.awaiting_evidence_count) == (1, 1)
     client.head_response = phase1._head_response()  # type: ignore[attr-defined]
@@ -99,14 +101,14 @@ def test_review_queue_requires_verified_live_evidence_and_complete_provenance(
         certificate_principal=phase1.PRINCIPAL, request=phase1._completion_request()
     )
     queued = service.list_candidates(
-        session=_session(), scope=_scope(), camera_id=CAMERA, procedure_id="W-SAF-004"
+        session=_session(), scope=_scope(), camera_id=CAMERA, procedure_id=PROCEDURE_ID
     )
     assert [candidate.event_id for candidate in queued] == [event]
     assert queued[0].evidence_id == f"evd_{'a' * 32}"
     assert queued[0].stream_session_id == f"stream_{'a' * 32}"
     assert queued[0].configuration_bundle_id == f"cfg_{'a' * 32}"
     assert service.list_reviews(
-        session=_session(), scope=_scope(), camera_id=CAMERA, procedure_id="W-SAF-004"
+        session=_session(), scope=_scope(), camera_id=CAMERA, procedure_id=PROCEDURE_ID
     ) == ()
 
 
@@ -128,7 +130,7 @@ def test_review_is_two_step_idempotent_concurrent_and_append_only(
         original = transaction._execute(sa.select(event_lifecycle_events.c.evidence_status)).scalar_one()
     assert original == "VERIFIED"
     history = service.list_reviews(
-        session=_session(), scope=_scope(), camera_id=CAMERA, procedure_id="W-SAF-004"
+        session=_session(), scope=_scope(), camera_id=CAMERA, procedure_id=PROCEDURE_ID
     )
     assert [(review.event_id, review.note, review.duplicate) for review in history] == [
         (event, "Forklift blocks the zone boundary.", False)
@@ -152,7 +154,9 @@ def test_report_has_honest_denominator_and_existing_coverage_gaps(
                 reason="SOURCE_UNAVAILABLE", created_at=NOW, updated_at=NOW,
             )
         )
-    report = service.report(session=_session(), scope=_scope(), camera_id=CAMERA, procedure_id="W-SAF-004")
+    report = service.report(
+        session=_session(), scope=_scope(), camera_id=CAMERA, procedure_id=PROCEDURE_ID
+    )
     assert (report.candidate_count, report.reviewed_count, report.unreviewed_count) == (1, 1, 0)
     assert report.verified_evidence_count == 1
     assert report.coverage_gaps[0].reason == "SOURCE_UNAVAILABLE"
@@ -172,7 +176,9 @@ def test_api_denies_disabled_scope_substitution_and_exposes_only_exact_playback(
     client = TestClient(create_human_api(_Authenticator(), live_review_service=review))
     base = f"/api/v1/organizations/{ORG}/facilities/{FAC}/cameras/{CAMERA}"
     headers = {"Authorization": f"Bearer {TEST_TOKEN}"}
-    queue = client.get(f"{base}/live-review-candidates?procedure_id=W-SAF-004", headers=headers)
+    queue = client.get(
+        f"{base}/live-review-candidates?procedure_id={PROCEDURE_ID}", headers=headers
+    )
     assert queue.status_code == 200 and queue.json()[0]["event_id"] == event
     unsafe = client.post(
         f"{base}/live-review-candidates/{event}/reviews",
@@ -196,7 +202,9 @@ def test_api_denies_disabled_scope_substitution_and_exposes_only_exact_playback(
     )
     assert review_response.status_code == 200
     assert review_response.json()["event_id"] == event
-    history = client.get(f"{base}/live-reviews?procedure_id=W-SAF-004", headers=headers)
+    history = client.get(
+        f"{base}/live-reviews?procedure_id={PROCEDURE_ID}", headers=headers
+    )
     assert history.status_code == 200 and history.json()[0]["event_id"] == event
     wrong_camera = f"cam_{'b' * 32}"
     assert client.post(f"/api/v1/organizations/{ORG}/facilities/{FAC}/cameras/{wrong_camera}/live-review-candidates/{event}/playback-grant", headers=headers).status_code == 404

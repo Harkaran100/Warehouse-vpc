@@ -46,6 +46,7 @@ from warehouse_vpc.contracts.scope import AgentInstallationScope, FacilityScope
 from warehouse_vpc.contracts.synchronization import (
     EvidenceManifest,
     EvidenceManifestAcknowledgement,
+    EvidenceObjectKind,
     EvidenceUploadCompletion,
     EvidenceUploadCompletionAcknowledgement,
 )
@@ -336,6 +337,7 @@ class EvidenceObjectDeliveryService:
             raise RepositoryConflictError("live evidence provenance conflicts")
         if (
             provenance.evidence_id != payload.evidence_id
+            or payload.object_kind is not EvidenceObjectKind.EVENT_CLIP
             or payload.configuration_bundle_id is not None
             or payload.configuration_content_digest is not None
             or payload.source_asset_id is not None

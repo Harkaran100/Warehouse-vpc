@@ -1174,6 +1174,9 @@ camera_setup_operations = sa.Table(
         ondelete="RESTRICT",
     ),
     sa.ForeignKeyConstraint(["requested_by_user_id"], ["users.user_id"], ondelete="RESTRICT"),
+    sa.UniqueConstraint(
+        "operation_id", "camera_id", name="uq_camera_setup_operations_operation_camera"
+    ),
 )
 sa.Index(
     "uq_camera_setup_operations_pending_camera",
@@ -1757,6 +1760,10 @@ evidence_manifests = sa.Table(
     sa.Column("organization_id", sa.String(36), nullable=False),
     sa.Column("facility_id", sa.String(36), nullable=False),
     sa.Column("camera_id", sa.String(36), nullable=False),
+    # P2 setup snapshots are bound to the exact finite operation that
+    # authorized capture. Event clips and legacy/internal manifests leave this
+    # coordinate null.
+    sa.Column("setup_operation_id", sa.String(35), nullable=True),
     # P1-029 provenance is nullable only for pre-synchronization manifests
     # created by the P1-011 internal service.  The P1-029 wire contract
     # requires the complete traceability set before an agent can use it.
@@ -1814,6 +1821,11 @@ evidence_manifests = sa.Table(
     sa.CheckConstraint(
         "object_kind IN ('EVENT_CLIP', 'SETUP_SNAPSHOT')",
         name="object_kind",
+    ),
+    sa.CheckConstraint(
+        "setup_operation_id IS NULL OR (object_kind = 'SETUP_SNAPSHOT' "
+        "AND setup_operation_id ~ '^op_[0-9a-f]{32}$')",
+        name="setup_operation_binding",
     ),
     sa.CheckConstraint(
         "object_key = 'evidence/v1/' || organization_id || '/' || facility_id || '/' || "
@@ -1915,7 +1927,15 @@ evidence_manifests = sa.Table(
         ["agent_installations.agent_installation_id"],
         ondelete="RESTRICT",
     ),
+    sa.ForeignKeyConstraint(
+        ["setup_operation_id", "camera_id"],
+        ["camera_setup_operations.operation_id", "camera_setup_operations.camera_id"],
+        ondelete="RESTRICT",
+    ),
     sa.UniqueConstraint("object_key"),
+    sa.UniqueConstraint(
+        "setup_operation_id", name="uq_evidence_manifests_setup_operation"
+    ),
     sa.UniqueConstraint("evidence_id", "organization_id", "facility_id"),
 )
 

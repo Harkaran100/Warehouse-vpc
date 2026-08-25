@@ -376,7 +376,11 @@ class CameraSetupOperationService:
                 result.terminal_state is SetupOperationTerminalState.SUCCEEDED
             ):
                 self._require_verified_snapshot(
-                    transaction, scope, result.evidence_id, result.scope.camera_id
+                    transaction,
+                    scope,
+                    result.evidence_id,
+                    result.scope.camera_id,
+                    result.operation_id,
                 )
             transitioned = self._update_result(transaction, row, result, digest, timestamp)
             return _record(transitioned)
@@ -709,6 +713,7 @@ class CameraSetupOperationService:
         scope: FacilityScope,
         evidence_id: str | None,
         camera_id: str,
+        operation_id: str,
     ) -> None:
         if evidence_id is None:
             raise CameraSetupOperationError("verified setup snapshot evidence is required")
@@ -718,6 +723,7 @@ class CameraSetupOperationService:
                 evidence_manifests.c.facility_id == scope.facility_id,
                 evidence_manifests.c.evidence_id == evidence_id,
                 evidence_manifests.c.camera_id == camera_id,
+                evidence_manifests.c.setup_operation_id == operation_id,
                 evidence_manifests.c.object_kind == EvidenceObjectKind.SETUP_SNAPSHOT.value,
                 evidence_manifests.c.verification_state == EvidenceVerificationState.VERIFIED.value,
             )

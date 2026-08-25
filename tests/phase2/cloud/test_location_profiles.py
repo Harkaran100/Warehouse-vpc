@@ -230,6 +230,7 @@ def _completed_setup(
     with store.transaction(_scope()) as transaction:
         manifest = transaction.evidence.create(
             camera_id=CAMERA,
+            setup_operation_id=snapshot.operation_id,
             object_kind=EvidenceObjectKind.SETUP_SNAPSHOT,
             media_type="image/jpeg",
             expected_byte_size=3,

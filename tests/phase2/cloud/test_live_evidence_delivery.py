@@ -9,14 +9,34 @@ import pytest
 import sqlalchemy as sa
 
 from tests.phase1.cloud import test_event_ingest as phase1
+from warehouse_vpc.cloud.event_ingest import EventIngestionError
 from warehouse_vpc.cloud.evidence_delivery import EvidenceDeliveryError
 from warehouse_vpc.cloud.repositories import CloudRepositoryStore
-from warehouse_vpc.cloud.schema import live_event_evidence_provenance
+from warehouse_vpc.cloud.schema import (
+    live_event_evidence_provenance,
+    live_shadow_configuration_bundles,
+    live_shadow_configuration_confirmations,
+)
+from warehouse_vpc.contracts.canonical import JsonValue, canonical_sha256
 from warehouse_vpc.contracts.envelope import ContractEnvelope
-from warehouse_vpc.contracts.scope import FacilityScope
+from warehouse_vpc.contracts.live import (
+    CredentialReference,
+    DesiredLiveState,
+    EvidencePolicyReference,
+    FrameSpace,
+    LiveShadowConfigurationBundle,
+    LiveShadowSemanticConfiguration,
+    LocationProfileReference,
+    ModelPipelineReference,
+    ProcedureConfirmationReference,
+    ProcedureReference,
+    ThresholdPolicyReference,
+)
+from warehouse_vpc.contracts.scope import CameraScope, FacilityScope
 from warehouse_vpc.contracts.synchronization import (
     EventLifecycle,
     EvidenceManifest,
+    EvidenceObjectKind,
     LiveEventProvenance,
 )
 
@@ -30,6 +50,7 @@ def cloud_store(isolated_phase2_cloud_database_url: str) -> Iterator[CloudReposi
     )
     generator = factory(isolated_phase2_cloud_database_url)
     store = next(generator)
+    _seed_live_authority(store)
     try:
         yield store
     finally:
@@ -40,22 +61,139 @@ def cloud_store(isolated_phase2_cloud_database_url: str) -> Iterator[CloudReposi
 
 
 def _provenance() -> LiveEventProvenance:
+    bundle = _authoritative_bundle()
     return LiveEventProvenance(
         occurrence_id="occ_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         evidence_id="evd_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         stream_session_id="stream_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         configuration_bundle_id="cfg_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        configuration_content_digest="a" * 64,
-        semantic_digest="b" * 64,
+        configuration_content_digest=bundle.content_digest,
+        semantic_digest=bundle.semantic_digest,
         confirmation_operation_id="op_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        procedure_id="W-SAF-004", procedure_version=1, procedure_hash="c" * 64,
+        procedure_id="w-saf-004-shadow", procedure_version=1, procedure_hash="1" * 64,
         location_profile_id="dock-profile", location_profile_version=1,
         location_profile_hash="d" * 64,
-        model_id="yolo", model_version="synthetic", pipeline_id="live-shadow",
-        pipeline_version="1", template_id="W-SAF-004", zone_id="dock-zone",
+        model_id="yolo-base", model_version="11.0.0", pipeline_id="warehouse-shadow",
+        pipeline_version="1.0.0", template_id="W-SAF-004", zone_id="dock-zone",
         entity_category="person", rule_text="person remained in the restricted dock zone",
         severity="medium",
     )
+
+
+def _authoritative_bundle() -> LiveShadowConfigurationBundle:
+    frame = FrameSpace(width=1920, height=1080)
+    semantic = LiveShadowSemanticConfiguration(
+        scope=CameraScope(
+            organization_id=phase1.ORG,
+            facility_id=phase1.FAC,
+            site_agent_id=phase1.AGENT,
+            agent_installation_id=phase1.INSTALLATION,
+            camera_id=phase1.CAMERA,
+        ),
+        credential=CredentialReference(
+            credential_id="cred_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            credential_version=1,
+        ),
+        frame_space=frame,
+        location_profile=LocationProfileReference(
+            location_profile_id="dock-profile",
+            camera_id=phase1.CAMERA,
+            version=1,
+            content_hash="d" * 64,
+            frame_space=frame,
+        ),
+        procedure=ProcedureReference(
+            procedure_id="w-saf-004-shadow", version=1, content_hash="1" * 64
+        ),
+        evidence_policy=EvidencePolicyReference(
+            policy_id="phase2-triggered-evidence", version=1, content_hash="2" * 64
+        ),
+        model_pipeline=ModelPipelineReference(
+            model_id="yolo-base",
+            model_version="11.0.0",
+            pipeline_id="warehouse-shadow",
+            pipeline_version="1.0.0",
+        ),
+        threshold_policy=ThresholdPolicyReference(
+            policy_id="person-presence-threshold", version=1, content_hash="3" * 64
+        ),
+    )
+    confirmation = ProcedureConfirmationReference(
+        confirmation_operation_id="op_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        semantic_digest=semantic.semantic_digest,
+        confirmed_at=phase1.NOW,
+    )
+    content = {
+        "semantic_configuration": semantic.model_dump(mode="json"),
+        "semantic_digest": semantic.semantic_digest,
+        "confirmation": confirmation.model_dump(mode="json"),
+        "desired_state": DesiredLiveState.SHADOW.value,
+        "compatibility": {
+            "minimum_schema_version": 1,
+            "maximum_schema_version": 1,
+            "required_capabilities": [
+                "live-shadow.h264-no-audio",
+                "live-shadow.mps",
+                "live-shadow.rtsp-tcp",
+            ],
+        },
+    }
+    return LiveShadowConfigurationBundle(
+        configuration_bundle_id="cfg_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        configuration_version=1,
+        content_digest=canonical_sha256(cast(JsonValue, content)),
+        semantic_configuration=semantic,
+        semantic_digest=semantic.semantic_digest,
+        confirmation=confirmation,
+        desired_state=DesiredLiveState.SHADOW,
+    )
+
+
+def _seed_live_authority(store: CloudRepositoryStore) -> None:
+    bundle = _authoritative_bundle()
+    semantic = bundle.semantic_configuration
+    with store.transaction(
+        FacilityScope(organization_id=phase1.ORG, facility_id=phase1.FAC)
+    ) as transaction:
+        transaction._execute(
+            sa.insert(live_shadow_configuration_confirmations).values(
+                confirmation_operation_id=bundle.confirmation.confirmation_operation_id,
+                organization_id=phase1.ORG,
+                facility_id=phase1.FAC,
+                site_agent_id=phase1.AGENT,
+                agent_installation_id=phase1.INSTALLATION,
+                camera_id=phase1.CAMERA,
+                semantic_digest=bundle.semantic_digest,
+                semantic_document=semantic.model_dump(mode="json"),
+                preview_text="Approved synthetic W-SAF-004 preview",
+                confirmed_by_user_id=phase1.ADMIN,
+                confirmed_at=phase1.NOW,
+                created_at=phase1.NOW,
+            )
+        )
+        transaction._execute(
+            sa.insert(live_shadow_configuration_bundles).values(
+                configuration_bundle_id=bundle.configuration_bundle_id,
+                request_operation_id="op_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                request_kind="START",
+                request_digest="e" * 64,
+                organization_id=phase1.ORG,
+                facility_id=phase1.FAC,
+                site_agent_id=phase1.AGENT,
+                agent_installation_id=phase1.INSTALLATION,
+                camera_id=phase1.CAMERA,
+                configuration_version=1,
+                desired_state=DesiredLiveState.SHADOW.value,
+                semantic_digest=bundle.semantic_digest,
+                confirmation_operation_id=bundle.confirmation.confirmation_operation_id,
+                content_digest=bundle.content_digest,
+                bundle_digest=canonical_sha256(bundle.model_dump(mode="json")),
+                bundle_document=bundle.model_dump(mode="json"),
+                published_by_user_id=phase1.ADMIN,
+                published_at=phase1.NOW,
+                created_at=phase1.NOW,
+            )
+        )
 
 
 def _live_event() -> ContractEnvelope[EventLifecycle]:
@@ -150,3 +288,54 @@ def test_live_event_rejects_a_manifest_that_omits_its_provenance(
         phase1._delivery_service(cloud_store, phase1._EvidenceObjectClient()).authorize_manifest(
             certificate_principal=phase1.PRINCIPAL, request=request
         )
+
+
+def test_live_event_rejects_provenance_not_resolved_by_cloud_authority(
+    cloud_store: CloudRepositoryStore,
+) -> None:
+    event = _live_event()
+    assert event.payload.live_provenance is not None
+    forged = event.payload.live_provenance.model_copy(
+        update={"configuration_bundle_id": "cfg_ffffffffffffffffffffffffffffffff"}
+    )
+    request = ContractEnvelope[EventLifecycle].create(
+        contract_name=event.contract_name,
+        schema_version=event.schema_version,
+        operation=event.operation,
+        scope=event.scope,
+        payload=event.payload.model_copy(update={"live_provenance": forged}),
+        produced_at=event.produced_at,
+    )
+
+    with pytest.raises(EventIngestionError, match="provenance"):
+        phase1._service(cloud_store).ingest(
+            certificate_principal=phase1.PRINCIPAL, request=request
+        )
+
+
+def test_live_event_rejects_setup_snapshot_as_review_evidence(
+    cloud_store: CloudRepositoryStore,
+) -> None:
+    event = _live_event()
+    phase1._service(cloud_store).ingest(
+        certificate_principal=phase1.PRINCIPAL, request=event
+    )
+    manifest = _live_manifest()
+    request = ContractEnvelope[EvidenceManifest].create(
+        contract_name=manifest.contract_name,
+        schema_version=manifest.schema_version,
+        operation=manifest.operation,
+        scope=manifest.scope,
+        payload=manifest.payload.model_copy(
+            update={
+                "object_kind": EvidenceObjectKind.SETUP_SNAPSHOT,
+                "media_type": "image/jpeg",
+            }
+        ),
+        produced_at=manifest.produced_at,
+    )
+
+    with pytest.raises(EvidenceDeliveryError, match="conflicts"):
+        phase1._delivery_service(
+            cloud_store, phase1._EvidenceObjectClient()
+        ).authorize_manifest(certificate_principal=phase1.PRINCIPAL, request=request)

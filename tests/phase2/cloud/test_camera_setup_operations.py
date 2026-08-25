@@ -15,7 +15,7 @@ from warehouse_vpc.cloud.authorization import AuthorizationDeniedError
 from warehouse_vpc.cloud.database import CloudDatabaseConfig, create_cloud_engine
 from warehouse_vpc.cloud.evidence import EvidenceObjectKind
 from warehouse_vpc.cloud.migrations import upgrade_database
-from warehouse_vpc.cloud.repositories import CloudRepositoryStore
+from warehouse_vpc.cloud.repositories import CloudRepositoryStore, RepositoryConflictError
 from warehouse_vpc.cloud.schema import audit_records, camera_setup_operations, metadata
 from warehouse_vpc.cloud.setup_operations import (
     CameraSetupOperation,
@@ -274,18 +274,29 @@ def test_setup_operations_are_scoped_idempotent_and_safe(
             scope=_scope(), agent_installation_id=INSTALLATION, result=unverified_result
         )
 
-    with store.transaction(_scope()) as transaction:
-        wrong_camera_manifest = transaction.evidence.create(
+    with pytest.raises(RepositoryConflictError), store.transaction(_scope()) as transaction:
+        transaction.evidence.create(
             camera_id=OTHER_CAMERA,
+            setup_operation_id=snapshot.operation_id,
             object_kind=EvidenceObjectKind.SETUP_SNAPSHOT,
             media_type="image/jpeg",
             expected_byte_size=3,
             expected_sha256="b" * 64,
             created_at=NOW,
         )
+
+    with store.transaction(_scope()) as transaction:
+        unbound_manifest = transaction.evidence.create(
+            camera_id=CAMERA,
+            object_kind=EvidenceObjectKind.SETUP_SNAPSHOT,
+            media_type="image/jpeg",
+            expected_byte_size=3,
+            expected_sha256="c" * 64,
+            created_at=NOW,
+        )
         transaction.evidence.mark_verified(
-            wrong_camera_manifest.evidence_id,
-            version_id="version-2",
+            unbound_manifest.evidence_id,
+            version_id="legacy-version",
             verified_at=NOW + timedelta(minutes=2),
         )
     with pytest.raises(CameraSetupOperationError, match="verified setup snapshot"):
@@ -293,13 +304,14 @@ def test_setup_operations_are_scoped_idempotent_and_safe(
             scope=_scope(),
             agent_installation_id=INSTALLATION,
             result=unverified_result.model_copy(
-                update={"evidence_id": wrong_camera_manifest.evidence_id}
+                update={"evidence_id": unbound_manifest.evidence_id}
             ),
         )
 
     with store.transaction(_scope()) as transaction:
         manifest = transaction.evidence.create(
             camera_id=CAMERA,
+            setup_operation_id=snapshot.operation_id,
             object_kind=EvidenceObjectKind.SETUP_SNAPSHOT,
             media_type="image/jpeg",
             expected_byte_size=3,
