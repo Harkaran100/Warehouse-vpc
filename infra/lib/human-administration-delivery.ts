@@ -1,4 +1,5 @@
 import {
+  Fn,
   RemovalPolicy,
   Stack,
   aws_apigatewayv2 as apigatewayv2,
@@ -62,7 +63,7 @@ export class HumanAdministrationDelivery extends Construct {
       integration,
     });
 
-    const apiOriginDomain = api.apiEndpoint.replace(/^https:\/\//, "");
+    const apiOriginDomain = Fn.select(2, Fn.split("/", api.apiEndpoint));
     this.distribution = new cloudfront.Distribution(this, "Distribution", {
       defaultBehavior: {
         origin: origins.S3BucketOrigin.withOriginAccessControl(this.webBucket),

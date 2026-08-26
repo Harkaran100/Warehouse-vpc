@@ -1,7 +1,9 @@
 import {
+  ArnFormat,
   BootstraplessSynthesizer,
   CfnOutput,
   Duration,
+  Fn,
   RemovalPolicy,
   Stack,
   Tags,
@@ -15,6 +17,7 @@ import {
   aws_iam as iam,
   aws_iot as iot,
   aws_lambda as lambda,
+  aws_logs as logs,
   aws_rds as rds,
   aws_route53 as route53,
   aws_route53_targets as route53targets,
@@ -131,7 +134,7 @@ export class Phase2DeploymentStack extends Stack {
       defaultDatabaseName: "warehouse_vpc",
       deletionProtection: false,
       engine: rds.DatabaseClusterEngine.auroraPostgres({
-        version: rds.AuroraPostgresEngineVersion.VER_16_6,
+        version: rds.AuroraPostgresEngineVersion.VER_16_13,
       }),
       iamAuthentication: false,
       readers: [],
@@ -178,6 +181,7 @@ export class Phase2DeploymentStack extends Stack {
       architecture: lambda.Architecture.ARM_64,
       code,
       environment: commonEnvironment,
+      ipv6AllowedForDualStack: true,
       loggingFormat: lambda.LoggingFormat.JSON,
       memorySize: 512,
       runtime: lambda.Runtime.PYTHON_3_12,
@@ -200,27 +204,33 @@ export class Phase2DeploymentStack extends Stack {
       });
       return role;
     };
+    const runtimeLogGroup = (id: string, suffix: string): logs.LogGroup =>
+      new logs.LogGroup(this, id, {
+        logGroupName: `/warehouse-vpc/development/runtime/${suffix}`,
+        removalPolicy: RemovalPolicy.DESTROY,
+        retention: logs.RetentionDays.TWO_WEEKS,
+      });
 
     const humanApi = new lambda.Function(this, "HumanApiFunction", {
       ...functionDefaults,
       functionName: "warehouse-vpc-development-human-api",
       handler: "warehouse_vpc.cloud.deployment.human_api_handler",
-      reservedConcurrentExecutions: 2,
+      logGroup: runtimeLogGroup("HumanApiLogGroup", "human-api"),
       role: runtimeRole("HumanApiRole", "human-api"),
     });
     const agentIngress = new lambda.Function(this, "AgentIngressFunction", {
       ...functionDefaults,
       functionName: "warehouse-vpc-development-agent-ingress",
       handler: "warehouse_vpc.cloud.deployment.agent_ingress_handler",
-      reservedConcurrentExecutions: 2,
+      logGroup: runtimeLogGroup("AgentIngressLogGroup", "agent-ingress"),
       role: runtimeRole("AgentIngressRole", "agent-ingress"),
     });
     const migration = new lambda.Function(this, "MigrationFunction", {
       ...functionDefaults,
       functionName: "warehouse-vpc-development-migration",
       handler: "warehouse_vpc.cloud.deployment.migration_handler",
+      logGroup: runtimeLogGroup("MigrationLogGroup", "migration"),
       memorySize: 1024,
-      reservedConcurrentExecutions: 1,
       role: runtimeRole("MigrationRole", "migration"),
       timeout: Duration.minutes(5),
     });
@@ -228,14 +238,14 @@ export class Phase2DeploymentStack extends Stack {
       ...functionDefaults,
       functionName: "warehouse-vpc-development-tenant-bootstrap",
       handler: "warehouse_vpc.cloud.deployment.tenant_bootstrap_handler",
-      reservedConcurrentExecutions: 1,
+      logGroup: runtimeLogGroup("TenantBootstrapLogGroup", "tenant-bootstrap"),
       role: runtimeRole("TenantBootstrapRole", "tenant-bootstrap"),
     });
     const agentCredentialApi = new lambda.Function(this, "AgentCredentialApiFunction", {
       ...functionDefaults,
       functionName: "warehouse-vpc-development-agent-credential-api",
       handler: "warehouse_vpc.cloud.deployment.agent_credential_handler",
-      reservedConcurrentExecutions: 2,
+      logGroup: runtimeLogGroup("AgentCredentialApiLogGroup", "agent-credential-api"),
       role: runtimeRole("AgentCredentialApiRole", "agent-credential-api"),
     });
     for (const fn of [humanApi, agentIngress, migration, tenantBootstrap, agentCredentialApi]) {
@@ -249,11 +259,21 @@ export class Phase2DeploymentStack extends Stack {
         "secretsmanager:GetSecretValue", "secretsmanager:ListSecretVersionIds",
         "secretsmanager:PutSecretValue", "secretsmanager:TagResource", "secretsmanager:UpdateSecret",
       ],
-      resources: [this.formatArn({ service: "secretsmanager", resource: "secret", resourceName: "warehouse-vpc/development/cameras/*" })],
+      resources: [this.formatArn({
+        arnFormat: ArnFormat.COLON_RESOURCE_NAME,
+        service: "secretsmanager",
+        resource: "secret",
+        resourceName: "warehouse-vpc/development/cameras/*",
+      })],
     }));
     agentCredentialApi.addToRolePolicy(new iam.PolicyStatement({
       actions: ["secretsmanager:GetSecretValue"],
-      resources: [this.formatArn({ service: "secretsmanager", resource: "secret", resourceName: "warehouse-vpc/development/cameras/*" })],
+      resources: [this.formatArn({
+        arnFormat: ArnFormat.COLON_RESOURCE_NAME,
+        service: "secretsmanager",
+        resource: "secret",
+        resourceName: "warehouse-vpc/development/cameras/*",
+      })],
     }));
     humanApi.addToRolePolicy(new iam.PolicyStatement({
       actions: ["cognito-idp:GetUser"],
@@ -352,9 +372,10 @@ export class Phase2DeploymentStack extends Stack {
       encryption: s3.BucketEncryption.S3_MANAGED,
       enforceSSL: true,
       lifecycleRules: [{ expiration: Duration.days(14) }],
+      objectOwnership: s3.ObjectOwnership.OBJECT_WRITER,
       removalPolicy: RemovalPolicy.DESTROY,
     });
-    const apiDomain = api.apiEndpoint.replace(/^https:\/\//, "");
+    const apiDomain = Fn.select(2, Fn.split("/", api.apiEndpoint));
     const distribution = new cloudfront.Distribution(this, "AdministrationDistribution", {
       additionalBehaviors: {
         "/api/v1/*": {

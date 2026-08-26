@@ -79,7 +79,7 @@ class _CognitoClient:
             "Enabled": True,
             "Attributes": [
                 {"Name": "sub", "Value": SUBJECT},
-                {"Name": "custom:tenant_bootstrap_operation_id", "Value": OPERATION},
+                {"Name": "custom:tenant_bootstrap_id", "Value": OPERATION},
             ],
         }
         self.users.append(user)

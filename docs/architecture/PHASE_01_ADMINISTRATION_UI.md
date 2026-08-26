@@ -166,7 +166,7 @@ organization display name, provider identity once known, and state. It never
 stores the recipient email or a credential. A PostgreSQL advisory lock
 serializes an operation without keeping a database transaction open during a
 Cognito call. Cognito's immutable
-`custom:tenant_bootstrap_operation_id` marker lets a retry recover only the
+`custom:tenant_bootstrap_id` marker lets a retry recover only the
 account created for that operation.
 
 The sequence reserves the operation; creates or recovers the marked identity

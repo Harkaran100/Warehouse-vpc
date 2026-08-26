@@ -16,6 +16,7 @@ BUILD_ROOT = REPOSITORY_ROOT / "build" / "phase2-aws"
 LOCK_FILE = REPOSITORY_ROOT / "deployment" / "requirements-cloud.lock"
 SOURCE_ROOT = REPOSITORY_ROOT / "src" / "warehouse_vpc"
 ZIP_TIMESTAMP = (2020, 1, 1, 0, 0, 0)
+LAMBDA_PYTHON_PLATFORM = "aarch64-manylinux_2_28"
 
 
 class PackagingError(RuntimeError):
@@ -46,7 +47,10 @@ def _copy_application(target: Path) -> None:
     package = target / "warehouse_vpc"
     package.mkdir(parents=True)
     shutil.copy2(SOURCE_ROOT / "__init__.py", package / "__init__.py")
-    for directory in ("cloud", "contracts", "observability"):
+    # cloud imports the review and zone data models. Their package initializers
+    # are intentionally lightweight so Lambda does not expand into unrelated
+    # edge capture, rendering, and local-store modules.
+    for directory in ("cloud", "contracts", "observability", "review", "zones"):
         shutil.copytree(
             SOURCE_ROOT / directory,
             package / directory,
@@ -85,7 +89,7 @@ def build() -> dict[str, str]:
         _run(
             [
                 "uv", "pip", "install", "--requirements", str(LOCK_FILE),
-                "--target", str(application), "--python-platform", "aarch64-manylinux2014",
+                "--target", str(application), "--python-platform", LAMBDA_PYTHON_PLATFORM,
                 "--python-version", "3.12", "--only-binary", ":all:", "--strict",
             ]
         )

@@ -3,8 +3,8 @@
 **Parent plan:** [PHASE_02_LIVE_VERTICAL_SLICE.md](PHASE_02_LIVE_VERTICAL_SLICE.md)
 **Decision register:** [PHASE_02_DECISION_REGISTER.md](../architecture/PHASE_02_DECISION_REGISTER.md)
 **Version:** 0.1-draft
-**Date:** 2026-08-23
-**Status:** P2-001 through P2-026 complete; P2-027 through P2-030 planned. This document does not authorize an AWS deployment or a live-camera connection.
+**Date:** 2026-08-26
+**Status:** P2-001 through P2-027 complete; P2-028 through P2-030 planned. This document does not authorize a live-camera connection.
 **Scope:** One authorized fixed-camera, shadow-only live vertical slice on the approved Apple Silicon/macOS/MPS development host.
 
 ## 1. Purpose
@@ -1385,6 +1385,18 @@ audit boundaries; synthetic integration effects are exact and scoped; no
 unapproved fixed-cost resource or budget breach is introduced; and all local
 security/failure gates remain green.
 
+**Completion note (2026-08-26):** Deployed the immutable reviewed application
+to the designated development account, ran the serialized migration, and
+verified all 92 expected resources plus real IAM, IoT, API, Cognito, Secrets
+Manager, KMS, S3, CloudWatch, DNS, certificate, mTLS, retention, budget, and
+private-database boundaries with synthetic canaries only. Independent review
+corrected the camera-secret ARN scope and live IAM simulation confirmed the
+result. All synthetic identities, certificates, and objects were removed; all
+local regression gates remained green. The guarded teardown deleted the exact
+temporary application stack and service records while preserving the domain,
+hosted zone, issued certificate, and reusable deployment bootstrap. See
+[P2_027_CONTROLLED_AWS_VERIFICATION.md](P2_027_CONTROLLED_AWS_VERIFICATION.md).
+
 ### P2-028 — Exercise the controlled iPhone lab stream on the MPS host
 
 **Depends on:** P2-027
@@ -1555,7 +1567,7 @@ is merged.
 | P2-024 | E — security/privacy gate | Complete | P2-023 |
 | P2-025 | E — local vertical-slice E2E | Complete | P2-024 |
 | P2-026 | E — deployable AWS assembly | Complete | P2-002, P2-025 |
-| P2-027 | E — controlled AWS verification | Planned | P2-026 |
+| P2-027 | E — controlled AWS verification | Complete | P2-026 |
 | P2-028 | E — iPhone lab integration | Planned | P2-027 |
 | P2-029 | E — fixed-camera measurement | Planned | P2-028 |
 | P2-030 | E — closeout/approval | Planned | P2-029 |

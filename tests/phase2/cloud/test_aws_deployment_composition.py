@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import http.client
+import subprocess
+import sys
+import urllib.error
 from collections.abc import Mapping
+from importlib.util import find_spec
 from pathlib import Path
 from typing import Any, cast
 
@@ -13,6 +18,58 @@ from botocore.exceptions import ClientError, WaiterError  # type: ignore[import-
 from scripts import phase2_aws_environment as environment
 from scripts import phase2_aws_package as package
 from warehouse_vpc.cloud import deployment
+
+
+def test_operator_environment_includes_aws_login_credential_provider() -> None:
+    assert find_spec("awscrt") is not None
+
+
+def test_lambda_package_targets_the_python_312_al2023_glibc_baseline() -> None:
+    assert package.LAMBDA_PYTHON_PLATFORM == "aarch64-manylinux_2_28"
+    requirements = package.LOCK_FILE.read_text(encoding="utf-8").splitlines()
+    assert "greenlet==3.5.5" in requirements
+    assert "numpy==2.5.1" in requirements
+    assert "shapely==2.1.2" in requirements
+
+
+def test_migration_invocation_outlives_lambda_and_never_retries() -> None:
+    config = environment.MIGRATION_INVOKE_CONFIG
+
+    assert config.connect_timeout == 10
+    assert config.read_timeout == 330
+    assert config.retries == {"mode": "standard", "total_max_attempts": 1}
+
+
+def test_agent_mtls_verification_accepts_disconnect_but_not_timeout() -> None:
+    assert environment.AGENT_REJECTION_ERRORS == (
+        http.client.RemoteDisconnected,
+        urllib.error.HTTPError,
+        urllib.error.URLError,
+    )
+
+
+def test_lambda_source_package_imports_without_repository_fallback(tmp_path: Path) -> None:
+    package._copy_application(tmp_path)
+
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import pathlib, sys; "
+                "sys.path.insert(0, str(pathlib.Path.cwd())); "
+                "import warehouse_vpc.cloud.deployment; "
+                "from warehouse_vpc.cloud.migrations import alembic_config; "
+                "alembic_config()"
+            ),
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        check=False,
+        text=True,
+    )
+
+    assert completed.returncode == 0, completed.stderr
 
 
 class _SecretClient:
@@ -378,6 +435,50 @@ def test_teardown_retries_after_a_late_access_log_write(
         "synthetic-evidence",
         "synthetic-web",
     ]
+
+
+@pytest.mark.parametrize("stack_status", ["ROLLBACK_COMPLETE", "ROLLBACK_FAILED"])
+def test_teardown_removes_a_rolled_back_stack_without_output_buckets(
+    monkeypatch: pytest.MonkeyPatch,
+    stack_status: str,
+) -> None:
+    class Waiter:
+        def wait(self, **_: Any) -> None:
+            return None
+
+    class CloudFormation:
+        deleted = False
+
+        def describe_stacks(self, **_: Any) -> dict[str, Any]:
+            return {"Stacks": [{"StackStatus": stack_status}]}
+
+        def delete_stack(self, **_: Any) -> None:
+            self.deleted = True
+
+        def get_waiter(self, name: str) -> Waiter:
+            assert name == "stack_delete_complete"
+            return Waiter()
+
+    cloudformation = CloudFormation()
+
+    class Session:
+        def client(self, service_name: str) -> object:
+            if service_name == "cloudformation":
+                return cloudformation
+            assert service_name == "s3"
+            return object()
+
+    monkeypatch.setattr(environment, "_assume_deployer", lambda _: Session())
+    monkeypatch.setattr(environment, "_outputs", lambda *_: {})
+    source = environment.GuardedSession(
+        session=cast(boto3.Session, object()),
+        account_id="123456789012",
+        caller_arn="arn:aws:iam::123456789012:user/synthetic-operator",
+    )
+
+    environment.teardown(source, "delete-warehouse-vpc-development")
+
+    assert cloudformation.deleted
 
 
 def test_packaging_rejects_dirty_or_noncanonical_source_commits(

@@ -255,7 +255,7 @@ def agent_ingress_handler(event: Mapping[str, Any], context: object) -> dict[str
 
 
 def migration_handler(event: Mapping[str, Any], context: object) -> dict[str, str]:
-    """Explicit, concurrency-one, forward-only schema migration entry point."""
+    """Explicit, database-serialized, forward-only schema migration entry point."""
 
     del context
     if not isinstance(event, Mapping) or set(event) - {"revision"}:

@@ -1,4 +1,5 @@
 import {
+  ArnFormat,
   Aws,
   BootstraplessSynthesizer,
   CfnCondition,
@@ -121,6 +122,19 @@ export class Phase2DeploymentBootstrapStack extends Stack {
           conditions: { StringEqualsIfExists: { "iam:AWSServiceName": "rds.amazonaws.com" } },
         }),
         new iam.PolicyStatement({
+          sid: "ApiGatewayServiceLinkedRoleOnly",
+          effect: iam.Effect.ALLOW,
+          actions: ["iam:CreateServiceLinkedRole", "iam:GetRole"],
+          resources: [this.formatArn({
+            service: "iam",
+            region: "",
+            resource: "role/aws-service-role/ops.apigateway.amazonaws.com/AWSServiceRoleForAPIGateway",
+          })],
+          conditions: {
+            StringEqualsIfExists: { "iam:AWSServiceName": "ops.apigateway.amazonaws.com" },
+          },
+        }),
+        new iam.PolicyStatement({
           sid: "ProhibitFixedCostNetworkPaths",
           effect: iam.Effect.DENY,
           actions: [
@@ -133,7 +147,16 @@ export class Phase2DeploymentBootstrapStack extends Stack {
           sid: "AllowOnlyTheFreeS3GatewayEndpoint",
           effect: iam.Effect.DENY,
           actions: ["ec2:CreateVpcEndpoint"],
-          resources: ["*"],
+          // VpceServiceName is available only while EC2 authorizes the new
+          // vpc-endpoint resource. Scoping this deny to that resource avoids
+          // denying the supporting VPC and route-table authorizations, where
+          // the condition key is absent.
+          resources: [this.formatArn({
+            arnFormat: ArnFormat.SLASH_RESOURCE_NAME,
+            resource: "vpc-endpoint",
+            resourceName: "*",
+            service: "ec2",
+          })],
           conditions: { StringNotLike: { "ec2:VpceServiceName": "com.amazonaws.*.s3" } },
         }),
         new iam.PolicyStatement({
@@ -210,6 +233,18 @@ export class Phase2DeploymentBootstrapStack extends Stack {
         resource: "role/aws-service-role/rds.amazonaws.com/AWSServiceRoleForRDS",
       })],
       conditions: { StringEqualsIfExists: { "iam:AWSServiceName": "rds.amazonaws.com" } },
+    }));
+    executionRole.addToPolicy(new iam.PolicyStatement({
+      sid: "CreateOnlyTheApiGatewayServiceLinkedRole",
+      actions: ["iam:CreateServiceLinkedRole", "iam:GetRole"],
+      resources: [this.formatArn({
+        service: "iam",
+        region: "",
+        resource: "role/aws-service-role/ops.apigateway.amazonaws.com/AWSServiceRoleForAPIGateway",
+      })],
+      conditions: {
+        StringEqualsIfExists: { "iam:AWSServiceName": "ops.apigateway.amazonaws.com" },
+      },
     }));
 
     const githubProvider = new iam.CfnOIDCProvider(this, "GitHubOidcProvider", {
@@ -297,8 +332,18 @@ export class Phase2DeploymentBootstrapStack extends Stack {
                 Effect: "Allow",
                 Action: "lambda:InvokeFunction",
                 Resource: [
-                  this.formatArn({ service: "lambda", resource: "function", resourceName: "warehouse-vpc-development-migration" }),
-                  this.formatArn({ service: "lambda", resource: "function", resourceName: "warehouse-vpc-development-tenant-bootstrap" }),
+                  this.formatArn({
+                    arnFormat: ArnFormat.COLON_RESOURCE_NAME,
+                    service: "lambda",
+                    resource: "function",
+                    resourceName: "warehouse-vpc-development-migration",
+                  }),
+                  this.formatArn({
+                    arnFormat: ArnFormat.COLON_RESOURCE_NAME,
+                    service: "lambda",
+                    resource: "function",
+                    resourceName: "warehouse-vpc-development-tenant-bootstrap",
+                  }),
                 ],
               },
               {

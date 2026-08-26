@@ -163,7 +163,7 @@ def _provider_subject(value: str) -> str:
 class CognitoTenantBootstrapDirectory:
     """Cognito admin adapter with immutable operation ownership markers."""
 
-    _MARKER = "custom:tenant_bootstrap_operation_id"
+    _MARKER = "custom:tenant_bootstrap_id"
 
     def __init__(self, config: CognitoAuthConfig, client: Any) -> None:
         self._config = config

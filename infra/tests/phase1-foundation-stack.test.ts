@@ -180,7 +180,7 @@ test("human identity is invite-only with bounded revocable password sessions", (
       {
         AttributeDataType: "String",
         Mutable: false,
-        Name: "tenant_bootstrap_operation_id",
+        Name: "tenant_bootstrap_id",
         StringAttributeConstraints: { MaxLength: "35", MinLength: "35" },
       },
     ]),
@@ -342,6 +342,16 @@ test("administration delivery is private, same-origin, and explicitly deployment
         }),
       ],
       DefaultCacheBehavior: Match.objectLike({ ViewerProtocolPolicy: "redirect-to-https" }),
+      Origins: Match.arrayWith([
+        Match.objectLike({
+          DomainName: {
+            "Fn::Select": [
+              2,
+              { "Fn::Split": ["/", { "Fn::GetAtt": Match.anyValue() }] },
+            ],
+          },
+        }),
+      ]),
     },
   });
   template.resourceCountIs("Custom::CDKBucketDeployment", 1);

@@ -68,6 +68,36 @@ test("P2-026 deployment identity trusts only the exact branch or signed-in opera
   });
   template.resourceCountIs("AWS::IAM::AccessKey", 0);
   template.resourceCountIs("AWS::IAM::User", 0);
+  template.hasResourceProperties("AWS::IAM::Role", {
+    RoleName: "warehouse-vpc-development-deployer",
+    Policies: Match.arrayWith([
+      Match.objectLike({
+        PolicyDocument: {
+          Statement: Match.arrayWith([
+            Match.objectLike({
+              Action: "lambda:InvokeFunction",
+              Resource: Match.arrayWith([
+                {
+                  "Fn::Join": [
+                    "",
+                    [
+                      "arn:",
+                      { Ref: "AWS::Partition" },
+                      ":lambda:",
+                      { Ref: "AWS::Region" },
+                      ":",
+                      { Ref: "AWS::AccountId" },
+                      ":function:warehouse-vpc-development-migration",
+                    ],
+                  ],
+                },
+              ]),
+            }),
+          ]),
+        },
+      }),
+    ]),
+  });
   assert.equal(template.toJSON().Parameters?.BootstrapVersion, undefined);
 });
 
@@ -90,6 +120,20 @@ test("P2-026 boundary blocks fixed-cost networking and long-lived credentials", 
         Match.objectLike({
           Effect: "Deny",
           Action: "ec2:CreateVpcEndpoint",
+          Resource: {
+            "Fn::Join": [
+              "",
+              [
+                "arn:",
+                { Ref: "AWS::Partition" },
+                ":ec2:",
+                { Ref: "AWS::Region" },
+                ":",
+                { Ref: "AWS::AccountId" },
+                ":vpc-endpoint/*",
+              ],
+            ],
+          },
           Condition: { StringNotLike: { "ec2:VpceServiceName": "com.amazonaws.*.s3" } },
         }),
         Match.objectLike({
@@ -99,6 +143,26 @@ test("P2-026 boundary blocks fixed-cost networking and long-lived credentials", 
       ]),
     },
   });
+});
+
+test("P2-026 permits only the exact required service-linked roles", () => {
+  const template = Template.fromStack(
+    new Phase2DeploymentBootstrapStack(new App(), "Phase2ServiceLinkedRoleTest"),
+  );
+
+  for (const serviceName of ["rds.amazonaws.com", "ops.apigateway.amazonaws.com"]) {
+    template.hasResourceProperties("AWS::IAM::ManagedPolicy", {
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({
+            Effect: "Allow",
+            Action: Match.arrayWith(["iam:CreateServiceLinkedRole", "iam:GetRole"]),
+            Condition: { StringEqualsIfExists: { "iam:AWSServiceName": serviceName } },
+          }),
+        ]),
+      },
+    });
+  }
 });
 
 test("P2-026 network is private dual-stack, no-NAT, and has only an S3 gateway endpoint", () => {
@@ -132,7 +196,7 @@ test("P2-026 database is one private zero-minimum Aurora writer", () => {
     DatabaseName: "warehouse_vpc",
     DeletionProtection: false,
     Engine: "aurora-postgresql",
-    EngineVersion: "16.6",
+    EngineVersion: "16.13",
     ServerlessV2ScalingConfiguration: {
       MaxCapacity: 2,
       MinCapacity: 0,
@@ -146,14 +210,13 @@ test("P2-026 database is one private zero-minimum Aurora writer", () => {
   });
 });
 
-test("P2-026 uses immutable code and serializes the explicit migration runner", () => {
+test("P2-026 uses immutable code and an explicit migration runner", () => {
   const template = deploymentTemplate();
 
   template.resourceCountIs("AWS::Lambda::Function", 5);
   template.hasResourceProperties("AWS::Lambda::Function", {
     FunctionName: "warehouse-vpc-development-migration",
     Handler: "warehouse_vpc.cloud.deployment.migration_handler",
-    ReservedConcurrentExecutions: 1,
     Timeout: 300,
     Code: {
       S3Bucket: "warehouse-vpc-synthetic-artifacts",
@@ -167,6 +230,29 @@ test("P2-026 uses immutable code and serializes the explicit migration runner", 
       RoleName: `warehouse-vpc-development-${suffix}`,
       PermissionsBoundary: BOUNDARY_ARN,
     });
+  }
+});
+
+test("P2-026 remains deployable in a new account without Lambda reservations", () => {
+  const template = deploymentTemplate();
+
+  template.resourceCountIs("AWS::Logs::LogGroup", 7);
+  template.allResourcesProperties("AWS::Logs::LogGroup", {
+    RetentionInDays: 14,
+  });
+  for (const resource of Object.values(template.toJSON().Resources ?? {})) {
+    if ((resource as { Type?: string }).Type === "AWS::Lambda::Function") {
+      assert.equal(
+        (resource as { Properties?: { VpcConfig?: { Ipv6AllowedForDualStack?: boolean } } })
+          .Properties?.VpcConfig?.Ipv6AllowedForDualStack,
+        true,
+      );
+      assert.equal(
+        (resource as { Properties?: { ReservedConcurrentExecutions?: number } }).Properties
+          ?.ReservedConcurrentExecutions,
+        undefined,
+      );
+    }
   }
 });
 
@@ -190,11 +276,44 @@ test("P2-026 composes API, device, secret, evidence, identity, and static delive
   template.resourceCountIs("AWS::Cognito::UserPool", 1);
   template.resourceCountIs("AWS::IoT::TopicRule", 1);
   template.resourceCountIs("AWS::SecretsManager::Secret", 1);
+  template.hasResourceProperties("AWS::IAM::Policy", {
+    PolicyDocument: {
+      Statement: Match.arrayWith([
+        Match.objectLike({
+          Action: Match.arrayWith(["secretsmanager:GetSecretValue"]),
+          Resource: {
+            "Fn::Join": [
+              "",
+              [
+                "arn:",
+                { Ref: "AWS::Partition" },
+                ":secretsmanager:",
+                { Ref: "AWS::Region" },
+                ":",
+                { Ref: "AWS::AccountId" },
+                ":secret:warehouse-vpc/development/cameras/*",
+              ],
+            ],
+          },
+        }),
+      ]),
+    },
+  });
   template.resourceCountIs("AWS::KMS::Key", 1);
   template.resourceCountIs("AWS::CloudFront::Distribution", 1);
   template.hasResourceProperties("AWS::CloudFront::Distribution", {
     DistributionConfig: {
       Aliases: ["admin.example.test"],
+      Origins: Match.arrayWith([
+        Match.objectLike({
+          DomainName: {
+            "Fn::Select": [
+              2,
+              { "Fn::Split": ["/", { "Fn::GetAtt": Match.anyValue() }] },
+            ],
+          },
+        }),
+      ]),
       ViewerCertificate: {
         AcmCertificateArn: Match.anyValue(),
         MinimumProtocolVersion: "TLSv1.2_2021",
@@ -204,6 +323,9 @@ test("P2-026 composes API, device, secret, evidence, identity, and static delive
   });
   template.resourceCountIs("AWS::Route53::RecordSet", 3);
   template.resourceCountIs("AWS::S3::Bucket", 3);
+  template.hasResourceProperties("AWS::S3::Bucket", {
+    OwnershipControls: { Rules: [{ ObjectOwnership: "ObjectWriter" }] },
+  });
   template.hasResourceProperties("AWS::IoT::TopicRule", {
     TopicRulePayload: {
       AwsIotSqlVersion: "2016-03-23",

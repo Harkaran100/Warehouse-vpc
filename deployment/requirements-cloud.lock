@@ -8,11 +8,13 @@ botocore==1.43.71
 cffi==2.1.1
 cryptography==50.0.0
 fastapi==0.141.1
+greenlet==3.5.5
 idna==3.18
 jmespath==1.1.0
 mako==1.4.1
 mangum==0.21.0
 markupsafe==3.0.3
+numpy==2.5.1
 psycopg==3.3.4
 psycopg-binary==3.3.4
 pycparser==3.0
@@ -22,6 +24,7 @@ pyjwt==2.13.0
 python-dateutil==2.9.0.post0
 rfc8785==0.1.4
 s3transfer==0.19.2
+shapely==2.1.2
 six==1.17.0
 sqlalchemy==2.0.52
 starlette==1.6.0

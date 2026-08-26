@@ -42,7 +42,7 @@ export class HumanIdentity extends Construct {
       // to recover a Cognito account after a provider/database interruption.
       // It is not tenant authority and is never supplied by the browser.
       customAttributes: {
-        tenant_bootstrap_operation_id: new cognito.StringAttribute({
+        tenant_bootstrap_id: new cognito.StringAttribute({
           mutable: false,
           minLen: 35,
           maxLen: 35,

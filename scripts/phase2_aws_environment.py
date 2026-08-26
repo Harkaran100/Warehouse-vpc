@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import getpass
 import hashlib
+import http.client
 import json
 import mimetypes
 import os
@@ -21,6 +22,7 @@ from typing import Any, NoReturn, cast
 
 import boto3  # type: ignore[import-untyped]
 from botocore.client import BaseClient  # type: ignore[import-untyped]
+from botocore.config import Config  # type: ignore[import-untyped]
 from botocore.exceptions import (  # type: ignore[import-untyped]
     BotoCoreError,
     ClientError,
@@ -42,6 +44,16 @@ REQUIRED_TAGS = {
 }
 ACCOUNT_PATTERN = re.compile(r"^[0-9]{12}$")
 COMMIT_PATTERN = re.compile(r"^[0-9a-f]{40}$")
+AGENT_REJECTION_ERRORS = (
+    http.client.RemoteDisconnected,
+    urllib.error.HTTPError,
+    urllib.error.URLError,
+)
+MIGRATION_INVOKE_CONFIG = Config(
+    connect_timeout=10,
+    read_timeout=330,
+    retries={"mode": "standard", "total_max_attempts": 1},
+)
 FORBIDDEN_TYPES = {
     "AWS::EC2::InternetGateway",
     "AWS::EC2::NatGateway",
@@ -535,7 +547,7 @@ def deploy(source: GuardedSession, confirmation: str | None) -> None:
     )
     changed = _deploy_stack(session, template_url, bootstrap_outputs["ExecutionRoleArn"])
     outputs = _outputs(session.client("cloudformation"), DEPLOYMENT_STACK)
-    migration = session.client("lambda").invoke(
+    migration = session.client("lambda", config=MIGRATION_INVOKE_CONFIG).invoke(
         FunctionName=outputs["DatabaseMigrationFunction"],
         InvocationType="RequestResponse",
         Payload=b'{"revision":"head"}',
@@ -597,7 +609,7 @@ def verify(source: GuardedSession) -> None:
     )
     try:
         urllib.request.urlopen(agent_request, timeout=10)
-    except (urllib.error.HTTPError, urllib.error.URLError):
+    except AGENT_REJECTION_ERRORS:
         pass
     else:
         _fail("the agent credential route did not reject a request without mTLS")
@@ -638,14 +650,18 @@ def teardown(source: GuardedSession, confirmation: str | None) -> None:
     cloudformation = session.client("cloudformation")
     outputs = _outputs(cloudformation, DEPLOYMENT_STACK)
     s3 = session.client("s3")
-    bucket_names = tuple(
-        outputs[output_name]
-        for output_name in (
-            "AdministrationAccessLogBucketName",
-            "EvidenceBucketName",
-            "WebBucketName",
-        )
+    bucket_output_names = (
+        "AdministrationAccessLogBucketName",
+        "EvidenceBucketName",
+        "WebBucketName",
     )
+    if all(output_name in outputs for output_name in bucket_output_names):
+        bucket_names = tuple(outputs[output_name] for output_name in bucket_output_names)
+    else:
+        stack = cloudformation.describe_stacks(StackName=DEPLOYMENT_STACK)["Stacks"][0]
+        if outputs or stack.get("StackStatus") not in {"ROLLBACK_COMPLETE", "ROLLBACK_FAILED"}:
+            _fail("the development stack does not expose its exact teardown bucket inventory")
+        bucket_names = ()
     for bucket in bucket_names:
         _empty_versioned_bucket(s3, bucket)
     cloudformation.delete_stack(StackName=DEPLOYMENT_STACK)

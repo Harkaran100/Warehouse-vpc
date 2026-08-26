@@ -28,8 +28,8 @@ the only ticket allowed to mutate the designated AWS account.
 - A private two-AZ dual-stack VPC with no internet gateway, no NAT gateway, one
   egress-only IPv6 gateway, and one no-hourly-charge S3 gateway endpoint.
 - One private Aurora PostgreSQL Serverless v2 writer at zero minimum ACUs, a
-  ten-minute auto-pause window, maximum two ACUs, and a concurrency-one explicit
-  forward-only migration Lambda.
+  ten-minute auto-pause window, maximum two ACUs, and an explicit forward-only
+  migration Lambda serialized by the database advisory lock.
 - Separate bounded Lambdas for the human API, broker-enriched device ingress,
   API Gateway mTLS credential delivery, first-tenant bootstrap, and migrations.
 - Invite-only Cognito, a broker-authenticated AWS IoT ingress boundary, Secrets Manager camera

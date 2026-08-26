@@ -19,7 +19,12 @@ from warehouse_vpc.cloud.database import (
 )
 
 MIGRATION_LOCK_ID = 8_260_071
-REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
+PACKAGE_CONTAINER = Path(__file__).resolve().parents[2]
+REPOSITORY_ROOT = (
+    PACKAGE_CONTAINER
+    if (PACKAGE_CONTAINER / "alembic.ini").is_file()
+    else PACKAGE_CONTAINER.parent
+)
 ALEMBIC_CONFIG_PATH = REPOSITORY_ROOT / "alembic.ini"
 ALEMBIC_SCRIPT_PATH = REPOSITORY_ROOT / "migrations" / "cloud"
 
