@@ -341,7 +341,7 @@ def test_location_profiles_are_immutable_scoped_and_audited(
     assert "frame_bytes" not in persisted
 
 
-def test_location_profile_rejects_invalid_stale_and_concurrent_writes(
+def test_location_profile_rejects_invalid_provenance_and_serializes_concurrent_writes(
     store: CloudRepositoryStore,
 ) -> None:
     clock = [NOW]
@@ -458,8 +458,8 @@ def test_location_profile_rejects_invalid_stale_and_concurrent_writes(
         records = tuple(executor.map(create, range(2)))
     assert sorted(record.version for record in records) == [1, 2]
     clock[0] = NOW + timedelta(minutes=21)
-    with pytest.raises(LocationProfileError, match="fresh successful source test"):
-        create(3)
+    later = create(3)
+    assert later.version == 3
 
 
 def test_human_api_exposes_create_and_historical_reads_only(

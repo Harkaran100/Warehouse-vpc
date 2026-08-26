@@ -83,6 +83,7 @@ def _snapshot_request(operation_id: str | None = None) -> SetupSnapshotRequest:
         scope=_scope(),
         credential=CredentialReference(credential_id=_CREDENTIAL, credential_version=1),
         successful_source_test_operation_id=new_identity(IdentityKind.OPERATION),
+        expected_frame_space=FrameSpace(width=1280, height=720),
         requested_at=_NOW,
         expires_at=_NOW + timedelta(minutes=10),
     )

@@ -194,7 +194,17 @@ def run_gitleaks(scan_root: Path) -> int:
 
     if GITLEAKS_CONFIG.is_symlink() or not GITLEAKS_CONFIG.is_file():
         raise RuntimeError("reviewed Gitleaks configuration was unavailable")
-    with tempfile.TemporaryFile(prefix="warehouse-vpc-gitleaks-report-") as report_file:
+    build_root = GITLEAKS_CONFIG.parent / "build"
+    report_parent = build_root / "tmp"
+    for directory in (build_root, report_parent):
+        if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
+            raise RuntimeError("pinned Gitleaks report directory is unsafe")
+        directory.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(
+        prefix="warehouse-vpc-gitleaks-report-", dir=report_parent
+    ) as raw_report_root:
+        report_root = Path(raw_report_root)
+        report_path = report_root / "findings.json"
         command = [
             "docker",
             "run",
@@ -209,12 +219,14 @@ def run_gitleaks(scan_root: Path) -> int:
             f"{scan_root.resolve()}:/scan:ro",
             "--volume",
             f"{GITLEAKS_CONFIG.resolve()}:/config/gitleaks.toml:ro",
+            "--volume",
+            f"{report_root.resolve()}:/report:rw",
             GITLEAKS_IMAGE,
             "dir",
             "--config=/config/gitleaks.toml",
             "--redact=100",
             "--report-format=json",
-            "--report-path=-",
+            "--report-path=/report/findings.json",
             "--no-banner",
             "--no-color",
             f"--max-target-megabytes={MAX_FILE_BYTES // (1024 * 1024)}",
@@ -224,7 +236,7 @@ def run_gitleaks(scan_root: Path) -> int:
             result = subprocess.run(
                 command,
                 check=False,
-                stdout=report_file,
+                stdout=subprocess.DEVNULL,
                 stderr=subprocess.PIPE,
                 timeout=300,
             )
@@ -232,8 +244,10 @@ def run_gitleaks(scan_root: Path) -> int:
             raise RuntimeError("pinned Gitleaks container was unavailable") from error
         if result.returncode not in {0, 1}:
             raise RuntimeError("pinned Gitleaks container failed")
-        report_file.seek(0)
-        raw_report = report_file.read()
+        try:
+            raw_report = report_path.read_bytes()
+        except FileNotFoundError:
+            raw_report = b""
         if not raw_report:
             raise _missing_gitleaks_report_error(result)
         try:

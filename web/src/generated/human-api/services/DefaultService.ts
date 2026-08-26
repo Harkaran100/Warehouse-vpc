@@ -329,6 +329,43 @@ export class DefaultService {
         });
     }
     /**
+     * List recent scoped bounded setup-operation receipts
+     * @returns CameraSetupOperationResponse Successful Response
+     * @throws ApiError
+     */
+    public static listCameraSetupOperations({
+        organizationId,
+        facilityId,
+        agentInstallationId,
+        cameraId,
+        limit = 100,
+    }: {
+        organizationId: string,
+        facilityId: string,
+        agentInstallationId: string,
+        cameraId: string,
+        limit?: number,
+    }): CancelablePromise<Array<CameraSetupOperationResponse>> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/cameras/{camera_id}/setup-operations',
+            path: {
+                'organization_id': organizationId,
+                'facility_id': facilityId,
+                'agent_installation_id': agentInstallationId,
+                'camera_id': cameraId,
+            },
+            query: {
+                'limit': limit,
+            },
+            errors: {
+                401: `Unauthorized`,
+                403: `Forbidden`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
      * Read one scoped bounded setup-operation receipt
      * @returns CameraSetupOperationResponse Successful Response
      * @throws ApiError

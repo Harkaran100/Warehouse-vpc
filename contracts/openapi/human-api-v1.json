@@ -2716,6 +2716,9 @@
           "credential": {
             "$ref": "#/components/schemas/CredentialReference"
           },
+          "expected_frame_space": {
+            "$ref": "#/components/schemas/FrameSpace"
+          },
           "expires_at": {
             "$ref": "#/components/schemas/UtcDateTime-Output"
           },
@@ -2743,6 +2746,7 @@
           "scope",
           "credential",
           "successful_source_test_operation_id",
+          "expected_frame_space",
           "requested_at",
           "expires_at"
         ],
@@ -3896,6 +3900,115 @@
           }
         ],
         "summary": "Read scoped current camera operation state derived server-side"
+      }
+    },
+    "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/cameras/{camera_id}/setup-operations": {
+      "get": {
+        "operationId": "listCameraSetupOperations",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "pattern": "^org_[0-9a-f]{32}$",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fac_[0-9a-f]{32}$",
+              "title": "Facility Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "agent_installation_id",
+            "required": true,
+            "schema": {
+              "pattern": "^inst_[0-9a-f]{32}$",
+              "title": "Agent Installation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "camera_id",
+            "required": true,
+            "schema": {
+              "pattern": "^cam_[0-9a-f]{32}$",
+              "title": "Camera Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CameraSetupOperationResponse"
+                  },
+                  "title": "Response Listcamerasetupoperations",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeContractError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List recent scoped bounded setup-operation receipts"
       }
     },
     "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/cameras/{camera_id}/setup-operations/{operation_id}": {

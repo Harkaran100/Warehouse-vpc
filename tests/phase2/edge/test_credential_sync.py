@@ -8,6 +8,7 @@ from typing import cast
 from tests.phase2.edge.test_live_execution import _bundle
 from warehouse_vpc.contracts.live import (
     CredentialReference,
+    FrameSpace,
     SetupSnapshotRequest,
 )
 from warehouse_vpc.edge.credential_delivery import (
@@ -61,6 +62,7 @@ def test_setup_sync_uses_only_authenticated_operation_coordinates() -> None:
             credential_version=semantic.credential.credential_version,
         ),
         successful_source_test_operation_id="op_" + "b" * 32,
+        expected_frame_space=FrameSpace(width=1920, height=1080),
         requested_at=datetime(2026, 8, 26, tzinfo=UTC),
         expires_at=datetime(2026, 8, 26, tzinfo=UTC) + timedelta(minutes=5),
     )

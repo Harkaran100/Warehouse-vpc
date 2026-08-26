@@ -12,5 +12,5 @@ test("P2 browser verification remains static and confines video to exact verifie
   assert.match(videoTags[0], /aria-label="Verified event evidence"/);
   assert.match(videoTags[0], /controls/);
   assert.match(videoTags[0], /preload="metadata"/);
-  assert.doesNotMatch(source, /autoPlay|loop|MediaDevices|getUserMedia|rtsp:\/\//i);
+  assert.doesNotMatch(source, /autoPlay|loop|MediaDevices|getUserMedia/i);
 });

@@ -160,7 +160,7 @@ class CameraSetupOperationService:
             request_kind="source_test",
             successful_source_test_operation_id=None,
             action=HumanAction.CAMERA_SETUP_SOURCE_TEST_REQUEST,
-            request_factory=lambda camera_scope, credential, timestamp: SourceTestRequest(
+            request_factory=lambda _transaction, camera_scope, credential, timestamp: SourceTestRequest(
                 operation_id=operation_id,
                 scope=camera_scope,
                 credential=credential,
@@ -193,13 +193,14 @@ class CameraSetupOperationService:
             request_kind="setup_snapshot",
             successful_source_test_operation_id=source_operation_id,
             action=HumanAction.CAMERA_SETUP_SNAPSHOT_REQUEST,
-            request_factory=lambda camera_scope, credential, timestamp: SetupSnapshotRequest(
-                operation_id=operation_id,
-                scope=camera_scope,
+            request_factory=lambda transaction, camera_scope, credential, timestamp: self._new_setup_snapshot_request(
+                transaction=transaction,
+                scope=scope,
+                camera_scope=camera_scope,
                 credential=credential,
-                successful_source_test_operation_id=source_operation_id,
-                requested_at=timestamp,
-                expires_at=timestamp + SETUP_OPERATION_LIFETIME,
+                operation_id=operation_id,
+                source_operation_id=source_operation_id,
+                timestamp=timestamp,
             ),
         )
 
@@ -234,6 +235,61 @@ class CameraSetupOperationService:
             action=HumanAction.CAMERA_SETUP_OPERATION_READ,
             target=AuditTarget("camera", camera),
             payload=AuditPayload.create({"operation_id": operation}),
+            mutation=mutation,
+        )
+
+    def list_for_camera(
+        self,
+        *,
+        session: AuthenticatedHumanSession,
+        scope: FacilityScope,
+        agent_installation_id: str,
+        camera_id: str,
+        limit: int = 100,
+    ) -> tuple[CameraSetupOperation, ...]:
+        """List recent scoped receipts so a browser reload can recover setup work."""
+
+        installation = require_identity(
+            agent_installation_id, IdentityKind.AGENT_INSTALLATION
+        )
+        camera = require_identity(camera_id, IdentityKind.CAMERA)
+        if type(limit) is not int or not 1 <= limit <= 200:
+            raise CameraSetupOperationError("setup operation list limit is invalid")
+
+        def mutation(
+            transaction: CloudRepositoryTransaction,
+        ) -> tuple[CameraSetupOperation, ...]:
+            rows = (
+                transaction._execute(
+                    sa.select(camera_setup_operations)
+                    .where(
+                        camera_setup_operations.c.organization_id
+                        == scope.organization_id,
+                        camera_setup_operations.c.facility_id == scope.facility_id,
+                        camera_setup_operations.c.agent_installation_id
+                        == installation,
+                        camera_setup_operations.c.camera_id == camera,
+                    )
+                    .order_by(
+                        camera_setup_operations.c.requested_at.desc(),
+                        camera_setup_operations.c.operation_id.desc(),
+                    )
+                    .limit(limit)
+                    .with_for_update()
+                )
+                .mappings()
+                .all()
+            )
+            return tuple(
+                _record(self._expire_if_needed(transaction, row)) for row in rows
+            )
+
+        return self._executor.execute(
+            session=session,
+            scope=scope,
+            action=HumanAction.CAMERA_SETUP_OPERATION_READ,
+            target=AuditTarget("camera", camera),
+            payload=AuditPayload.create({"camera_id": camera}),
             mutation=mutation,
         )
 
@@ -437,7 +493,8 @@ class CameraSetupOperationService:
         successful_source_test_operation_id: str | None,
         action: HumanAction,
         request_factory: Callable[
-            [CameraScope, CredentialReference, datetime], SetupOperationRequest
+            [CloudRepositoryTransaction, CameraScope, CredentialReference, datetime],
+            SetupOperationRequest,
         ],
     ) -> CameraSetupOperation:
         def mutation(transaction: CloudRepositoryTransaction) -> CameraSetupOperation:
@@ -466,7 +523,9 @@ class CameraSetupOperationService:
                 agent_installation_id=agent_installation_id,
                 camera_id=camera_id,
             )
-            request = request_factory(camera_scope, credential, self._aware_now())
+            request = request_factory(
+                transaction, camera_scope, credential, self._aware_now()
+            )
             request_document = request.model_dump(mode="json")
             request_digest = _digest(request_document)
             active = transaction._execute(
@@ -485,8 +544,6 @@ class CameraSetupOperationService:
                     if replay is not None:
                         return _record(replay)
                 raise CameraSetupOperationError("camera already has a pending setup operation")
-            if isinstance(request, SetupSnapshotRequest):
-                self._require_fresh_source_test(transaction, scope, request)
             row = (
                 transaction._execute(
                     sa.insert(camera_setup_operations)
@@ -683,18 +740,23 @@ class CameraSetupOperationService:
             .one()
         )
 
-    def _require_fresh_source_test(
+    def _new_setup_snapshot_request(
         self,
+        *,
         transaction: CloudRepositoryTransaction,
         scope: FacilityScope,
-        request: SetupSnapshotRequest,
-    ) -> None:
+        camera_scope: CameraScope,
+        credential: CredentialReference,
+        operation_id: str,
+        source_operation_id: str,
+        timestamp: datetime,
+    ) -> SetupSnapshotRequest:
         row = self._operation_row(
             transaction,
             scope=scope,
-            agent_installation_id=request.scope.agent_installation_id,
-            camera_id=request.scope.camera_id,
-            operation_id=request.successful_source_test_operation_id,
+            agent_installation_id=camera_scope.agent_installation_id,
+            camera_id=camera_scope.camera_id,
+            operation_id=source_operation_id,
             lock=True,
         )
         source = _record(row)
@@ -702,10 +764,20 @@ class CameraSetupOperationService:
             not isinstance(source.request, SourceTestRequest)
             or source.status is not CameraSetupOperationStatus.SUCCEEDED
             or not isinstance(source.result, SourceTestResult)
+            or source.result.facts is None
             or source.result.fresh_until <= self._aware_now()
-            or source.request.credential != request.credential
+            or source.request.credential != credential
         ):
             raise CameraSetupOperationError("a fresh successful source test is required")
+        return SetupSnapshotRequest(
+            operation_id=operation_id,
+            scope=camera_scope,
+            credential=credential,
+            successful_source_test_operation_id=source_operation_id,
+            expected_frame_space=source.result.facts.frame_space,
+            requested_at=timestamp,
+            expires_at=timestamp + SETUP_OPERATION_LIFETIME,
+        )
 
     def _require_verified_snapshot(
         self,

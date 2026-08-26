@@ -37,6 +37,7 @@ import {
   type PrimaryLabel,
 } from "../generated/human-api";
 import { admitBrowserPlaybackGrant } from "./browser-playback-grant";
+import { composeRtspCredential } from "./rtsp-credential";
 
 type ConsoleState = {
   readonly facilities: FacilityResponse[];
@@ -51,6 +52,7 @@ type ConsoleState = {
   readonly liveReviews: readonly LiveReviewView[];
   readonly locationProfiles: Readonly<Record<string, readonly LocationProfileResponse[]>>;
   readonly audit: readonly AuditRecordResponse[];
+  readonly warnings: readonly string[];
 };
 
 type SetupOperationView = {
@@ -69,6 +71,13 @@ type SnapshotPlaybackGrant = {
   readonly url: string;
 };
 
+type CredentialDraft = {
+  readonly endpoint: string;
+  readonly password: string;
+  readonly showPassword: boolean;
+  readonly username: string;
+};
+
 type ZoneDraft = {
   readonly name: string;
   readonly polygon: readonly PixelPoint[];
@@ -81,6 +90,7 @@ type ProfileDraft = {
   readonly frameHeight: number;
   readonly frameWidth: number;
   readonly locationProfileId: string;
+  readonly profileIdentityLocked: boolean;
   readonly setupSnapshotOperationId: string;
   readonly sourceTestOperationId: string;
   readonly zones: readonly ZoneDraft[];
@@ -219,7 +229,37 @@ function setupOperationLabel(view: SetupOperationView): string {
 }
 
 function isPendingSetupOperation(view: SetupOperationView): boolean {
-  return view.response === undefined || view.response.status === "PENDING";
+  return (view.response === undefined && view.error === undefined)
+    || view.response?.status === "PENDING";
+}
+
+async function settled<T>(request: PromiseLike<T>): Promise<PromiseSettledResult<T>> {
+  try {
+    return { status: "fulfilled", value: await request };
+  } catch (reason) {
+    return { status: "rejected", reason };
+  }
+}
+
+function recoveredSetupOperation(response: CameraSetupOperationResponse): SetupOperationView {
+  const request = response.request;
+  if ("successful_source_test_operation_id" in request) {
+    return {
+      agentInstallationId: request.scope.agent_installation_id,
+      cameraId: request.scope.camera_id,
+      kind: "setup_snapshot",
+      operationId: request.operation_id,
+      response,
+      sourceTestOperationId: request.successful_source_test_operation_id,
+    };
+  }
+  return {
+    agentInstallationId: request.scope.agent_installation_id,
+    cameraId: request.scope.camera_id,
+    kind: "source_test",
+    operationId: request.operation_id,
+    response,
+  };
 }
 
 function sourceTestFacts(view: SetupOperationView) {
@@ -325,10 +365,12 @@ export default function AdministrationConsole() {
   const [newPasswordConfirmation, setNewPasswordConfirmation] = useState("");
   const [showNewPasswords, setShowNewPasswords] = useState(false);
   const [oneTimeChallenge, setOneTimeChallenge] = useState<CreatedPairingChallengeResponse>();
+  const [credentialDrafts, setCredentialDrafts] = useState<Readonly<Record<string, CredentialDraft>>>({});
   const [setupOperations, setSetupOperations] = useState<readonly SetupOperationView[]>([]);
   const [snapshotPlaybackGrants, setSnapshotPlaybackGrants] = useState<
     readonly SnapshotPlaybackGrant[]
   >([]);
+  const [loadedSnapshotOperationIds, setLoadedSnapshotOperationIds] = useState<readonly string[]>([]);
   const [profileDraft, setProfileDraft] = useState<ProfileDraft>();
   const [activeDraftZoneId, setActiveDraftZoneId] = useState<string>();
   const [liveShadowFlows, setLiveShadowFlows] = useState<readonly LiveShadowFlow[]>([]);
@@ -346,42 +388,100 @@ export default function AdministrationConsole() {
     configureHumanApi(session);
     const context = await DefaultService.getAdministrationContext();
     const organizations = context.organizations;
-    const selectedOrganization = selectedOrganizationId ?? organizations[0]?.organization_id;
+    const selectedOrganization = organizations.some(
+      (organization) => organization.organization_id === selectedOrganizationId,
+    ) ? selectedOrganizationId : organizations[0]?.organization_id;
     const facilities = selectedOrganization === undefined
       ? []
       : await DefaultService.listAuthorizedFacilities({ organizationId: selectedOrganization });
-    const selectedFacility = selectedFacilityId ?? facilities[0]?.facility_id;
+    const selectedFacility = facilities.some(
+      (facility) => facility.facility_id === selectedFacilityId,
+    ) ? selectedFacilityId : facilities[0]?.facility_id;
     const setup = selectedOrganization === undefined || selectedFacility === undefined
       ? undefined
       : await DefaultService.getFacilitySetup({ organizationId: selectedOrganization, facilityId: selectedFacility });
     const installations = setup?.installations ?? [];
-    const [health, audit, configuration, locationProfileEntries, liveShadowEntries] = selectedOrganization === undefined || selectedFacility === undefined
-      ? [[], [], [], [], []] as const
-      : await Promise.all([
-        DefaultService.listFacilityPlatformHealth({ organizationId: selectedOrganization, facilityId: selectedFacility }),
-        DefaultService.listFacilityAudit({ organizationId: selectedOrganization, facilityId: selectedFacility, limit: 50 }),
-        Promise.all(installations.map((installation) => DefaultService.getAgentConfigurationOperations({
+    const cameras = setup?.cameras ?? [];
+    const warnings: string[] = [];
+    let health: readonly PlatformHealthResponse[] = [];
+    let audit: readonly AuditRecordResponse[] = [];
+    let configuration: readonly ConfigurationOperationsResponse[] = [];
+    let locationProfileEntries: readonly (readonly [string, readonly LocationProfileResponse[]])[] = [];
+    let liveShadowEntries: readonly (readonly [string, readonly LiveShadowConfigurationResponse[]])[] = [];
+    let recoveredOperations: readonly SetupOperationView[] = [];
+    if (selectedOrganization !== undefined && selectedFacility !== undefined) {
+      const [healthResult, auditResult, configurationResults, profileResults, shadowResults, operationResults] = await Promise.all([
+        settled(DefaultService.listFacilityPlatformHealth({
           organizationId: selectedOrganization,
           facilityId: selectedFacility,
-          agentInstallationId: installation.agent_installation_id,
-        }))),
-        Promise.all((setup?.cameras ?? []).map(async (camera) => [
-          camera.camera_id,
-          await DefaultService.listCameraLocationProfiles({
-            organizationId: selectedOrganization,
-            facilityId: selectedFacility,
-            cameraId: camera.camera_id,
-          }),
-        ] as const)),
-        Promise.all(installations.map(async (installation) => [
-          installation.agent_installation_id,
-          await DefaultService.listLiveShadowConfigurations({
+        })),
+        settled(DefaultService.listFacilityAudit({
+          organizationId: selectedOrganization,
+          facilityId: selectedFacility,
+          limit: 50,
+        })),
+        Promise.all(installations.map((installation) => settled(
+          DefaultService.getAgentConfigurationOperations({
             organizationId: selectedOrganization,
             facilityId: selectedFacility,
             agentInstallationId: installation.agent_installation_id,
           }),
+        ))),
+        Promise.all(cameras.map(async (camera) => [camera.camera_id, await settled(
+          DefaultService.listCameraLocationProfiles({
+            organizationId: selectedOrganization,
+            facilityId: selectedFacility,
+            cameraId: camera.camera_id,
+          }),
+        )] as const)),
+        Promise.all(installations.map(async (installation) => [
+          installation.agent_installation_id,
+          await settled(DefaultService.listLiveShadowConfigurations({
+            organizationId: selectedOrganization,
+            facilityId: selectedFacility,
+            agentInstallationId: installation.agent_installation_id,
+          })),
         ] as const)),
+        Promise.all(installations.flatMap((installation) => cameras.map((camera) => settled(
+          DefaultService.listCameraSetupOperations({
+            organizationId: selectedOrganization,
+            facilityId: selectedFacility,
+            agentInstallationId: installation.agent_installation_id,
+            cameraId: camera.camera_id,
+          }),
+        )))),
       ]);
+      if (healthResult.status === "fulfilled") health = healthResult.value;
+      else warnings.push("Platform health is temporarily unavailable.");
+      if (auditResult.status === "fulfilled") audit = auditResult.value;
+      else warnings.push("Recent audit history is temporarily unavailable.");
+      configuration = configurationResults.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
+      if (configurationResults.some((result) => result.status === "rejected")) {
+        warnings.push("Some agent configuration history is temporarily unavailable.");
+      }
+      locationProfileEntries = profileResults.flatMap(([cameraId, result]) => (
+        result.status === "fulfilled" ? [[cameraId, result.value] as const] : []
+      ));
+      if (profileResults.some(([, result]) => result.status === "rejected")) {
+        warnings.push("Some location profiles are temporarily unavailable.");
+      }
+      liveShadowEntries = shadowResults.flatMap(([installationId, result]) => (
+        result.status === "fulfilled" ? [[installationId, result.value] as const] : []
+      ));
+      if (shadowResults.some(([, result]) => result.status === "rejected")) {
+        warnings.push("Some live shadow configuration history is temporarily unavailable.");
+      }
+      recoveredOperations = operationResults.flatMap((result) => (
+        result.status === "fulfilled" ? result.value.map(recoveredSetupOperation) : []
+      )).sort((left, right) => {
+        const leftRequestedAt = left.response?.request.requested_at ?? "";
+        const rightRequestedAt = right.response?.request.requested_at ?? "";
+        return rightRequestedAt.localeCompare(leftRequestedAt);
+      });
+      if (operationResults.some((result) => result.status === "rejected")) {
+        warnings.push("Some camera setup-operation history is temporarily unavailable.");
+      }
+    }
     const liveOperations = await Promise.all(
       liveShadowEntries.flatMap(([agentInstallationId, configurations]) => {
         const selected = configurations[0];
@@ -423,7 +523,9 @@ export default function AdministrationConsole() {
       liveOperations,
       liveReviews,
       audit,
+      warnings,
     });
+    setSetupOperations(recoveredOperations);
   }
 
   async function refreshSetup(): Promise<void> {
@@ -431,6 +533,17 @@ export default function AdministrationConsole() {
       return;
     }
     await loadConsole(state.selectedOrganizationId, state.selectedFacilityId);
+  }
+
+  async function refreshAfterAccepted(
+    refresh: () => Promise<void>,
+    acceptedMessage: string,
+  ): Promise<void> {
+    try {
+      await refresh();
+    } catch (error) {
+      setStatus(`${acceptedMessage} The latest page data could not be refreshed: ${safeMessage(error)}`);
+    }
   }
 
   const replaceSetupOperation = useCallback((next: SetupOperationView): void => {
@@ -563,6 +676,7 @@ export default function AdministrationConsole() {
     ) return;
     setBusy(true);
     setStatus(undefined);
+    setLoadedSnapshotOperationIds((current) => current.filter((item) => item !== view.operationId));
     try {
       const grant = await DefaultService.createCameraSetupSnapshotPlaybackGrant({
         organizationId: state.selectedOrganizationId,
@@ -666,11 +780,13 @@ export default function AdministrationConsole() {
     }
     setStatus(undefined);
     const initialZoneId = newBoundedId("zone");
+    const establishedProfile = state?.locationProfiles[snapshot.cameraId]?.[0];
     setProfileDraft({
       cameraId: snapshot.cameraId,
       frameHeight: facts.frame_space.height,
       frameWidth: facts.frame_space.width,
-      locationProfileId: newBoundedId("profile"),
+      locationProfileId: establishedProfile?.location_profile_id ?? newBoundedId("profile"),
+      profileIdentityLocked: establishedProfile !== undefined,
       setupSnapshotOperationId: snapshot.operationId,
       sourceTestOperationId: source.operationId,
       zones: [{ name: "", polygon: [], purpose: "dock", zoneId: initialZoneId }],
@@ -726,20 +842,34 @@ export default function AdministrationConsole() {
 
   function onAddProfilePoint(event: FormEvent<HTMLFormElement>, zoneId: string): void {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
+    const submittedForm = event.currentTarget;
+    const form = new FormData(submittedForm);
     const x = Number(form.get("x"));
     const y = Number(form.get("y"));
     appendProfilePoint(zoneId, { x, y });
-    event.currentTarget.reset();
+    submittedForm.reset();
   }
 
   function onProfileDrawingClick(event: MouseEvent<SVGSVGElement>, zoneId: string): void {
-    if (profileDraft === undefined) return;
-    const bounds = event.currentTarget.getBoundingClientRect();
-    if (bounds.width <= 0 || bounds.height <= 0) return;
+    if (
+      profileDraft === undefined
+      || !loadedSnapshotOperationIds.includes(profileDraft.setupSnapshotOperationId)
+    ) return;
+    const matrix = event.currentTarget.getScreenCTM();
+    if (matrix === null) return;
+    const screenPoint = event.currentTarget.createSVGPoint();
+    screenPoint.x = event.clientX;
+    screenPoint.y = event.clientY;
+    let framePoint: DOMPoint;
+    try {
+      framePoint = screenPoint.matrixTransform(matrix.inverse());
+    } catch {
+      setStatus("The verified snapshot drawing surface is unavailable.");
+      return;
+    }
     appendProfilePoint(zoneId, {
-      x: Math.round(((event.clientX - bounds.left) / bounds.width) * profileDraft.frameWidth),
-      y: Math.round(((event.clientY - bounds.top) / bounds.height) * profileDraft.frameHeight),
+      x: Math.round(framePoint.x),
+      y: Math.round(framePoint.y),
     });
   }
 
@@ -782,7 +912,7 @@ export default function AdministrationConsole() {
       });
       setProfileDraft(undefined);
       setActiveDraftZoneId(undefined);
-      await refreshSetup();
+      await refreshAfterAccepted(refreshSetup, "The location profile was saved.");
     } catch (error) {
       setStatus(safeMessage(error));
     } finally {
@@ -825,11 +955,16 @@ export default function AdministrationConsole() {
   }
 
   function profileHasChangedFrame(profile: LocationProfileResponse): boolean {
-    const latestSource = [...setupOperations].reverse().find((item) => (
-      item.kind === "source_test"
-      && item.cameraId === profile.camera_id
-      && item.response?.status === "SUCCEEDED"
-    ));
+    const latestSource = setupOperations
+      .filter((item) => (
+        item.kind === "source_test"
+        && item.cameraId === profile.camera_id
+        && item.response?.status === "SUCCEEDED"
+      ))
+      .sort((left, right) => (
+        (right.response?.request.requested_at ?? "")
+          .localeCompare(left.response?.request.requested_at ?? "")
+      ))[0];
     const facts = latestSource === undefined ? undefined : sourceTestFacts(latestSource);
     return facts !== undefined && facts !== null && (
       facts.frame_space.width !== profile.frame_width || facts.frame_space.height !== profile.frame_height
@@ -898,7 +1033,7 @@ export default function AdministrationConsole() {
         },
       });
       replaceLiveShadowFlow({ ...flow, error: undefined, publishOperationId, published });
-      await refreshSetup();
+      await refreshAfterAccepted(refreshSetup, "The live shadow configuration was published.");
     } catch (error) {
       replaceLiveShadowFlow({ ...flow, error: safeMessage(error), publishOperationId });
     } finally {
@@ -1047,6 +1182,10 @@ export default function AdministrationConsole() {
       setSnapshotPlaybackGrants((current) => current.filter(
         (grant) => new Date(grant.expiresAt).getTime() > now,
       ));
+      setLoadedSnapshotOperationIds((current) => current.filter((operationId) => {
+        const grant = snapshotPlaybackGrants.find((item) => item.operationId === operationId);
+        return grant !== undefined && new Date(grant.expiresAt).getTime() > now;
+      }));
     }, Math.max(0, nextExpiry - Date.now()) + 100);
     return () => window.clearTimeout(timer);
   }, [snapshotPlaybackGrants]);
@@ -1137,8 +1276,10 @@ export default function AdministrationConsole() {
     setBusy(true);
     setStatus(undefined);
     setOneTimeChallenge(undefined);
+    setCredentialDrafts({});
     setSetupOperations([]);
     setSnapshotPlaybackGrants([]);
+    setLoadedSnapshotOperationIds([]);
     setProfileDraft(undefined);
     setActiveDraftZoneId(undefined);
     setLiveShadowFlows([]);
@@ -1161,8 +1302,10 @@ export default function AdministrationConsole() {
     setBusy(true);
     setStatus(undefined);
     setOneTimeChallenge(undefined);
+    setCredentialDrafts({});
     setSetupOperations([]);
     setSnapshotPlaybackGrants([]);
+    setLoadedSnapshotOperationIds([]);
     setProfileDraft(undefined);
     setActiveDraftZoneId(undefined);
     setLiveShadowFlows([]);
@@ -1183,7 +1326,8 @@ export default function AdministrationConsole() {
     if (state === undefined || state.selectedOrganizationId === "") {
       return;
     }
-    const form = new FormData(event.currentTarget);
+    const submittedForm = event.currentTarget;
+    const form = new FormData(submittedForm);
     const displayName = form.get("display_name");
     const timeZone = form.get("time_zone");
     if (typeof displayName !== "string" || typeof timeZone !== "string") {
@@ -1192,12 +1336,15 @@ export default function AdministrationConsole() {
     setBusy(true);
     setStatus(undefined);
     try {
-      await DefaultService.createFacility({
+      const created = await DefaultService.createFacility({
         organizationId: state.selectedOrganizationId,
         requestBody: { display_name: displayName, time_zone: timeZone },
       });
-      event.currentTarget.reset();
-      await loadConsole(state.selectedOrganizationId);
+      submittedForm.reset();
+      await refreshAfterAccepted(
+        () => loadConsole(state.selectedOrganizationId, created.facility_id),
+        "The facility was created.",
+      );
     } catch (error) {
       setStatus(safeMessage(error));
     } finally {
@@ -1210,7 +1357,8 @@ export default function AdministrationConsole() {
     if (state === undefined || state.selectedFacilityId === "") {
       return;
     }
-    const displayName = new FormData(event.currentTarget).get("display_name");
+    const submittedForm = event.currentTarget;
+    const displayName = new FormData(submittedForm).get("display_name");
     if (typeof displayName !== "string") {
       return;
     }
@@ -1222,8 +1370,8 @@ export default function AdministrationConsole() {
         facilityId: state.selectedFacilityId,
         requestBody: { display_name: displayName },
       });
-      event.currentTarget.reset();
-      await refreshSetup();
+      submittedForm.reset();
+      await refreshAfterAccepted(refreshSetup, "The site agent was created.");
     } catch (error) {
       setStatus(safeMessage(error));
     } finally {
@@ -1245,7 +1393,7 @@ export default function AdministrationConsole() {
         siteAgentId,
       });
       setOneTimeChallenge(challenge);
-      await refreshSetup();
+      await refreshAfterAccepted(refreshSetup, "The enrollment challenge was created.");
     } catch (error) {
       setStatus(safeMessage(error));
     } finally {
@@ -1268,7 +1416,7 @@ export default function AdministrationConsole() {
         facilityId: state.selectedFacilityId,
         agentInstallationId,
       });
-      await refreshSetup();
+      await refreshAfterAccepted(refreshSetup, "The installation was confirmed.");
     } catch (error) {
       setStatus(safeMessage(error));
     } finally {
@@ -1281,7 +1429,8 @@ export default function AdministrationConsole() {
     if (state === undefined || state.selectedFacilityId === "") {
       return;
     }
-    const form = new FormData(event.currentTarget);
+    const submittedForm = event.currentTarget;
+    const form = new FormData(submittedForm);
     const displayName = form.get("display_name");
     const timeZone = form.get("time_zone");
     const width = form.get("frame_width");
@@ -1304,8 +1453,8 @@ export default function AdministrationConsole() {
           frame_height: frameHeight,
         },
       });
-      event.currentTarget.reset();
-      await refreshSetup();
+      submittedForm.reset();
+      await refreshAfterAccepted(refreshSetup, "The camera was registered.");
     } catch (error) {
       setStatus(safeMessage(error));
     } finally {
@@ -1321,10 +1470,16 @@ export default function AdministrationConsole() {
     if (state === undefined || state.selectedFacilityId === "") {
       return;
     }
-    const form = new FormData(event.currentTarget);
-    const usernameHint = form.get("username_hint");
-    const rtspUri = form.get("rtsp_uri");
-    if (typeof usernameHint !== "string" || typeof rtspUri !== "string") {
+    const submittedForm = event.currentTarget;
+    const draft = credentialDrafts[camera.camera_id];
+    if (draft === undefined) {
+      return;
+    }
+    let credential: ReturnType<typeof composeRtspCredential>;
+    try {
+      credential = composeRtspCredential(draft.endpoint, draft.username, draft.password);
+    } catch (error) {
+      setStatus(safeMessage(error));
       return;
     }
     setBusy(true);
@@ -1332,8 +1487,8 @@ export default function AdministrationConsole() {
     try {
       const requestBody = {
         organization_id: state.selectedOrganizationId,
-        username_hint: usernameHint,
-        rtsp_uri: rtspUri,
+        username_hint: credential.usernameHint,
+        rtsp_uri: credential.rtspUri,
       };
       if (camera.credential === null) {
         await DefaultService.createCameraCredential({
@@ -1348,13 +1503,39 @@ export default function AdministrationConsole() {
           requestBody,
         });
       }
-      event.currentTarget.reset();
-      await refreshSetup();
+      submittedForm.reset();
+      setCredentialDrafts((current) => {
+        const next = { ...current };
+        delete next[camera.camera_id];
+        return next;
+      });
+      await refreshAfterAccepted(refreshSetup, "The camera credential was saved.");
     } catch (error) {
       setStatus(safeMessage(error));
     } finally {
       setBusy(false);
     }
+  }
+
+  function credentialDraft(cameraId: string): CredentialDraft {
+    return credentialDrafts[cameraId] ?? {
+      endpoint: "",
+      password: "",
+      showPassword: false,
+      username: "",
+    };
+  }
+
+  function updateCredentialDraft(cameraId: string, update: Partial<CredentialDraft>): void {
+    setCredentialDrafts((current) => {
+      const existing = current[cameraId] ?? {
+        endpoint: "",
+        password: "",
+        showPassword: false,
+        username: "",
+      };
+      return { ...current, [cameraId]: { ...existing, ...update } };
+    });
   }
 
   async function onRevokeCredential(camera: CameraSetupResponse): Promise<void> {
@@ -1372,7 +1553,7 @@ export default function AdministrationConsole() {
         cameraId: camera.camera_id,
         organizationId: state.selectedOrganizationId,
       });
-      await refreshSetup();
+      await refreshAfterAccepted(refreshSetup, "The camera credential was revoked.");
     } catch (error) {
       setStatus(safeMessage(error));
     } finally {
@@ -1396,7 +1577,7 @@ export default function AdministrationConsole() {
         agentInstallationId: installationId,
         requestBody: { camera_ids: [...cameraIds].sort(), credential_ids: [...credentialIds].sort() },
       });
-      await refreshSetup();
+      await refreshAfterAccepted(refreshSetup, "The agent configuration was published.");
     } catch (error) { setStatus(safeMessage(error)); } finally { setBusy(false); }
   }
 
@@ -1409,7 +1590,7 @@ export default function AdministrationConsole() {
         organizationId: state.selectedOrganizationId, facilityId: state.selectedFacilityId,
         agentInstallationId: installationId, configurationBundleId: bundleId,
       });
-      await refreshSetup();
+      await refreshAfterAccepted(refreshSetup, "The agent configuration rollback was accepted.");
     } catch (error) { setStatus(safeMessage(error)); } finally { setBusy(false); }
   }
 
@@ -1423,7 +1604,7 @@ export default function AdministrationConsole() {
         agentInstallationId: installationId,
       });
       setStatus(result.complete ? "Agent authority was revoked." : "Agent authority was revoked; provider certificate cleanup is pending reconciliation.");
-      await refreshSetup();
+      await refreshAfterAccepted(refreshSetup, "The agent revocation was accepted.");
     } catch (error) { setStatus(safeMessage(error)); } finally { setBusy(false); }
   }
 
@@ -1482,11 +1663,13 @@ export default function AdministrationConsole() {
   const draftSnapshotGrant = profileDraft === undefined
     ? undefined
     : snapshotPlaybackGrants.find((grant) => grant.operationId === profileDraft.setupSnapshotOperationId);
+  const draftSnapshotLoaded = profileDraft !== undefined
+    && loadedSnapshotOperationIds.includes(profileDraft.setupSnapshotOperationId);
   return (
     <main className="shell">
       <header className="header">
         <div><p className="eyebrow">Warehouse VPC</p><h1>Facility setup</h1></div>
-        <button className="secondary" onClick={() => { session?.signOut(); setOneTimeChallenge(undefined); setSetupOperations([]); setSnapshotPlaybackGrants([]); setProfileDraft(undefined); setActiveDraftZoneId(undefined); setLiveShadowFlows([]); setLiveShadowControls([]); setReviewDrafts([]); setReviewPlaybackGrants([]); setState(undefined); }} type="button">Sign out</button>
+        <button className="secondary" onClick={() => { session?.signOut(); setOneTimeChallenge(undefined); setCredentialDrafts({}); setSetupOperations([]); setSnapshotPlaybackGrants([]); setLoadedSnapshotOperationIds([]); setProfileDraft(undefined); setActiveDraftZoneId(undefined); setLiveShadowFlows([]); setLiveShadowControls([]); setReviewDrafts([]); setReviewPlaybackGrants([]); setStatus(undefined); setState(undefined); }} type="button">Sign out</button>
       </header>
       <div className="selectors">
         <label className="selector">Organization
@@ -1500,6 +1683,7 @@ export default function AdministrationConsole() {
           </select>
         </label>
       </div>
+      {state.warnings.map((warning) => <p className="notice" key={warning} role="status">{warning}</p>)}
       {selectedOrganization?.is_organization_administrator ? <section className="panel"><h2>Create facility</h2><form className="form" onSubmit={onCreateFacility}><label>Facility name<input name="display_name" required maxLength={200} /></label><label>IANA time zone<input defaultValue="America/Toronto" name="time_zone" required maxLength={255} /></label><button disabled={busy} type="submit">Create facility</button></form></section> : null}
       {setup === undefined ? <section className="panel"><h2>No accessible facility</h2><p>Create a facility or ask an administrator to assign one.</p></section> : <>
         <section className="panel"><h2>Site agent pairing</h2><p>Create a logical site agent, create one 15-minute enrollment challenge, then explicitly confirm the installation after it submits the challenge.</p><form className="form" onSubmit={onCreateSiteAgent}><label>Site agent name<input name="display_name" required maxLength={200} /></label><button disabled={busy} type="submit">Create site agent</button></form>
@@ -1513,16 +1697,33 @@ export default function AdministrationConsole() {
           <ul className="setup-list">{setup.installations.map((installation) => <li key={installation.agent_installation_id}><div><strong>{installation.pairing_state}</strong><span>{installation.agent_installation_id} · {installation.site_agent_id}</span></div></li>)}</ul>
         </section>
         <section className="panel"><h2>Cameras and credentials</h2><p>Register non-secret camera metadata here. RTSP credentials are write-only: after creation or replacement, only masked metadata is available.</p><form className="form" onSubmit={onCreateCamera}><label>Camera name<input name="display_name" required maxLength={200} /></label><label>IANA time zone<input defaultValue="America/Toronto" name="time_zone" required maxLength={255} /></label><label>Frame width (optional)<input min="1" max="16384" name="frame_width" type="number" /></label><label>Frame height (optional)<input min="1" max="16384" name="frame_height" type="number" /></label><button disabled={busy} type="submit">Register camera</button></form>
-          <ul className="camera-list">{setup.cameras.map((camera) => <li key={camera.camera_id}><div><strong>{camera.display_name}</strong><span>{camera.status} · {camera.time_zone} · {camera.frame_width ?? "unknown"}×{camera.frame_height ?? "unknown"}</span><span>{camera.camera_id}</span></div>{camera.credential !== null ? <p>Credential version {camera.credential.credential_version}, user hint {camera.credential.username_hint}, rotated {formatTime(camera.credential.rotated_at)}</p> : <p>No active credential.</p>}<form className="form credential-form" onSubmit={(event) => void onWriteCredential(event, camera)}><label>Username hint<input defaultValue={camera.credential?.username_hint ?? ""} name="username_hint" required maxLength={64} /></label><label>RTSP URI<input autoComplete="new-password" name="rtsp_uri" required type="password" /></label><button disabled={busy} type="submit">{camera.credential === null ? "Save credential" : "Replace credential"}</button></form>{camera.credential !== null ? <button className="danger" disabled={busy} onClick={() => void onRevokeCredential(camera)} type="button">Revoke credential</button> : null}</li>)}</ul>
+          <ul className="camera-list">{setup.cameras.map((camera) => {
+            const draft = credentialDraft(camera.camera_id);
+            return <li key={camera.camera_id}>
+              <div><strong>{camera.display_name}</strong><span>{camera.status} · {camera.time_zone} · {camera.frame_width ?? "unknown"}×{camera.frame_height ?? "unknown"}</span><span>{camera.camera_id}</span></div>
+              {camera.credential !== null ? <p>Credential version {camera.credential.credential_version}, user hint {camera.credential.username_hint}, rotated {formatTime(camera.credential.rotated_at)}</p> : <p>No active credential.</p>}
+              <form autoComplete="off" className="form credential-form" onSubmit={(event) => void onWriteCredential(event, camera)}>
+                <p>Enter the address without credentials. The username and password are combined only for the write-only protected submission.</p>
+                <label>RTSP address<input autoCapitalize="none" autoComplete="off" maxLength={4096} name="camera_endpoint" onChange={(event) => updateCredentialDraft(camera.camera_id, { endpoint: event.currentTarget.value })} placeholder="rtsp://camera-address:8554/live" required spellCheck={false} type="text" value={draft.endpoint} /></label>
+                <label>RTSP username<input autoCapitalize="none" autoComplete="off" maxLength={64} name="camera_user" onChange={(event) => updateCredentialDraft(camera.camera_id, { username: event.currentTarget.value })} required spellCheck={false} type="text" value={draft.username} /></label>
+                <label>RTSP password<input autoCapitalize="none" autoComplete="off" maxLength={1024} name="camera_secret" onChange={(event) => updateCredentialDraft(camera.camera_id, { password: event.currentTarget.value })} required spellCheck={false} type={draft.showPassword ? "text" : "password"} value={draft.password} /></label>
+                <label><input checked={draft.showPassword} onChange={(event) => updateCredentialDraft(camera.camera_id, { showPassword: event.currentTarget.checked })} type="checkbox" />Show RTSP password</label>
+                <button disabled={busy} type="submit">{camera.credential === null ? "Save credential" : "Replace credential"}</button>
+              </form>
+              {camera.credential !== null ? <button className="danger" disabled={busy} onClick={() => void onRevokeCredential(camera)} type="button">Revoke credential</button> : null}
+            </li>;
+          })}</ul>
           {setup.cameras.length === 0 ? <p>No cameras are registered for this facility.</p> : null}
         </section>
-        <section className="panel"><h2>Live camera setup</h2><p>Request one bounded source test from a paired installation. A setup snapshot can be requested only after the server records a successful source test; this page never opens a camera connection or displays continuous video.</p><form className="form" onSubmit={onRequestSourceTest}><label>Paired installation<select name="agent_installation_id" required>{setup.installations.filter((item) => item.pairing_state === "PAIRED").map((item) => <option key={item.agent_installation_id} value={item.agent_installation_id}>{item.agent_installation_id}</option>)}</select></label><label>Registered camera<select name="camera_id" required>{setup.cameras.map((camera) => <option key={camera.camera_id} value={camera.camera_id}>{camera.display_name}</option>)}</select></label><button disabled={busy || !setup.installations.some((item) => item.pairing_state === "PAIRED") || setup.cameras.length === 0} type="submit">Request bounded source test</button></form>{setupOperations.length === 0 ? <p>No live camera setup operation has been requested in this browser session.</p> : <ul className="camera-list">{setupOperations.map((view) => {
+        <section className="panel"><h2>Live camera setup</h2><p>Request one bounded source test from a paired installation. A setup snapshot can be requested only after the server records a successful source test; this page never opens a camera connection or displays continuous video.</p><form className="form" onSubmit={onRequestSourceTest}><label>Paired installation<select name="agent_installation_id" required>{setup.installations.filter((item) => item.pairing_state === "PAIRED").map((item) => <option key={item.agent_installation_id} value={item.agent_installation_id}>{item.agent_installation_id}</option>)}</select></label><label>Registered camera<select name="camera_id" required>{setup.cameras.map((camera) => <option key={camera.camera_id} value={camera.camera_id}>{camera.display_name}</option>)}</select></label><button disabled={busy || !setup.installations.some((item) => item.pairing_state === "PAIRED") || setup.cameras.length === 0} type="submit">Request bounded source test</button></form>{setupOperations.length === 0 ? <p>No live camera setup operation is recorded for this facility.</p> : <ul className="camera-list">{setupOperations.map((view) => {
           const facts = sourceTestFacts(view);
           const grant = snapshotPlaybackGrants.find((item) => item.operationId === view.operationId);
           const result = view.response?.result;
           const sourceSucceeded = view.kind === "source_test" && view.response?.status === "SUCCEEDED";
           const snapshotVerified = view.kind === "setup_snapshot" && view.response?.status === "SUCCEEDED";
-          return <li key={view.operationId}><div><strong>{view.kind === "source_test" ? "Source test" : "Setup snapshot"} · {setupOperationLabel(view)}</strong><span>{view.agentInstallationId} · {view.cameraId}</span><span>{view.operationId}</span>{view.response?.completed_at !== null && view.response?.completed_at !== undefined ? <span>Completed {formatTime(view.response.completed_at)}</span> : null}</div>{facts !== undefined && facts !== null ? <p>Safe source facts: {facts.codec} · {facts.frame_space.width}×{facts.frame_space.height} · {facts.sampled_frame_count} sampled frames · {facts.sampled_cadence_milliseconds} ms cadence.</p> : null}{result?.diagnostics?.length ? <p>Safe diagnostic: {result.diagnostics.map((diagnostic) => diagnostic.code).join(", ")}</p> : null}{result?.error !== null && result?.error !== undefined ? <p>Safe result: {result.error.code}</p> : null}{view.error !== undefined ? <p className="notice" role="status">{view.error}</p> : null}{isPendingSetupOperation(view) ? <div className="setup-actions"><button className="secondary" disabled={busy} onClick={() => void refreshSetupOperation(view)} type="button">Refresh operation status</button><button className="secondary" disabled={busy} onClick={() => void requestSetupOperation(view)} type="button">Retry same request</button><button className="danger" disabled={busy} onClick={() => void onCancelSetupOperation(view)} type="button">Cancel pending operation</button></div> : null}{sourceSucceeded ? <button disabled={busy} onClick={() => void onRequestSetupSnapshot(view)} type="button">Request one setup snapshot</button> : null}{snapshotVerified ? <div className="setup-actions"><button disabled={busy} onClick={() => void onRequestSnapshotPlaybackGrant(view)} type="button">View verified setup snapshot</button>{grant !== undefined ? <div className="verified-snapshot"><p>Verified snapshot grant expires {formatTime(grant.expiresAt)}.</p><img alt="Verified setup snapshot" onError={() => { setSnapshotPlaybackGrants((current) => current.filter((item) => item.operationId !== view.operationId)); setStatus("The verified setup snapshot grant expired or is unavailable."); }} src={grant.url} /></div> : null}</div> : null}</li>;
+          const pending = isPendingSetupOperation(view);
+          const retryableSubmission = view.response === undefined && view.error !== undefined;
+          return <li key={view.operationId}><div><strong>{view.kind === "source_test" ? "Source test" : "Setup snapshot"} · {setupOperationLabel(view)}</strong><span>{view.agentInstallationId} · {view.cameraId}</span><span>{view.operationId}</span>{view.response?.completed_at !== null && view.response?.completed_at !== undefined ? <span>Completed {formatTime(view.response.completed_at)}</span> : null}</div>{facts !== undefined && facts !== null ? <p>Safe source facts: {facts.codec} · {facts.frame_space.width}×{facts.frame_space.height} · {facts.sampled_frame_count} sampled frames · {facts.sampled_cadence_milliseconds} ms cadence.</p> : null}{result?.diagnostics?.length ? <p>Safe diagnostic: {result.diagnostics.map((diagnostic) => diagnostic.code).join(", ")}</p> : null}{result?.error !== null && result?.error !== undefined ? <p>Safe result: {result.error.code}</p> : null}{view.error !== undefined ? <p className="notice" role="status">{view.error}</p> : null}{pending ? <div className="setup-actions"><button className="secondary" disabled={busy} onClick={() => void refreshSetupOperation(view)} type="button">Refresh operation status</button><button className="secondary" disabled={busy} onClick={() => void requestSetupOperation(view)} type="button">Retry same request</button><button className="danger" disabled={busy} onClick={() => void onCancelSetupOperation(view)} type="button">Cancel pending operation</button></div> : null}{retryableSubmission ? <button className="secondary" disabled={busy} onClick={() => void requestSetupOperation(view)} type="button">Retry same request</button> : null}{sourceSucceeded ? <button disabled={busy} onClick={() => void onRequestSetupSnapshot(view)} type="button">Request one setup snapshot</button> : null}{snapshotVerified ? <div className="setup-actions"><button disabled={busy} onClick={() => void onRequestSnapshotPlaybackGrant(view)} type="button">View verified setup snapshot</button>{grant !== undefined ? <div className="verified-snapshot"><p>Verified snapshot grant expires {formatTime(grant.expiresAt)}.</p><img alt="Verified setup snapshot" onError={() => { setLoadedSnapshotOperationIds((current) => current.filter((item) => item !== view.operationId)); setSnapshotPlaybackGrants((current) => current.filter((item) => item.operationId !== view.operationId)); setStatus("The verified setup snapshot grant expired or is unavailable."); }} src={grant.url} /></div> : null}</div> : null}</li>;
         })}</ul>}</section>
         <section className="panel">
           <h2>Zone profiles and W-SAF-004 confirmation</h2>
@@ -1545,8 +1746,15 @@ export default function AdministrationConsole() {
           {profileDraft !== undefined ? <div className="profile-editor">
             <h3>Draw profile for {profileDraft.frameWidth}×{profileDraft.frameHeight} frame</h3>
             <p>Click the image to add a point to the selected zone, or use the labelled coordinate fields for keyboard access. The server remains authoritative for polygon topology and snapshot provenance.</p>
-            <label>Immutable profile identifier<input maxLength={128} onChange={(event) => setProfileDraft((current) => current === undefined ? current : { ...current, locationProfileId: event.target.value })} value={profileDraft.locationProfileId} /></label>
-            {draftSnapshotGrant !== undefined ? <svg aria-label="Verified setup snapshot zone drawing" className="zone-drawing" onClick={(event) => { if (activeDraftZoneId !== undefined) onProfileDrawingClick(event, activeDraftZoneId); }} role="img" viewBox={`0 0 ${profileDraft.frameWidth} ${profileDraft.frameHeight}`}><image aria-hidden="true" height={profileDraft.frameHeight} href={draftSnapshotGrant.url} onError={() => { setSnapshotPlaybackGrants((current) => current.filter((item) => item.operationId !== profileDraft.setupSnapshotOperationId)); setStatus("The verified setup snapshot grant expired or is unavailable."); }} width={profileDraft.frameWidth} />{profileDraft.zones.map((zone) => <polygon className={zone.zoneId === activeDraftZoneId ? "active-zone" : ""} key={zone.zoneId} points={zone.polygon.map((point) => `${point.x},${point.y}`).join(" ")} />)}</svg> : <p className="notice" role="status">Request a fresh verified snapshot playback grant to see the drawing surface. Existing draft coordinates remain in this browser only.</p>}
+            <label>Immutable profile identifier<input maxLength={128} onChange={(event) => setProfileDraft((current) => current === undefined ? current : { ...current, locationProfileId: event.target.value })} readOnly={profileDraft.profileIdentityLocked} value={profileDraft.locationProfileId} /></label>
+            {profileDraft.profileIdentityLocked ? <p>This camera’s established profile identity is reused automatically for the new immutable revision.</p> : null}
+            {draftSnapshotGrant !== undefined ? <>
+              <svg aria-busy={!draftSnapshotLoaded} aria-label="Verified setup snapshot zone drawing" className="zone-drawing" data-drawing-disabled={!draftSnapshotLoaded} onClick={(event) => { if (draftSnapshotLoaded && activeDraftZoneId !== undefined) onProfileDrawingClick(event, activeDraftZoneId); }} role="img" viewBox={`0 0 ${profileDraft.frameWidth} ${profileDraft.frameHeight}`}>
+                <image aria-hidden="true" height={profileDraft.frameHeight} href={draftSnapshotGrant.url} onError={() => { setLoadedSnapshotOperationIds((current) => current.filter((item) => item !== profileDraft.setupSnapshotOperationId)); setSnapshotPlaybackGrants((current) => current.filter((item) => item.operationId !== profileDraft.setupSnapshotOperationId)); setStatus("The verified setup snapshot grant expired or is unavailable."); }} onLoad={() => setLoadedSnapshotOperationIds((current) => current.includes(profileDraft.setupSnapshotOperationId) ? current : [...current, profileDraft.setupSnapshotOperationId])} width={profileDraft.frameWidth} />
+                {profileDraft.zones.map((zone) => <polygon className={zone.zoneId === activeDraftZoneId ? "active-zone" : ""} key={zone.zoneId} points={zone.polygon.map((point) => `${point.x},${point.y}`).join(" ")} />)}
+              </svg>
+              {!draftSnapshotLoaded ? <p className="notice" role="status">Wait for the verified snapshot to finish loading before drawing.</p> : null}
+            </> : <p className="notice" role="status">Request a fresh verified snapshot playback grant to see the drawing surface. Existing draft coordinates remain in this browser only.</p>}
             <div className="zone-list">{profileDraft.zones.map((zone, zoneIndex) => <fieldset className="zone-editor" key={zone.zoneId}><legend>Zone {zoneIndex + 1}</legend><label>Zone name<input maxLength={128} onChange={(event) => updateProfileDraftZone(zone.zoneId, { name: event.target.value })} value={zone.name} /></label><label>Purpose<select onChange={(event) => updateProfileDraftZone(zone.zoneId, { purpose: event.target.value as ZoneDraft["purpose"] })} value={zone.purpose}><option value="arrival">Arrival</option><option value="dock">Dock</option><option value="staging">Staging</option><option value="restricted">Restricted</option><option value="aisle">Aisle</option><option value="exit">Exit</option><option value="other">Other</option></select></label><div className="setup-actions"><button className="secondary" onClick={() => setActiveDraftZoneId(zone.zoneId)} type="button">{zone.zoneId === activeDraftZoneId ? "Selected drawing zone" : "Select drawing zone"}</button>{profileDraft.zones.length > 1 ? <button className="danger" onClick={() => removeProfileZone(zone.zoneId)} type="button">Remove zone</button> : null}</div><form className="point-form" onSubmit={(event) => onAddProfilePoint(event, zone.zoneId)}><label>X pixel<input inputMode="decimal" min="0" name="x" required step="any" type="number" /></label><label>Y pixel<input inputMode="decimal" min="0" name="y" required step="any" type="number" /></label><button className="secondary" type="submit">Add point coordinates</button></form><ol>{zone.polygon.map((point, pointIndex) => <li key={`${point.x}-${point.y}-${pointIndex}`}>{point.x}, {point.y} <button className="secondary" onClick={() => removeProfilePoint(zone.zoneId, pointIndex)} type="button">Remove point</button></li>)}</ol></fieldset>)}</div>
             <div className="setup-actions"><button className="secondary" disabled={busy || profileDraft.zones.length >= 32} onClick={addProfileZone} type="button">Add named zone</button><button disabled={busy} onClick={() => void onSaveLocationProfile()} type="button">Save immutable zone profile</button><button className="secondary" disabled={busy} onClick={() => { setProfileDraft(undefined); setActiveDraftZoneId(undefined); }} type="button">Discard draft</button></div>
           </div> : null}

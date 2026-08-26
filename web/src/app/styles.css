@@ -227,6 +227,11 @@ code {
   cursor: crosshair;
 }
 
+.zone-drawing[data-drawing-disabled="true"] {
+  cursor: wait;
+  opacity: 0.72;
+}
+
 .zone-drawing polygon {
   fill: rgb(22 63 82 / 22%);
   stroke: #163f52;

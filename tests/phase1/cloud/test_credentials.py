@@ -175,7 +175,7 @@ def test_create_replace_is_authorized_masked_and_never_persists_plaintext(
         scope=_scope(),
         camera_id=CAM,
         submission=RtspCredentialSubmission(
-            "rtsps://replacement:another-canary@camera.example.test/live", "replacement"
+            "rtsp://replacement:another-canary@camera.example.test/live", "replacement"
         ),
     )
 
@@ -208,6 +208,35 @@ def test_wrong_authority_and_invalid_input_cannot_write_a_secret(
     with pytest.raises(CredentialError):
         RtspCredentialSubmission("https://camera.example.test", "camera")
     assert secrets.values == {}
+
+
+@pytest.mark.parametrize(
+    "rtsp_uri",
+    [
+        "rtsps://camera:secret@camera.example.test/live",
+        "rtsp://camera.example.test/live",
+        "rtsp://camera:@camera.example.test/live",
+        "rtsp://:secret@camera.example.test/live",
+        "rtsp://camera:secret@localhost/live",
+        "rtsp://camera:secret@127.0.0.1/live",
+        "rtsp://camera:secret@8.8.8.8/live",
+        "rtsp://camera:secret@camera.example.test:0/live",
+        "rtsp://camera:secret@camera.example.test:9999/live",
+        "rtsp://camera:secret@camera.example.test/live?token=secret",
+        "rtsp://camera:secret@camera.example.test/live#fragment",
+    ],
+)
+def test_rejects_sources_the_edge_will_not_admit(rtsp_uri: str) -> None:
+    with pytest.raises(CredentialError, match="credential submission is invalid"):
+        RtspCredentialSubmission(rtsp_uri, "camera")
+
+
+def test_rejects_a_username_hint_that_does_not_match_the_protected_uri() -> None:
+    with pytest.raises(CredentialError, match="credential submission is invalid"):
+        RtspCredentialSubmission(
+            "rtsp://camera%20user:secret@10.0.0.70:8554/live",
+            "different user",
+        )
 
 
 def test_revocation_fails_closed_then_allows_one_new_active_credential(
@@ -243,7 +272,7 @@ def test_revocation_fails_closed_then_allows_one_new_active_credential(
         scope=_scope(),
         camera_id=CAM,
         submission=RtspCredentialSubmission(
-            "rtsps://replacement:another-canary@camera.example.test/live", "replacement"
+            "rtsp://replacement:another-canary@camera.example.test/live", "replacement"
         ),
     )
     assert second.credential_id != first.credential_id
@@ -341,7 +370,7 @@ def test_failed_transaction_compensates_created_and_replaced_secret_versions(
             scope=_scope(),
             camera_id=CAM,
             submission=RtspCredentialSubmission(
-                "rtsps://other:replacement@camera.example.test/live", "other"
+                "rtsp://other:replacement@camera.example.test/live", "other"
             ),
         )
 

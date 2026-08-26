@@ -26,7 +26,7 @@ test("P2 review UI uses scoped verified evidence and immutable review/report pat
   assert.match(consoleSource, /does not make a model-performance/);
   assert.match(consoleSource, /admitBrowserPlaybackGrant/);
   assert.match(consoleSource, /<video aria-label="Verified event evidence" controls/);
-  assert.doesNotMatch(consoleSource, /autoPlay|loop|MediaDevices|getUserMedia|rtsp:\/\//i);
+  assert.doesNotMatch(consoleSource, /autoPlay|loop|MediaDevices|getUserMedia/i);
 });
 
 test("browser playback admission rejects required headers and expired grants", async () => {

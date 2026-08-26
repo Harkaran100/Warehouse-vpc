@@ -284,13 +284,15 @@ class CameraLocationProfileService:
             source["request_kind"] != "source_test"
             or source["status"] != "SUCCEEDED"
             or source_result.facts is None
-            or source_result.fresh_until <= self._aware_now()
             or snapshot["request_kind"] != "setup_snapshot"
             or snapshot["status"] != "SUCCEEDED"
             or snapshot_request.successful_source_test_operation_id != source_test_operation_id
+            or snapshot_request.expected_frame_space != source_result.facts.frame_space
             or snapshot_result.evidence_id is None
         ):
-            raise LocationProfileError("a fresh successful source test and snapshot are required")
+            raise LocationProfileError(
+                "a matching successful source test and verified snapshot are required"
+            )
         evidence = transaction._execute(
             sa.select(evidence_manifests.c.evidence_id).where(
                 evidence_manifests.c.organization_id == scope.organization_id,

@@ -22,6 +22,7 @@ from warehouse_vpc.contracts.live import (
 )
 from warehouse_vpc.contracts.scope import CameraScope
 from warehouse_vpc.edge.live_source import (
+    CapturedSetupSnapshot,
     DecodedSourceFrame,
     PinnedRtspTarget,
     PrivateNetworkPolicy,
@@ -96,12 +97,15 @@ class _OpenedSource:
             raise SourceDecoderError("synthetic decoder is exhausted")
         return self.frames.popleft()
 
-    def read_snapshot_jpeg(self, *, timeout_seconds: float) -> bytes:
+    def read_snapshot_jpeg(self, *, timeout_seconds: float) -> CapturedSetupSnapshot:
         assert timeout_seconds > 0
         self.read_count += 1
         if self.read_error is not None:
             raise self.read_error
-        return b"synthetic-jpeg"
+        return CapturedSetupSnapshot(
+            content=b"synthetic-jpeg",
+            frame_space=FrameSpace(width=1280, height=720),
+        )
 
     def close(self) -> None:
         self.close_count += 1

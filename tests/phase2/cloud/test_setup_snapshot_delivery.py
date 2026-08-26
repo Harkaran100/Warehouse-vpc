@@ -31,6 +31,7 @@ from warehouse_vpc.contracts.catalogue import (
 )
 from warehouse_vpc.contracts.envelope import ContractEnvelope, OperationReference
 from warehouse_vpc.contracts.live import (
+    FrameSpace,
     SetupSnapshotManifest,
     SetupSnapshotUploadCompletion,
 )
@@ -255,6 +256,7 @@ def test_setup_snapshot_authorizes_and_verifies_only_the_pending_exact_operation
         payload=SetupSnapshotManifest(
             setup_operation_id=snapshot.operation_id,
             camera_id=setup.CAMERA,
+            frame_space=FrameSpace(width=1920, height=1080),
             byte_size=len(_CONTENT),
             sha256=_SHA256,
             correlation_id="corr_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
@@ -263,6 +265,30 @@ def test_setup_snapshot_authorizes_and_verifies_only_the_pending_exact_operation
         produced_at=setup.NOW,
         message_id="msg_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
     )
+
+    conflicting_manifest = ContractEnvelope[SetupSnapshotManifest].create(
+        contract_name="live-shadow.setup-snapshot-manifest",
+        schema_version=1,
+        operation=OperationReference(
+            kind="live_shadow_setup_snapshot_manifest",
+            identity="op_77777777777777777777777777777777",
+        ),
+        scope=_scope(),
+        payload=manifest.payload.model_copy(
+            update={"frame_space": FrameSpace(width=1280, height=720)}
+        ),
+        produced_at=setup.NOW,
+        message_id="msg_77777777777777777777777777777777",
+    )
+    with pytest.raises(
+        SetupSnapshotDeliveryError,
+        match="setup snapshot frame space conflicts",
+    ):
+        service.authorize(
+            certificate_principal=_PRINCIPAL,
+            mqtt_topic=f"warehouse-vpc/v1/{setup.INSTALLATION}/requests",
+            request=conflicting_manifest,
+        )
 
     authorization = service.authorize(
         certificate_principal=_PRINCIPAL,

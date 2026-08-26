@@ -469,5 +469,15 @@ def test_human_api_exposes_only_deferred_setup_operations(store: CloudRepository
     assert body["request"]["request_kind"] == "source_test"
     assert "secret" not in str(body).lower()
     assert "rtsp" not in str(body).lower()
+    listed = client.get(
+        f"{prefix}/setup-operations",
+        headers={"Authorization": f"Bearer {TEST_TOKEN}"},
+    )
+    assert listed.status_code == 200
+    assert [item["request"]["operation_id"] for item in listed.json()] == [
+        SOURCE_OPERATION
+    ]
+    assert "secret" not in listed.text.lower()
+    assert "rtsp" not in listed.text.lower()
     routes = {route.path for route in app.routes if isinstance(route, APIRoute)}
     assert not any("setup/results" in route or "source/open" in route for route in routes)

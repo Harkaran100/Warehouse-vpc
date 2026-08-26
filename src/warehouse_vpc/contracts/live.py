@@ -440,6 +440,7 @@ class SetupSnapshotRequest(ContractModel):
     scope: CameraScope
     credential: CredentialReference
     successful_source_test_operation_id: OperationId
+    expected_frame_space: FrameSpace
     requested_at: UtcDateTime
     expires_at: UtcDateTime
 
@@ -533,6 +534,7 @@ class SetupSnapshotManifest(AuthenticatedAgentRequest):
     request_kind: Literal["setup_snapshot_manifest"] = "setup_snapshot_manifest"
     setup_operation_id: OperationId
     camera_id: CameraId
+    frame_space: FrameSpace
     media_type: Literal["image/jpeg"] = "image/jpeg"
     byte_size: int = Field(ge=1, le=20_971_520)
     sha256: Sha256Digest

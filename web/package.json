@@ -8,7 +8,7 @@
     "generate:human-api:check": "npm run generate:human-api && git diff --exit-code -- src/generated/human-api",
     "lint": "eslint .",
     "test": "npm run generate:human-api:check && npm run build && node --test tests/*.test.mjs && playwright test",
-    "test:phase2": "npm run generate:human-api:check && npm run build && node --test tests/phase2-*.test.mjs && playwright test phase2-scaffold.spec.ts",
+    "test:phase2": "npm run generate:human-api:check && npm run build && node --test tests/phase2-*.test.mjs && playwright test phase2-scaffold.spec.ts phase2-authenticated.spec.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

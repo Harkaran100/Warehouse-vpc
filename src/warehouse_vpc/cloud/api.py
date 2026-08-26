@@ -1770,6 +1770,34 @@ def create_cloud_api(
             )
 
         @app.get(
+            "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/cameras/{camera_id}/setup-operations",
+            operation_id="listCameraSetupOperations",
+            response_model=list[CameraSetupOperationResponse],
+            responses={401: {"model": SafeContractError}, 403: {"model": SafeContractError}},
+            summary="List recent scoped bounded setup-operation receipts",
+        )
+        def list_camera_setup_operations(
+            organization_id: OrganizationId,
+            facility_id: FacilityId,
+            agent_installation_id: AgentInstallationId,
+            camera_id: CameraId,
+            session: Annotated[AuthenticatedHumanSession, Depends(authenticated_session)],
+            limit: int = 100,
+        ) -> list[CameraSetupOperationResponse]:
+            return [
+                CameraSetupOperationResponse.from_operation(operation)
+                for operation in setup_operations_service.list_for_camera(
+                    session=session,
+                    scope=FacilityScope(
+                        organization_id=organization_id, facility_id=facility_id
+                    ),
+                    agent_installation_id=agent_installation_id,
+                    camera_id=camera_id,
+                    limit=limit,
+                )
+            ]
+
+        @app.get(
             "/api/v1/organizations/{organization_id}/facilities/{facility_id}/agent-installations/{agent_installation_id}/cameras/{camera_id}/setup-operations/{operation_id}",
             operation_id="getCameraSetupOperation",
             response_model=CameraSetupOperationResponse,

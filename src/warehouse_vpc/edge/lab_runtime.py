@@ -568,10 +568,12 @@ def _current_credential_coordinate(
 ) -> tuple[str, str] | None:
     with EdgeOperationalStore(installation.paths.database_path) as store:
         rows = store.fetch_all(
-            """SELECT credential_id, camera_id FROM credential_metadata
+            """SELECT credential_id, camera_id, MAX(credential_version)
+               FROM credential_metadata
                WHERE agent_installation_id = ? AND organization_id = ? AND facility_id = ?
                  AND camera_id = ? AND status = 'RECEIVED'
-               ORDER BY credential_version DESC LIMIT 2""",
+               GROUP BY credential_id, camera_id
+               ORDER BY MAX(credential_version) DESC LIMIT 2""",
             (
                 scope.agent_installation_id,
                 scope.organization_id,

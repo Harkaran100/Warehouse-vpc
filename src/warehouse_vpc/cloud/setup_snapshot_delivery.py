@@ -30,6 +30,7 @@ from warehouse_vpc.contracts.live import (
     LIVE_SHADOW_SCHEMA_VERSION,
     SetupSnapshotManifest,
     SetupSnapshotManifestAcknowledgement,
+    SetupSnapshotRequest,
     SetupSnapshotUploadAcknowledgement,
     SetupSnapshotUploadCompletion,
 )
@@ -214,6 +215,18 @@ class SetupSnapshotDeliveryService:
             if operation is None:
                 raise SetupSnapshotDeliveryError(
                     "setup snapshot operation is unavailable"
+                )
+            try:
+                operation_request = SetupSnapshotRequest.model_validate(
+                    operation["request_document"]
+                )
+            except (TypeError, ValueError) as exc:
+                raise SetupSnapshotDeliveryError(
+                    "setup snapshot operation is unavailable"
+                ) from exc
+            if operation_request.expected_frame_space != payload.frame_space:
+                raise SetupSnapshotDeliveryError(
+                    "setup snapshot frame space conflicts"
                 )
             existing_row = (
                 transaction._execute(

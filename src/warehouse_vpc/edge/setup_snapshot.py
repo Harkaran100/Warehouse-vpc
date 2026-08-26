@@ -75,8 +75,12 @@ class ProtectedSetupSnapshotCapture:
     def capture(self, request: SetupSnapshotRequest) -> SetupSnapshotResult:
         """Capture, upload, and verify exactly one explicit setup JPEG."""
 
-        content = self._source.capture_setup_snapshot(request)
-        if not 1 <= len(content) <= 20_971_520:
+        snapshot = self._source.capture_setup_snapshot(request)
+        content = snapshot.content
+        if (
+            snapshot.frame_space != request.expected_frame_space
+            or not 1 <= len(content) <= 20_971_520
+        ):
             raise SetupSnapshotCaptureError("setup snapshot is invalid")
         scope = AgentInstallationScope(
             organization_id=request.scope.organization_id,
@@ -95,6 +99,7 @@ class ProtectedSetupSnapshotCapture:
             payload=SetupSnapshotManifest(
                 setup_operation_id=request.operation_id,
                 camera_id=request.scope.camera_id,
+                frame_space=snapshot.frame_space,
                 byte_size=len(content),
                 sha256=hashlib.sha256(content).hexdigest(),
                 correlation_id=new_identity(IdentityKind.CORRELATION),

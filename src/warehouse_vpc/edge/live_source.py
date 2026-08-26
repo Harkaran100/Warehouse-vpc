@@ -196,6 +196,18 @@ class DecodedSourceFrame:
         require_utc_datetime(self.observed_at)
 
 
+@dataclass(frozen=True, slots=True)
+class CapturedSetupSnapshot:
+    """One in-memory JPEG bound to the decoded frame space it came from."""
+
+    content: bytes = field(repr=False)
+    frame_space: FrameSpace
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.content, bytes) or not 1 <= len(self.content) <= 20_971_520:
+            raise ValueError("setup snapshot content is invalid")
+
+
 class OpenedLiveSource(Protocol):
     """One admitted source open; it must provide its actual connected peer."""
 
@@ -207,7 +219,7 @@ class OpenedLiveSource(Protocol):
 
     def read_frame(self, *, timeout_seconds: float) -> DecodedSourceFrame: ...
 
-    def read_snapshot_jpeg(self, *, timeout_seconds: float) -> bytes: ...
+    def read_snapshot_jpeg(self, *, timeout_seconds: float) -> CapturedSetupSnapshot: ...
 
     def close(self) -> None: ...
 
@@ -356,7 +368,7 @@ class ProtectedLiveSource:
             read_timeout_seconds=read_timeout_seconds,
         )
 
-    def capture_setup_snapshot(self, request: SetupSnapshotRequest) -> bytes:
+    def capture_setup_snapshot(self, request: SetupSnapshotRequest) -> CapturedSetupSnapshot:
         """Capture one explicit bounded JPEG without exposing a source handle."""
 
         now = require_utc_datetime(self._now())
@@ -379,17 +391,17 @@ class ProtectedLiveSource:
         )
         succeeded = False
         try:
-            content = opened.read_snapshot_jpeg(
+            snapshot = opened.read_snapshot_jpeg(
                 timeout_seconds=self._decode_timeout_seconds
             )
-            if not isinstance(content, bytes) or not 1 <= len(content) <= 20_971_520:
+            if not isinstance(snapshot, CapturedSetupSnapshot):
                 raise SourceDecoderError("setup snapshot encoding is invalid")
             if not self._has_current_credential(request):
                 raise SourceAuthenticationError("source credential changed")
             if require_utc_datetime(self._now()) > request.expires_at:
                 raise SourceUnavailableError("setup snapshot operation expired")
             succeeded = True
-            return content
+            return snapshot
         finally:
             try:
                 opened.close()
@@ -467,8 +479,8 @@ class ProtectedLiveSource:
             or not parsed.hostname
             or parsed.query
             or parsed.fragment
-            or parsed.username is None
-            or parsed.password is None
+            or parsed.username in {None, ""}
+            or parsed.password in {None, ""}
             or not parsed.path.startswith("/")
         ):
             raise SourceUnavailableError("source credential is not an approved RTSP value")
@@ -662,6 +674,7 @@ __all__ = [
     "DEFAULT_RTSP_PORT",
     "DEFAULT_SAMPLE_FRAME_LIMIT",
     "AddressResolver",
+    "CapturedSetupSnapshot",
     "DecodedSourceFrame",
     "LiveSourceConnector",
     "LiveSourceError",

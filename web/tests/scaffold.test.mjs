@@ -39,6 +39,8 @@ test("administration uses an ephemeral Cognito session and human-only generated 
   assert.match(consoleSource, /minLength=\{12\}/);
   assert.match(consoleSource, /Show passwords/);
   assert.match(consoleSource, /autoComplete="off"/);
+  assert.match(consoleSource, /submittedForm\.reset\(\)/);
+  assert.doesNotMatch(consoleSource, /event\.currentTarget\.reset\(\)/);
   assert.match(consoleSource, /Revoke this camera credential/);
   assert.match(consoleSource, /Confirm this pending installation/);
   assert.match(consoleSource, /Rollback to this applied bundle/);

@@ -4,7 +4,6 @@ import json
 import subprocess
 import sys
 from pathlib import Path
-from typing import BinaryIO
 
 import pytest
 
@@ -185,13 +184,10 @@ def test_official_gitleaks_command_is_immutable_hardened_and_redacted(
     (tmp_path / "input.txt").write_text("safe")
     observed: list[str] = []
 
-    def fake_run(
-        command: list[str], *, stdout: BinaryIO | None = None, **_kwargs: object
-    ) -> subprocess.CompletedProcess[bytes]:
+    def fake_run(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[bytes]:
         nonlocal observed
         observed = command
-        assert stdout is not None
-        stdout.write(b"[]")
+        _gitleaks_report_path(command).write_bytes(b"[]")
         return subprocess.CompletedProcess(command, 0, b"", b"")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
@@ -202,8 +198,13 @@ def test_official_gitleaks_command_is_immutable_hardened_and_redacted(
     assert "--cap-drop=ALL" in observed
     assert "--redact=100" in observed
     assert "--config=/config/gitleaks.toml" in observed
-    assert "--report-path=-" in observed
-    assert all(not value.endswith(":/report:rw") for value in observed)
+    assert "--report-path=/report/findings.json" in observed
+    assert sum(value.endswith(":/report:rw") for value in observed) == 1
+
+
+def _gitleaks_report_path(command: list[str]) -> Path:
+    mount = next(value for value in command if value.endswith(":/report:rw"))
+    return Path(mount.removesuffix(":/report:rw")) / "findings.json"
 
 
 def _gitleaks_protocol_result(
@@ -216,12 +217,9 @@ def _gitleaks_protocol_result(
 ) -> int:
     (tmp_path / "input.txt").write_text("safe")
 
-    def fake_run(
-        command: list[str], *, stdout: BinaryIO | None = None, **_kwargs: object
-    ) -> subprocess.CompletedProcess[bytes]:
+    def fake_run(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[bytes]:
         if report is not None:
-            assert stdout is not None
-            stdout.write(json.dumps(report).encode())
+            _gitleaks_report_path(command).write_bytes(json.dumps(report).encode())
         return subprocess.CompletedProcess(command, returncode, b"withheld", stderr)
 
     monkeypatch.setattr(subprocess, "run", fake_run)

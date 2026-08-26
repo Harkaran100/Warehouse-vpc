@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import ipaddress
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Protocol
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 import sqlalchemy as sa
 from botocore.client import BaseClient  # type: ignore[import-untyped]
@@ -62,8 +63,41 @@ class RtspCredentialSubmission:
     def __post_init__(self) -> None:
         if type(self.rtsp_uri) is not str or not 1 <= len(self.rtsp_uri) <= 4096:
             raise CredentialError("credential submission is invalid")
-        parsed = urlsplit(self.rtsp_uri)
-        if parsed.scheme not in {"rtsp", "rtsps"} or not parsed.hostname:
+        try:
+            parsed = urlsplit(self.rtsp_uri)
+            port = 554 if parsed.port is None else parsed.port
+            decoded_username = (
+                None
+                if parsed.username is None
+                else unquote(parsed.username, errors="strict")
+            )
+        except ValueError:
+            raise CredentialError("credential submission is invalid") from None
+        if (
+            parsed.scheme.casefold() != "rtsp"
+            or not parsed.hostname
+            or parsed.hostname.casefold().rstrip(".") == "localhost"
+            or parsed.username in {None, ""}
+            or parsed.password in {None, ""}
+            or not parsed.path.startswith("/")
+            or parsed.query
+            or parsed.fragment
+            or port not in {554, 8554}
+        ):
+            raise CredentialError("credential submission is invalid")
+        try:
+            address = ipaddress.ip_address(parsed.hostname)
+        except ValueError:
+            address = None
+        if address is not None and not any(
+            address in network
+            for network in (
+                ipaddress.ip_network("10.0.0.0/8"),
+                ipaddress.ip_network("172.16.0.0/12"),
+                ipaddress.ip_network("192.168.0.0/16"),
+                ipaddress.ip_network("fc00::/7"),
+            )
+        ):
             raise CredentialError("credential submission is invalid")
         if (
             type(self.username_hint) is not str
@@ -71,6 +105,7 @@ class RtspCredentialSubmission:
             or self.username_hint != self.username_hint.strip()
             or "\n" in self.username_hint
             or "\r" in self.username_hint
+            or decoded_username != self.username_hint
         ):
             raise CredentialError("credential submission is invalid")
 

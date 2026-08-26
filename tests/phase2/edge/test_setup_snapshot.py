@@ -11,6 +11,7 @@ import pytest
 from warehouse_vpc.contracts.envelope import ContractEnvelope, OperationReference
 from warehouse_vpc.contracts.live import (
     CredentialReference,
+    FrameSpace,
     SetupOperationTerminalState,
     SetupSnapshotManifest,
     SetupSnapshotManifestAcknowledgement,
@@ -19,7 +20,7 @@ from warehouse_vpc.contracts.live import (
     SetupSnapshotUploadCompletion,
 )
 from warehouse_vpc.contracts.scope import CameraScope
-from warehouse_vpc.edge.live_source import ProtectedLiveSource
+from warehouse_vpc.edge.live_source import CapturedSetupSnapshot, ProtectedLiveSource
 from warehouse_vpc.edge.outbox_sync import EvidenceUploadGrant
 from warehouse_vpc.edge.setup_snapshot import (
     ProtectedSetupSnapshotCapture,
@@ -47,19 +48,26 @@ def _request() -> SetupSnapshotRequest:
             credential_version=3,
         ),
         successful_source_test_operation_id="op_" + "3" * 32,
+        expected_frame_space=FrameSpace(width=1280, height=720),
         requested_at=_NOW - timedelta(minutes=1),
         expires_at=_NOW + timedelta(minutes=5),
     )
 
 
 class _Source:
-    def __init__(self) -> None:
+    def __init__(self, *, frame_space: FrameSpace | None = None) -> None:
         self.calls = 0
+        self.frame_space = frame_space or FrameSpace(width=1280, height=720)
 
-    def capture_setup_snapshot(self, request: SetupSnapshotRequest) -> bytes:
+    def capture_setup_snapshot(
+        self, request: SetupSnapshotRequest
+    ) -> CapturedSetupSnapshot:
         assert request == _request()
         self.calls += 1
-        return b"bounded-jpeg"
+        return CapturedSetupSnapshot(
+            content=b"bounded-jpeg",
+            frame_space=self.frame_space,
+        )
 
 
 @dataclass(frozen=True)
@@ -72,12 +80,14 @@ class _Grant:
 class _Transport:
     def __init__(self, *, grant_evidence_id: str = _EVIDENCE) -> None:
         self.grant_evidence_id = grant_evidence_id
+        self.authorizations = 0
         self.uploaded: bytes | None = None
         self.completed_version: str | None = None
 
     def authorize(
         self, request: ContractEnvelope[SetupSnapshotManifest]
     ) -> SetupSnapshotAuthorization:
+        self.authorizations += 1
         acknowledgement = ContractEnvelope[
             SetupSnapshotManifestAcknowledgement
         ].create(
@@ -153,4 +163,19 @@ def test_rejects_substituted_upload_grant_before_upload() -> None:
 
     with pytest.raises(SetupSnapshotCaptureError, match="authorization is invalid"):
         capture.capture(_request())
+    assert transport.uploaded is None
+
+
+def test_rejects_changed_frame_space_before_authorization_or_upload() -> None:
+    source = _Source(frame_space=FrameSpace(width=640, height=480))
+    transport = _Transport()
+    capture = ProtectedSetupSnapshotCapture(
+        cast(ProtectedLiveSource, source), transport, now=lambda: _NOW
+    )
+
+    with pytest.raises(SetupSnapshotCaptureError, match="setup snapshot is invalid"):
+        capture.capture(_request())
+
+    assert source.calls == 1
+    assert transport.authorizations == 0
     assert transport.uploaded is None

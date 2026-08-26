@@ -7,7 +7,9 @@ from pathlib import Path
 
 import pytest
 
+from tests.phase2.edge.test_setup_operations import _paired_installation
 from warehouse_vpc.edge import lab_runtime
+from warehouse_vpc.edge.store import EdgeOperationalStore
 
 
 def test_lab_advertisement_is_exact_and_shadow_only() -> None:
@@ -62,3 +64,95 @@ def test_lab_evidence_directory_must_remain_private(tmp_path: Path) -> None:
     public.mkdir(mode=0o755)
     with pytest.raises(lab_runtime.LabRuntimeError, match="must be private"):
         lab_runtime._prepare_private_directory(public)
+
+
+def test_lab_scope_requires_exactly_one_camera(tmp_path: Path) -> None:
+    installation, _ = _paired_installation(tmp_path)
+
+    scope = lab_runtime._single_camera_scope(installation)
+
+    assert scope is not None
+    assert scope.camera_id == "cam_" + "e" * 32
+
+    with (
+        EdgeOperationalStore(installation.paths.database_path) as store,
+        store.transaction() as transaction,
+    ):
+        transaction.execute(
+            """INSERT INTO cameras(
+                   camera_id, agent_installation_id, organization_id, facility_id,
+                   schema_version, created_at
+               ) VALUES (?, ?, ?, ?, 1, ?)""",
+            (
+                "cam_" + "9" * 32,
+                scope.agent_installation_id,
+                scope.organization_id,
+                scope.facility_id,
+                "2026-08-26T00:00:00Z",
+            ),
+        )
+
+    with pytest.raises(lab_runtime.LabRuntimeError, match="exactly one camera"):
+        lab_runtime._single_camera_scope(installation)
+
+
+def test_lab_credential_coordinate_rejects_any_conflicting_active_id(
+    tmp_path: Path,
+) -> None:
+    installation, _ = _paired_installation(tmp_path)
+    scope = lab_runtime._single_camera_scope(installation)
+    assert scope is not None
+    first_credential_id = "cred_" + "1" * 32
+    second_credential_id = "cred_" + "2" * 32
+
+    with (
+        EdgeOperationalStore(installation.paths.database_path) as store,
+        store.transaction() as transaction,
+    ):
+        for version in (2, 3):
+            transaction.execute(
+                """INSERT INTO credential_metadata(
+                       credential_id, credential_version, agent_installation_id,
+                       organization_id, facility_id, camera_id, status, received_at,
+                       revoked_at, updated_at, schema_version
+                   ) VALUES (?, ?, ?, ?, ?, ?, 'RECEIVED', ?, NULL, ?, 1)""",
+                (
+                    first_credential_id,
+                    version,
+                    scope.agent_installation_id,
+                    scope.organization_id,
+                    scope.facility_id,
+                    scope.camera_id,
+                    "2026-08-26T00:00:00Z",
+                    "2026-08-26T00:00:00Z",
+                ),
+            )
+
+    assert lab_runtime._current_credential_coordinate(installation, scope) == (
+        first_credential_id,
+        scope.camera_id,
+    )
+
+    with (
+        EdgeOperationalStore(installation.paths.database_path) as store,
+        store.transaction() as transaction,
+    ):
+        transaction.execute(
+            """INSERT INTO credential_metadata(
+                   credential_id, credential_version, agent_installation_id,
+                   organization_id, facility_id, camera_id, status, received_at,
+                   revoked_at, updated_at, schema_version
+               ) VALUES (?, 1, ?, ?, ?, ?, 'RECEIVED', ?, NULL, ?, 1)""",
+            (
+                second_credential_id,
+                scope.agent_installation_id,
+                scope.organization_id,
+                scope.facility_id,
+                scope.camera_id,
+                "2026-08-26T00:00:00Z",
+                "2026-08-26T00:00:00Z",
+            ),
+        )
+
+    with pytest.raises(lab_runtime.LabRuntimeError, match="conflicting active credentials"):
+        lab_runtime._current_credential_coordinate(installation, scope)

@@ -34,6 +34,7 @@ from warehouse_vpc.edge.live_execution import (
     LiveSourceUnavailable,
 )
 from warehouse_vpc.edge.live_source import (
+    CapturedSetupSnapshot,
     DecodedSourceFrame,
     IpAddress,
     OpenedLiveSource,
@@ -248,7 +249,7 @@ class _OpenCvOpenedSource:
             ),
         )
 
-    def read_snapshot_jpeg(self, *, timeout_seconds: float) -> bytes:
+    def read_snapshot_jpeg(self, *, timeout_seconds: float) -> CapturedSetupSnapshot:
         _index, _timestamp, image, _received_at = self._decode(timeout_seconds)
         try:
             ok, encoded = cv2.imencode(
@@ -261,7 +262,10 @@ class _OpenCvOpenedSource:
         content = encoded.tobytes()
         if not 1 <= len(content) <= 20_971_520:
             raise SourceDecoderError("setup snapshot encoding is invalid")
-        return content
+        return CapturedSetupSnapshot(
+            content=content,
+            frame_space=FrameSpace(width=int(image.shape[1]), height=int(image.shape[0])),
+        )
 
     def _decode(self, timeout_seconds: float) -> tuple[int, float, np.ndarray, float]:
         if (
@@ -397,8 +401,8 @@ def _require_pinned_connection(
         or port != target.port
         or parsed.query
         or parsed.fragment
-        or parsed.username is None
-        or parsed.password is None
+        or parsed.username in {None, ""}
+        or parsed.password in {None, ""}
     ):
         raise SourceUnavailableError("source connection is not pinned")
 
