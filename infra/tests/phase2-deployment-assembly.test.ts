@@ -347,6 +347,37 @@ test("P2-026 composes API, device, secret, evidence, identity, and static delive
   }
 });
 
+test("P2-028 pairing authorizes AWS IoT policy operations on their actual resource types", () => {
+  const resources = deploymentTemplate().toJSON().Resources as Record<
+    string,
+    { Type: string; Properties?: Record<string, unknown> }
+  >;
+  const humanPolicy = Object.values(resources).find((resource) =>
+    resource.Type === "AWS::IAM::Policy"
+    && JSON.stringify(resource.Properties?.Roles).includes("HumanApiRole"),
+  );
+  assert.ok(humanPolicy);
+  const statements = (humanPolicy.Properties?.PolicyDocument as {
+    Statement: Array<{ Action: string | string[]; Resource: unknown }>;
+  }).Statement;
+  const statementFor = (action: string) => statements.find((statement) =>
+    (Array.isArray(statement.Action) ? statement.Action : [statement.Action]).includes(action),
+  );
+
+  const attach = statementFor("iot:AttachPolicy");
+  assert.ok(attach);
+  assert.match(JSON.stringify(attach.Resource), /:cert\/\*/);
+  assert.doesNotMatch(JSON.stringify(attach.Resource), /:policy\//);
+
+  const create = statementFor("iot:CreatePolicy");
+  assert.ok(create);
+  assert.match(JSON.stringify(create.Resource), /:policy\/warehouse-vpc-agent-\*/);
+
+  const list = statementFor("iot:ListAttachedPolicies");
+  assert.ok(list);
+  assert.deepEqual(list.Resource, "*");
+});
+
 test("P2-028 agent ingress has only exact response, shadow, and evidence-object authority", () => {
   const template = deploymentTemplate();
   const resources = template.toJSON().Resources as Record<

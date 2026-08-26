@@ -315,10 +315,17 @@ export class Phase2DeploymentStack extends Stack {
     }));
     humanApi.addToRolePolicy(new iam.PolicyStatement({
       actions: [
-        "iot:AttachPolicy", "iot:CreatePolicy", "iot:DeletePolicy", "iot:DetachPolicy",
-        "iot:GetPolicy", "iot:ListAttachedPolicies",
+        "iot:CreatePolicy", "iot:DeletePolicy", "iot:GetPolicy",
       ],
       resources: [this.formatArn({ service: "iot", resource: "policy", resourceName: "warehouse-vpc-agent-*" })],
+    }));
+    humanApi.addToRolePolicy(new iam.PolicyStatement({
+      actions: ["iot:AttachPolicy", "iot:DetachPolicy"],
+      resources: [this.formatArn({ service: "iot", resource: "cert", resourceName: "*" })],
+    }));
+    humanApi.addToRolePolicy(new iam.PolicyStatement({
+      actions: ["iot:ListAttachedPolicies"],
+      resources: ["*"],
     }));
     humanApi.addToRolePolicy(new iam.PolicyStatement({
       actions: ["iot:DescribeThing", "iot:GetThingShadow", "iot:UpdateThingShadow"],
