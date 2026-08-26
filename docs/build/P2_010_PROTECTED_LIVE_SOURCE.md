@@ -38,7 +38,9 @@ The first-slice policy implements HD2-001 as follows:
   unavailable result, not a redirect to follow.
 
 The adapter contract has no discovery, redirect, generic URL fetch, proxy, or
-audio control surface. It requires H.264 and zero audio tracks before sampling.
+audio data surface. A camera may advertise audio, but the adapter must select
+only H.264 video and report zero subscribed audio tracks before sampling. Any
+audio subscription fails closed before frame sampling.
 
 ## Bounded source test
 
@@ -51,15 +53,16 @@ fresh for at most five minutes and never past the request expiry. Authentication
 decoder, unavailable, and expiry failures map only to the allowlisted P2-004
 safe diagnostic codes.
 
-The current implementation intentionally supplies no production camera
-connector: P2-010 requires fake resolver/connector tests and must not open a
-real source. P2-011/P2-028 must provide and verify the supported-host connector
-without weakening this admission contract.
+P2-010 intentionally supplied no production camera connector and used only
+fake resolver/connector tests. P2-028 now provides the supported-host connector
+behind this unchanged admission contract; the P2-028 physical-source exercise
+remains a separate gate.
 
 ## Verification
 
 Synthetic tests cover scope/current-secret admission, malformed URI and
 unapproved port rejection before any open, public address rejection, DNS and
-peer substitution, H.264/no-audio enforcement, authentication and decoder
-failure redaction, bounded sampling/timeouts, cooperative close, expiry, and
-SQLite/result canary scans. No real endpoint, credential, or footage is used.
+peer substitution, H.264/video-only enforcement with advertised-audio
+tolerance, authentication and decoder failure redaction, bounded
+sampling/timeouts, cooperative close, expiry, and SQLite/result canary scans.
+No real endpoint, credential, or footage is used.

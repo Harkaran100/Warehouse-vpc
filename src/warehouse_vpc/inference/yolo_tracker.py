@@ -14,8 +14,10 @@ Key difference from YoloDetector:
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
+from typing import Any, cast
 
-from ultralytics import YOLO
+from ultralytics import YOLO  # type: ignore[attr-defined]
 
 from warehouse_vpc.common.types import BoundingBox, Frame, TrackedDetection
 from warehouse_vpc.inference.detector import Detector
@@ -90,7 +92,8 @@ class YoloTracker(Detector):
         for tracker in trackers:
             tracker.reset()
         if hasattr(predictor, "_feats"):
-            predictor._feats = None
+            predictor_state = cast(Any, predictor)
+            predictor_state._feats = None
 
     def detect(self, frame: Frame) -> list[TrackedDetection]:
         """Run tracking on one frame; return TrackedDetection objects.
@@ -115,12 +118,15 @@ class YoloTracker(Detector):
         detections: list[TrackedDetection] = []
         for r in results:
             names = r.names
+            if r.boxes is None:
+                continue
+            boxes = cast(Sequence[Any], r.boxes)
             if r.boxes.id is None:
                 # Tracker has not yet assigned IDs (first frame or reset).
-                track_ids = [-1] * len(r.boxes)
+                track_ids = [-1] * len(boxes)
             else:
                 track_ids = [int(tid) for tid in r.boxes.id]
-            for box, tid in zip(r.boxes, track_ids):
+            for box, tid in zip(boxes, track_ids):
                 label = names[int(box.cls)]
                 if self._class_filter is not None and label not in self._class_filter:
                     continue

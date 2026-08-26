@@ -14,9 +14,12 @@ browser API.
 
 The separate `live-shadow.*` catalogue requires exact version `1` and the
 `live-shadow.h264-no-audio`, `live-shadow.mps`, and `live-shadow.rtsp-tcp`
-capabilities. It therefore cannot reinterpret the existing
-`configuration.bundle` version-1 `NON_LIVE` representation. Existing Phase 1
-configuration continues without any changed fields or meaning.
+capabilities. `live-shadow.h264-no-audio` means the agent selects H.264 video
+and has no subscribed or processed audio path; it does not require every camera
+to omit audio from its RTSP advertisement. The catalogue therefore cannot
+reinterpret the existing `configuration.bundle` version-1 `NON_LIVE`
+representation. Existing Phase 1 configuration continues without any changed
+fields or meaning.
 
 ## Immutable configuration identity
 
@@ -25,6 +28,14 @@ credential revision, exact `FrameSpace`, immutable profile revision/hash,
 W-SAF-004 shadow procedure revision/hash, evidence-policy revision/hash,
 model/pipeline identity, and threshold-policy revision/hash. Its RFC 8785
 SHA-256 digest is the semantic identity.
+
+The executable bundle carries the complete confirmed location-profile document,
+including its zones, frame space, source-test operation, setup-snapshot
+operation, and verified setup-snapshot evidence identity. Its canonical digest
+must equal the semantic profile reference. It also carries the exact fixed
+Phase 2 W-SAF-004 threshold content; the evaluator may not infer either profile
+content or threshold behavior from a digest, default in another component, or
+mutable database lookup.
 
 `ProcedureConfirmationReference` binds its operation identity to that exact
 digest. `LiveShadowConfigurationBundle` rejects a mismatch, so changing the

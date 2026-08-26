@@ -66,6 +66,8 @@ def _happy_bundle_input() -> dict[str, Any]:
         "semantic_digest": result["semantic_digest"],
         "confirmation": result["confirmation"],
         "desired_state": result["desired_state"],
+        "location_profile_content": result["location_profile_content"],
+        "threshold_policy_content": result["threshold_policy_content"],
         "compatibility": result["compatibility"],
     }
     result["content_digest"] = canonical_sha256(digest_input)

@@ -1,0 +1,678 @@
+"""Bounded foreground P2-028 lab workflow on the approved MPS host.
+
+This is deliberately an operator-controlled integration runner, not the
+production background service. It composes the already-reviewed pairing,
+outbound control, credential, RTSP, inference, evidence, retry, and status
+boundaries for one camera while keeping the local overlay disabled.
+"""
+
+from __future__ import annotations
+
+import argparse
+import getpass
+import json
+import os
+import shutil
+import signal
+import stat
+import threading
+import time
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Final
+
+from warehouse_vpc.common.config import DetectorConfig, load_detector_config
+from warehouse_vpc.contracts.catalogue import (
+    AdvertisedContractSupport,
+    AgentCapabilityAdvertisement,
+)
+from warehouse_vpc.contracts.health import HeartbeatAccelerator
+from warehouse_vpc.contracts.live import LiveShadowConfigurationBundle
+from warehouse_vpc.contracts.scope import CameraScope
+from warehouse_vpc.edge.aws_iot_transport import (
+    AwsIotRequestReplyChannel,
+    MqttEdgeOutboxTransport,
+    MqttHeartbeatTransport,
+    MqttLiveConfigurationTransport,
+    MqttLiveStatusTransport,
+    MqttSetupOperationTransport,
+    MqttSetupSnapshotTransport,
+)
+from warehouse_vpc.edge.aws_mtls_transport import (
+    CrtCredentialTransport,
+    CrtMutualTlsJsonClient,
+)
+from warehouse_vpc.edge.credential_delivery import EdgeCredentialDeliveryService
+from warehouse_vpc.edge.credential_lifecycle import EdgeCredentialLifecycleService
+from warehouse_vpc.edge.credential_sync import DesiredCredentialSynchronizer
+from warehouse_vpc.edge.heartbeat import (
+    EdgeHeartbeatService,
+    collect_local_heartbeat_facts,
+)
+from warehouse_vpc.edge.heartbeat_delivery import EdgeHeartbeatDeliveryService
+from warehouse_vpc.edge.installation import EdgeInstallation, InstallationPairingState
+from warehouse_vpc.edge.live_control import LiveShadowControlService
+from warehouse_vpc.edge.live_evaluator import ConfirmedLiveShadowEvaluator
+from warehouse_vpc.edge.live_evidence import (
+    ConfirmedLiveClipEncoder,
+    LiveEvidenceFinalizer,
+    LiveEvidenceObserver,
+)
+from warehouse_vpc.edge.live_execution import (
+    ContinuousLiveShadowAdapter,
+    LiveExecutionSummary,
+    RuntimeMpsAdmission,
+)
+from warehouse_vpc.edge.live_source import (
+    ProtectedLiveSource,
+    SystemAddressResolver,
+)
+from warehouse_vpc.edge.live_state import LiveEdgeState
+from warehouse_vpc.edge.live_status import LiveCameraStatusReporter
+from warehouse_vpc.edge.local_secrets import (
+    LocalSecretPurpose,
+    LocalSecretRef,
+    MacOSKeychainSecretStore,
+)
+from warehouse_vpc.edge.outbox_sync import EdgeOutboxDispatcher
+from warehouse_vpc.edge.pairing import (
+    EdgeEnrollmentService,
+    HttpsEnrollmentClient,
+    PairingCompleted,
+    PairingPending,
+    load_pairing_receipt,
+)
+from warehouse_vpc.edge.recovery import DEFAULT_EDGE_STORAGE_POLICY
+from warehouse_vpc.edge.rtsp_connector import (
+    OpenCvRtspConnector,
+    ProtectedContinuousRtspSource,
+)
+from warehouse_vpc.edge.runtime import (
+    DEFAULT_DETECTOR_CONFIG,
+    RuntimePaths,
+    require_supported_host,
+)
+from warehouse_vpc.edge.setup_operations import LiveSetupOperationExecutor
+from warehouse_vpc.edge.setup_snapshot import ProtectedSetupSnapshotCapture
+from warehouse_vpc.edge.store import EdgeOperationalStore
+from warehouse_vpc.edge.supervisor import (
+    EdgeSupervisor,
+    ServiceState,
+    SupervisorResult,
+)
+from warehouse_vpc.inference.yolo_tracker import YoloTracker
+
+DEFAULT_LAB_MAX_SECONDS: Final = 3_600.0
+DEFAULT_LAB_POLL_SECONDS: Final = 2.0
+MAX_LAB_SECONDS: Final = 14_400.0
+
+
+class LabRuntimeError(RuntimeError):
+    """The lab workflow failed without exposing a source or credential detail."""
+
+
+@dataclass(slots=True)
+class _LabCounts:
+    setup_polls: int = 0
+    live_control_polls: int = 0
+    live_runs_started: int = 0
+    frames_inferred: int = 0
+    candidates_emitted: int = 0
+    evidence_finalized: int = 0
+    deferred_operations: int = 0
+
+
+@dataclass(slots=True)
+class _LiveRun:
+    bundle_id: str
+    supervisor: EdgeSupervisor[LiveExecutionSummary]
+    observer: LiveEvidenceObserver
+    outcomes: list[SupervisorResult[LiveExecutionSummary]]
+    thread: threading.Thread
+
+
+class _StorageReadiness:
+    def __init__(self, root: Path) -> None:
+        self._root = root
+
+    def require_live_reserve(self) -> None:
+        if shutil.disk_usage(self._root).free < DEFAULT_EDGE_STORAGE_POLICY.disk_reserve_bytes:
+            raise LabRuntimeError("live storage reserve is unavailable")
+
+
+def lab_advertisement() -> AgentCapabilityAdvertisement:
+    """Advertise only the contracts and capabilities composed by this runner."""
+
+    versions: tuple[tuple[str, tuple[int, ...]], ...] = (
+        ("credential.delivery", (1,)),
+        ("credential.lifecycle", (1,)),
+        ("event.lifecycle", (1,)),
+        ("event.lifecycle_result", (1,)),
+        ("evidence.manifest", (1,)),
+        ("evidence.manifest_result", (1,)),
+        ("evidence.upload_completion", (1,)),
+        ("evidence.upload_completion_result", (1,)),
+        ("health.heartbeat", (2, 1)),
+        ("live-shadow.configuration", (1,)),
+        ("live-shadow.configuration-poll", (1,)),
+        ("live-shadow.setup-operation", (1,)),
+        ("live-shadow.setup-poll", (1,)),
+        ("live-shadow.setup-result", (1,)),
+        ("live-shadow.setup-snapshot-manifest", (1,)),
+        ("live-shadow.setup-snapshot-manifest-result", (1,)),
+        ("live-shadow.setup-snapshot-upload-completion", (1,)),
+        ("live-shadow.setup-snapshot-upload-result", (1,)),
+        ("live-shadow.status", (1,)),
+        ("trust.enrollment_claim", (1,)),
+        ("trust.enrollment_result", (1,)),
+    )
+    return AgentCapabilityAdvertisement(
+        agent_software_version="0.2.0",
+        supported_contracts=tuple(
+            AdvertisedContractSupport(
+                contract_name=name,
+                schema_versions=schema_versions,
+            )
+            for name, schema_versions in versions
+        ),
+        capabilities=(
+            "evidence.recorded-upload",
+            "live-shadow.h264-no-audio",
+            "live-shadow.mps",
+            "live-shadow.rtsp-tcp",
+        ),
+    )
+
+
+def pair_lab_installation(
+    *,
+    root: str | Path,
+    administration_endpoint: str,
+    challenge: str,
+) -> PairingPending | PairingCompleted:
+    """Submit one no-echo enrollment challenge for the installed lab identity."""
+
+    paths = RuntimePaths.open(root)
+    installation = EdgeInstallation.inspect(paths.state_root)
+    secrets = MacOSKeychainSecretStore()
+    client = HttpsEnrollmentClient(administration_endpoint)
+    try:
+        return EdgeEnrollmentService(
+            installation,
+            secrets,
+            client,
+            lab_advertisement(),
+        ).pair(challenge)
+    finally:
+        client.close()
+
+
+def run_lab(
+    *,
+    root: str | Path,
+    credential_endpoint: str,
+    detector_config_path: str | Path = DEFAULT_DETECTOR_CONFIG,
+    maximum_seconds: float = DEFAULT_LAB_MAX_SECONDS,
+    poll_seconds: float = DEFAULT_LAB_POLL_SECONDS,
+) -> dict[str, object]:
+    """Run the one-camera UI-to-edge lab bridge until pause, signal, or limit."""
+
+    if (
+        not 1 <= maximum_seconds <= MAX_LAB_SECONDS
+        or not 0.25 <= poll_seconds <= 30
+    ):
+        raise ValueError("lab duration or poll cadence is invalid")
+    require_supported_host(detector_config_path)
+    detector_config = load_detector_config(detector_config_path)
+    paths = RuntimePaths.open(root)
+    installation = EdgeInstallation.inspect(paths.state_root)
+    if installation.record.pairing_state is not InstallationPairingState.PAIRED:
+        raise LabRuntimeError("lab installation is not paired")
+    secrets = MacOSKeychainSecretStore()
+    receipt = load_pairing_receipt(installation, secrets)
+    certificate = secrets.read(
+        LocalSecretRef(
+            installation.record.installation_id,
+            LocalSecretPurpose.DEVICE_CERTIFICATE,
+        )
+    )
+    private_key = secrets.read(
+        LocalSecretRef(
+            installation.record.installation_id,
+            LocalSecretPurpose.DEVICE_PRIVATE_KEY,
+        )
+    )
+    if certificate is None or private_key is None:
+        raise LabRuntimeError("lab device credential is unavailable")
+
+    evidence_root = paths.state_root / "live-evidence"
+    _prepare_private_directory(evidence_root)
+    channel = AwsIotRequestReplyChannel.from_mtls_credentials(
+        endpoint=receipt.control_endpoint,
+        installation_id=installation.record.installation_id,
+        client_id=installation.record.installation_id,
+        device_certificate=certificate,
+        device_private_key=private_key,
+    )
+    channel.connect()
+    stop = threading.Event()
+    signal_handlers = _install_signal_handlers(stop)
+    counts = _LabCounts()
+    started = time.monotonic()
+    active: _LiveRun | None = None
+    last_control_contact: datetime | None = None
+    next_lifecycle = 0.0
+    next_heartbeat = 0.0
+
+    try:
+        mtls_client = CrtMutualTlsJsonClient(
+            credential_endpoint,
+            device_certificate=certificate,
+            device_private_key=private_key,
+        )
+        credential_transport = CrtCredentialTransport(mtls_client)
+        credential_delivery = EdgeCredentialDeliveryService(
+            installation,
+            credential_transport,
+            secrets,
+            lab_advertisement(),
+        )
+        credential_lifecycle = EdgeCredentialLifecycleService(
+            installation,
+            credential_transport,
+            credential_delivery,
+            secrets,
+            lab_advertisement(),
+        )
+        credential_sync = DesiredCredentialSynchronizer(credential_delivery)
+        with EdgeOperationalStore(installation.paths.database_path) as store:
+            state = LiveEdgeState(store)
+            state.recover_after_restart()
+            protected_source = ProtectedLiveSource(
+                store,
+                secrets,
+                SystemAddressResolver(),
+                OpenCvRtspConnector(),
+            )
+            setup_transport = MqttSetupOperationTransport(channel)
+            setup_executor = LiveSetupOperationExecutor(
+                installation,
+                state,
+                protected_source,
+                ProtectedSetupSnapshotCapture(
+                    protected_source,
+                    MqttSetupSnapshotTransport(channel),
+                ),
+                setup_transport,
+                credential_synchronizer=credential_sync,
+            )
+            mps_admission = RuntimeMpsAdmission(str(detector_config_path))
+            live_control = LiveShadowControlService(
+                installation,
+                state,
+                MqttLiveConfigurationTransport(channel),
+                protected_source,
+                mps_admission,
+                _StorageReadiness(paths.state_root),
+                credential_synchronizer=credential_sync,
+                advertisement=lab_advertisement(),
+            )
+            status = LiveCameraStatusReporter(
+                installation,
+                state,
+                MqttLiveStatusTransport(channel),
+                advertisement=lab_advertisement(),
+            )
+            heartbeat = EdgeHeartbeatService(installation, lab_advertisement())
+            heartbeat_delivery = EdgeHeartbeatDeliveryService(
+                installation, MqttHeartbeatTransport(channel)
+            )
+            outbox = EdgeOutboxDispatcher(
+                installation,
+                MqttEdgeOutboxTransport(channel),
+                lab_advertisement(),
+                evidence_root=evidence_root,
+            )
+            _emit("lab.started", {})
+
+            while not stop.is_set() and time.monotonic() - started < maximum_seconds:
+                loop_degraded = False
+                try:
+                    setup_executor.poll_once()
+                    counts.setup_polls += 1
+                    last_control_contact = datetime.now(UTC)
+                except Exception:  # noqa: BLE001 - the next bounded poll retries safely.
+                    counts.deferred_operations += 1
+                    loop_degraded = True
+                try:
+                    live_control.poll_and_apply()
+                    counts.live_control_polls += 1
+                    last_control_contact = datetime.now(UTC)
+                except Exception:  # noqa: BLE001 - retained state remains authoritative.
+                    counts.deferred_operations += 1
+                    loop_degraded = True
+
+                scope = _single_camera_scope(installation)
+                now_monotonic = time.monotonic()
+                if scope is not None and now_monotonic >= next_lifecycle:
+                    coordinate = _current_credential_coordinate(installation, scope)
+                    if coordinate is not None:
+                        try:
+                            credential_lifecycle.reconcile(
+                                credential_id=coordinate[0], camera_id=coordinate[1]
+                            )
+                        except Exception:  # noqa: BLE001 - current local revision is preserved.
+                            counts.deferred_operations += 1
+                            loop_degraded = True
+                    next_lifecycle = now_monotonic + 10
+
+                bundle = (
+                    None if scope is None else live_control.monitoring_bundle(scope)
+                )
+                if active is not None and not active.thread.is_alive():
+                    _collect_live_run(active, counts)
+                    active = None
+                if active is not None and (
+                    bundle is None
+                    or bundle.configuration_bundle_id != active.bundle_id
+                ):
+                    active.supervisor.request_shutdown()
+                if active is None and bundle is not None:
+                    active = _start_live_run(
+                        bundle=bundle,
+                        state=state,
+                        store=store,
+                        protected_source=protected_source,
+                        evidence_root=evidence_root,
+                        detector_config=detector_config,
+                        detector_config_path=detector_config_path,
+                    )
+                    counts.live_runs_started += 1
+                    _emit("lab.live_started", {})
+
+                if scope is not None:
+                    try:
+                        status.publish(scope)
+                    except Exception:  # noqa: BLE001 - retained report retries next loop.
+                        counts.deferred_operations += 1
+                        loop_degraded = True
+                try:
+                    outbox.dispatch_due()
+                except Exception:  # noqa: BLE001 - durable outbox retains exact work.
+                    counts.deferred_operations += 1
+                    loop_degraded = True
+                if now_monotonic >= next_heartbeat:
+                    try:
+                        facts = collect_local_heartbeat_facts(
+                            installation,
+                            process_state="DEGRADED" if loop_degraded else "RUNNING",
+                            accelerator=HeartbeatAccelerator(
+                                configured_device="MPS", execution_available=True
+                            ),
+                            last_successful_control_contact_at=last_control_contact,
+                        )
+                        heartbeat.publish(facts)
+                        heartbeat_delivery.deliver_pending()
+                    except Exception:  # noqa: BLE001 - retained heartbeat retries safely.
+                        counts.deferred_operations += 1
+                    next_heartbeat = now_monotonic + 10
+                stop.wait(poll_seconds)
+
+            if active is not None:
+                active.supervisor.request_shutdown()
+                active.thread.join(timeout=35)
+                if active.thread.is_alive():
+                    raise LabRuntimeError("live adapter did not stop before its deadline")
+                _collect_live_run(active, counts)
+    finally:
+        if active is not None and active.thread.is_alive():
+            active.supervisor.request_shutdown()
+            active.thread.join(timeout=35)
+        _restore_signal_handlers(signal_handlers)
+        try:
+            channel.close()
+        except Exception:  # noqa: BLE001, S110 - preserve the primary lab outcome.
+            pass
+
+    result = {
+        "status": "completed",
+        "duration_seconds": round(time.monotonic() - started, 3),
+        "setup_polls": counts.setup_polls,
+        "live_control_polls": counts.live_control_polls,
+        "live_runs_started": counts.live_runs_started,
+        "frames_inferred": counts.frames_inferred,
+        "candidates_emitted": counts.candidates_emitted,
+        "evidence_finalized": counts.evidence_finalized,
+        "deferred_operations": counts.deferred_operations,
+    }
+    _emit("lab.completed", result)
+    return result
+
+
+def _start_live_run(
+    *,
+    bundle: LiveShadowConfigurationBundle,
+    state: LiveEdgeState,
+    store: EdgeOperationalStore,
+    protected_source: ProtectedLiveSource,
+    evidence_root: Path,
+    detector_config: DetectorConfig,
+    detector_config_path: str | Path,
+) -> _LiveRun:
+    finalizer = LiveEvidenceFinalizer(
+        store=store,
+        state=state,
+        configuration=bundle,
+        evidence_root=evidence_root,
+        encoder=ConfirmedLiveClipEncoder(bundle),
+    )
+    finalizer.recover()
+    observer = LiveEvidenceObserver(finalizer)
+    tracker = YoloTracker(
+        weights_path=detector_config.weights_path,
+        device=detector_config.device,
+        confidence_floor=detector_config.confidence_floor,
+        class_filter=detector_config.class_filter,
+    )
+    adapter = ContinuousLiveShadowAdapter(
+        state=state,
+        scope=bundle.semantic_configuration.scope,
+        expected_frame_space=bundle.semantic_configuration.frame_space,
+        source=ProtectedContinuousRtspSource(protected_source, state, bundle),
+        tracker=tracker,
+        evaluator_factory=lambda: ConfirmedLiveShadowEvaluator(bundle),
+        mps_admission=RuntimeMpsAdmission(str(detector_config_path)),
+        observer=observer,
+    )
+    supervisor = EdgeSupervisor(adapter)
+    outcomes: list[SupervisorResult[LiveExecutionSummary]] = []
+    thread = threading.Thread(
+        target=lambda: outcomes.append(supervisor.run()),
+        name="warehouse-vpc-p2-028-live",
+        daemon=True,
+    )
+    run = _LiveRun(
+        bundle.configuration_bundle_id,
+        supervisor,
+        observer,
+        outcomes,
+        thread,
+    )
+    thread.start()
+    return run
+
+
+def _collect_live_run(run: _LiveRun, counts: _LabCounts) -> None:
+    if len(run.outcomes) != 1:
+        raise LabRuntimeError("live supervisor outcome is unavailable")
+    outcome = run.outcomes[0]
+    if outcome.state not in {ServiceState.STOPPED, ServiceState.FAILED}:
+        raise LabRuntimeError("live supervisor outcome is invalid")
+    adapter_result = outcome.adapter_result
+    if adapter_result is not None:
+        counts.frames_inferred += adapter_result.payload.frames_inferred
+        counts.candidates_emitted += adapter_result.payload.candidates_emitted
+    counts.evidence_finalized += sum(
+        result.state.value in {"FINALIZED", "REUSED"}
+        for result in run.observer.results
+    )
+    _emit(
+        "lab.live_stopped",
+        {
+            "succeeded": outcome.succeeded,
+            "frames_inferred": (
+                0 if adapter_result is None else adapter_result.payload.frames_inferred
+            ),
+            "candidates_emitted": (
+                0 if adapter_result is None else adapter_result.payload.candidates_emitted
+            ),
+        },
+    )
+
+
+def _single_camera_scope(installation: EdgeInstallation) -> CameraScope | None:
+    record = installation.record
+    if (
+        record.organization_id is None
+        or record.facility_id is None
+        or record.site_agent_id is None
+    ):
+        raise LabRuntimeError("paired lab scope is unavailable")
+    with EdgeOperationalStore(installation.paths.database_path) as store:
+        rows = store.fetch_all(
+            """SELECT camera_id FROM cameras
+               WHERE agent_installation_id = ? AND organization_id = ? AND facility_id = ?
+               ORDER BY camera_id LIMIT 2""",
+            (
+                record.installation_id,
+                record.organization_id,
+                record.facility_id,
+            ),
+        )
+    if not rows:
+        return None
+    if len(rows) != 1:
+        raise LabRuntimeError("lab runner supports exactly one camera")
+    return CameraScope(
+        organization_id=record.organization_id,
+        facility_id=record.facility_id,
+        site_agent_id=record.site_agent_id,
+        agent_installation_id=record.installation_id,
+        camera_id=str(rows[0][0]),
+    )
+
+
+def _current_credential_coordinate(
+    installation: EdgeInstallation, scope: CameraScope
+) -> tuple[str, str] | None:
+    with EdgeOperationalStore(installation.paths.database_path) as store:
+        rows = store.fetch_all(
+            """SELECT credential_id, camera_id FROM credential_metadata
+               WHERE agent_installation_id = ? AND organization_id = ? AND facility_id = ?
+                 AND camera_id = ? AND status = 'RECEIVED'
+               ORDER BY credential_version DESC LIMIT 2""",
+            (
+                scope.agent_installation_id,
+                scope.organization_id,
+                scope.facility_id,
+                scope.camera_id,
+            ),
+        )
+    if not rows:
+        return None
+    if any(str(row[0]) != str(rows[0][0]) for row in rows):
+        raise LabRuntimeError("lab camera has conflicting active credentials")
+    return str(rows[0][0]), str(rows[0][1])
+
+
+def _prepare_private_directory(path: Path) -> None:
+    if path.exists() or path.is_symlink():
+        metadata = os.lstat(path)
+        if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISDIR(metadata.st_mode):
+            raise LabRuntimeError("lab evidence root is unsafe")
+    else:
+        os.mkdir(path, mode=0o700)
+    if stat.S_IMODE(os.lstat(path).st_mode) & 0o077:
+        raise LabRuntimeError("lab evidence root must be private")
+
+
+def _install_signal_handlers(
+    stop: threading.Event,
+) -> dict[int, Any]:
+    previous: dict[int, Any] = {}
+    for number in (signal.SIGINT, signal.SIGTERM):
+        previous[number] = signal.getsignal(number)
+        signal.signal(number, lambda _number, _frame: stop.set())
+    return previous
+
+
+def _restore_signal_handlers(previous: dict[int, Any]) -> None:
+    for number, handler in previous.items():
+        signal.signal(number, handler)
+
+
+def _emit(event: str, fields: dict[str, object]) -> None:
+    print(json.dumps({"event": event, **fields}, sort_keys=True), flush=True)
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="P2-028 controlled lab bridge")
+    parser.add_argument("--root", required=True, help="installed private runtime root")
+    commands = parser.add_subparsers(dest="command", required=True)
+    pair = commands.add_parser("pair", help="submit an enrollment challenge")
+    pair.add_argument("--administration-endpoint", required=True)
+    run = commands.add_parser("run", help="run the bounded one-camera lab bridge")
+    run.add_argument("--credential-endpoint", required=True)
+    run.add_argument("--detector-config", default=str(DEFAULT_DETECTOR_CONFIG))
+    run.add_argument("--maximum-seconds", type=float, default=DEFAULT_LAB_MAX_SECONDS)
+    run.add_argument("--poll-seconds", type=float, default=DEFAULT_LAB_POLL_SECONDS)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    try:
+        if args.command == "pair":
+            challenge = getpass.getpass("Enrollment challenge (hidden): ")
+            result = pair_lab_installation(
+                root=args.root,
+                administration_endpoint=args.administration_endpoint,
+                challenge=challenge,
+            )
+            if isinstance(result, PairingPending):
+                _emit("lab.pairing_pending", {})
+            else:
+                _emit("lab.paired", {})
+            return 0
+        if args.command == "run":
+            run_lab(
+                root=args.root,
+                credential_endpoint=args.credential_endpoint,
+                detector_config_path=args.detector_config,
+                maximum_seconds=args.maximum_seconds,
+                poll_seconds=args.poll_seconds,
+            )
+            return 0
+        raise LabRuntimeError("lab command is unsupported")
+    except (LabRuntimeError, ValueError):
+        print("P2-028 lab operation did not complete safely.", flush=True)
+        return 1
+    except Exception:  # noqa: BLE001 - never print a secret-bearing provider exception.
+        print("P2-028 lab operation is unavailable.", flush=True)
+        return 1
+
+
+if __name__ == "__main__":  # pragma: no cover - exercised through the CLI entry point.
+    raise SystemExit(main())
+
+
+__all__ = [
+    "DEFAULT_LAB_MAX_SECONDS",
+    "DEFAULT_LAB_POLL_SECONDS",
+    "LabRuntimeError",
+    "lab_advertisement",
+    "main",
+    "pair_lab_installation",
+    "run_lab",
+]

@@ -96,6 +96,13 @@ class _OpenedSource:
             raise SourceDecoderError("synthetic decoder is exhausted")
         return self.frames.popleft()
 
+    def read_snapshot_jpeg(self, *, timeout_seconds: float) -> bytes:
+        assert timeout_seconds > 0
+        self.read_count += 1
+        if self.read_error is not None:
+            raise self.read_error
+        return b"synthetic-jpeg"
+
     def close(self) -> None:
         self.close_count += 1
         if self.close_error is not None:
@@ -117,8 +124,9 @@ class _Connector:
         connection: object,
         transport: RtspTransport,
         open_timeout_seconds: float,
+        read_timeout_seconds: float,
     ) -> _OpenedSource:
-        assert open_timeout_seconds > 0
+        assert open_timeout_seconds > 0 and read_timeout_seconds > 0
         self.targets.append(target)
         self.transports.append(transport)
         self.connection_representations.append(repr(connection))
@@ -250,19 +258,32 @@ def _service(
 def _opened(clock: FakeClock, **kwargs: object) -> _OpenedSource:
     defaults: dict[str, object] = {
         "peer_address": _PRIVATE_ADDRESS,
-        "media": SourceMediaDescription(codec=SourceVideoCodec.H264, audio_track_count=0),
+        "media": SourceMediaDescription(
+            codec=SourceVideoCodec.H264,
+            advertised_audio_track_count=0,
+            subscribed_audio_track_count=0,
+        ),
         "frames": _frames(clock),
     }
     defaults.update(kwargs)
     return _OpenedSource(**defaults)  # type: ignore[arg-type]
 
 
-def test_source_test_admits_private_rtsp_tcp_h264_without_audio_and_returns_safe_facts(
+def test_source_test_admits_h264_with_advertised_audio_but_subscribes_to_video_only(
     tmp_path: Path,
 ) -> None:
     clock = fixed_clock()
     resolver = _Resolver(deque([(_PRIVATE_ADDRESS,), (_PRIVATE_ADDRESS,)]))
-    connector = _Connector(opened=_opened(clock))
+    connector = _Connector(
+        opened=_opened(
+            clock,
+            media=SourceMediaDescription(
+                codec=SourceVideoCodec.H264,
+                advertised_audio_track_count=1,
+                subscribed_audio_track_count=0,
+            ),
+        )
+    )
     with _paired_store(tmp_path / "edge.db") as store:
         result = _service(store, clock, resolver, connector).test(_request(clock))
 
@@ -336,12 +357,20 @@ def test_source_admission_rejects_dns_substitution_before_open(tmp_path: Path) -
     ("opened_kwargs", "expected"),
     (
         ({"peer_address": ipaddress.ip_address("192.168.20.26")}, "SOURCE_UNAVAILABLE"),
-        ({"media": SourceMediaDescription(codec=SourceVideoCodec.H264, audio_track_count=1)}, "SOURCE_DECODE_FAILED"),
-        ({"media": SourceMediaDescription(codec=SourceVideoCodec.H265, audio_track_count=0)}, "SOURCE_DECODE_FAILED"),
+        (
+            {
+                "media": SourceMediaDescription(
+                    codec=SourceVideoCodec.H265,
+                    advertised_audio_track_count=0,
+                    subscribed_audio_track_count=0,
+                )
+            },
+            "SOURCE_DECODE_FAILED",
+        ),
         ({"frames": deque()}, "SOURCE_DECODE_FAILED"),
     ),
 )
-def test_source_test_rejects_peer_substitution_audio_and_decoder_failures(
+def test_source_test_rejects_peer_substitution_and_decoder_failures(
     tmp_path: Path,
     opened_kwargs: dict[str, object],
     expected: Literal["SOURCE_UNAVAILABLE", "SOURCE_DECODE_FAILED"],
@@ -354,6 +383,28 @@ def test_source_test_rejects_peer_substitution_audio_and_decoder_failures(
 
     assert result.terminal_state is SetupOperationTerminalState.FAILED
     assert result.diagnostics[0].code == expected
+    assert opened.close_count == 1
+
+
+def test_source_test_rejects_subscribed_audio_before_sampling_frames(tmp_path: Path) -> None:
+    clock = fixed_clock()
+    opened = _opened(
+        clock,
+        media=SourceMediaDescription(
+            codec=SourceVideoCodec.H264,
+            advertised_audio_track_count=1,
+            subscribed_audio_track_count=1,
+        ),
+    )
+    resolver = _Resolver(deque([(_PRIVATE_ADDRESS,), (_PRIVATE_ADDRESS,)]))
+    with _paired_store(tmp_path / "edge.db") as store:
+        result = _service(store, clock, resolver, _Connector(opened=opened)).test(
+            _request(clock)
+        )
+
+    assert result.terminal_state is SetupOperationTerminalState.FAILED
+    assert result.diagnostics[0].code == "SOURCE_DECODE_FAILED"
+    assert opened.read_count == 0
     assert opened.close_count == 1
 
 

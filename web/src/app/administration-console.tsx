@@ -162,7 +162,7 @@ const liveShadowProcedure = {
     version: 1,
   },
   threshold_policy: {
-    content_hash: "3333333333333333333333333333333333333333333333333333333333333333",
+    content_hash: "a36c1d991ec842211a45b74dd374acc05d60e66fff0459c7158193c03ed7f15e",
     policy_id: "person-presence-threshold",
     version: 1,
   },
@@ -320,6 +320,10 @@ export default function AdministrationConsole() {
   const [state, setState] = useState<ConsoleState>();
   const [status, setStatus] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [passwordUpdateRequired, setPasswordUpdateRequired] = useState(false);
+  const [newPassword, setNewPassword] = useState("");
+  const [newPasswordConfirmation, setNewPasswordConfirmation] = useState("");
+  const [showNewPasswords, setShowNewPasswords] = useState(false);
   const [oneTimeChallenge, setOneTimeChallenge] = useState<CreatedPairingChallengeResponse>();
   const [setupOperations, setSetupOperations] = useState<readonly SetupOperationView[]>([]);
   const [snapshotPlaybackGrants, setSnapshotPlaybackGrants] = useState<
@@ -1075,11 +1079,55 @@ export default function AdministrationConsole() {
     setBusy(true);
     setStatus(undefined);
     try {
-      await session.signIn(email, password);
+      const outcome = await session.signIn(email, password);
+      if (outcome === "NEW_PASSWORD_REQUIRED") {
+        setNewPassword("");
+        setNewPasswordConfirmation("");
+        setShowNewPasswords(false);
+        setPasswordUpdateRequired(true);
+        setStatus("Choose a new password to finish accepting your invitation.");
+        return;
+      }
       await loadConsole();
     } catch (error) {
       setStatus(safeMessage(error));
       session.signOut();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onCompleteNewPassword(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    if (session === undefined) {
+      return;
+    }
+    if (newPassword !== newPasswordConfirmation) {
+      setStatus("The new passwords do not match.");
+      return;
+    }
+    setBusy(true);
+    setStatus(undefined);
+    let passwordUpdated = false;
+    try {
+      await session.completeNewPassword(newPassword);
+      passwordUpdated = true;
+      await loadConsole();
+      setNewPassword("");
+      setNewPasswordConfirmation("");
+      setShowNewPasswords(false);
+      setPasswordUpdateRequired(false);
+    } catch (error) {
+      if (passwordUpdated) {
+        session.signOut();
+        setNewPassword("");
+        setNewPasswordConfirmation("");
+        setShowNewPasswords(false);
+        setPasswordUpdateRequired(false);
+        setStatus("Your password was updated. Sign in again to continue.");
+      } else {
+        setStatus(safeMessage(error));
+      }
     } finally {
       setBusy(false);
     }
@@ -1394,6 +1442,24 @@ export default function AdministrationConsole() {
   }
 
   if (state === undefined) {
+    if (passwordUpdateRequired) {
+      return (
+        <main className="shell">
+          <p className="eyebrow">Warehouse VPC</p>
+          <h1>Choose a new password</h1>
+          <p>Your temporary password was accepted. Create your permanent password to finish sign-in.</p>
+          <form autoComplete="off" className="panel form" onSubmit={onCompleteNewPassword}>
+            <label>New password<input required autoCapitalize="none" autoComplete="off" minLength={12} name="new_password" onChange={(event) => setNewPassword(event.currentTarget.value)} spellCheck={false} type={showNewPasswords ? "text" : "password"} value={newPassword} /></label>
+            <label>Confirm new password<input required autoCapitalize="none" autoComplete="off" minLength={12} name="confirm_password" onChange={(event) => setNewPasswordConfirmation(event.currentTarget.value)} spellCheck={false} type={showNewPasswords ? "text" : "password"} value={newPasswordConfirmation} /></label>
+            <label><input checked={showNewPasswords} onChange={(event) => setShowNewPasswords(event.currentTarget.checked)} type="checkbox" />Show passwords</label>
+            <p>Use at least 12 characters with an uppercase letter, lowercase letter, number, and symbol.</p>
+            <button disabled={busy} type="submit">{busy ? "Updating password…" : "Set new password"}</button>
+            <button className="secondary" disabled={busy} onClick={() => { session?.signOut(); setNewPassword(""); setNewPasswordConfirmation(""); setShowNewPasswords(false); setPasswordUpdateRequired(false); setStatus(undefined); }} type="button">Cancel</button>
+            {status !== undefined ? <p className="notice" role="status">{status}</p> : null}
+          </form>
+        </main>
+      );
+    }
     return (
       <main className="shell">
         <p className="eyebrow">Warehouse VPC</p>

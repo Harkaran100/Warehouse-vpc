@@ -34,6 +34,7 @@ from warehouse_vpc.cloud.location_profiles import (
 from warehouse_vpc.cloud.repositories import CloudRepositoryStore, RepositoryConflictError
 from warehouse_vpc.cloud.schema import audit_records, metadata
 from warehouse_vpc.contracts.live import (
+    APPROVED_LIVE_THRESHOLD_POLICY,
     CredentialReference,
     EvidencePolicyReference,
     FrameSpace,
@@ -82,7 +83,7 @@ def _semantic(profile: LocationProfileRecord) -> LiveShadowSemanticConfiguration
         threshold_policy=ThresholdPolicyReference(
             policy_id="person-presence-threshold",
             version=1,
-            content_hash="3" * 64,
+            content_hash=APPROVED_LIVE_THRESHOLD_POLICY.content_hash,
         ),
     )
 

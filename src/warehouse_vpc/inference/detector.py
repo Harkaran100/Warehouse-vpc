@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Sequence
 
 from warehouse_vpc.common.types import Detection, Frame
 
@@ -14,7 +15,7 @@ class Detector(ABC):
         """Load weights and prepare the model for inference."""
 
     @abstractmethod
-    def detect(self, frame: Frame) -> list[Detection]:
+    def detect(self, frame: Frame) -> Sequence[Detection]:
         """Run inference on one frame and return detections."""
 
     @property

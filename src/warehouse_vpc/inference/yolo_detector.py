@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
+from typing import Any, cast
 
-from ultralytics import YOLO
+from ultralytics import YOLO  # type: ignore[attr-defined]
+from ultralytics.engine.results import Results
 
 from warehouse_vpc.common.types import BoundingBox, Detection, Frame
 from warehouse_vpc.inference.detector import Detector
@@ -55,16 +58,22 @@ class YoloDetector(Detector):
     def detect(self, frame: Frame) -> list[Detection]:
         if self._model is None:
             raise RuntimeError("load() must be called first")
-        results = self._model.predict(
-            source=frame.image,
-            device=self._device,
-            conf=self._confidence_floor,
-            verbose=False,
+        results = cast(
+            list[Results],
+            self._model.predict(
+                source=frame.image,
+                device=self._device,
+                conf=self._confidence_floor,
+                verbose=False,
+            ),
         )
         detections: list[Detection] = []
         for r in results:
             names = r.names
-            for box in r.boxes:
+            if r.boxes is None:
+                continue
+            boxes = cast(Sequence[Any], r.boxes)
+            for box in boxes:
                 label = names[int(box.cls)]
                 if self._class_filter is not None and label not in self._class_filter:
                     continue

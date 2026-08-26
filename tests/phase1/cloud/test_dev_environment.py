@@ -323,7 +323,7 @@ def _synthetic_aws_state(run_id: str) -> tuple[dict[str, object], dict[str, Any]
             "Id": pool_id,
             "Name": f"wvpc-p1-006-{suffix}",
             "AdminCreateUserConfig": {"AllowAdminCreateUserOnly": True},
-            "Policies": {"PasswordPolicy": {"MinimumLength": 16}},
+            "Policies": {"PasswordPolicy": {"MinimumLength": 12}},
         },
         "client_id": client_id,
         "client": {

@@ -59,6 +59,7 @@ FAC = "fac_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 AGENT = "agent_cccccccccccccccccccccccccccccccc"
 CAMERA = "cam_dddddddddddddddddddddddddddddddd"
 CREDENTIAL = "cred_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+OTHER_CAMERA = "cam_ffffffffffffffffffffffffffffffff"
 
 
 def _advertisement(*, supported: bool = True, capable: bool = True) -> AgentCapabilityAdvertisement:
@@ -194,6 +195,21 @@ class _CredentialTransport:
             secret_payload=base64.b64encode(
                 b'{"rtsp_uri":"rtsp://canary@camera.test/live"}'
             ).decode(),
+        )
+
+
+class _CameraReflectingCredentialTransport:
+    def deliver(
+        self, request: ContractEnvelope[CredentialDeliveryRequest]
+    ) -> CredentialDeliveryResponse:
+        assert isinstance(request.scope, AgentInstallationScope)
+        return CredentialDeliveryResponse(
+            request_message_id=request.message_id,
+            credential_id=request.payload.credential_id,
+            credential_version=1,
+            camera_id=request.payload.camera_id,
+            scope=request.scope,
+            secret_payload=base64.b64encode(b'{"synthetic":"camera-secret"}').decode(),
         )
 
 
@@ -406,6 +422,67 @@ def test_credential_delivery_retries_lost_response_with_one_stable_operation(
         assert store.fetch_one(
             "SELECT state, received_version FROM credential_delivery_requests"
         ) == ("RECEIVED", 1)
+
+
+def test_first_authenticated_credential_provisions_only_one_camera_before_secret_write(
+    tmp_path: Path,
+) -> None:
+    installation, scope = _paired_installation(tmp_path)
+    secrets = _SecretStore()
+    service = EdgeCredentialDeliveryService(
+        installation,
+        _CameraReflectingCredentialTransport(),
+        secrets,
+        _advertisement(),
+        now=lambda: NOW,
+    )
+
+    received = service.receive(credential_id=CREDENTIAL, camera_id=CAMERA)
+    reference = LocalSecretRef(
+        scope.agent_installation_id, LocalSecretPurpose.RTSP_CREDENTIAL
+    )
+    protected_before = secrets.read(reference)
+
+    assert received.camera_id == CAMERA
+    assert protected_before == b'{"synthetic":"camera-secret"}'
+    with EdgeOperationalStore(installation.paths.database_path) as store:
+        assert store.fetch_one(
+            "SELECT camera_id FROM cameras WHERE agent_installation_id = ?",
+            (scope.agent_installation_id,),
+        ) == (CAMERA,)
+
+    with pytest.raises(EdgeCredentialDeliveryError, match="camera binding conflicts"):
+        service.receive(credential_id=CREDENTIAL, camera_id=OTHER_CAMERA)
+    assert secrets.read(reference) == protected_before
+    with EdgeOperationalStore(installation.paths.database_path) as store:
+        assert store.fetch_one("SELECT COUNT(*) FROM cameras") == (1,)
+
+
+def test_first_camera_binding_survives_keychain_failure_and_blocks_another_camera(
+    tmp_path: Path,
+) -> None:
+    installation, _scope = _paired_installation(tmp_path)
+    secrets = _SecretStore()
+    secrets.fail_after_write_once = True
+    service = EdgeCredentialDeliveryService(
+        installation,
+        _CameraReflectingCredentialTransport(),
+        secrets,
+        _advertisement(),
+        now=lambda: NOW,
+    )
+
+    with pytest.raises(
+        EdgeCredentialDeliveryError, match="local protection is unavailable"
+    ):
+        service.receive(credential_id=CREDENTIAL, camera_id=CAMERA)
+    with EdgeOperationalStore(installation.paths.database_path) as store:
+        assert store.fetch_one("SELECT camera_id FROM cameras") == (CAMERA,)
+
+    with pytest.raises(EdgeCredentialDeliveryError, match="camera binding conflicts"):
+        service.receive(credential_id=CREDENTIAL, camera_id=OTHER_CAMERA)
+    with EdgeOperationalStore(installation.paths.database_path) as store:
+        assert store.fetch_one("SELECT COUNT(*) FROM cameras") == (1,)
 
 
 def test_credential_delivery_recovers_after_protected_write_before_local_receipt(

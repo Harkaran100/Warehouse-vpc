@@ -18,7 +18,7 @@
         "location_profile_id": "dock-camera-profile",
         "camera_id": "cam_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "version": 4,
-        "content_hash": "1111111111111111111111111111111111111111111111111111111111111111",
+        "content_hash": "eacf4d1a54b39f7dfb2560bc29016968988454476bfd59959f0097480360cc9e",
         "frame_space": {"width": 1920, "height": 1080}
       },
       "procedure": {
@@ -45,22 +45,53 @@
       "threshold_policy": {
         "policy_id": "dock-person-threshold",
         "version": 1,
-        "content_hash": "4444444444444444444444444444444444444444444444444444444444444444"
+        "content_hash": "a36c1d991ec842211a45b74dd374acc05d60e66fff0459c7158193c03ed7f15e"
       }
     },
     "confirmation": {
       "confirmation_operation_id": "op_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "semantic_digest": "417bab8b04ff0785e5036a28ba2e6bed239b0f4ac4f541a0e9da756b89890cf9",
+      "semantic_digest": "aa930a786a7ddcb7546e56bdaeca007e66a5f27ab98c1fbf706f7cd4b6d5522b",
       "confirmed_at": "2026-08-23T12:00:00.000000Z"
     },
     "bundle": {
       "configuration_bundle_id": "cfg_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "configuration_version": 1,
-      "content_digest": "239c267bbd023eca7ff6af775526f77e405b85427cf156ab5ceb4cae634acd10",
+      "content_digest": "238ba178bc9a0fba94f003272cc735b700c55252f1da611ea455b9d846aef30a",
       "semantic_configuration": "[FROM_HAPPY_SEMANTIC_CONFIGURATION]",
-      "semantic_digest": "417bab8b04ff0785e5036a28ba2e6bed239b0f4ac4f541a0e9da756b89890cf9",
+      "semantic_digest": "aa930a786a7ddcb7546e56bdaeca007e66a5f27ab98c1fbf706f7cd4b6d5522b",
       "confirmation": "[FROM_HAPPY_CONFIRMATION]",
       "desired_state": "SHADOW",
+      "location_profile_content": {
+        "content": {
+          "location_profile_id": "dock-camera-profile",
+          "procedure_template_id": "W-SAF-004",
+          "zones": [
+            {
+              "zone_id": "dock-zone",
+              "name": "Dock restricted zone",
+              "purpose": "dock",
+              "polygon": [
+                {"x": 100.0, "y": 100.0},
+                {"x": 900.0, "y": 100.0},
+                {"x": 900.0, "y": 700.0},
+                {"x": 100.0, "y": 700.0}
+              ]
+            }
+          ]
+        },
+        "frame_space": {"width": 1920, "height": 1080},
+        "source_test_operation_id": "op_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "setup_snapshot_operation_id": "op_cccccccccccccccccccccccccccccccc",
+        "setup_snapshot_evidence_id": "evd_dddddddddddddddddddddddddddddddd"
+      },
+      "threshold_policy_content": {
+        "entity_category": "person",
+        "minimum_duration_milliseconds": 3000,
+        "gap_tolerance_milliseconds": 1000,
+        "cooldown_milliseconds": 30000,
+        "rule_text": "Person remained in a configured zone for at least 3 seconds.",
+        "severity": "safety-observable"
+      },
       "compatibility": {
         "minimum_schema_version": 1,
         "maximum_schema_version": 1,

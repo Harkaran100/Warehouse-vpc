@@ -5,6 +5,7 @@ description = "Warehouse Visual Procedure Compiler — v1 prototype"
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.16.0,<2.0.0",         # reviewed cloud migration chain
+    "awscrt>=0.36.0,<1.0.0",          # in-memory mTLS AWS IoT edge transport
     "boto3>=1.39.0,<2.0.0",           # AWS adapters and local API emulator
     "botocore[crt]>=1.39.0,<2.0.0",   # short-lived AWS CLI login credential provider
     "fastapi>=0.116.0,<1.0.0",        # Phase 1 cloud API
@@ -17,6 +18,7 @@ dependencies = [
     "torch>=2.3.0",         # MPS backend for Apple Silicon
     "torchvision>=0.18.0",
     "opencv-python>=4.10.0",
+    "psutil>=7.2.0,<8.0.0", # verify the connector's actual process-local RTSP TCP peer
     "numpy>=1.26.0",
     "shapely>=2.0.0",       # zone geometry (Layer 4)
     "pydantic>=2.7.0",      # config + typed models
@@ -31,6 +33,7 @@ dev = [
     "pytest>=8.0.0",
     "pyyaml>=6.0,<7.0",
     "ruff>=0.5.0",
+    "types-psutil>=7.2.0,<8.0.0",
     "types-pyyaml>=6.0,<7.0",
 ]
 

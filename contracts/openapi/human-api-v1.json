@@ -1176,6 +1176,36 @@
         "title": "EvidencePolicyReference",
         "type": "object"
       },
+      "ExecutableLocationProfileContent": {
+        "additionalProperties": false,
+        "description": "Exact immutable profile document whose digest was confirmed by the user.",
+        "properties": {
+          "content": {
+            "$ref": "#/components/schemas/LocationProfileContent"
+          },
+          "frame_space": {
+            "$ref": "#/components/schemas/FrameSpace"
+          },
+          "setup_snapshot_evidence_id": {
+            "$ref": "#/components/schemas/EvidenceId"
+          },
+          "setup_snapshot_operation_id": {
+            "$ref": "#/components/schemas/OperationId"
+          },
+          "source_test_operation_id": {
+            "$ref": "#/components/schemas/OperationId"
+          }
+        },
+        "required": [
+          "content",
+          "frame_space",
+          "source_test_operation_id",
+          "setup_snapshot_operation_id",
+          "setup_snapshot_evidence_id"
+        ],
+        "title": "ExecutableLocationProfileContent",
+        "type": "object"
+      },
       "FacilityCreateRequest": {
         "additionalProperties": false,
         "description": "Strict human facility creation input; authority is never client supplied.",
@@ -1758,11 +1788,25 @@
           "desired_state": {
             "$ref": "#/components/schemas/DesiredLiveState"
           },
+          "location_profile_content": {
+            "$ref": "#/components/schemas/ExecutableLocationProfileContent"
+          },
           "semantic_configuration": {
             "$ref": "#/components/schemas/LiveShadowSemanticConfiguration"
           },
           "semantic_digest": {
             "$ref": "#/components/schemas/Sha256Digest"
+          },
+          "threshold_policy_content": {
+            "$ref": "#/components/schemas/LiveThresholdPolicyContent",
+            "default": {
+              "cooldown_milliseconds": 30000,
+              "entity_category": "person",
+              "gap_tolerance_milliseconds": 1000,
+              "minimum_duration_milliseconds": 3000,
+              "rule_text": "Person remained in a configured zone for at least 3 seconds.",
+              "severity": "safety-observable"
+            }
           }
         },
         "required": [
@@ -1772,7 +1816,8 @@
           "semantic_configuration",
           "semantic_digest",
           "confirmation",
-          "desired_state"
+          "desired_state",
+          "location_profile_content"
         ],
         "title": "LiveShadowConfigurationBundle",
         "type": "object"
@@ -1937,6 +1982,50 @@
           "threshold_policy"
         ],
         "title": "LiveShadowSemanticConfiguration",
+        "type": "object"
+      },
+      "LiveThresholdPolicyContent": {
+        "additionalProperties": false,
+        "description": "Executable content for the one approved Phase 2 shadow threshold.",
+        "properties": {
+          "cooldown_milliseconds": {
+            "const": 30000,
+            "default": 30000,
+            "title": "Cooldown Milliseconds",
+            "type": "integer"
+          },
+          "entity_category": {
+            "const": "person",
+            "default": "person",
+            "title": "Entity Category",
+            "type": "string"
+          },
+          "gap_tolerance_milliseconds": {
+            "const": 1000,
+            "default": 1000,
+            "title": "Gap Tolerance Milliseconds",
+            "type": "integer"
+          },
+          "minimum_duration_milliseconds": {
+            "const": 3000,
+            "default": 3000,
+            "title": "Minimum Duration Milliseconds",
+            "type": "integer"
+          },
+          "rule_text": {
+            "const": "Person remained in a configured zone for at least 3 seconds.",
+            "default": "Person remained in a configured zone for at least 3 seconds.",
+            "title": "Rule Text",
+            "type": "string"
+          },
+          "severity": {
+            "const": "safety-observable",
+            "default": "safety-observable",
+            "title": "Severity",
+            "type": "string"
+          }
+        },
+        "title": "LiveThresholdPolicyContent",
         "type": "object"
       },
       "LocationProfileContent": {

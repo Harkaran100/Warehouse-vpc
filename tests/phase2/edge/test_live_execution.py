@@ -33,7 +33,7 @@ from warehouse_vpc.edge.live_execution import (
     LiveSourceUnavailable,
 )
 from warehouse_vpc.edge.live_overlay import LiveOverlayHandoffResult
-from warehouse_vpc.edge.live_state import LiveEdgeState
+from warehouse_vpc.edge.live_state import LiveBlockCode, LiveEdgeState
 from warehouse_vpc.edge.supervisor import (
     AdapterStatus,
     EdgeSupervisor,
@@ -75,6 +75,8 @@ def _bundle(
             "semantic_digest": raw["semantic_digest"],
             "confirmation": raw["confirmation"],
             "desired_state": raw["desired_state"],
+            "location_profile_content": raw["location_profile_content"],
+            "threshold_policy_content": raw["threshold_policy_content"],
             "compatibility": raw["compatibility"],
         }
     )
@@ -242,11 +244,14 @@ class _Observer:
 
 
 class _Backoff:
-    def __init__(self) -> None:
+    def __init__(self, *, on_wait: Callable[[], None] | None = None) -> None:
         self.attempts: list[int] = []
+        self._on_wait = on_wait
 
     def wait(self, attempt: int) -> None:
         self.attempts.append(attempt)
+        if self._on_wait is not None:
+            self._on_wait()
 
 
 class _DeveloperOverlay:
@@ -448,6 +453,42 @@ def test_reconnect_ends_old_session_opens_gap_and_resets_pipeline(tmp_path: Path
     ) == ("SOURCE_UNAVAILABLE",)
 
 
+def test_configuration_replacement_during_reconnect_cannot_open_the_old_source_again(
+    tmp_path: Path,
+) -> None:
+    state, scope = _acknowledged_state(tmp_path)
+    replacement = _bundle(
+        configuration_bundle_id="cfg_" + "f" * 32,
+        configuration_version=2,
+    )
+
+    def replace_configuration() -> None:
+        state.stage_configuration(replacement)
+        state.acknowledge_configuration(scope, replacement.configuration_bundle_id)
+
+    source = _ScriptedSource(
+        [_ScriptedStream([LiveSourceUnavailable("synthetic disconnect")])]
+    )
+    observer = _Observer()
+    adapter = _adapter(
+        state,
+        scope,
+        source,
+        _Tracker(),
+        _Evaluator,
+        observer=observer,
+        backoff=_Backoff(on_wait=replace_configuration),
+    )
+
+    result = adapter.execute(SupervisorControl())
+
+    assert result.status is AdapterStatus.COMPLETED
+    assert result.payload.terminal_safe_state is LiveSafeState.CONFIGURATION_CHANGED
+    assert result.payload.processing_runs_started == 1
+    assert source.open_count == 1
+    assert observer.safe_states == [LiveSafeState.CONFIGURATION_CHANGED]
+
+
 def test_stale_source_reconnect_exhaustion_is_bounded_and_visible(tmp_path: Path) -> None:
     state, scope = _acknowledged_state(tmp_path)
     stale = LiveSourceFrame(_frame(1).frame, received_at_monotonic=0.0)
@@ -582,6 +623,37 @@ def test_configuration_change_during_detection_cannot_emit_a_gap_spanning_candid
     assert observer.candidates == []
     assert observer.safe_states == [LiveSafeState.CONFIGURATION_CHANGED]
     assert state._store.fetch_one("SELECT reason FROM live_coverage_gaps") == ("BLOCKED_CONFIGURATION",)
+
+
+def test_same_configuration_block_stops_an_already_open_stream(tmp_path: Path) -> None:
+    state, scope = _acknowledged_state(tmp_path)
+    bundle = state.configuration_bundle(scope)
+    assert bundle is not None
+
+    def block_configuration() -> None:
+        state.acknowledge_configuration(
+            scope,
+            bundle.configuration_bundle_id,
+            blocked=True,
+            safe_block_code=LiveBlockCode.CREDENTIAL_UNAVAILABLE,
+        )
+
+    observer = _Observer()
+    adapter = _adapter(
+        state,
+        scope,
+        _ScriptedSource([_ScriptedStream([[_frame(1)]])]),
+        _Tracker(on_detect=lambda _frame: block_configuration()),
+        lambda: _Evaluator([_candidate()]),
+        observer=observer,
+    )
+
+    result = adapter.execute(SupervisorControl())
+
+    assert result.status is AdapterStatus.COMPLETED
+    assert result.payload.candidates_emitted == 0
+    assert result.payload.terminal_safe_state is LiveSafeState.CONFIGURATION_CHANGED
+    assert observer.safe_states == [LiveSafeState.CONFIGURATION_CHANGED]
 
 
 def test_configuration_change_during_evaluation_cannot_emit_a_gap_spanning_candidate(tmp_path: Path) -> None:

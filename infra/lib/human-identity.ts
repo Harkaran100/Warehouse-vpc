@@ -28,7 +28,7 @@ export class HumanIdentity extends Construct {
       accountRecovery: cognito.AccountRecovery.EMAIL_ONLY,
       mfa: cognito.Mfa.OFF,
       passwordPolicy: {
-        minLength: 16,
+        minLength: 12,
         requireDigits: true,
         requireLowercase: true,
         requireSymbols: true,

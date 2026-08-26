@@ -81,7 +81,7 @@ class TenantBootstrapIdentityDirectory(Protocol):
         email: str,
     ) -> ProvisionedBootstrapIdentity: ...
 
-    def send_invitation(self, *, username: str) -> None: ...
+    def send_invitation(self, *, email: str) -> None: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -194,12 +194,14 @@ class CognitoTenantBootstrapDirectory:
             response = self._create_suppressed(operation_id=operation_id, email=email)
         return self._validated_identity(response, operation_id)
 
-    def send_invitation(self, *, username: str) -> None:
+    def send_invitation(self, *, email: str) -> None:
+        normalized_email = _normalized_email(email)
         try:
             self._client.admin_create_user(
                 UserPoolId=self._config.user_pool_id,
-                Username=username,
+                Username=normalized_email,
                 MessageAction="RESEND",
+                UserAttributes=[{"Name": "email", "Value": normalized_email}],
                 DesiredDeliveryMediums=["EMAIL"],
             )
         except (ClientError, BotoCoreError):
@@ -331,7 +333,7 @@ class TenantBootstrapService:
             if operation.status is TenantBootstrapStatus.DATABASE_COMMITTED:
                 if operation.username is None:
                     raise TenantBootstrapUnavailableError("The bootstrap operation is incomplete.")
-                self._directory.send_invitation(username=operation.username)
+                self._directory.send_invitation(email=email)
                 operation = self._mark_invitation_delivered(operation)
             return TenantBootstrapResult(operation_id=operation.operation_id, status=operation.status)
 

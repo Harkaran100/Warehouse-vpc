@@ -100,7 +100,8 @@ source or connect to a camera until its own approved execution scope permits it.
 - Additional templates, custom-request compilation, new VPD primitives, model
   fine-tuning, facial recognition, identity recognition, or training on live
   footage.
-- ONVIF discovery/provisioning, audio, browser-to-camera streaming, a browser
+- ONVIF discovery/provisioning, audio consumption or persistence,
+  browser-to-camera streaming, a browser
   live-detection overlay, public camera exposure, and a cloud proxy for raw
   video.
 - Customer-configurable retention, on-premises-only playback, multi-facility

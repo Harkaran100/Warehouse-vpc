@@ -194,6 +194,54 @@ class EvidenceObjectDeliveryService:
             raise EvidenceDeliveryError("evidence upload conflicts") from exc
         return self._completion_response_or_raise(decision.scope, request, receipt)
 
+    def reconcile_upload(
+        self,
+        *,
+        certificate_principal: str,
+        request: ContractEnvelope[EvidenceManifest],
+        mqtt_topic: str | None = None,
+    ) -> str | None:
+        """Resolve an ambiguous PUT without issuing another upload or receipt."""
+
+        self._validate_request(request, EvidenceManifest, "evidence.manifest")
+        decision = self._authenticator.authenticate(
+            certificate_principal=certificate_principal,
+            envelope=request,
+            mqtt_topic=mqtt_topic,
+        )
+        outbox_item_id = require_identity(
+            request.operation.identity, IdentityKind.OUTBOX_ITEM
+        )
+        with self._transaction(decision.scope) as transaction:
+            receipt = self._locked_receipt(transaction, outbox_item_id)
+            if receipt is None:
+                raise EvidenceDeliveryError("evidence manifest is unavailable")
+            self._require_matching_receipt(
+                decision.scope,
+                request,
+                request.payload,
+                receipt,
+                "EVIDENCE_MANIFEST",
+            )
+            manifest = self._manifest_by_id(transaction, request.payload.evidence_id)
+            if manifest is None or not self._matches_manifest_scope(decision.scope, manifest):
+                raise EvidenceDeliveryError("evidence manifest is unavailable")
+        if manifest.verification_state == "VERIFIED":
+            if manifest.object_version_id is None:
+                raise EvidenceDeliveryError("evidence verification is unavailable")
+            return manifest.object_version_id
+        if manifest.verification_state == "FAILED":
+            raise EvidenceDeliveryError(
+                "evidence verification failed",
+                failure_code=manifest.verification_failure_code,
+            )
+        try:
+            return self._objects.find_matching_version(manifest.object_spec())
+        except ObjectStorageUnavailable as exc:
+            raise EvidenceDeliveryError(
+                "evidence object storage is unavailable", retryable=True
+            ) from exc
+
     def _validate_request[PayloadT: EvidenceManifest | EvidenceUploadCompletion](
         self,
         request: ContractEnvelope[PayloadT],

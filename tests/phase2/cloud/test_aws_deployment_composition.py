@@ -13,6 +13,7 @@ from typing import Any, cast
 
 import boto3  # type: ignore[import-untyped]
 import pytest
+from botocore.config import Config  # type: ignore[import-untyped]
 from botocore.exceptions import ClientError, WaiterError  # type: ignore[import-untyped]
 
 from scripts import phase2_aws_environment as environment
@@ -109,6 +110,28 @@ def test_database_secret_is_resolved_lazily_and_remains_out_of_repr(
     assert "not-logged" not in repr(config)
     assert config.database_url.startswith("postgresql+psycopg://warehouse_vpc:")
     deployment._database_config.cache_clear()
+
+
+def test_iot_data_client_uses_the_public_dual_stack_endpoint(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, object] = {}
+
+    def client(service_name: str, **kwargs: object) -> object:
+        captured["service_name"] = service_name
+        captured.update(kwargs)
+        return object()
+
+    monkeypatch.setenv("AWS_REGION", "us-east-1")
+    monkeypatch.setattr(boto3, "client", client)
+
+    deployment._iot_data_client()
+
+    assert captured["service_name"] == "iot-data"
+    assert captured["region_name"] == "us-east-1"
+    config = captured["config"]
+    assert isinstance(config, Config)
+    assert config.use_dualstack_endpoint is True
 
 
 def test_public_human_api_does_not_compose_agent_credential_routes(

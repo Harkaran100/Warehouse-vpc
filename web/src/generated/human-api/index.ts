@@ -46,6 +46,7 @@ export type { EvidenceId } from './models/EvidenceId';
 export type { EvidenceObjectKind } from './models/EvidenceObjectKind';
 export type { EvidencePlaybackGrantResponse } from './models/EvidencePlaybackGrantResponse';
 export type { EvidencePolicyReference } from './models/EvidencePolicyReference';
+export type { ExecutableLocationProfileContent } from './models/ExecutableLocationProfileContent';
 export type { FacilityCreateRequest } from './models/FacilityCreateRequest';
 export type { FacilityId } from './models/FacilityId';
 export type { FacilityResponse } from './models/FacilityResponse';
@@ -72,6 +73,7 @@ export type { LiveShadowPreviewRequest } from './models/LiveShadowPreviewRequest
 export type { LiveShadowPreviewResponse } from './models/LiveShadowPreviewResponse';
 export type { LiveShadowPublishRequest } from './models/LiveShadowPublishRequest';
 export type { LiveShadowSemanticConfiguration } from './models/LiveShadowSemanticConfiguration';
+export type { LiveThresholdPolicyContent } from './models/LiveThresholdPolicyContent';
 export type { LocationProfileContent } from './models/LocationProfileContent';
 export type { LocationProfileCreateRequest } from './models/LocationProfileCreateRequest';
 export type { LocationProfileReference } from './models/LocationProfileReference';

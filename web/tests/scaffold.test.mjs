@@ -18,6 +18,8 @@ test("administration uses an ephemeral Cognito session and human-only generated 
   );
 
   assert.match(auth, /class EphemeralCognitoStorage/);
+  assert.match(auth, /completeNewPasswordChallenge/);
+  assert.match(auth, /pendingNewPasswordChallenge/);
   assert.doesNotMatch(auth, /window\.localStorage|window\.sessionStorage|indexedDB|document\.cookie/);
   assert.match(consoleSource, /runtime-config\.json/);
   assert.match(generatedService, /getAdministrationContext/);
@@ -32,6 +34,11 @@ test("administration uses an ephemeral Cognito session and human-only generated 
   assert.match(generatedService, /listFacilityAudit/);
   assert.match(generatedService, /revokeAgentInstallation/);
   assert.match(consoleSource, /type="password"/);
+  assert.match(consoleSource, /Choose a new password/);
+  assert.match(consoleSource, /Confirm new password/);
+  assert.match(consoleSource, /minLength=\{12\}/);
+  assert.match(consoleSource, /Show passwords/);
+  assert.match(consoleSource, /autoComplete="off"/);
   assert.match(consoleSource, /Revoke this camera credential/);
   assert.match(consoleSource, /Confirm this pending installation/);
   assert.match(consoleSource, /Rollback to this applied bundle/);

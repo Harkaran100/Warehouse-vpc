@@ -50,8 +50,12 @@ warehouse workflow is complete. Final Phase 2 validation requires one
 organization-authorized fixed private-LAN camera.
 
 **Compatibility envelope:** Require RTSP-over-TCP and H.264 for the first
-slice, with audio disabled and no ONVIF discovery/provisioning, port-forwarding,
-public camera exposure, or browser-to-camera connection. The camera’s endpoint,
+slice, with no audio subscription, decoding, buffering, analysis, transfer, or
+storage and no ONVIF discovery/provisioning, port-forwarding, public camera
+exposure, or browser-to-camera connection. A camera may advertise an audio
+track when it cannot disable one, but the connector must select video only and
+must fail closed if any audio track is subscribed. This audio enforcement was
+clarified by founder approval on 2026-08-26. The camera’s endpoint,
 credentials, serial number, IP address, and any footage stay out of the
 repository, tests, logs, diagnostics, and planning documents. A private
 operator intake record holds the approved camera owner, physical view, network

@@ -30,11 +30,12 @@ from warehouse_vpc.cloud.schema import (
 from warehouse_vpc.contracts.canonical import JsonValue, canonical_sha256
 from warehouse_vpc.contracts.identity import IdentityKind, new_identity, require_identity
 from warehouse_vpc.contracts.live import (
+    APPROVED_LIVE_THRESHOLD_POLICY,
     DesiredLiveState,
+    ExecutableLocationProfileContent,
     LiveShadowCompatibility,
     LiveShadowConfigurationBundle,
     LiveShadowSemanticConfiguration,
-    LocationProfileContent,
     ProcedureConfirmationReference,
 )
 from warehouse_vpc.contracts.scope import FacilityScope
@@ -55,7 +56,11 @@ _APPROVED_MODEL_PIPELINE = (
     "warehouse-shadow",
     "1.0.0",
 )
-_APPROVED_THRESHOLD_POLICY = ("person-presence-threshold", 1, "3" * 64)
+_APPROVED_THRESHOLD_POLICY = (
+    "person-presence-threshold",
+    1,
+    APPROVED_LIVE_THRESHOLD_POLICY.content_hash,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -357,8 +362,11 @@ class LiveShadowConfigurationService:
                 return existing
             selected = self._selected_bundle_row(transaction, scope, installation)
             bundle = _bundle_record(selected, duplicate=False).bundle
+            location_profile_content = bundle.location_profile_content
             if desired_state is DesiredLiveState.SHADOW:
-                self._validate_semantic(transaction, scope, bundle.semantic_configuration)
+                location_profile_content = self._validate_semantic(
+                    transaction, scope, bundle.semantic_configuration
+                )
                 self._confirmation_row(
                     transaction,
                     scope,
@@ -372,6 +380,7 @@ class LiveShadowConfigurationService:
                 session=session,
                 scope=scope,
                 semantic=bundle.semantic_configuration,
+                location_profile_content=location_profile_content,
                 confirmation=bundle.confirmation,
                 request_operation_id=request,
                 request_kind=request_kind,
@@ -421,12 +430,15 @@ class LiveShadowConfigurationService:
                 semantic_digest=None,
             )
             semantic = confirmation.semantic_configuration
-            self._validate_semantic(transaction, scope, semantic)
+            location_profile_content = self._validate_semantic(
+                transaction, scope, semantic
+            )
             return self._write_bundle(
                 transaction,
                 session=session,
                 scope=scope,
                 semantic=semantic,
+                location_profile_content=location_profile_content,
                 confirmation=confirmation.confirmation,
                 request_operation_id=request_operation_id,
                 request_kind=request_kind,
@@ -449,6 +461,7 @@ class LiveShadowConfigurationService:
         session: AuthenticatedHumanSession,
         scope: FacilityScope,
         semantic: LiveShadowSemanticConfiguration,
+        location_profile_content: ExecutableLocationProfileContent,
         confirmation: ProcedureConfirmationReference,
         request_operation_id: str,
         request_kind: str,
@@ -510,6 +523,12 @@ class LiveShadowConfigurationService:
                     "semantic_digest": semantic.semantic_digest,
                     "confirmation": confirmation.model_dump(mode="json"),
                     "desired_state": desired_state.value,
+                    "location_profile_content": location_profile_content.model_dump(
+                        mode="json"
+                    ),
+                    "threshold_policy_content": APPROVED_LIVE_THRESHOLD_POLICY.model_dump(
+                        mode="json"
+                    ),
                     "compatibility": compatibility.model_dump(mode="json"),
                 },
             )
@@ -522,6 +541,8 @@ class LiveShadowConfigurationService:
             semantic_digest=semantic.semantic_digest,
             confirmation=confirmation,
             desired_state=desired_state,
+            location_profile_content=location_profile_content,
+            threshold_policy_content=APPROVED_LIVE_THRESHOLD_POLICY,
             compatibility=compatibility,
         )
         now = self._aware_now()
@@ -606,7 +627,7 @@ class LiveShadowConfigurationService:
         transaction: CloudRepositoryTransaction,
         scope: FacilityScope,
         semantic: LiveShadowSemanticConfiguration,
-    ) -> LocationProfileContent:
+    ) -> ExecutableLocationProfileContent:
         self._require_semantic(semantic, scope)
         self._require_approved_semantics(semantic)
         installation = self._installation_row(
@@ -666,11 +687,15 @@ class LiveShadowConfigurationService:
             raise LiveShadowConfigurationError("live configuration profile is stale")
         try:
             document = profile["profile_document"]
-            content = LocationProfileContent.model_validate(document["content"])
-        except (KeyError, TypeError, ValueError) as exc:
+            content = ExecutableLocationProfileContent.model_validate(document)
+        except (TypeError, ValueError) as exc:
             raise LiveShadowConfigurationError(
                 "live configuration references are unavailable"
             ) from exc
+        if content.content_hash != semantic.location_profile.content_hash:
+            raise LiveShadowConfigurationError(
+                "live configuration references are unavailable"
+            )
         return content
 
     @staticmethod
@@ -712,8 +737,8 @@ class LiveShadowConfigurationService:
             raise LiveShadowConfigurationError("live configuration scope is invalid")
 
     @staticmethod
-    def _render_preview(profile: LocationProfileContent) -> str:
-        zone_names = tuple(zone.name for zone in profile.zones)
+    def _render_preview(profile: ExecutableLocationProfileContent) -> str:
+        zone_names = tuple(zone.name for zone in profile.content.zones)
         displayed_zones = ", ".join(zone_names[:10])
         omitted = len(zone_names) - 10
         suffix = "" if omitted <= 0 else f", plus {omitted} additional configured zone(s)"

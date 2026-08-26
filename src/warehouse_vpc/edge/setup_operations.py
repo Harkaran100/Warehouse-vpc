@@ -82,6 +82,12 @@ class SetupSourceTester(Protocol):
     def credential_is_current(self, request: SetupSnapshotRequest) -> bool: ...
 
 
+class SetupCredentialSynchronizer(Protocol):
+    """Receive only the credential revision named by authenticated setup work."""
+
+    def synchronize_setup(self, operation: SetupOperationRequest) -> bool: ...
+
+
 @dataclass(frozen=True, slots=True)
 class SetupOperationExecutionResult:
     """Secret- and media-free local outcome for one poll attempt."""
@@ -109,6 +115,7 @@ class LiveSetupOperationExecutor:
         snapshot_capture: SetupSnapshotCapture,
         transport: SetupOperationTransport,
         *,
+        credential_synchronizer: SetupCredentialSynchronizer | None = None,
         now: Callable[[], datetime] | None = None,
     ) -> None:
         self._installation = installation
@@ -116,6 +123,7 @@ class LiveSetupOperationExecutor:
         self._source = source
         self._snapshot_capture = snapshot_capture
         self._transport = transport
+        self._credential_synchronizer = credential_synchronizer
         self._now = now or (lambda: datetime.now(UTC))
 
     def poll_once(self) -> SetupOperationExecutionResult:
@@ -130,6 +138,19 @@ class LiveSetupOperationExecutor:
             if operation is None:
                 return SetupOperationExecutionResult("NO_OPERATION")
             self._validate_operation(scope, operation)
+            if self._credential_synchronizer is not None:
+                try:
+                    synchronized = self._credential_synchronizer.synchronize_setup(
+                        operation
+                    )
+                except Exception:  # noqa: BLE001 - credential detail stays protected.
+                    raise SetupOperationPollingUnavailable(
+                        "setup credential synchronization is unavailable"
+                    ) from None
+                if not synchronized:
+                    raise SetupOperationPollingUnavailable(
+                        "setup credential synchronization is unavailable"
+                    )
             result = self._execute_or_reuse(operation)
             try:
                 self._report(scope, result)
@@ -328,6 +349,7 @@ def _definition(name: str) -> ContractDefinition:
 
 __all__ = [
     "LiveSetupOperationExecutor",
+    "SetupCredentialSynchronizer",
     "SetupOperationExecutionError",
     "SetupOperationExecutionResult",
     "SetupOperationPollingUnavailable",

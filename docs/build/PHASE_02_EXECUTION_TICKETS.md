@@ -4,7 +4,9 @@
 **Decision register:** [PHASE_02_DECISION_REGISTER.md](../architecture/PHASE_02_DECISION_REGISTER.md)
 **Version:** 0.1-draft
 **Date:** 2026-08-26
-**Status:** P2-001 through P2-027 complete; P2-028 through P2-030 planned. This document does not authorize a live-camera connection.
+**Status:** P2-001 through P2-027 complete; P2-028 in progress; P2-029 and
+P2-030 planned. Repository text alone does not authorize a live-camera
+connection.
 **Scope:** One authorized fixed-camera, shadow-only live vertical slice on the approved Apple Silicon/macOS/MPS development host.
 
 ## 1. Purpose
@@ -70,7 +72,9 @@ documentation.
 - One paired installation and one live camera only. There is no multi-camera
   scheduler, fleet service, capacity guarantee, server purchase, Linux/CUDA
   qualification, CPU fallback, or production daemon packaging.
-- RTSP-over-TCP and H.264 only, audio disabled. There is no ONVIF discovery,
+- RTSP-over-TCP and H.264 video only. A source may advertise audio, but the
+  connector never subscribes to, decodes, buffers, analyzes, transfers, or
+  stores it. There is no ONVIF discovery,
   provisioning, port forwarding, public exposure, cloud proxy, browser-to-camera
   path, or browser live-video/live-detection feed.
 - Continuous video stays local. Only triggered event clips, their bounded
@@ -647,7 +651,7 @@ frame, browser endpoint, or cloud delivery path was added.
 Implement the narrow live-source boundary behind an injectable interface. It
 receives a current credential only from the paired edge protected-secret path
 and constructs any connection value only in process memory. It enforces the
-approved RTSP-over-TCP/H.264/no-audio compatibility envelope, bounded open and
+approved RTSP-over-TCP/H.264/video-only compatibility envelope, bounded open and
 decode timeouts, private-LAN network admission, redacted errors, and cooperative
 close. Do not shell out with a credential-bearing command line or expose a
 generic fetch/URL-proxy interface.
@@ -668,15 +672,16 @@ no real source.
 boundary and its documented private-LAN admission policy. It reuses the Phase 1
 Keychain/local credential metadata path, pins eligible RFC1918/ULA resolution,
 rejects changed DNS answers and peer substitution before/after connector open,
-requires RTSP-over-TCP/H.264/no-audio through an injectable connector, bounds a
+requires RTSP-over-TCP/H.264 with zero subscribed audio through an injectable
+connector, bounds a
 twelve-frame source test, maps adapter failures to P2-004 safe diagnostics,
 and always attempts close. It creates no source persistence, listener, proxy,
 browser path, camera discovery, real connector, or real source test. Synthetic
 resolver/connector tests cover malformed endpoint, address/DNS substitution,
-credential/current-scope checks, codec/audio, timeout/close, decoder/auth
+credential/current-scope checks, codec/subscribed-audio, timeout/close, decoder/auth
 errors, exact facts, and secret canary redaction.
 
-**Acceptance:** Tests prove private-LAN admission, RTSP-over-TCP/no-audio
+**Acceptance:** Tests prove private-LAN admission, RTSP-over-TCP/video-only
 selection, timeout/close, malformed URI, DNS/address substitution, source
 authentication, unsupported codec, decoder error, redaction, and exact bounded
 source-test behavior; credential/URL canaries appear in no output channel; and
@@ -1402,6 +1407,12 @@ hosted zone, issued certificate, and reusable deployment bootstrap. See
 **Depends on:** P2-027
 **Commit:** test: verify Phase 2 lab camera integration
 **References:** HD2-001–HD2-005; Phase 2 plan Sections 3, 11, and 12
+**Status:** In progress — the protected connector, paired AWS request/reply and
+upload bridge, executable configuration/evaluator, and bounded one-camera MPS
+lab runner are implemented and locally verified. The connector is verified
+with the controlled iPhone; the temporary AWS/UI workflow, fault exercise,
+safe run record, and teardown remain pending. See
+[P2_028_RTSP_CONNECTOR.md](P2_028_RTSP_CONNECTOR.md).
 
 Run a controlled short-duration integration exercise with the approved mounted,
 powered iPhone RTSP/H.264 source on the same private LAN as the existing
@@ -1514,7 +1525,7 @@ task.
 
 | Requirement / risk | Primary implementation tickets | Verification gate |
 |---|---|---|
-| Live RTSP security, private-LAN admission, redaction, no audio/ONVIF/browser proxy | P2-001, P2-010 | P2-024, P2-028, P2-029 |
+| Live RTSP security, private-LAN admission, redaction, no audio consumption/ONVIF/browser proxy | P2-001, P2-010 | P2-024, P2-028, P2-029 |
 | Setup test and one explicit snapshot only | P2-004, P2-005, P2-010, P2-014, P2-019 | P2-023–P2-025, P2-028 |
 | Immutable frame-aware zones/profiles | P2-006, P2-007, P2-020 | P2-023, P2-025, P2-029 |
 | Separate confirmation, start, pause, and review audit actions | P2-007, P2-018, P2-020–P2-022 | P2-023–P2-025 |
@@ -1568,7 +1579,7 @@ is merged.
 | P2-025 | E — local vertical-slice E2E | Complete | P2-024 |
 | P2-026 | E — deployable AWS assembly | Complete | P2-002, P2-025 |
 | P2-027 | E — controlled AWS verification | Complete | P2-026 |
-| P2-028 | E — iPhone lab integration | Planned | P2-027 |
+| P2-028 | E — iPhone lab integration | In progress | P2-027 |
 | P2-029 | E — fixed-camera measurement | Planned | P2-028 |
 | P2-030 | E — closeout/approval | Planned | P2-029 |
 

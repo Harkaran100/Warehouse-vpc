@@ -1,6 +1,6 @@
 """One bounded, MPS-only Phase 2 live-shadow execution adapter.
 
-The adapter deliberately owns orchestration only: a future P2-028 source
+The adapter deliberately owns orchestration only: P2-028's protected source
 connector supplies admitted frames, and P2-012 owns event/evidence finalization.
 This boundary never accepts a URI, credentials, or a browser/cloud command.
 """
@@ -19,7 +19,12 @@ from typing import Protocol
 
 from warehouse_vpc.common.types import Frame, TrackedDetection
 from warehouse_vpc.contracts.identity import IdentityKind, new_identity
-from warehouse_vpc.contracts.live import ClockSafetyCondition, CoverageGapReason, FrameSpace
+from warehouse_vpc.contracts.live import (
+    ClockSafetyCondition,
+    CoverageGapReason,
+    DesiredLiveState,
+    FrameSpace,
+)
 from warehouse_vpc.contracts.scope import CameraScope
 from warehouse_vpc.edge.live_overlay import LiveOverlay
 from warehouse_vpc.edge.live_state import LiveBlockCode, LiveEdgeState, LiveEdgeStateError
@@ -174,7 +179,7 @@ class LiveFrameStream(Protocol):
 
     A read may return a small decoded batch. The adapter owns the bounded
     latest-frame queue, so an overfull batch cannot make inference lag without
-    bound. P2-028 will adapt the admitted connector to this narrow seam.
+    bound. P2-028 adapts its admitted connector to this narrow seam.
     """
 
     def read_frames(self, *, timeout_seconds: float) -> Sequence[LiveSourceFrame]: ...
@@ -376,6 +381,11 @@ class ContinuousLiveShadowAdapter:
         while not self._should_stop(control):
             stream: LiveFrameStream | None = None
             try:
+                if not self._configuration_remains_active(active_configuration_id):
+                    self._end_boundary(CoverageGapReason.BLOCKED_CONFIGURATION)
+                    self._safe_state(LiveSafeState.CONFIGURATION_CHANGED)
+                    summary.terminal_safe_state = LiveSafeState.CONFIGURATION_CHANGED
+                    return _completed(summary, interrupted=False)
                 stream = self._source.open(timeout_seconds=self._policy.source_open_timeout_seconds)
                 queue = BoundedLatestFrameQueue(self._policy.frame_queue_capacity)
                 while not self._should_stop(control):
@@ -396,7 +406,9 @@ class ContinuousLiveShadowAdapter:
                         summary.queue_frames_dropped += queue.dropped - before_drop
 
                     while not self._should_stop(control) and (current := queue.take()) is not None:
-                        if self._configuration_id() != active_configuration_id:
+                        if not self._configuration_remains_active(
+                            active_configuration_id
+                        ):
                             self._end_boundary(CoverageGapReason.BLOCKED_CONFIGURATION)
                             self._safe_state(LiveSafeState.CONFIGURATION_CHANGED)
                             summary.terminal_safe_state = LiveSafeState.CONFIGURATION_CHANGED
@@ -442,7 +454,9 @@ class ContinuousLiveShadowAdapter:
                         # detector call is in flight. Recheck before either
                         # evidence admission or candidate emission so an event
                         # cannot straddle that unobserved configuration edge.
-                        if self._configuration_id() != active_configuration_id:
+                        if not self._configuration_remains_active(
+                            active_configuration_id
+                        ):
                             self._end_boundary(CoverageGapReason.BLOCKED_CONFIGURATION)
                             self._safe_state(LiveSafeState.CONFIGURATION_CHANGED)
                             summary.terminal_safe_state = LiveSafeState.CONFIGURATION_CHANGED
@@ -453,7 +467,9 @@ class ContinuousLiveShadowAdapter:
                             current.frame.timestamp_s,
                             clock_observation.observed_at,
                         )
-                        if self._configuration_id() != active_configuration_id:
+                        if not self._configuration_remains_active(
+                            active_configuration_id
+                        ):
                             self._end_boundary(CoverageGapReason.BLOCKED_CONFIGURATION)
                             self._safe_state(LiveSafeState.CONFIGURATION_CHANGED)
                             summary.terminal_safe_state = LiveSafeState.CONFIGURATION_CHANGED
@@ -510,6 +526,12 @@ class ContinuousLiveShadowAdapter:
                     return _completed(summary, interrupted=False)
                 self._backoff.wait(reconnects)
                 if not self._should_stop(control):
+                    if not self._configuration_remains_active(
+                        active_configuration_id
+                    ):
+                        self._safe_state(LiveSafeState.CONFIGURATION_CHANGED)
+                        summary.terminal_safe_state = LiveSafeState.CONFIGURATION_CHANGED
+                        return _completed(summary, interrupted=False)
                     self._begin_run(summary)
             except Exception:  # noqa: BLE001 - injected decoder/tracker failures are untrusted.
                 self._end_boundary(CoverageGapReason.SOURCE_DECODE_FAILED)
@@ -555,6 +577,15 @@ class ContinuousLiveShadowAdapter:
     def _configuration_id(self) -> str | None:
         snapshot = self._state.snapshot(self._scope)
         return snapshot.configuration_bundle_id if snapshot is not None else None
+
+    def _configuration_remains_active(self, configuration_id: str | None) -> bool:
+        snapshot = self._state.snapshot(self._scope)
+        return bool(
+            snapshot is not None
+            and snapshot.configuration_bundle_id == configuration_id
+            and snapshot.requested_state is DesiredLiveState.SHADOW
+            and snapshot.acknowledged_state is DesiredLiveState.SHADOW
+        )
 
     def _block_current_configuration(self, code: LiveBlockCode) -> None:
         snapshot = self._state.snapshot(self._scope)

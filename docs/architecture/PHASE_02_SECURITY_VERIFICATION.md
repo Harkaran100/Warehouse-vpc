@@ -31,7 +31,7 @@ frame, account fact, or private intake record.
 
 | Boundary | Required focused evidence re-run by the gate |
 |---|---|
-| Source admission, DNS/pinned-peer substitution, audio/codec rejection, secret-safe errors | `tests/phase2/edge/test_live_source.py` |
+| Source admission, DNS/pinned-peer substitution, advertised-audio tolerance with subscribed-audio/codec rejection, secret-safe errors | `tests/phase2/edge/test_live_source.py` |
 | No cross-gap event, atomic local state, setup-operation scope substitution, safe recovery | `tests/phase2/edge/test_live_state.py`, `test_live_execution.py`, `test_setup_operations.py` |
 | Triggered-only event clips, exact evidence synchronization, retention/recovery | `tests/phase2/edge/test_live_evidence.py`, `test_live_evidence_sync.py`, `tests/phase2/cloud/test_live_evidence_delivery.py`, plus P1 retention tests |
 | Tenant/facility/camera/event/evidence scope, verified exact grants, immutable safe review notes | `tests/phase2/cloud/test_live_review_reporting.py`, `test_setup_snapshot_playback.py`, and browser Phase 2 tests |

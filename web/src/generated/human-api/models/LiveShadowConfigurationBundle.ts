@@ -5,8 +5,10 @@
 import type { BoundedVersion } from './BoundedVersion';
 import type { ConfigurationBundleId } from './ConfigurationBundleId';
 import type { DesiredLiveState } from './DesiredLiveState';
+import type { ExecutableLocationProfileContent } from './ExecutableLocationProfileContent';
 import type { LiveShadowCompatibility } from './LiveShadowCompatibility';
 import type { LiveShadowSemanticConfiguration } from './LiveShadowSemanticConfiguration';
+import type { LiveThresholdPolicyContent } from './LiveThresholdPolicyContent';
 import type { ProcedureConfirmationReference } from './ProcedureConfirmationReference';
 import type { Sha256Digest } from './Sha256Digest';
 /**
@@ -19,7 +21,9 @@ export type LiveShadowConfigurationBundle = {
     confirmation: ProcedureConfirmationReference;
     content_digest: Sha256Digest;
     desired_state: DesiredLiveState;
+    location_profile_content: ExecutableLocationProfileContent;
     semantic_configuration: LiveShadowSemanticConfiguration;
     semantic_digest: Sha256Digest;
+    threshold_policy_content?: LiveThresholdPolicyContent;
 };
 

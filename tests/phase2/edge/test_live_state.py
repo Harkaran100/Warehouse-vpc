@@ -79,6 +79,8 @@ def _bundle(
             "semantic_digest": raw["semantic_digest"],
             "confirmation": raw["confirmation"],
             "desired_state": raw["desired_state"],
+            "location_profile_content": raw["location_profile_content"],
+            "threshold_policy_content": raw["threshold_policy_content"],
             "compatibility": raw["compatibility"],
         }
     )

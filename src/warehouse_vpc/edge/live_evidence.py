@@ -12,10 +12,12 @@ import math
 import os
 import shutil
 import stat
+import statistics
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
+from itertools import pairwise
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -34,7 +36,7 @@ from warehouse_vpc.edge.store import EdgeOperationalStore, EdgeTransaction
 from warehouse_vpc.evidence.atomic_io import publish_directory, publish_file
 from warehouse_vpc.evidence.clip_writer import write_clip
 from warehouse_vpc.vpd.model import CandidateEvent, EventOutcome, ProcedureMode
-from warehouse_vpc.zones.model import Zone
+from warehouse_vpc.zones.model import OccupancyRule, Zone
 
 _OUTBOX_OPERATION_KIND = "live.evidence.finalized.v1"
 _OUTBOX_SCHEMA_VERSION = 1
@@ -120,6 +122,43 @@ class AnnotatedMp4ClipEncoder:
             entry_timestamp_s=request.candidate.entry_timestamp_s,
             highlight_through_timestamp_s=request.candidate.violation_timestamp_s,
         )
+
+
+class ConfirmedLiveClipEncoder:
+    """Select the confirmed candidate zone and derive cadence from its frames."""
+
+    def __init__(self, configuration: LiveShadowConfigurationBundle) -> None:
+        self._zones = {
+            zone.zone_id: Zone(
+                zone_id=zone.zone_id,
+                name=zone.name,
+                purpose=zone.purpose,
+                polygon=tuple((point.x, point.y) for point in zone.polygon),
+                occupancy_rule=OccupancyRule.BOTTOM_CENTER,
+            )
+            for zone in configuration.location_profile_content.content.zones
+        }
+
+    def encode(self, request: TriggeredClipRequest, output_path: Path) -> None:
+        zone = self._zones.get(request.candidate.zone_id)
+        if zone is None:
+            raise LiveEvidenceFinalizationError(
+                "candidate zone is not in the confirmed configuration"
+            )
+        timestamps = [frame.timestamp_s for frame, _detections in request.frames]
+        deltas = [
+            later - earlier
+            for earlier, later in pairwise(timestamps)
+            if later > earlier
+        ]
+        if not deltas:
+            raise LiveEvidenceFinalizationError(
+                "event clip cadence cannot be established"
+            )
+        fps = 1.0 / statistics.median(deltas)
+        if not math.isfinite(fps) or not 1 <= fps <= 120:
+            raise LiveEvidenceFinalizationError("event clip cadence is invalid")
+        AnnotatedMp4ClipEncoder(zone=zone, fps=fps).encode(request, output_path)
 
 
 @dataclass(frozen=True, slots=True)
@@ -719,6 +758,7 @@ def _time_text(value: datetime) -> str:
 __all__ = [
     "DEFAULT_LIVE_EVIDENCE_POLICY",
     "AnnotatedMp4ClipEncoder",
+    "ConfirmedLiveClipEncoder",
     "LiveEvidenceBlockCode",
     "LiveEvidenceFinalizationError",
     "LiveEvidenceFinalizationResult",

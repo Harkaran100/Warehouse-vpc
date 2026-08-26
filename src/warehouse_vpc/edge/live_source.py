@@ -1,15 +1,18 @@
 """Protected, bounded Phase 2 RTSP source admission.
 
-This module is deliberately a small edge-only seam.  It never persists or
-returns a source URI, credential, decoded pixels, or a connection handle.  A
-future source implementation receives the in-memory connection value through
-the injected connector, while this boundary owns admission, pinning, media
-constraints, bounded setup sampling, and safe receipts.
+This module is deliberately a small edge-only seam. It never persists or
+returns a source URI, credential, decoded pixels, or a connection handle. The
+only byte-bearing result is one explicitly requested, bounded setup JPEG passed
+directly to the evidence uploader in process memory. A source implementation
+receives the in-memory connection value through the injected connector, while
+this boundary owns admission, pinning, media constraints, bounded setup
+sampling, and safe receipts.
 """
 
 from __future__ import annotations
 
 import ipaddress
+import math
 import socket
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -157,14 +160,29 @@ class _InMemoryRtspConnection:
 
 @dataclass(frozen=True, slots=True)
 class SourceMediaDescription:
-    """Adapter-observed media facts required before a source test may succeed."""
+    """Adapter-observed media facts required before a source test may succeed.
+
+    An RTSP source may advertise audio for compatibility, but the connector
+    must select video only.  The subscribed count is therefore authoritative
+    for admission and must remain zero; advertised audio is never projected in
+    the safe result.
+    """
 
     codec: SourceVideoCodec
-    audio_track_count: int
+    advertised_audio_track_count: int | None
+    subscribed_audio_track_count: int
 
     def __post_init__(self) -> None:
-        if isinstance(self.audio_track_count, bool) or self.audio_track_count < 0:
-            raise ValueError("audio track count must be a non-negative integer")
+        counts = tuple(
+            count
+            for count in (self.advertised_audio_track_count, self.subscribed_audio_track_count)
+            if count is not None
+        )
+        if any(
+            isinstance(count, bool) or not isinstance(count, int) or count < 0
+            for count in counts
+        ):
+            raise ValueError("audio track counts must be non-negative integers")
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,6 +207,8 @@ class OpenedLiveSource(Protocol):
 
     def read_frame(self, *, timeout_seconds: float) -> DecodedSourceFrame: ...
 
+    def read_snapshot_jpeg(self, *, timeout_seconds: float) -> bytes: ...
+
     def close(self) -> None: ...
 
 
@@ -202,6 +222,7 @@ class LiveSourceConnector(Protocol):
         connection: _InMemoryRtspConnection,
         transport: RtspTransport,
         open_timeout_seconds: float,
+        read_timeout_seconds: float,
     ) -> OpenedLiveSource: ...
 
 
@@ -296,6 +317,87 @@ class ProtectedLiveSource:
             credential_id=semantic.credential.credential_id,
             credential_version=semantic.credential.credential_version,
         )
+
+    def open_current(
+        self,
+        bundle: LiveShadowConfigurationBundle,
+        *,
+        open_timeout_seconds: float,
+        read_timeout_seconds: float,
+    ) -> OpenedLiveSource:
+        """Open the exact current bundle without exposing its protected URI.
+
+        This is the continuous-source counterpart to :meth:`test`.  It keeps
+        current-credential validation, private-address admission, numeric
+        pinning, peer verification, and media enforcement inside this boundary.
+        The returned handle has no URI or credential property.
+        """
+
+        if any(
+            isinstance(value, bool) or not math.isfinite(value) or value <= 0
+            for value in (open_timeout_seconds, read_timeout_seconds)
+        ):
+            raise ValueError("source timeouts must be finite and positive")
+        if not self.credential_is_current_for(bundle):
+            raise SourceAuthenticationError("source credential is not current")
+        protected_payload = self._secrets.read(
+            LocalSecretRef(
+                bundle.semantic_configuration.scope.agent_installation_id,
+                LocalSecretPurpose.RTSP_CREDENTIAL,
+            )
+        )
+        if protected_payload is None:
+            raise SourceAuthenticationError("source credential is unavailable")
+        connection, target = self._admit(protected_payload)
+        return self._open_checked(
+            target,
+            connection,
+            open_timeout_seconds=open_timeout_seconds,
+            read_timeout_seconds=read_timeout_seconds,
+        )
+
+    def capture_setup_snapshot(self, request: SetupSnapshotRequest) -> bytes:
+        """Capture one explicit bounded JPEG without exposing a source handle."""
+
+        now = require_utc_datetime(self._now())
+        if now > request.expires_at:
+            raise SourceUnavailableError("setup snapshot operation expired")
+        if not self._has_current_credential(request):
+            raise SourceAuthenticationError("source credential is not current")
+        protected_payload = self._secrets.read(
+            LocalSecretRef(
+                request.scope.agent_installation_id,
+                LocalSecretPurpose.RTSP_CREDENTIAL,
+            )
+        )
+        connection, target = self._admit(protected_payload)
+        opened = self._open_checked(
+            target,
+            connection,
+            open_timeout_seconds=self._open_timeout_seconds,
+            read_timeout_seconds=self._decode_timeout_seconds,
+        )
+        succeeded = False
+        try:
+            content = opened.read_snapshot_jpeg(
+                timeout_seconds=self._decode_timeout_seconds
+            )
+            if not isinstance(content, bytes) or not 1 <= len(content) <= 20_971_520:
+                raise SourceDecoderError("setup snapshot encoding is invalid")
+            if not self._has_current_credential(request):
+                raise SourceAuthenticationError("source credential changed")
+            if require_utc_datetime(self._now()) > request.expires_at:
+                raise SourceUnavailableError("setup snapshot operation expired")
+            succeeded = True
+            return content
+        finally:
+            try:
+                opened.close()
+            except Exception as exc:
+                if succeeded:
+                    raise SourceUnavailableError(
+                        "setup snapshot source close was unavailable"
+                    ) from exc
 
     def _has_current_credential(self, request: SourceTestRequest | SetupSnapshotRequest) -> bool:
         return self._has_current_credential_coordinates(
@@ -395,21 +497,14 @@ class ProtectedLiveSource:
         target: PinnedRtspTarget,
         connection: _InMemoryRtspConnection,
     ) -> SourceTestFacts:
-        started = self._monotonic()
-        opened = self._connector.open(
-            target=target,
-            connection=connection,
-            transport=RtspTransport.TCP,
+        opened = self._open_checked(
+            target,
+            connection,
             open_timeout_seconds=self._open_timeout_seconds,
+            read_timeout_seconds=self._decode_timeout_seconds,
         )
         sample_succeeded = False
         try:
-            if self._monotonic() - started > self._open_timeout_seconds:
-                raise SourceUnavailableError("source open timed out")
-            if opened.peer_address != target.address:
-                raise SourceRedirectError("source peer did not match pin")
-            if opened.media.codec is not SourceVideoCodec.H264 or opened.media.audio_track_count != 0:
-                raise SourceDecoderError("source media is not within the compatibility envelope")
             frames: list[DecodedSourceFrame] = []
             for _ in range(self._sample_frame_limit):
                 before = self._monotonic()
@@ -441,6 +536,40 @@ class ProtectedLiveSource:
                 # still treating a standalone cleanup failure as unavailable.
                 if sample_succeeded:
                     raise SourceUnavailableError("source close was unavailable") from exc
+
+    def _open_checked(
+        self,
+        target: PinnedRtspTarget,
+        connection: _InMemoryRtspConnection,
+        *,
+        open_timeout_seconds: float,
+        read_timeout_seconds: float,
+    ) -> OpenedLiveSource:
+        started = self._monotonic()
+        opened = self._connector.open(
+            target=target,
+            connection=connection,
+            transport=RtspTransport.TCP,
+            open_timeout_seconds=open_timeout_seconds,
+            read_timeout_seconds=read_timeout_seconds,
+        )
+        try:
+            if self._monotonic() - started > open_timeout_seconds:
+                raise SourceUnavailableError("source open timed out")
+            if opened.peer_address != target.address:
+                raise SourceRedirectError("source peer did not match pin")
+            if (
+                opened.media.codec is not SourceVideoCodec.H264
+                or opened.media.subscribed_audio_track_count != 0
+            ):
+                raise SourceDecoderError("source media is not within the compatibility envelope")
+            return opened
+        except Exception:
+            try:
+                opened.close()
+            except Exception:  # noqa: BLE001, S110 - preserve the admission failure.
+                pass
+            raise
 
     def _failure(
         self,

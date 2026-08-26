@@ -58,6 +58,12 @@ class LiveCredentialCurrentness(Protocol):
     def credential_is_current_for(self, bundle: LiveShadowConfigurationBundle) -> bool: ...
 
 
+class LiveCredentialSynchronizer(Protocol):
+    """Receive only the credential revision named by authenticated desired state."""
+
+    def synchronize_live(self, bundle: LiveShadowConfigurationBundle) -> bool: ...
+
+
 class LiveStorageReadiness(Protocol):
     """Storage/durability admission kept separate from source execution."""
 
@@ -98,6 +104,7 @@ class LiveShadowControlService:
         mps_admission: MpsAdmission,
         storage_readiness: LiveStorageReadiness,
         *,
+        credential_synchronizer: LiveCredentialSynchronizer | None = None,
         now: Callable[[], datetime] | None = None,
         advertisement: AgentCapabilityAdvertisement | None = None,
     ) -> None:
@@ -107,6 +114,7 @@ class LiveShadowControlService:
         self._credential_currentness = credential_currentness
         self._mps_admission = mps_admission
         self._storage_readiness = storage_readiness
+        self._credential_synchronizer = credential_synchronizer
         self._now = now or (lambda: datetime.now(UTC))
         self._advertisement = advertisement or _advertisement()
 
@@ -122,6 +130,20 @@ class LiveShadowControlService:
             if bundle is None:
                 return LiveControlApplicationResult("NO_CHANGE")
             self._validate_bundle_scope(installation_scope, bundle)
+            if (
+                bundle.desired_state is DesiredLiveState.SHADOW
+                and self._credential_synchronizer is not None
+            ):
+                try:
+                    synchronized = self._credential_synchronizer.synchronize_live(bundle)
+                except Exception:  # noqa: BLE001 - credential detail stays protected.
+                    raise LiveControlPollingUnavailable(
+                        "live credential synchronization is unavailable"
+                    ) from None
+                if not synchronized:
+                    raise LiveControlPollingUnavailable(
+                        "live credential synchronization is unavailable"
+                    )
             self._state.stage_configuration(bundle)
             block = (
                 None
@@ -322,6 +344,7 @@ __all__ = [
     "LiveControlError",
     "LiveControlPollingUnavailable",
     "LiveCredentialCurrentness",
+    "LiveCredentialSynchronizer",
     "LiveShadowAdapterFactory",
     "LiveShadowControlService",
     "LiveStorageReadiness",

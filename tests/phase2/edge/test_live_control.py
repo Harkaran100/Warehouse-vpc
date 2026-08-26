@@ -48,6 +48,12 @@ def _bundle(*, desired: DesiredLiveState = DesiredLiveState.SHADOW, version: int
         "semantic_digest": semantic.semantic_digest,
         "confirmation": confirmation.model_dump(mode="json"),
         "desired_state": desired.value,
+        "location_profile_content": base.location_profile_content.model_dump(
+            mode="json"
+        ),
+        "threshold_policy_content": base.threshold_policy_content.model_dump(
+            mode="json"
+        ),
         "compatibility": base.compatibility.model_dump(mode="json"),
     }
     return LiveShadowConfigurationBundle(
@@ -58,6 +64,8 @@ def _bundle(*, desired: DesiredLiveState = DesiredLiveState.SHADOW, version: int
         semantic_digest=semantic.semantic_digest,
         confirmation=confirmation,
         desired_state=desired,
+        location_profile_content=base.location_profile_content,
+        threshold_policy_content=base.threshold_policy_content,
         compatibility=base.compatibility,
     )
 

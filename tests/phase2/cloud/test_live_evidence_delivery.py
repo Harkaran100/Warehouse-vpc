@@ -20,14 +20,19 @@ from warehouse_vpc.cloud.schema import (
 from warehouse_vpc.contracts.canonical import JsonValue, canonical_sha256
 from warehouse_vpc.contracts.envelope import ContractEnvelope
 from warehouse_vpc.contracts.live import (
+    APPROVED_LIVE_THRESHOLD_POLICY,
     CredentialReference,
     DesiredLiveState,
     EvidencePolicyReference,
+    ExecutableLocationProfileContent,
     FrameSpace,
     LiveShadowConfigurationBundle,
     LiveShadowSemanticConfiguration,
+    LocationProfileContent,
     LocationProfileReference,
+    LocationProfileZone,
     ModelPipelineReference,
+    PixelPoint,
     ProcedureConfirmationReference,
     ProcedureReference,
     ThresholdPolicyReference,
@@ -72,7 +77,7 @@ def _provenance() -> LiveEventProvenance:
         confirmation_operation_id="op_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         procedure_id="w-saf-004-shadow", procedure_version=1, procedure_hash="1" * 64,
         location_profile_id="dock-profile", location_profile_version=1,
-        location_profile_hash="d" * 64,
+        location_profile_hash=_executable_profile().content_hash,
         model_id="yolo-base", model_version="11.0.0", pipeline_id="warehouse-shadow",
         pipeline_version="1.0.0", template_id="W-SAF-004", zone_id="dock-zone",
         entity_category="person", rule_text="person remained in the restricted dock zone",
@@ -82,6 +87,8 @@ def _provenance() -> LiveEventProvenance:
 
 def _authoritative_bundle() -> LiveShadowConfigurationBundle:
     frame = FrameSpace(width=1920, height=1080)
+    profile_content = _executable_profile()
+    profile_hash = profile_content.content_hash
     semantic = LiveShadowSemanticConfiguration(
         scope=CameraScope(
             organization_id=phase1.ORG,
@@ -99,7 +106,7 @@ def _authoritative_bundle() -> LiveShadowConfigurationBundle:
             location_profile_id="dock-profile",
             camera_id=phase1.CAMERA,
             version=1,
-            content_hash="d" * 64,
+            content_hash=profile_hash,
             frame_space=frame,
         ),
         procedure=ProcedureReference(
@@ -115,7 +122,9 @@ def _authoritative_bundle() -> LiveShadowConfigurationBundle:
             pipeline_version="1.0.0",
         ),
         threshold_policy=ThresholdPolicyReference(
-            policy_id="person-presence-threshold", version=1, content_hash="3" * 64
+            policy_id="person-presence-threshold",
+            version=1,
+            content_hash=APPROVED_LIVE_THRESHOLD_POLICY.content_hash,
         ),
     )
     confirmation = ProcedureConfirmationReference(
@@ -128,6 +137,10 @@ def _authoritative_bundle() -> LiveShadowConfigurationBundle:
         "semantic_digest": semantic.semantic_digest,
         "confirmation": confirmation.model_dump(mode="json"),
         "desired_state": DesiredLiveState.SHADOW.value,
+        "location_profile_content": profile_content.model_dump(mode="json"),
+        "threshold_policy_content": APPROVED_LIVE_THRESHOLD_POLICY.model_dump(
+            mode="json"
+        ),
         "compatibility": {
             "minimum_schema_version": 1,
             "maximum_schema_version": 1,
@@ -146,6 +159,37 @@ def _authoritative_bundle() -> LiveShadowConfigurationBundle:
         semantic_digest=semantic.semantic_digest,
         confirmation=confirmation,
         desired_state=DesiredLiveState.SHADOW,
+        location_profile_content=profile_content,
+        threshold_policy_content=APPROVED_LIVE_THRESHOLD_POLICY,
+    )
+
+
+def _profile_content() -> LocationProfileContent:
+    return LocationProfileContent(
+        location_profile_id="dock-profile",
+        zones=(
+            LocationProfileZone(
+                zone_id="dock-zone",
+                name="Dock zone",
+                purpose="dock",
+                polygon=(
+                    PixelPoint(x=100, y=100),
+                    PixelPoint(x=900, y=100),
+                    PixelPoint(x=900, y=700),
+                    PixelPoint(x=100, y=700),
+                ),
+            ),
+        ),
+    )
+
+
+def _executable_profile() -> ExecutableLocationProfileContent:
+    return ExecutableLocationProfileContent(
+        content=_profile_content(),
+        frame_space=FrameSpace(width=1920, height=1080),
+        source_test_operation_id="op_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        setup_snapshot_operation_id="op_cccccccccccccccccccccccccccccccc",
+        setup_snapshot_evidence_id="evd_dddddddddddddddddddddddddddddddd",
     )
 
 

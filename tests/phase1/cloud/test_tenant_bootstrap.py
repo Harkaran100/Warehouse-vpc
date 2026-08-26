@@ -53,8 +53,8 @@ class _Directory:
             self.ensure_calls += 1
         return ProvisionedBootstrapIdentity(subject=SUBJECT, username=operation_id)
 
-    def send_invitation(self, *, username: str) -> None:
-        assert username == OPERATION
+    def send_invitation(self, *, email: str) -> None:
+        assert email == "admin@example.test"
         with self._lock:
             self.delivery_calls += 1
             if self.fail_delivery:
@@ -98,8 +98,13 @@ def test_cognito_directory_recovers_only_the_immutable_bootstrap_marked_identity
     assert client.calls[1]["MessageAction"] == "SUPPRESS"
     assert directory.ensure_identity(operation_id=OPERATION, email="admin@example.test") == identity
     assert len([call for call in client.calls if "MessageAction" in call]) == 1
-    directory.send_invitation(username=identity.username)
+    directory.send_invitation(email="admin@example.test")
+    assert client.calls[-1]["Username"] == "admin@example.test"
     assert client.calls[-1]["MessageAction"] == "RESEND"
+    assert client.calls[-1]["DesiredDeliveryMediums"] == ["EMAIL"]
+    assert client.calls[-1]["UserAttributes"] == [
+        {"Name": "email", "Value": "admin@example.test"}
+    ]
 
     client.users[0]["Attributes"] = [{"Name": "sub", "Value": SUBJECT}]
     with pytest.raises(TenantBootstrapConflictError):

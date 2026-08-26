@@ -5,6 +5,10 @@ SITE_PACKAGES := .venv/lib/python3.12/site-packages
 EDITABLE_PTH := $(SITE_PACKAGES)/_editable_impl_warehouse_vpc.pth
 EDGE_RUNTIME_ROOT ?= $(CURDIR)/data/phase1-edge-runtime
 EDGE_RUNTIME_DETECTOR_CONFIG ?= $(CURDIR)/config/detector.json
+P2_LAB_RUNTIME_ROOT ?= $(CURDIR)/data/p2-028-edge-runtime
+P2_LAB_ADMINISTRATION_ENDPOINT ?= https://app.warehouseproof.com
+P2_LAB_CREDENTIAL_ENDPOINT ?= https://agent.warehouseproof.com
+P2_LAB_MAX_SECONDS ?= 3600
 
 .PHONY: bootstrap python-sync node-sync repair-python-visibility cloud-migrate \
 	lint lint-python lint-node typecheck typecheck-python typecheck-node \
@@ -16,6 +20,7 @@ EDGE_RUNTIME_DETECTOR_CONFIG ?= $(CURDIR)/config/detector.json
 	edge-runtime-install edge-runtime-capabilities edge-runtime-status \
 	edge-runtime-start edge-runtime-stop edge-runtime-restart \
 	edge-runtime-diagnostics edge-runtime-uninstall \
+	p2-lab-install p2-lab-pair p2-lab-run \
 	phase2-aws-package phase2-aws-policy phase2-aws-preflight phase2-aws-bootstrap \
 	phase2-aws-deploy phase2-aws-verify phase2-aws-teardown
 
@@ -72,6 +77,18 @@ edge-runtime-diagnostics:
 edge-runtime-uninstall:
 	$(MAKE) --no-print-directory repair-python-visibility
 	$(PYTHON) -m warehouse_vpc.edge.runtime --root "$(EDGE_RUNTIME_ROOT)" --detector-config "$(EDGE_RUNTIME_DETECTOR_CONFIG)" uninstall --confirm
+
+p2-lab-install:
+	$(MAKE) --no-print-directory repair-python-visibility
+	$(PYTHON) -m warehouse_vpc.edge.runtime --root "$(P2_LAB_RUNTIME_ROOT)" --detector-config "$(EDGE_RUNTIME_DETECTOR_CONFIG)" install
+
+p2-lab-pair:
+	$(MAKE) --no-print-directory repair-python-visibility
+	$(PYTHON) -m warehouse_vpc.edge.lab_runtime --root "$(P2_LAB_RUNTIME_ROOT)" pair --administration-endpoint "$(P2_LAB_ADMINISTRATION_ENDPOINT)"
+
+p2-lab-run:
+	$(MAKE) --no-print-directory repair-python-visibility
+	$(PYTHON) -m warehouse_vpc.edge.lab_runtime --root "$(P2_LAB_RUNTIME_ROOT)" run --credential-endpoint "$(P2_LAB_CREDENTIAL_ENDPOINT)" --detector-config "$(EDGE_RUNTIME_DETECTOR_CONFIG)" --maximum-seconds "$(P2_LAB_MAX_SECONDS)"
 
 lint: lint-python lint-node
 
@@ -282,7 +299,7 @@ test-phase2-vertical-slice-scenario:
 	@mkdir -p build/reports
 	$(PYTHON) -m pytest \
 		tests/phase2/cloud/test_composed_vertical_slice.py::test_composed_configuration_evidence_delivery_and_review_journey \
-		tests/phase2/edge/test_live_source.py::test_source_test_admits_private_rtsp_tcp_h264_without_audio_and_returns_safe_facts \
+		tests/phase2/edge/test_live_source.py::test_source_test_admits_h264_with_advertised_audio_but_subscribes_to_video_only \
 		tests/phase2/edge/test_live_execution.py::test_reconnect_ends_old_session_opens_gap_and_resets_pipeline \
 		tests/phase2/edge/test_live_execution.py::test_configuration_change_during_detection_cannot_emit_a_gap_spanning_candidate \
 		tests/phase2/edge/test_live_control.py::test_credential_or_storage_failure_blocks_without_monitoring \

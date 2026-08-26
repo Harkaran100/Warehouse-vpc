@@ -253,6 +253,28 @@ export class Phase2DeploymentStack extends Stack {
     }
     evidence.bucket.grantRead(humanApi, "evidence/v1/*");
     evidence.encryptionKey.grantDecrypt(humanApi);
+    agentIngress.addToRolePolicy(new iam.PolicyStatement({
+      actions: ["s3:GetObjectVersion", "s3:PutObject"],
+      resources: [evidence.bucket.arnForObjects("evidence/v1/*")],
+    }));
+    agentIngress.addToRolePolicy(new iam.PolicyStatement({
+      actions: ["s3:ListBucketVersions"],
+      conditions: { StringLike: { "s3:prefix": ["evidence/v1/*"] } },
+      resources: [evidence.bucket.bucketArn],
+    }));
+    evidence.encryptionKey.grantEncryptDecrypt(agentIngress);
+    agentIngress.addToRolePolicy(new iam.PolicyStatement({
+      actions: ["iot:Publish"],
+      resources: [this.formatArn({
+        service: "iot",
+        resource: "topic",
+        resourceName: "warehouse-vpc/v1/inst_*/responses",
+      })],
+    }));
+    agentIngress.addToRolePolicy(new iam.PolicyStatement({
+      actions: ["iot:UpdateThingShadow"],
+      resources: [this.formatArn({ service: "iot", resource: "thing", resourceName: "inst_*" })],
+    }));
     humanApi.addToRolePolicy(new iam.PolicyStatement({
       actions: [
         "secretsmanager:CreateSecret", "secretsmanager:DeleteSecret", "secretsmanager:DescribeSecret",
@@ -348,7 +370,7 @@ export class Phase2DeploymentStack extends Stack {
         actions: [{ lambda: { functionArn: agentIngress.functionArn } }],
         awsIotSqlVersion: "2016-03-23",
         ruleDisabled: false,
-        sql: "SELECT principal() AS certificate_principal, topic() AS mqtt_topic, * FROM 'warehouse-vpc/v1/+/requests'",
+        sql: "SELECT encode(*, 'base64') AS request_base64, principal() AS certificate_principal, topic() AS mqtt_topic FROM 'warehouse-vpc/v1/+/requests'",
       },
     });
     agentIngress.addPermission("AllowIotInvoke", {

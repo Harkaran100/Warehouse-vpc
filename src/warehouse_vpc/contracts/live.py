@@ -188,6 +188,20 @@ class LocationProfileContent(ContractModel):
         return self
 
 
+class ExecutableLocationProfileContent(ContractModel):
+    """Exact immutable profile document whose digest was confirmed by the user."""
+
+    content: LocationProfileContent
+    frame_space: FrameSpace
+    source_test_operation_id: OperationId
+    setup_snapshot_operation_id: OperationId
+    setup_snapshot_evidence_id: EvidenceId
+
+    @property
+    def content_hash(self) -> str:
+        return canonical_sha256(cast(JsonValue, self.model_dump(mode="json")))
+
+
 class ProcedureReference(ContractModel):
     """The exact Phase 2 W-SAF-004 procedure revision."""
 
@@ -234,6 +248,26 @@ class ThresholdPolicyReference(ContractModel):
     policy_id: BoundedIdentifier
     version: BoundedVersion
     content_hash: Sha256Digest
+
+
+class LiveThresholdPolicyContent(ContractModel):
+    """Executable content for the one approved Phase 2 shadow threshold."""
+
+    entity_category: Literal["person"] = "person"
+    minimum_duration_milliseconds: Literal[3000] = 3000
+    gap_tolerance_milliseconds: Literal[1000] = 1000
+    cooldown_milliseconds: Literal[30000] = 30000
+    rule_text: Literal[
+        "Person remained in a configured zone for at least 3 seconds."
+    ] = "Person remained in a configured zone for at least 3 seconds."
+    severity: Literal["safety-observable"] = "safety-observable"
+
+    @property
+    def content_hash(self) -> str:
+        return canonical_sha256(cast(JsonValue, self.model_dump(mode="json")))
+
+
+APPROVED_LIVE_THRESHOLD_POLICY = LiveThresholdPolicyContent()
 
 
 class LiveShadowSemanticConfiguration(ContractModel):
@@ -301,6 +335,10 @@ class LiveShadowConfigurationBundle(ContractModel):
     semantic_digest: Sha256Digest
     confirmation: ProcedureConfirmationReference
     desired_state: DesiredLiveState
+    location_profile_content: ExecutableLocationProfileContent
+    threshold_policy_content: LiveThresholdPolicyContent = (
+        APPROVED_LIVE_THRESHOLD_POLICY
+    )
     compatibility: LiveShadowCompatibility = LiveShadowCompatibility()
 
     @model_validator(mode="after")
@@ -309,6 +347,22 @@ class LiveShadowConfigurationBundle(ContractModel):
             raise ValueError("semantic_digest does not match the semantic configuration")
         if self.confirmation.semantic_digest != self.semantic_digest:
             raise ValueError("procedure confirmation does not match the semantic configuration")
+        profile = self.semantic_configuration.location_profile
+        executable_profile = self.location_profile_content
+        if (
+            executable_profile.content.location_profile_id
+            != profile.location_profile_id
+            or executable_profile.content.procedure_template_id
+            != self.semantic_configuration.procedure.template_id
+            or executable_profile.frame_space != profile.frame_space
+            or executable_profile.frame_space != self.semantic_configuration.frame_space
+            or executable_profile.content_hash != profile.content_hash
+            or self.threshold_policy_content.content_hash
+            != self.semantic_configuration.threshold_policy.content_hash
+        ):
+            raise ValueError(
+                "executable live content does not match its confirmed references"
+            )
         if self.content_digest != canonical_sha256(self.content_for_digest()):
             raise ValueError("content_digest does not match the canonical live configuration")
         return self
@@ -323,6 +377,12 @@ class LiveShadowConfigurationBundle(ContractModel):
                 "semantic_digest": self.semantic_digest,
                 "confirmation": self.confirmation.model_dump(mode="json"),
                 "desired_state": self.desired_state.value,
+                "location_profile_content": self.location_profile_content.model_dump(
+                    mode="json"
+                ),
+                "threshold_policy_content": self.threshold_policy_content.model_dump(
+                    mode="json"
+                ),
                 "compatibility": self.compatibility.model_dump(mode="json"),
             },
         )
@@ -465,6 +525,48 @@ class SetupSnapshotResult(ContractModel):
         elif self.error is None and not self.diagnostics:
             raise ValueError("a non-successful snapshot requires safe diagnostics or an error")
         return self
+
+
+class SetupSnapshotManifest(AuthenticatedAgentRequest):
+    """Bounded metadata for the one explicitly requested setup snapshot."""
+
+    request_kind: Literal["setup_snapshot_manifest"] = "setup_snapshot_manifest"
+    setup_operation_id: OperationId
+    camera_id: CameraId
+    media_type: Literal["image/jpeg"] = "image/jpeg"
+    byte_size: int = Field(ge=1, le=20_971_520)
+    sha256: Sha256Digest
+
+
+class SetupSnapshotManifestAcknowledgement(ContractModel):
+    """Cloud receipt and correlation for one pending setup-snapshot upload."""
+
+    request_message_id: MessageId
+    setup_operation_id: OperationId
+    evidence_id: EvidenceId
+    verification_state: Literal["PENDING"] = "PENDING"
+
+
+class SetupSnapshotUploadCompletion(AuthenticatedAgentRequest):
+    """Declare one exact immutable setup-snapshot object version."""
+
+    request_kind: Literal["setup_snapshot_upload_completion"] = (
+        "setup_snapshot_upload_completion"
+    )
+    setup_operation_id: OperationId
+    evidence_id: EvidenceId
+    camera_id: CameraId
+    object_version_id: str = Field(min_length=1, max_length=1024)
+
+
+class SetupSnapshotUploadAcknowledgement(ContractModel):
+    """Returned only after the declared setup snapshot verifies in storage."""
+
+    request_message_id: MessageId
+    setup_operation_id: OperationId
+    evidence_id: EvidenceId
+    object_version_id: str = Field(min_length=1, max_length=1024)
+    verification_state: Literal["VERIFIED"] = "VERIFIED"
 
 
 type SetupOperationRequest = SourceTestRequest | SetupSnapshotRequest
@@ -650,6 +752,34 @@ LIVE_CONTRACT_CATALOGUE = ContractCatalogue(
             representations=(ContractRepresentation(schema_version=LIVE_SHADOW_SCHEMA_VERSION),),
         ),
         ContractDefinition(
+            contract_name="live-shadow.setup-snapshot-manifest",
+            direction=ContractDirection.EDGE_TO_CLOUD,
+            operation_kind="live_shadow_setup_snapshot_manifest",
+            allowed_scope_kinds=(ScopeKind.AGENT_INSTALLATION,),
+            representations=(ContractRepresentation(schema_version=LIVE_SHADOW_SCHEMA_VERSION),),
+        ),
+        ContractDefinition(
+            contract_name="live-shadow.setup-snapshot-manifest-result",
+            direction=ContractDirection.CLOUD_TO_EDGE,
+            operation_kind="live_shadow_setup_snapshot_manifest_result",
+            allowed_scope_kinds=(ScopeKind.AGENT_INSTALLATION,),
+            representations=(ContractRepresentation(schema_version=LIVE_SHADOW_SCHEMA_VERSION),),
+        ),
+        ContractDefinition(
+            contract_name="live-shadow.setup-snapshot-upload-completion",
+            direction=ContractDirection.EDGE_TO_CLOUD,
+            operation_kind="live_shadow_setup_snapshot_upload_completion",
+            allowed_scope_kinds=(ScopeKind.AGENT_INSTALLATION,),
+            representations=(ContractRepresentation(schema_version=LIVE_SHADOW_SCHEMA_VERSION),),
+        ),
+        ContractDefinition(
+            contract_name="live-shadow.setup-snapshot-upload-result",
+            direction=ContractDirection.CLOUD_TO_EDGE,
+            operation_kind="live_shadow_setup_snapshot_upload_result",
+            allowed_scope_kinds=(ScopeKind.AGENT_INSTALLATION,),
+            representations=(ContractRepresentation(schema_version=LIVE_SHADOW_SCHEMA_VERSION),),
+        ),
+        ContractDefinition(
             contract_name="live-shadow.status",
             direction=ContractDirection.EDGE_TO_CLOUD,
             operation_kind="live_shadow_status",
@@ -661,6 +791,7 @@ LIVE_CONTRACT_CATALOGUE = ContractCatalogue(
 
 
 __all__ = [
+    "APPROVED_LIVE_THRESHOLD_POLICY",
     "LIVE_CONTRACT_CATALOGUE",
     "LIVE_SHADOW_SCHEMA_VERSION",
     "CameraObservedState",
@@ -671,6 +802,7 @@ __all__ = [
     "CredentialReference",
     "DesiredLiveState",
     "EvidencePolicyReference",
+    "ExecutableLocationProfileContent",
     "FrameSpace",
     "LiveCameraStatusDelivery",
     "LiveEventEvidenceProvenance",
@@ -679,6 +811,7 @@ __all__ = [
     "LiveShadowConfigurationPollRequest",
     "LiveShadowConfigurationPollResponse",
     "LiveShadowSemanticConfiguration",
+    "LiveThresholdPolicyContent",
     "LocationProfileContent",
     "LocationProfileReference",
     "LocationProfileZone",
@@ -693,8 +826,12 @@ __all__ = [
     "SetupOperationResult",
     "SetupOperationResultDelivery",
     "SetupOperationTerminalState",
+    "SetupSnapshotManifest",
+    "SetupSnapshotManifestAcknowledgement",
     "SetupSnapshotRequest",
     "SetupSnapshotResult",
+    "SetupSnapshotUploadAcknowledgement",
+    "SetupSnapshotUploadCompletion",
     "SourceCodec",
     "SourceTestFacts",
     "SourceTestRequest",

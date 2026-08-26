@@ -14,6 +14,37 @@ export type CognitoBrowserConfig = {
   readonly userPoolId: string;
 };
 
+export type CognitoSignInOutcome = "NEW_PASSWORD_REQUIRED" | "SIGNED_IN";
+
+type PendingNewPasswordChallenge = {
+  readonly requiredAttributeData: Readonly<Record<string, string>>;
+  readonly user: CognitoUser;
+};
+
+function requiredChallengeAttributeData(
+  userAttributes: unknown,
+  requiredAttributes: unknown,
+): Readonly<Record<string, string>> {
+  if (!Array.isArray(requiredAttributes)) {
+    throw new Error("The password update challenge is invalid.");
+  }
+  const available = typeof userAttributes === "object" && userAttributes !== null
+    ? userAttributes as Record<string, unknown>
+    : {};
+  const required: Record<string, string> = {};
+  for (const name of requiredAttributes) {
+    if (typeof name !== "string" || name === "email_verified") {
+      throw new Error("The password update challenge is invalid.");
+    }
+    const value = available[name];
+    if (typeof value !== "string") {
+      throw new Error("The invitation requires unsupported profile details.");
+    }
+    required[name] = value;
+  }
+  return required;
+}
+
 /**
  * Ephemeral storage deliberately prevents Cognito's default localStorage use.
  * A page reload therefore signs the person out; refresh works only while this
@@ -42,6 +73,7 @@ class EphemeralCognitoStorage implements ICognitoStorage {
 export class CognitoBrowserSession {
   private readonly pool: CognitoUserPool;
   private readonly storage = new EphemeralCognitoStorage();
+  private pendingNewPasswordChallenge: PendingNewPasswordChallenge | undefined;
   private user: CognitoUser | undefined;
   private session: CognitoUserSession | undefined;
 
@@ -53,23 +85,68 @@ export class CognitoBrowserSession {
     });
   }
 
-  public async signIn(email: string, password: string): Promise<void> {
+  public async signIn(email: string, password: string): Promise<CognitoSignInOutcome> {
+    this.pendingNewPasswordChallenge = undefined;
     const user = new CognitoUser({
       Username: email.trim(),
       Pool: this.pool,
       Storage: this.storage,
     });
-    const session = await new Promise<CognitoUserSession>((resolve, reject) => {
+    const outcome = await new Promise<
+      | { readonly kind: "challenge"; readonly value: PendingNewPasswordChallenge }
+      | { readonly kind: "session"; readonly value: CognitoUserSession }
+    >((resolve, reject) => {
       user.authenticateUser(
         new AuthenticationDetails({ Username: email.trim(), Password: password }),
         {
           onFailure: () => reject(new Error("Sign-in was not accepted.")),
-          onSuccess: (result) => resolve(result),
-          newPasswordRequired: () => reject(new Error("A password update is required.")),
+          onSuccess: (result) => resolve({ kind: "session", value: result }),
+          newPasswordRequired: (userAttributes: unknown, requiredAttributes: unknown) => {
+            try {
+              resolve({
+                kind: "challenge",
+                value: {
+                  requiredAttributeData: requiredChallengeAttributeData(
+                    userAttributes,
+                    requiredAttributes,
+                  ),
+                  user,
+                },
+              });
+            } catch (error) {
+              reject(error);
+            }
+          },
         },
       );
     });
+    if (outcome.kind === "challenge") {
+      this.pendingNewPasswordChallenge = outcome.value;
+      return "NEW_PASSWORD_REQUIRED";
+    }
     this.user = user;
+    this.session = outcome.value;
+    return "SIGNED_IN";
+  }
+
+  public async completeNewPassword(newPassword: string): Promise<void> {
+    const pending = this.pendingNewPasswordChallenge;
+    if (pending === undefined) {
+      throw new Error("Start sign-in again before updating your password.");
+    }
+    const session = await new Promise<CognitoUserSession>((resolve, reject) => {
+      pending.user.completeNewPasswordChallenge(
+        newPassword,
+        pending.requiredAttributeData,
+        {
+          onFailure: () => reject(new Error("The new password was not accepted.")),
+          onSuccess: (result) => resolve(result),
+          newPasswordRequired: () => reject(new Error("The password update was not completed.")),
+        },
+      );
+    });
+    this.pendingNewPasswordChallenge = undefined;
+    this.user = pending.user;
     this.session = session;
   }
 
@@ -97,6 +174,8 @@ export class CognitoBrowserSession {
 
   public signOut(): void {
     this.user?.signOut();
+    this.pendingNewPasswordChallenge?.user.signOut();
+    this.pendingNewPasswordChallenge = undefined;
     this.user = undefined;
     this.session = undefined;
     this.storage.clear();

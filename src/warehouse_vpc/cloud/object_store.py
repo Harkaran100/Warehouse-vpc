@@ -336,6 +336,109 @@ class S3EvidenceObjectStore:
             ),
         )
 
+    def find_matching_version(self, spec: StoredObjectSpec) -> str | None:
+        """Find the sole exact uploaded version after an ambiguous PUT response.
+
+        Absence is authoritative only after every page for the validated exact
+        key has been checked. Multiple matching immutable versions are treated
+        as ambiguous instead of silently selecting one.
+        """
+
+        key_marker: str | None = None
+        version_marker: str | None = None
+        seen_markers: set[tuple[str | None, str | None]] = set()
+        match: str | None = None
+        while True:
+            marker = (key_marker, version_marker)
+            if marker in seen_markers:
+                raise ObjectStorageUnavailable(
+                    "Evidence object storage returned invalid metadata."
+                )
+            seen_markers.add(marker)
+            params: dict[str, Any] = {
+                "Bucket": self._config.bucket,
+                "Prefix": spec.object_key,
+            }
+            if key_marker is not None:
+                params["KeyMarker"] = key_marker
+            if version_marker is not None:
+                params["VersionIdMarker"] = version_marker
+            try:
+                response = self._client.list_object_versions(**params)
+            except (BotoCoreError, ClientError):
+                raise ObjectStorageUnavailable(
+                    "Evidence object storage is unavailable."
+                ) from None
+            versions = response.get("Versions", []) if isinstance(response, dict) else None
+            if not isinstance(versions, list):
+                raise ObjectStorageUnavailable(
+                    "Evidence object storage returned invalid metadata."
+                )
+            for entry in versions:
+                if not isinstance(entry, dict):
+                    raise ObjectStorageUnavailable(
+                        "Evidence object storage returned invalid metadata."
+                    )
+                key = entry.get("Key")
+                version_id = entry.get("VersionId")
+                if not isinstance(key, str):
+                    raise ObjectStorageUnavailable(
+                        "Evidence object storage returned invalid metadata."
+                    )
+                # S3 Prefix matching can include a neighboring key whose name
+                # begins with this exact opaque key. It is not evidence for or
+                # against the requested upload and must never be inspected as
+                # though it were the requested immutable object.
+                if key != spec.object_key:
+                    continue
+                if not isinstance(version_id, str) or not version_id:
+                    raise ObjectStorageUnavailable(
+                        "Evidence object storage returned invalid metadata."
+                    )
+                metadata = self.inspect_version(spec, version_id)
+                if self._matches_spec(spec, metadata):
+                    if match is not None and match != version_id:
+                        raise ObjectStorageUnavailable(
+                            "Evidence object storage contains ambiguous versions."
+                        )
+                    match = version_id
+            if response.get("IsTruncated") is False:
+                return match
+            if response.get("IsTruncated") is not True:
+                raise ObjectStorageUnavailable(
+                    "Evidence object storage returned invalid metadata."
+                )
+            next_key = response.get("NextKeyMarker")
+            next_version = response.get("NextVersionIdMarker")
+            if (
+                not isinstance(next_key, str)
+                or not next_key
+                or not isinstance(next_version, str)
+                or not next_version
+            ):
+                raise ObjectStorageUnavailable(
+                    "Evidence object storage returned invalid metadata."
+                )
+            key_marker = next_key
+            version_marker = next_version
+
+    def _matches_spec(
+        self, spec: StoredObjectSpec, metadata: StoredObjectMetadata
+    ) -> bool:
+        return (
+            metadata.content_length == spec.expected_byte_size
+            and metadata.content_type == spec.media_type
+            and metadata.checksum_sha256_base64 == spec.expected_sha256_base64
+            and dict(metadata.metadata)
+            == {
+                "evidence-id": spec.evidence_id,
+                "expected-byte-size": str(spec.expected_byte_size),
+                "sha256": spec.expected_sha256_base64,
+            }
+            and metadata.server_side_encryption == "aws:kms"
+            and metadata.kms_key_id == self._config.kms_key_arn
+        )
+
     def delete_all_versions(self, spec: StoredObjectSpec) -> None:
         """Delete only versions and delete markers for one validated evidence key."""
 

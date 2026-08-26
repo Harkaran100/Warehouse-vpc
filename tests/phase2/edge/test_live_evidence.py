@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
+import pytest
 from pytest import MonkeyPatch
 
 from tests.phase2.edge.test_live_state import (
@@ -22,11 +24,14 @@ from tests.phase2.shared.fakes import fixed_clock
 from warehouse_vpc.common.types import Frame, TrackedDetection
 from warehouse_vpc.contracts.live import CoverageGapReason
 from warehouse_vpc.edge.live_evidence import (
+    ConfirmedLiveClipEncoder,
     LiveEvidenceBlockCode,
+    LiveEvidenceFinalizationError,
     LiveEvidenceFinalizationState,
     LiveEvidenceFinalizer,
     LiveEvidenceObserver,
     LiveEvidencePolicy,
+    TriggeredClipRequest,
 )
 from warehouse_vpc.edge.live_execution import LiveCandidateObservation
 from warehouse_vpc.vpd.model import CandidateEvent, EventOutcome, ProcedureMode
@@ -119,6 +124,53 @@ def _finalizer(
         disk_usage=lambda _path: SimpleNamespace(free=1024 * 1024 * 1024),
         **kwargs,
     )
+
+
+def test_confirmed_clip_encoder_selects_candidate_zone_and_measured_cadence(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    bundle = _bundle()
+    captured: dict[str, Any] = {}
+
+    def write_clip(**arguments: Any) -> None:
+        captured.update(arguments)
+
+    monkeypatch.setattr("warehouse_vpc.edge.live_evidence.write_clip", write_clip)
+    frames: tuple[tuple[Frame, list[TrackedDetection]], ...] = tuple(
+        (
+            Frame(
+                index=index,
+                timestamp_s=index * 0.05,
+                image=np.zeros((4, 4, 3), dtype=np.uint8),
+            ),
+            [],
+        )
+        for index in range(3)
+    )
+
+    ConfirmedLiveClipEncoder(bundle).encode(
+        TriggeredClipRequest(_candidate(bundle), frames), tmp_path / "event.mp4"
+    )
+
+    assert captured["fps"] == 20.0
+    assert captured["zone"].zone_id == "dock-zone"
+    assert captured["violating_track_id"] == 17
+
+
+def test_confirmed_clip_encoder_rejects_unconfirmed_candidate_zone(
+    tmp_path: Path,
+) -> None:
+    bundle = _bundle()
+    candidate = replace(_candidate(bundle), zone_id="other-zone")
+    frames: tuple[tuple[Frame, list[TrackedDetection]], ...] = (
+        (Frame(0, 0.0, np.zeros((4, 4, 3), dtype=np.uint8)), []),
+        (Frame(1, 0.05, np.zeros((4, 4, 3), dtype=np.uint8)), []),
+    )
+
+    with pytest.raises(LiveEvidenceFinalizationError, match="not in the confirmed"):
+        ConfirmedLiveClipEncoder(bundle).encode(
+            TriggeredClipRequest(candidate, frames), tmp_path / "event.mp4"
+        )
 
 
 def test_finalizes_exact_triggered_clip_and_metadata_only_outbox(tmp_path: Path) -> None:

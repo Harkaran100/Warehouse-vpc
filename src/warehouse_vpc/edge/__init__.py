@@ -190,6 +190,11 @@ from warehouse_vpc.edge.recovery import (
     assess_edge_startup,
     enqueue_health_observation,
 )
+from warehouse_vpc.edge.rtsp_connector import (
+    DEFAULT_CONNECTOR_READ_TIMEOUT_SECONDS,
+    OpenCvRtspConnector,
+    ProtectedContinuousRtspSource,
+)
 from warehouse_vpc.edge.setup_operations import (
     LiveSetupOperationExecutor,
     SetupOperationExecutionError,
@@ -214,6 +219,7 @@ from warehouse_vpc.edge.supervisor import (
 __all__ = [
     "CURRENT_SCHEMA_VERSION",
     "DEFAULT_BUSY_TIMEOUT_MS",
+    "DEFAULT_CONNECTOR_READ_TIMEOUT_SECONDS",
     "DEFAULT_HEARTBEAT_CADENCE",
     "DEFAULT_LOCAL_DEVELOPMENT_OVERLAY_SETTINGS",
     "AdapterResult",
@@ -316,6 +322,7 @@ __all__ = [
     "LocalOverlayWindow",
     "NewerEdgeSchemaError",
     "OpenCvLocalOverlayWindow",
+    "OpenCvRtspConnector",
     "OpenedLiveSource",
     "OutboxBackoffPolicy",
     "OutboxDispatchResult",
@@ -324,6 +331,7 @@ __all__ = [
     "Phase0ReviewStoreSource",
     "PinnedRtspTarget",
     "PrivateNetworkPolicy",
+    "ProtectedContinuousRtspSource",
     "ProtectedLiveSource",
     "ReceivedCredential",
     "RecordedExecutionSummary",

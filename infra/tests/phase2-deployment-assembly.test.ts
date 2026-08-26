@@ -330,7 +330,7 @@ test("P2-026 composes API, device, secret, evidence, identity, and static delive
     TopicRulePayload: {
       AwsIotSqlVersion: "2016-03-23",
       RuleDisabled: false,
-      Sql: "SELECT principal() AS certificate_principal, topic() AS mqtt_topic, * FROM 'warehouse-vpc/v1/+/requests'",
+      Sql: "SELECT encode(*, 'base64') AS request_base64, principal() AS certificate_principal, topic() AS mqtt_topic FROM 'warehouse-vpc/v1/+/requests'",
     },
   });
 
@@ -345,6 +345,34 @@ test("P2-026 composes API, device, secret, evidence, identity, and static delive
       RestrictPublicBuckets: true,
     });
   }
+});
+
+test("P2-028 agent ingress has only exact response, shadow, and evidence-object authority", () => {
+  const template = deploymentTemplate();
+  const resources = template.toJSON().Resources as Record<
+    string,
+    { Type: string; Properties?: Record<string, unknown> }
+  >;
+  const policy = Object.values(resources).find((resource) =>
+    resource.Type === "AWS::IAM::Policy"
+    && JSON.stringify(resource.Properties?.Roles).includes("AgentIngressRole"),
+  );
+  assert.ok(policy);
+  const document = JSON.stringify(policy.Properties?.PolicyDocument);
+  for (const exactValue of [
+    "iot:Publish",
+    "warehouse-vpc/v1/inst_*/responses",
+    "iot:UpdateThingShadow",
+    "thing/inst_*",
+    "s3:GetObjectVersion",
+    "s3:PutObject",
+    "s3:ListBucketVersions",
+    "evidence/v1/*",
+  ]) {
+    assert.ok(document.includes(exactValue), `missing ${exactValue}`);
+  }
+  assert.equal(document.includes('"iot:*"'), false);
+  assert.equal(document.includes('"s3:*"'), false);
 });
 
 test("P2-026 rejects mutable or mismatched artifact inputs", () => {

@@ -167,7 +167,7 @@ test("human identity is invite-only with bounded revocable password sessions", (
     MfaConfiguration: "OFF",
     Policies: {
       PasswordPolicy: {
-        MinimumLength: 16,
+        MinimumLength: 12,
         RequireLowercase: true,
         RequireNumbers: true,
         RequireSymbols: true,

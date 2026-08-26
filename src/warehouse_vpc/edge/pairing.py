@@ -260,6 +260,20 @@ class EdgeEnrollmentService:
             return PairingCompleted(receipt)
 
 
+def load_pairing_receipt(
+    installation: EdgeInstallation,
+    secret_store: LocalSecretStore,
+) -> PairingReceipt:
+    """Load one already-paired receipt after revalidating its protected key pair."""
+
+    with installation.new_lease():
+        current = _bootstrap_record(installation.paths)
+        installation.record = current
+        if current.pairing_state is not InstallationPairingState.PAIRED:
+            raise EdgeEnrollmentError("edge installation is not paired")
+        return _load_receipt(installation, secret_store, current)
+
+
 def _raise_http_enrollment_error(response: httpx.Response) -> None:
     try:
         error = SafeContractError.model_validate_json(response.content)
@@ -502,4 +516,5 @@ __all__ = [
     "PairingCompleted",
     "PairingPending",
     "PairingReceipt",
+    "load_pairing_receipt",
 ]

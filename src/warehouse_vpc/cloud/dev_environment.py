@@ -613,7 +613,7 @@ def _seed_services(
 
     pool_response = clients["cognito-idp"].create_user_pool(
         PoolName=f"wvpc-p1-006-{suffix}",
-        Policies={"PasswordPolicy": {"MinimumLength": 16}},
+        Policies={"PasswordPolicy": {"MinimumLength": 12}},
         AdminCreateUserConfig={"AllowAdminCreateUserOnly": True},
     )
     user_pool_id = str(pool_response["UserPool"]["Id"])
@@ -849,7 +849,7 @@ def _verify_aws_seed(
         or not isinstance(admin_config, dict)
         or admin_config.get("AllowAdminCreateUserOnly") is not True
         or not isinstance(password_policy, dict)
-        or password_policy.get("MinimumLength") != 16
+        or password_policy.get("MinimumLength") != 12
     ):
         raise EnvironmentError("synthetic Cognito pool is not invite-only as intended")
 

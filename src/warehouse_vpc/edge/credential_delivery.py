@@ -91,6 +91,7 @@ class EdgeCredentialDeliveryService:
         payload = response
         if payload.credential_id != credential_id or payload.camera_id != camera_id:
             raise EdgeCredentialDeliveryError("credential delivery response is invalid")
+        self._admit_camera(scope, payload.camera_id)
         try:
             self._secrets.replace(
                 LocalSecretRef(scope.agent_installation_id, LocalSecretPurpose.RTSP_CREDENTIAL),
@@ -103,6 +104,46 @@ class EdgeCredentialDeliveryService:
         except (sqlite3.Error, OSError) as exc:
             raise EdgeCredentialDeliveryError("credential delivery receipt is unavailable") from exc
         return ReceivedCredential(credential_id, payload.credential_version, camera_id)
+
+    def _admit_camera(
+        self, scope: AgentInstallationScope, camera_id: str
+    ) -> None:
+        """Durably reserve the one-camera secret slot before Keychain replacement."""
+
+        with (
+            EdgeOperationalStore(self._installation.paths.database_path) as store,
+            store.transaction() as tx,
+        ):
+            _require_scope(tx, scope)
+            rows = tx.execute(
+                """SELECT camera_id, agent_installation_id, organization_id, facility_id
+                   FROM cameras ORDER BY camera_id LIMIT 2"""
+            ).fetchall()
+            if not rows:
+                tx.execute(
+                    """INSERT INTO cameras(
+                           camera_id, agent_installation_id, organization_id,
+                           facility_id, schema_version, created_at
+                       ) VALUES (?, ?, ?, ?, 1, ?)""",
+                    (
+                        camera_id,
+                        scope.agent_installation_id,
+                        scope.organization_id,
+                        scope.facility_id,
+                        utc_now_text(),
+                    ),
+                )
+                return
+            expected = (
+                camera_id,
+                scope.agent_installation_id,
+                scope.organization_id,
+                scope.facility_id,
+            )
+            if len(rows) != 1 or tuple(str(value) for value in rows[0]) != expected:
+                raise EdgeCredentialDeliveryError(
+                    "credential camera binding conflicts"
+                )
 
     def _request(
         self,
@@ -188,6 +229,19 @@ class EdgeCredentialDeliveryService:
             store.transaction() as tx,
         ):
             _require_scope(tx, scope)
+            camera = tx.execute(
+                """SELECT agent_installation_id, organization_id, facility_id
+                   FROM cameras WHERE camera_id = ?""",
+                (payload.camera_id,),
+            ).fetchone()
+            if camera is None or tuple(str(value) for value in camera) != (
+                scope.agent_installation_id,
+                scope.organization_id,
+                scope.facility_id,
+            ):
+                raise EdgeCredentialDeliveryError(
+                    "credential camera binding conflicts"
+                )
             existing = tx.execute(
                 """SELECT camera_id, agent_installation_id, organization_id, facility_id FROM credential_metadata
                    WHERE credential_id = ? AND credential_version = ?""",

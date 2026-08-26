@@ -11,16 +11,18 @@ import json
 import os
 import threading
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from datetime import timedelta
 from functools import lru_cache
 from typing import Any, NoReturn, cast
 
 import boto3  # type: ignore[import-untyped]
+from botocore.config import Config  # type: ignore[import-untyped]
 from sqlalchemy.engine import URL
 
 from warehouse_vpc.cloud.administration import AdministrationService
 from warehouse_vpc.cloud.agent_auth import AgentRequestAuthenticator, AgentRequestPolicy
-from warehouse_vpc.cloud.agent_ingress import AwsIotRuleAgentIngress
+from warehouse_vpc.cloud.agent_dispatch import AgentFeatureDispatcher
 from warehouse_vpc.cloud.api import create_lambda_handler
 from warehouse_vpc.cloud.auth import (
     CognitoAccessTokenVerifier,
@@ -33,6 +35,7 @@ from warehouse_vpc.cloud.auth import (
 from warehouse_vpc.cloud.camera_operations import CameraOperationProjectionService
 from warehouse_vpc.cloud.configuration import (
     ConfigurationAcknowledgementService,
+    ConfigurationPollingService,
     ConfigurationPublicationService,
 )
 from warehouse_vpc.cloud.credential_delivery import CredentialDeliveryService
@@ -41,11 +44,15 @@ from warehouse_vpc.cloud.credentials import (
     CameraCredentialService,
 )
 from warehouse_vpc.cloud.database import CloudDatabaseConfig
+from warehouse_vpc.cloud.event_ingest import EventLifecycleIngestionService
 from warehouse_vpc.cloud.evidence import EvidencePlaybackService
+from warehouse_vpc.cloud.evidence_delivery import EvidenceObjectDeliveryService
 from warehouse_vpc.cloud.health import AgentHealthService, AwsIotDeviceShadowStore
 from warehouse_vpc.cloud.health_diagnostics import PlatformHealthService
+from warehouse_vpc.cloud.live_configuration_polling import LiveConfigurationPollingService
 from warehouse_vpc.cloud.live_configurations import LiveShadowConfigurationService
 from warehouse_vpc.cloud.live_review import LiveReviewService
+from warehouse_vpc.cloud.live_status_reporting import LiveStatusReportingService
 from warehouse_vpc.cloud.location_profiles import CameraLocationProfileService
 from warehouse_vpc.cloud.migrations import upgrade_database
 from warehouse_vpc.cloud.object_store import ObjectStoreConfig, S3EvidenceObjectStore
@@ -53,13 +60,16 @@ from warehouse_vpc.cloud.operations import OperationsAdministrationService
 from warehouse_vpc.cloud.pairing import AwsIotCertificateIssuer, PairingChallengeService
 from warehouse_vpc.cloud.repositories import CloudRepositoryStore
 from warehouse_vpc.cloud.setup import FacilitySetupService
+from warehouse_vpc.cloud.setup_operation_polling import SetupOperationPollingService
 from warehouse_vpc.cloud.setup_operations import CameraSetupOperationService
+from warehouse_vpc.cloud.setup_snapshot_delivery import SetupSnapshotDeliveryService
 from warehouse_vpc.cloud.tenant_bootstrap import (
     TenantBootstrapService,
     create_cognito_tenant_bootstrap_directory,
     create_tenant_bootstrap_lambda_handler,
 )
 from warehouse_vpc.cloud.trust_lifecycle import AgentTrustLifecycleService
+from warehouse_vpc.contracts.canonical import JsonValue, canonical_bytes
 
 _COMPOSITION_LOCK = threading.Lock()
 
@@ -80,6 +90,16 @@ def _required_environment(name: str) -> str:
 
 def _region() -> str:
     return _required_environment("AWS_REGION")
+
+
+def _iot_data_client() -> Any:
+    """Use the public dual-stack data endpoint required by the no-NAT VPC."""
+
+    return boto3.client(
+        "iot-data",
+        region_name=_region(),
+        config=Config(use_dualstack_endpoint=True),
+    )
 
 
 @lru_cache(maxsize=1)
@@ -150,7 +170,7 @@ def _human_handler() -> Callable[[Mapping[str, Any], object], Any]:
     secret_store = AwsSecretsManagerCredentialStore(
         boto3.client("secretsmanager", region_name=_region())
     )
-    shadow_store = AwsIotDeviceShadowStore(boto3.client("iot-data", region_name=_region()))
+    shadow_store = AwsIotDeviceShadowStore(_iot_data_client())
     health = AgentHealthService(store, agent_authenticator, shadow_store)
     objects = S3EvidenceObjectStore(
         ObjectStoreConfig(
@@ -230,28 +250,80 @@ def agent_credential_handler(event: Mapping[str, Any], context: object) -> Any:
     return handler(event, context)
 
 
+@dataclass(frozen=True, slots=True)
+class _AgentIngressDisposition:
+    accepted: bool
+    should_execute: bool
+
+
+class _AgentIngressRuntime:
+    """Dispatch and publish without returning feature data to the IoT Rule."""
+
+    def __init__(self, dispatcher: AgentFeatureDispatcher, publisher: Any) -> None:
+        self._dispatcher = dispatcher
+        self._publisher = publisher
+
+    def handle(self, event: Mapping[str, Any]) -> _AgentIngressDisposition:
+        result = self._dispatcher.handle(event)
+        if result is None:
+            return _AgentIngressDisposition(False, False)
+        payload = cast(JsonValue, result.response.model_dump(mode="json"))
+        try:
+            self._publisher.publish(
+                topic=result.response_topic,
+                qos=1,
+                payload=canonical_bytes(payload),
+            )
+        except Exception:  # noqa: BLE001 - SDK failures are redacted at the Lambda boundary.
+            # AWS IoT retries the Rule/Lambda invocation. Feature services and
+            # the response correlation are idempotent, so a lost publish never
+            # becomes a false acknowledgement.
+            raise RuntimeError("agent response publication is unavailable") from None
+        return _AgentIngressDisposition(True, True)
+
+
 @lru_cache(maxsize=1)
-def _agent_handler() -> AwsIotRuleAgentIngress:
-    return AwsIotRuleAgentIngress(
-        AgentRequestAuthenticator(
-            CloudRepositoryStore(_database_config()), policy=_agent_request_policy()
+def _agent_handler() -> _AgentIngressRuntime:
+    store = CloudRepositoryStore(_database_config())
+    authenticator = AgentRequestAuthenticator(store, policy=_agent_request_policy())
+    iot_data = _iot_data_client()
+    setup_operations = CameraSetupOperationService(store)
+    camera_operations = CameraOperationProjectionService(store)
+    objects = S3EvidenceObjectStore(
+        ObjectStoreConfig(
+            bucket=_required_environment("WAREHOUSE_VPC_EVIDENCE_BUCKET"),
+            region=_region(),
+            kms_key_arn=_required_environment("WAREHOUSE_VPC_EVIDENCE_KMS_KEY_ARN"),
         )
     )
+    dispatcher = AgentFeatureDispatcher(
+        configurations=ConfigurationPollingService(store, authenticator),
+        configuration_acknowledgements=ConfigurationAcknowledgementService(store, authenticator),
+        setup_operations=SetupOperationPollingService(setup_operations, authenticator),
+        setup_snapshots=SetupSnapshotDeliveryService(store, authenticator, objects),
+        live_configurations=LiveConfigurationPollingService(store, authenticator),
+        live_status=LiveStatusReportingService(camera_operations, authenticator),
+        events=EventLifecycleIngestionService(store, authenticator),
+        evidence=EvidenceObjectDeliveryService(store, authenticator, objects),
+        health=AgentHealthService(
+            store,
+            authenticator,
+            AwsIotDeviceShadowStore(iot_data),
+        ),
+    )
+    return _AgentIngressRuntime(dispatcher, iot_data)
 
 
 def agent_ingress_handler(event: Mapping[str, Any], context: object) -> dict[str, object]:
-    """Broker-only entry point returning safe aggregate disposition."""
+    """Broker-only entry point returning no feature response or provider detail."""
 
     del context
     with _COMPOSITION_LOCK:
         result = _agent_handler().handle(event)
-    response: dict[str, object] = {
+    return {
         "accepted": result.accepted,
         "should_execute": result.should_execute,
     }
-    if result.error is not None:
-        response["error"] = result.error.model_dump(mode="json")
-    return response
 
 
 def migration_handler(event: Mapping[str, Any], context: object) -> dict[str, str]:

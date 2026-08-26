@@ -63,7 +63,7 @@ safe. The distinction is intentional:
 
 | Approved decision fact | Later implementation claim that still requires evidence |
 |---|---|
-| One controlled RTSP-over-TCP/H.264 source on the private LAN; audio and ONVIF are excluded | P2-010 proves source admission and protocol enforcement; P2-028/P2-029 prove the allowed physical sources only at their gates. |
+| One controlled RTSP-over-TCP/H.264 source on the private LAN; WarehouseProof consumes no audio and uses no ONVIF | P2-010 proves video-only source admission and protocol enforcement even when a camera advertises audio; P2-028/P2-029 prove the allowed physical sources only at their gates. |
 | Triggered clips and explicit setup snapshots are the only transferable pixels; objects retain for 30 days and metadata for 12 months | P2-012/P2-014/P2-017 prove bounded capture and reuse of the existing evidence/retention paths; P2-024 verifies absence of bypasses. |
 | A process-local developer overlay is optional, disabled by default, and not network accessible | P2-013 proves its isolation and non-blocking behavior; it is never evidence that browser video is allowed. |
 | A Site Administrator explicitly starts/pauses shadow monitoring; bounded recovery may resume only while every safety condition remains valid | P2-007/P2-015/P2-016 prove distinct requested and operational state, acknowledgement, blocking, recovery, and audit. |
@@ -93,7 +93,7 @@ flowchart LR
     EDGE -->|validated live configuration| CONFIG
     EDGE -->|retrieve current credential locally| SEC
     SEC -->|memory-only client construction| LIVE
-    SOURCE -->|RTSP/TCP H.264 frames, audio disabled| LIVE
+    SOURCE -->|RTSP/TCP H.264 video selected; audio never subscribed| LIVE
     LIVE -->|transactional event/evidence/outbox effects| LOCAL
     LOCAL -->|existing bounded grants and verified objects| OBJ
     OBJ -->|authorized event evidence only| REVIEW
@@ -104,7 +104,7 @@ flowchart LR
 
 The diagram does not authorize any arrow by itself. In particular, it has no
 browser-to-camera, cloud-to-camera, inbound-edge, continuous-frame upload,
-overlay network, audio, ONVIF, or generic media-upload arrow.
+overlay network, audio-consumption, ONVIF, or generic media-upload arrow.
 
 ### 4.2 Explicit Phase 2 absences
 
@@ -112,7 +112,8 @@ overlay network, audio, ONVIF, or generic media-upload arrow.
   before P2-029.
 - No browser live video, live detections, raw-frame endpoint, cloud proxy,
   public camera exposure, port forwarding, or inbound edge listener.
-- No audio, ONVIF discovery/provisioning, another camera, CPU fallback,
+- No audio subscription, decoding, buffering, analysis, transfer, or storage;
+  no ONVIF discovery/provisioning, another camera, CPU fallback,
   Linux/CUDA qualification, server purchase, or capacity guarantee.
 - No `ACTIVE` procedure, notification/SMS/email/webhook, automatic action,
   discipline, facial recognition, identity recognition, model training, or
@@ -151,7 +152,7 @@ authorities.
 |---|---|---|
 | `P2-TB-01` Browser to cloud setup/control/review | Untrusted parameters and authenticated human requests | Existing token and complete-scope authorization; separate explicit/audited setup, confirmation, start, pause, and review actions; safe errors only. |
 | `P2-TB-02` Cloud control to paired edge | Versioned live configuration, setup requests, state/evidence acknowledgements | Existing outbound mTLS identity and replay controls; immutable capability-compatible bundle; no direct browser command or inbound listener. |
-| `P2-TB-03` Edge protected process to camera LAN | Credential-derived RTSP/TCP H.264 source connection | Installation/current-credential authority, source admission allowlist and private-LAN enforcement, audio disabled, bounded safe errors; no DNS/SSRF-like side effect before admission. |
+| `P2-TB-03` Edge protected process to camera LAN | Credential-derived RTSP/TCP H.264 source connection | Installation/current-credential authority, source admission allowlist and private-LAN enforcement, explicit video-only subscription with no audio processing, bounded safe errors; no DNS/SSRF-like side effect before admission. |
 | `P2-TB-04` Live adapter to local durable state | Frames, sessions, event/evidence effects, coverage state | Existing contained store and transactional event/outbox boundary; one session per observable connection; reserve/corruption/restart protection. |
 | `P2-TB-05` Edge to existing evidence/object path | Setup snapshot or triggered event evidence only | Existing opaque operation-specific grants, manifest verification, idempotency, retention, and audited playback; no continuous or generic media transfer. |
 | `P2-TB-06` Edge live adapter to local overlay | Best-effort post-inference frame/result handoff | Process-local default-off handoff with no listener, socket, persistence, logging, remote control, or pipeline backpressure. |
@@ -168,7 +169,7 @@ gate, and safe evidence. All rows are `PLANNED` at P2-001 completion.
 | ID | Threat or failure | Initial risk | Required prevention/detection | Owners |
 |---|---|---|---|---|
 | `LIVE-01` | A supplied source URI, hostname, redirect, scheme, port, or resolved address causes SSRF-like fetches, public/internet connection, cloud/browser proxy, or unapproved private target access | Critical | Strict RTSP/TCP/H.264-only source admission, private-LAN policy, no redirect/discovery/proxy path, safe validation before connection, negative network-effect tests | P2-001, P2-010, P2-024, P2-028, P2-029 |
-| `LIVE-02` | Audio, ONVIF, unsupported codec/protocol, second camera, or implicit CPU fallback is admitted as a convenient source/runtime variation | High | Exact compatibility/capability gate, audio disabled, one configured camera, MPS-only admission, explicit reject/block states | P2-004, P2-010, P2-011, P2-028, P2-029 |
+| `LIVE-02` | Audio is subscribed, decoded, buffered, analyzed, transferred, or stored; or ONVIF, an unsupported codec/protocol, a second camera, or implicit CPU fallback is admitted as a convenient source/runtime variation | High | Exact compatibility/capability gate, video-only subscription even when audio is advertised, no audio data path, one configured camera, MPS-only admission, explicit reject/block states | P2-004, P2-010, P2-011, P2-028, P2-029 |
 | `LIVE-03` | URI/credential/client string leaks through process arguments, library exceptions, logs, metrics, diagnostics, environment, SQLite/files, browser/generated artifacts, or overlay rendering | Critical | Existing write-only/Keychain boundary, memory-only construction, argument-free process integration, centralized safe errors/redaction, synthetic canary traversal and generated-artifact scan | P2-010, P2-013, P2-024 |
 | `LIVE-04` | Wrong tenant/facility/installation/camera/credential version can source-test, snapshot, configure, monitor, or recover another camera | Critical | Complete server/installation-derived scope, paired current identity and credential-version checks, opaque references, non-disclosing denial, audited allowed actions | P2-005, P2-007, P2-010, P2-014, P2-015, P2-024 |
 
