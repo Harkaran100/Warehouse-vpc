@@ -40,7 +40,7 @@ def test_migration_invocation_outlives_lambda_and_never_retries() -> None:
     assert config.retries == {"mode": "standard", "total_max_attempts": 1}
 
 
-def test_agent_mtls_verification_accepts_disconnect_but_not_timeout() -> None:
+def test_unsigned_agent_verification_accepts_rejection_but_not_timeout() -> None:
     assert environment.AGENT_REJECTION_ERRORS == (
         http.client.RemoteDisconnected,
         urllib.error.HTTPError,
@@ -89,6 +89,14 @@ def _deployment_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         ),
         "WAREHOUSE_VPC_IOT_DATA_ENDPOINT": (
             "synthetic-ats.iot.us-east-1.amazonaws.com"
+        ),
+        "WAREHOUSE_VPC_AGENT_CREDENTIAL_ROLE_ALIAS_ARN": (
+            "arn:aws:iot:us-east-1:123456789012:rolealias/"
+            "warehouse-vpc-development-agent-credential"
+        ),
+        "WAREHOUSE_VPC_AGENT_CREDENTIAL_ROLE_ARN": (
+            "arn:aws:iam::123456789012:role/"
+            "warehouse-vpc-development-agent-credential"
         ),
     }
     for name, value in values.items():
@@ -184,6 +192,29 @@ def test_deploy_resolves_only_the_account_specific_ats_iot_endpoint() -> None:
 
     with pytest.raises(environment.EnvironmentGuardError, match="account-specific"):
         environment._iot_data_endpoint(cast(boto3.Session, InvalidSession()))
+
+
+def test_deploy_resolves_only_the_account_specific_iot_credential_provider() -> None:
+    class IotClient:
+        endpoint = "synthetic.credentials.iot.us-east-1.amazonaws.com"
+
+        def describe_endpoint(self, *, endpointType: str) -> dict[str, str]:
+            assert endpointType == "iot:CredentialProvider"
+            return {"endpointAddress": self.endpoint}
+
+    client = IotClient()
+
+    class Session:
+        def client(self, service_name: str) -> IotClient:
+            assert service_name == "iot"
+            return client
+
+    session = cast(boto3.Session, Session())
+    assert environment._iot_credential_provider_endpoint(session) == client.endpoint
+
+    client.endpoint = "synthetic.credentials.iot.us-west-2.amazonaws.com"
+    with pytest.raises(environment.EnvironmentGuardError, match="credential provider"):
+        environment._iot_credential_provider_endpoint(session)
 
 
 def test_deployment_verification_requires_the_resolved_iot_endpoint_on_ingress() -> None:

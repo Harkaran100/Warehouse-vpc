@@ -9,8 +9,8 @@
 P2-026 turns the locally verified Phase 2 system into one immutable,
 reviewable AWS deployment without treating deployment itself as a build step.
 It adds the missing deployment identity, private data plane, production Lambda
-composition, modern-TLS administration delivery, mTLS-only device credential
-delivery, immutable packaging, and fail-closed operator commands. P2-027 remains
+composition, modern-TLS administration delivery, IoT-certificate-scoped device
+credential delivery, immutable packaging, and fail-closed operator commands. P2-027 remains
 the only ticket allowed to mutate the designated AWS account.
 
 ## Locally verified composition
@@ -31,20 +31,21 @@ the only ticket allowed to mutate the designated AWS account.
   ten-minute auto-pause window, maximum two ACUs, and an explicit forward-only
   migration Lambda serialized by the database advisory lock.
 - Separate bounded Lambdas for the human API, broker-enriched device ingress,
-  API Gateway mTLS credential delivery, first-tenant bootstrap, and migrations.
+  API Gateway IAM credential delivery, first-tenant bootstrap, and migrations.
 - Invite-only Cognito, a broker-authenticated AWS IoT ingress boundary, Secrets Manager camera
   credential scope, KMS-encrypted/versioned evidence, bounded logs/alarms, and
   private versioned static assets behind CloudFront.
 - A parameterized owned administration DNS name with a reviewed ACM certificate and
   `TLSv1.2_2021`; an independent agent DNS name exposes only the two approved
-  credential routes through API Gateway REST mTLS, with its default execute-api
+  AWS-IAM-signed credential routes, with its default execute-api
   endpoint disabled.
 
 The static login shell is internet-reachable by design, but its bucket is not.
 All application data remains behind Cognito plus PostgreSQL authorization. The
-agent credential domain accepts only a reviewed certificate chain and the
-application still validates the exact paired installation certificate against
-PostgreSQL.
+agent credential domain accepts only the 15-minute role assumed through AWS
+IoT by an active device certificate. IAM binds the certificate ID into the
+exact API path and the application independently validates that exact paired
+certificate against PostgreSQL.
 
 ## External inputs for P2-027
 
@@ -53,13 +54,14 @@ DNS ownership. Before P2-027, the accountable operator privately supplies:
 
 1. the existing Route 53 public hosted-zone ID and name;
 2. distinct administration and agent names inside that zone;
-3. one issued `us-east-1` ACM certificate covering both names; and
-4. an absolute path to the reviewed PEM truststore for the issued device
-   certificate chain, containing no private key.
+3. one issued `us-east-1` ACM certificate covering both names.
+
+The guarded deployment command independently resolves and validates the
+account-specific AWS IoT data and credential-provider endpoints.
 
 These are deployment inputs, not repository values. A domain purchase, new
 hosted-zone recurring charge, or certificate/DNS authority change remains an
-explicit owner decision. Replacing the mTLS credential route with MQTT is not a
+explicit owner decision. Replacing the HTTPS credential route with MQTT is not a
 shortcut: it would contradict the approved secret-delivery boundary.
 
 ## Commands and mutation boundary
@@ -92,14 +94,16 @@ different confirmation phrases. Deploy assumes the short-lived bounded role,
 uploads versioned commit-namespaced artifacts, creates and reviews a change set,
 runs the serialized migration, publishes the web export, and invalidates only
 the exact distribution. Verification proves the stack/tags, S3-gateway-only
-endpoint inventory, authenticated human boundary, and mTLS rejection. Teardown
+endpoint inventory, authenticated human boundary, and unsigned-agent
+rejection. Teardown
 empties only the three exact development data buckets and deletes only the
 named development stack.
 
 ## Claim boundary
 
 P2-026 proves local deployability and policy shape. It does not prove AWS quota,
-DNS propagation, certificate-chain compatibility, service dual-stack behavior,
-Aurora resume time, real Cognito login, real device mTLS, real cost, or teardown.
+DNS propagation, AWS IoT credential-provider behavior, service dual-stack
+behavior, Aurora resume time, real Cognito login, real signed device access,
+real cost, or teardown.
 P2-027 must prove those facts against the audited commit and then tear the
 environment down. No RTSP connection or camera media is part of either ticket.

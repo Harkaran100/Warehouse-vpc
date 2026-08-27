@@ -8,6 +8,8 @@ EDGE_RUNTIME_DETECTOR_CONFIG ?= $(CURDIR)/config/detector.json
 P2_LAB_RUNTIME_ROOT ?= $(CURDIR)/data/p2-028-edge-runtime
 P2_LAB_ADMINISTRATION_ENDPOINT ?= https://app.warehouseproof.com
 P2_LAB_CREDENTIAL_ENDPOINT ?= https://agent.warehouseproof.com
+P2_LAB_CREDENTIAL_PROVIDER_ENDPOINT ?=
+P2_LAB_CREDENTIAL_ROLE_ALIAS ?= warehouse-vpc-development-agent-credential
 P2_LAB_MAX_SECONDS ?= 3600
 P2_LAB_REVOKED_INSTALLATION_ID ?=
 
@@ -90,7 +92,8 @@ p2-lab-pair:
 
 p2-lab-run:
 	$(MAKE) --no-print-directory repair-python-visibility
-	$(PYTHON) -m warehouse_vpc.edge.lab_runtime --root "$(P2_LAB_RUNTIME_ROOT)" run --credential-endpoint "$(P2_LAB_CREDENTIAL_ENDPOINT)" --detector-config "$(EDGE_RUNTIME_DETECTOR_CONFIG)" --maximum-seconds "$(P2_LAB_MAX_SECONDS)"
+	@test -n "$(P2_LAB_CREDENTIAL_PROVIDER_ENDPOINT)" || (echo "P2_LAB_CREDENTIAL_PROVIDER_ENDPOINT is required" >&2; exit 2)
+	$(PYTHON) -m warehouse_vpc.edge.lab_runtime --root "$(P2_LAB_RUNTIME_ROOT)" run --credential-endpoint "$(P2_LAB_CREDENTIAL_ENDPOINT)" --credential-provider-endpoint "$(P2_LAB_CREDENTIAL_PROVIDER_ENDPOINT)" --credential-role-alias "$(P2_LAB_CREDENTIAL_ROLE_ALIAS)" --detector-config "$(EDGE_RUNTIME_DETECTOR_CONFIG)" --maximum-seconds "$(P2_LAB_MAX_SECONDS)"
 
 p2-lab-clean-revoked:
 	$(MAKE) --no-print-directory repair-python-visibility

@@ -3,22 +3,17 @@
 from __future__ import annotations
 
 import base64
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
 import sqlalchemy as sa
-from cryptography import x509
-from cryptography.hazmat.primitives import hashes
 
 from warehouse_vpc.cloud.agent_auth import AgentRequestAuthenticator
 from warehouse_vpc.cloud.credentials import CredentialError, CredentialSecretReader
 from warehouse_vpc.cloud.repositories import CloudRepositoryStore
-from warehouse_vpc.cloud.schema import (
-    agent_device_certificates,
-    camera_credentials,
-    credential_delivery_receipts,
-)
+from warehouse_vpc.cloud.schema import camera_credentials, credential_delivery_receipts
 from warehouse_vpc.contracts.credentials import (
     CredentialDeliveryRequest,
     CredentialDeliveryResponse,
@@ -36,7 +31,26 @@ class CredentialDeliveryError(RuntimeError):
 
 
 class CredentialDeliveryAuthenticationError(CredentialDeliveryError):
-    """The mTLS gateway did not present one currently known device certificate."""
+    """The IAM gateway did not present the one approved device role session."""
+
+
+_DEVICE_ROLE_ARN = re.compile(
+    r"^arn:(aws(?:-[a-z]+)?):iam::([0-9]{12}):role/([A-Za-z0-9+=,.@_-]{1,64})$"
+)
+
+
+def _device_role_arn(value: str) -> str:
+    if not isinstance(value, str) or _DEVICE_ROLE_ARN.fullmatch(value) is None:
+        raise ValueError("agent credential IAM role ARN is invalid")
+    return value
+
+
+def _assumed_role_prefix(role_arn: str) -> str:
+    matched = _DEVICE_ROLE_ARN.fullmatch(role_arn)
+    if matched is None:  # pragma: no cover - constructor validation owns this.
+        raise ValueError("agent credential IAM role ARN is invalid")
+    partition, account_id, role_name = matched.groups()
+    return f"arn:{partition}:sts::{account_id}:assumed-role/{role_name}/"
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,11 +69,13 @@ class CredentialDeliveryService:
         authenticator: AgentRequestAuthenticator,
         secret_store: CredentialSecretReader,
         *,
+        iam_role_arn: str,
         now: Callable[[], datetime] | None = None,
     ) -> None:
         self._store = store
         self._authenticator = authenticator
         self._secrets = secret_store
+        self._iam_role_arn = _device_role_arn(iam_role_arn)
         self._now = now or (lambda: datetime.now(UTC))
 
     def deliver(
@@ -103,34 +119,40 @@ class CredentialDeliveryService:
             secret_payload=base64.b64encode(secret).decode("ascii"),
         )
 
-    def deliver_from_api_gateway_mtls(
+    def deliver_from_api_gateway_iam(
         self,
         *,
         api_gateway_event: Mapping[str, object],
+        certificate_principal: str,
         request: ContractEnvelope[CredentialDeliveryRequest],
     ) -> CredentialDeliveryResponse:
-        """Accept only a certificate supplied by the mTLS API Gateway context.
+        """Accept only the certificate ID bound into the IoT-issued IAM policy.
 
-        The caller cannot provide a principal in an HTTP header or payload. API
-        Gateway performs the TLS trust-store check; this boundary derives a
-        stable public fingerprint from its forwarded certificate, maps it to
-        the issued installation certificate, then lets P1-021 check current
-        paired/revocation state and the request scope.
+        API Gateway verifies SigV4 and the device role allows only a resource
+        path containing ``credentials-iot:AwsCertificateId``. This boundary
+        independently requires that exact role session and path parameter,
+        then lets the existing P1-021 gate enforce current certificate,
+        pairing, scope, freshness, and replay state.
         """
 
         return self.deliver(
-            certificate_principal=self._mtls_certificate_principal(api_gateway_event),
+            certificate_principal=self._iam_certificate_principal(
+                api_gateway_event, certificate_principal
+            ),
             request=request,
         )
 
-    def lifecycle_from_api_gateway_mtls(
+    def lifecycle_from_api_gateway_iam(
         self,
         *,
         api_gateway_event: Mapping[str, object],
+        certificate_principal: str,
         request: ContractEnvelope[CredentialLifecycleRequest],
     ) -> CredentialLifecycleResponse:
         return self.lifecycle(
-            certificate_principal=self._mtls_certificate_principal(api_gateway_event),
+            certificate_principal=self._iam_certificate_principal(
+                api_gateway_event, certificate_principal
+            ),
             request=request,
         )
 
@@ -185,35 +207,41 @@ class CredentialDeliveryService:
             credential_version=int(credential["credential_version"]) if active else None,
         )
 
-    def _mtls_certificate_principal(self, event: Mapping[str, object]) -> str:
+    def _iam_certificate_principal(
+        self, event: Mapping[str, object], certificate_principal: str
+    ) -> str:
         try:
+            principal = certificate_principal.lower()
+            if re.fullmatch(r"[0-9a-f]{64}", principal) is None:
+                raise ValueError("certificate principal is invalid")
             request_context = event["requestContext"]
             if not isinstance(request_context, Mapping):
                 raise TypeError("request context is invalid")
             identity = request_context["identity"]
             if not isinstance(identity, Mapping):
                 raise TypeError("request identity is invalid")
-            client_certificate = identity["clientCert"]
-            if not isinstance(client_certificate, Mapping):
-                raise TypeError("client certificate is invalid")
-            certificate_pem = client_certificate["clientCertPem"]
-            if not isinstance(certificate_pem, str):
-                raise TypeError("client certificate is invalid")
-            certificate = x509.load_pem_x509_certificate(certificate_pem.encode("ascii"))
-            certificate_sha256 = certificate.fingerprint(hashes.SHA256()).hex()
+            user_arn = identity["userArn"]
+            access_key = identity["accessKey"]
+            if not isinstance(user_arn, str) or not isinstance(access_key, str):
+                raise TypeError("request identity is invalid")
+            expected_session_prefix = _assumed_role_prefix(self._iam_role_arn)
+            if (
+                not user_arn.startswith(expected_session_prefix)
+                or not user_arn.removeprefix(expected_session_prefix)
+                or re.fullmatch(r"ASIA[A-Z0-9]{12,124}", access_key) is None
+            ):
+                raise ValueError("request identity is invalid")
+            path_parameters = event["pathParameters"]
+            if (
+                not isinstance(path_parameters, Mapping)
+                or path_parameters.get("certificate_principal") != principal
+            ):
+                raise ValueError("request path identity is invalid")
         except (KeyError, TypeError, ValueError) as exc:
             raise CredentialDeliveryAuthenticationError(
                 "credential delivery is unavailable"
             ) from exc
-        with self._store.pairing_transaction() as connection:
-            principal = connection.execute(
-                sa.select(agent_device_certificates.c.certificate_principal).where(
-                    agent_device_certificates.c.certificate_sha256 == certificate_sha256
-                )
-            ).scalar_one_or_none()
-        if principal is None:
-            raise CredentialDeliveryAuthenticationError("credential delivery is unavailable")
-        return str(principal)
+        return principal
 
     def _receipt(
         self,

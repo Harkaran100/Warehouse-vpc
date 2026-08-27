@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import re
 import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -125,9 +126,18 @@ class DeviceCertificateIssuer(Protocol):
 class AwsIotCertificateIssuer:
     """AWS IoT issuance adapter selected by TD-004."""
 
-    def __init__(self, client: Any, *, control_endpoint: str) -> None:
+    def __init__(
+        self,
+        client: Any,
+        *,
+        control_endpoint: str,
+        credential_role_alias_arn: str,
+    ) -> None:
         self._client = client
         self._control_endpoint = _ENDPOINT.validate_python(control_endpoint)
+        self._credential_role_alias_arn = _credential_role_alias_arn(
+            credential_role_alias_arn
+        )
 
     def issue(
         self,
@@ -154,9 +164,14 @@ class AwsIotCertificateIssuer:
 
     def activate(self, issued: IssuedDeviceCertificate, scope: AgentInstallationScope) -> None:
         coordinates = _iot_arn_coordinates(issued.certificate_arn, issued.certificate_principal)
+        _require_matching_role_alias(self._credential_role_alias_arn, coordinates)
         policy_name = f"warehouse-vpc-agent-{scope.agent_installation_id}"
         policy_document = json.dumps(
-            _installation_policy_document(scope.agent_installation_id, coordinates),
+            _installation_policy_document(
+                scope.agent_installation_id,
+                coordinates,
+                credential_role_alias_arn=self._credential_role_alias_arn,
+            ),
             separators=(",", ":"),
             sort_keys=True,
         )
@@ -168,6 +183,7 @@ class AwsIotCertificateIssuer:
         except Exception as error:
             if type(error).__name__ not in {"ResourceAlreadyExistsException", "ConflictException"}:
                 raise
+            self._converge_existing_policy(policy_name, policy_document)
         try:
             self._client.attach_policy(policyName=policy_name, target=issued.certificate_arn)
         except Exception as error:
@@ -176,6 +192,57 @@ class AwsIotCertificateIssuer:
         self._client.update_certificate(
             certificateId=issued.certificate_principal,
             newStatus="ACTIVE",
+        )
+
+    def _converge_existing_policy(self, policy_name: str, policy_document: str) -> None:
+        """Version an existing per-installation policy only when it has drifted.
+
+        AWS IoT policies are named per immutable installation and can already
+        exist during an interrupted confirmation, certificate rotation, or a
+        deployment upgrade. Reattaching an old default document would silently
+        omit newly required authority, so activation converges that document
+        before making the certificate active. Non-default versions are
+        disposable provider history; the application/database retain the
+        authoritative certificate and audit history.
+        """
+
+        policy = self._client.get_policy(policyName=policy_name)
+        default_version = str(policy.get("defaultVersionId", ""))
+        if not default_version:
+            raise RuntimeError("AWS IoT policy default version is unavailable")
+        current = self._client.get_policy_version(
+            policyName=policy_name,
+            policyVersionId=default_version,
+        )
+        try:
+            current_document = json.loads(str(current["policyDocument"]))
+            expected_document = json.loads(policy_document)
+        except (KeyError, TypeError, ValueError) as error:
+            raise RuntimeError("AWS IoT policy document is unavailable") from error
+        if current_document == expected_document:
+            return
+
+        versions = self._client.list_policy_versions(policyName=policy_name).get(
+            "policyVersions", []
+        )
+        if not isinstance(versions, list):
+            raise TypeError("AWS IoT policy versions are unavailable")
+        for version in versions:
+            if not isinstance(version, dict):
+                raise TypeError("AWS IoT policy versions are unavailable")
+            version_id = str(version.get("versionId", ""))
+            is_default = bool(version.get("isDefaultVersion", False))
+            if not version_id:
+                raise RuntimeError("AWS IoT policy versions are unavailable")
+            if not is_default:
+                self._client.delete_policy_version(
+                    policyName=policy_name,
+                    policyVersionId=version_id,
+                )
+        self._client.create_policy_version(
+            policyName=policy_name,
+            policyDocument=policy_document,
+            setAsDefault=True,
         )
 
     def discard(self, issued: IssuedDeviceCertificate) -> None:
@@ -294,9 +361,39 @@ def _iot_arn_coordinates(certificate_arn: str, certificate_id: str) -> _IotArnCo
     return _IotArnCoordinates(partition=parts[1], region=parts[3], account_id=parts[4])
 
 
+def _credential_role_alias_arn(value: str) -> str:
+    parts = value.split(":", 5)
+    if (
+        len(parts) != 6
+        or parts[0] != "arn"
+        or not parts[1].startswith("aws")
+        or parts[2] != "iot"
+        or not parts[3]
+        or len(parts[4]) != 12
+        or not parts[4].isdigit()
+        or re.fullmatch(r"rolealias/[A-Za-z0-9=,@-]{1,128}", parts[5]) is None
+    ):
+        raise ValueError("AWS IoT credential role alias ARN is invalid")
+    return value
+
+
+def _require_matching_role_alias(
+    role_alias_arn: str, coordinates: _IotArnCoordinates
+) -> None:
+    parts = role_alias_arn.split(":", 5)
+    if (
+        parts[1] != coordinates.partition
+        or parts[3] != coordinates.region
+        or parts[4] != coordinates.account_id
+    ):
+        raise ValueError("AWS IoT credential role alias ARN is outside the certificate account")
+
+
 def _installation_policy_document(
     agent_installation_id: str,
     coordinates: _IotArnCoordinates,
+    *,
+    credential_role_alias_arn: str,
 ) -> dict[str, object]:
     """Return the per-installation AWS IoT policy, with no tenant wildcard."""
 
@@ -324,6 +421,11 @@ def _installation_policy_document(
                 "Effect": "Allow",
                 "Action": "iot:Receive",
                 "Resource": f"{resource_prefix}:topic/{prefix}/responses",
+            },
+            {
+                "Effect": "Allow",
+                "Action": "iot:AssumeRoleWithCertificate",
+                "Resource": credential_role_alias_arn,
             },
         ],
     }

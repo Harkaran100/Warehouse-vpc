@@ -29,7 +29,7 @@ class EdgeCredentialDeliveryError(RuntimeError):
 
 
 class CredentialDeliveryTransport(Protocol):
-    """Narrow mTLS HTTPS boundary; MQTT control messages never carry secrets."""
+    """Narrow IoT-authenticated HTTPS boundary; MQTT never carries secrets."""
 
     def deliver(
         self, request: ContractEnvelope[CredentialDeliveryRequest]

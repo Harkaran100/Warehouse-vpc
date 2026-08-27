@@ -88,12 +88,12 @@ class _FailingCredentialService:
 
 class _CredentialDeliveryService:
     def __init__(self) -> None:
-        self.received: list[tuple[object, object]] = []
+        self.received: list[tuple[object, str, object]] = []
 
-    def deliver_from_api_gateway_mtls(
-        self, *, api_gateway_event: object, request: object
+    def deliver_from_api_gateway_iam(
+        self, *, api_gateway_event: object, certificate_principal: str, request: object
     ) -> CredentialDeliveryResponse:
-        self.received.append((api_gateway_event, request))
+        self.received.append((api_gateway_event, certificate_principal, request))
         assert isinstance(request, ContractEnvelope)
         assert isinstance(request.scope, AgentInstallationScope)
         return CredentialDeliveryResponse(
@@ -107,10 +107,10 @@ class _CredentialDeliveryService:
             ).decode(),
         )
 
-    def lifecycle_from_api_gateway_mtls(
-        self, *, api_gateway_event: object, request: object
+    def lifecycle_from_api_gateway_iam(
+        self, *, api_gateway_event: object, certificate_principal: str, request: object
     ) -> CredentialLifecycleResponse:
-        self.received.append((api_gateway_event, request))
+        self.received.append((api_gateway_event, certificate_principal, request))
         assert isinstance(request, ContractEnvelope)
         assert isinstance(request.scope, AgentInstallationScope)
         return CredentialLifecycleResponse(
@@ -508,16 +508,18 @@ def test_lambda_adapter_preserves_the_same_authenticated_api_contract() -> None:
     assert authenticator.received == [TEST_ACCESS_TOKEN]
 
 
-def test_lambda_credential_delivery_uses_only_the_gateway_mtls_event() -> None:
+def test_lambda_credential_delivery_uses_the_gateway_iam_path_identity() -> None:
     request = _credential_delivery_request()
     service = _CredentialDeliveryService()
     handler = create_lambda_handler(
         _Authenticator(_session()),
         credential_delivery_service=service,  # type: ignore[arg-type]
     )
+    principal = "a" * 64
     event = {
-        "resource": "/api/v1/agent/credential-delivery",
-        "path": "/api/v1/agent/credential-delivery",
+        "resource": "/api/v1/agent/certificates/{certificate_principal}/credential-delivery",
+        "path": f"/api/v1/agent/certificates/{principal}/credential-delivery",
+        "pathParameters": {"certificate_principal": principal},
         "httpMethod": "POST",
         "headers": {
             "content-type": "application/json",
@@ -526,10 +528,7 @@ def test_lambda_credential_delivery_uses_only_the_gateway_mtls_event() -> None:
             "x-certificate-principal": "b" * 64,
         },
         "requestContext": {
-            "identity": {
-                "sourceIp": "127.0.0.1",
-                "clientCert": {"clientCertPem": "gateway-verified-certificate"},
-            }
+            "identity": {"sourceIp": "127.0.0.1"}
         },
         "body": request.canonical_bytes().decode("utf-8"),
         "isBase64Encoded": False,
@@ -539,26 +538,27 @@ def test_lambda_credential_delivery_uses_only_the_gateway_mtls_event() -> None:
 
     assert response["statusCode"] == 200
     assert len(service.received) == 1
-    received_event, received_request = service.received[0]
+    received_event, received_principal, received_request = service.received[0]
     assert received_event is event
+    assert received_principal == principal
     assert received_request == request
     assert "b" * 64 not in response["body"]
 
 
-def test_lambda_credential_lifecycle_returns_only_safe_mtls_bound_state() -> None:
+def test_lambda_credential_lifecycle_returns_only_safe_iam_bound_state() -> None:
     request = _credential_lifecycle_request()
     service = _CredentialDeliveryService()
     handler = create_lambda_handler(
         _Authenticator(_session()), credential_delivery_service=service  # type: ignore[arg-type]
     )
+    principal = "a" * 64
     event = {
-        "resource": "/api/v1/agent/credential-lifecycle",
-        "path": "/api/v1/agent/credential-lifecycle",
+        "resource": "/api/v1/agent/certificates/{certificate_principal}/credential-lifecycle",
+        "path": f"/api/v1/agent/certificates/{principal}/credential-lifecycle",
+        "pathParameters": {"certificate_principal": principal},
         "httpMethod": "POST",
         "headers": {"content-type": "application/json", "host": "api.example.test"},
-        "requestContext": {
-            "identity": {"clientCert": {"clientCertPem": "gateway-verified-certificate"}}
-        },
+        "requestContext": {"identity": {"sourceIp": "127.0.0.1"}},
         "body": request.canonical_bytes().decode("utf-8"),
         "isBase64Encoded": False,
     }

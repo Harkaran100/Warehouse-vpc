@@ -356,6 +356,19 @@ contracts must allow replacement without changing supervisor/domain logic.
 revocation, rotation, reconnect, duplicate/out-of-order delivery, and key-leak
 scans pass.
 
+**P2-028 AWS composition correction (2026-08-27):** An AWS IoT-generated
+certificate is valid at AWS IoT services but does not expose a reusable issuing
+chain for API Gateway's independent native mTLS truststore. The installation
+certificate therefore authenticates the agent to the AWS IoT credential
+provider, which returns a 15-minute IAM session. That session can invoke only
+the two HTTPS credential operations whose resource path contains its immutable
+`credentials-iot:AwsCertificateId`. API Gateway verifies SigV4; the application
+then maps that same certificate ID through the existing paired/active
+certificate, scope, freshness, replay, rotation, and revocation gate. This
+retains one X.509 identity per installation, outbound-only control, and the
+prohibition on MQTT secrets without introducing a second CA or a permanent AWS
+key on the agent.
+
 ### TD-005 — AWS Secrets Manager holds cloud RTSP secrets
 
 **Decision:** Store each current RTSP credential/version in AWS Secrets Manager.

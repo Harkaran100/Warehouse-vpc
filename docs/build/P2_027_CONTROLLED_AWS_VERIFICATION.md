@@ -26,10 +26,11 @@ independent identity for the exact deployed packages.
 - The administration site loaded over modern TLS. An unauthenticated API call
   was rejected, while a temporary invite-only Cognito user completed the same
   SRP login path as the web client and reached the authenticated session API.
-- The agent API rejected a client without a certificate during TLS. A temporary
-  inactive AWS IoT certificate signed by the configured trust chain completed
-  mTLS and reached the application authorization boundary, where it was
-  rejected because it was deliberately not paired.
+- The original agent API rejected a client without a certificate during TLS.
+  Its isolated synthetic truststore canary completed mTLS and reached the
+  application authorization boundary. That check proved API Gateway's generic
+  mTLS composition, but it did not prove that the certificate issued by the
+  real pairing workflow exposed the complete client chain API Gateway needed.
 - IAM simulation allowed the exact migration operation and denied another
   Lambda. It also confirmed the final human and agent camera-secret permissions.
   Explicit boundary denies blocked NAT creation and long-lived access keys.
@@ -65,6 +66,16 @@ a slash-style Secrets Manager ARN. That path was not exercised by this
 cloud-only ticket and would have failed during the camera workflow. It now uses
 the required colon-style ARN, is asserted in the synthesized policy, and was
 confirmed by live IAM simulation.
+
+P2-028's first real paired credential delivery reached this previously untested
+provider seam: the installed AWS IoT certificate authenticated to MQTT but API
+Gateway returned `403` before invoking the credential Lambda. AWS documents
+its generated device certificates for AWS IoT services; their client-issuing
+chain is not a supported independent API Gateway truststore input. P2-028
+therefore replaced that assumption with AWS IoT's documented 15-minute
+credential-provider flow, certificate-ID-scoped SigV4 API resources, and the
+unchanged active-pairing application gate. This correction does not weaken the
+P2-027 synthetic cloud checks, but it narrows their original mTLS claim.
 
 ## Regression evidence
 

@@ -1349,13 +1349,18 @@ and complete development templates; exact OIDC/signed-in-operator trust and perm
 boundary; private dual-stack/no-NAT data plane; zero-minimum Aurora writer;
 serialized migrations; fully composed human, broker-authentication, isolated
 credential, bootstrap, and evidence Lambdas; TLS 1.2 administration delivery;
-API Gateway mTLS credential
-delivery; exact pinned ARM64/static packaging; and account/region/confirmation-
+the initial API Gateway mTLS credential composition; exact pinned ARM64/static
+packaging; and account/region/confirmation-
 guarded deploy, verify, and teardown tooling. Focused Python and infrastructure
 tests, lint, typecheck, and local synthesis pass. The independent review removed
 an implicit CDK bootstrap asset, corrected the S3 endpoint boundary, bounded all
 runtime roles, isolated credential delivery from the public administration
-Lambda, and made DNS/certificate/truststore inputs explicit. No AWS
+Lambda, and made DNS/certificate/truststore inputs explicit. P2-028's first
+real paired delivery later proved that AWS IoT-issued certificates are limited
+to AWS IoT services and cannot supply API Gateway's independent client trust
+chain. The corrected assembly now uses AWS IoT's 15-minute credential provider,
+certificate-ID-scoped SigV4 routes, and the unchanged application pairing gate.
+No AWS
 resource, account identifier, endpoint, credential, or media was created or
 committed. See [P2_026_DEPLOYABLE_AWS_ASSEMBLY.md](P2_026_DEPLOYABLE_AWS_ASSEMBLY.md).
 
@@ -1393,8 +1398,11 @@ security/failure gates remain green.
 **Completion note (2026-08-26):** Deployed the immutable reviewed application
 to the designated development account, ran the serialized migration, and
 verified all 92 expected resources plus real IAM, IoT, API, Cognito, Secrets
-Manager, KMS, S3, CloudWatch, DNS, certificate, mTLS, retention, budget, and
-private-database boundaries with synthetic canaries only. Independent review
+Manager, KMS, S3, CloudWatch, DNS, certificate, synthetic mTLS rejection,
+retention, budget, and private-database boundaries with synthetic canaries
+only. That gate did not claim an AWS IoT-issued certificate could compose with
+API Gateway mTLS; P2-028's first real credential delivery exposed and corrected
+that provider-composition assumption. Independent review
 corrected the camera-secret ARN scope and live IAM simulation confirmed the
 result. All synthetic identities, certificates, and objects were removed; all
 local regression gates remained green. The guarded teardown deleted the exact

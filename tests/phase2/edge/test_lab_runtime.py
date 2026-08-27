@@ -113,6 +113,10 @@ def test_lab_cli_never_prints_provider_exception_detail(
             "run",
             "--credential-endpoint",
             "https:" + "//agent.example.test",
+            "--credential-provider-endpoint",
+            "https:" + "//synthetic.credentials.iot.us-east-1.amazonaws.com",
+            "--credential-role-alias",
+            "warehouse-vpc-development-agent-credential",
         ]
     )
 

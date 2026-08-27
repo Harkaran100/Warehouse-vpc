@@ -42,8 +42,10 @@ from warehouse_vpc.edge.aws_iot_transport import (
     MqttSetupSnapshotTransport,
 )
 from warehouse_vpc.edge.aws_mtls_transport import (
-    CrtCredentialTransport,
-    CrtMutualTlsJsonClient,
+    AwsIotCredentialTransport,
+    CrtIotCredentialProvider,
+    SigV4AgentCredentialJsonClient,
+    aws_iot_certificate_principal,
 )
 from warehouse_vpc.edge.credential_delivery import EdgeCredentialDeliveryService
 from warehouse_vpc.edge.credential_lifecycle import EdgeCredentialLifecycleService
@@ -273,6 +275,8 @@ def run_lab(
     *,
     root: str | Path,
     credential_endpoint: str,
+    credential_provider_endpoint: str,
+    credential_role_alias: str,
     detector_config_path: str | Path = DEFAULT_DETECTOR_CONFIG,
     maximum_seconds: float = DEFAULT_LAB_MAX_SECONDS,
     poll_seconds: float = DEFAULT_LAB_POLL_SECONDS,
@@ -285,6 +289,8 @@ def run_lab(
             return _run_lab_owned(
                 root=root,
                 credential_endpoint=credential_endpoint,
+                credential_provider_endpoint=credential_provider_endpoint,
+                credential_role_alias=credential_role_alias,
                 detector_config_path=detector_config_path,
                 maximum_seconds=maximum_seconds,
                 poll_seconds=poll_seconds,
@@ -297,6 +303,8 @@ def _run_lab_owned(
     *,
     root: str | Path,
     credential_endpoint: str,
+    credential_provider_endpoint: str,
+    credential_role_alias: str,
     detector_config_path: str | Path = DEFAULT_DETECTOR_CONFIG,
     maximum_seconds: float = DEFAULT_LAB_MAX_SECONDS,
     poll_seconds: float = DEFAULT_LAB_POLL_SECONDS,
@@ -351,12 +359,21 @@ def _run_lab_owned(
     next_heartbeat = 0.0
 
     try:
-        mtls_client = CrtMutualTlsJsonClient(
-            credential_endpoint,
+        certificate_principal = aws_iot_certificate_principal(certificate)
+        temporary_credentials = CrtIotCredentialProvider(
+            credential_provider_endpoint,
+            role_alias=credential_role_alias,
             device_certificate=certificate,
             device_private_key=private_key,
+            region="us-east-1",
         )
-        credential_transport = CrtCredentialTransport(mtls_client)
+        signed_client = SigV4AgentCredentialJsonClient(
+            credential_endpoint,
+            certificate_principal=certificate_principal,
+            credential_provider=temporary_credentials,
+            region="us-east-1",
+        )
+        credential_transport = AwsIotCredentialTransport(signed_client)
         credential_delivery = EdgeCredentialDeliveryService(
             installation,
             credential_transport,
@@ -745,6 +762,8 @@ def _parser() -> argparse.ArgumentParser:
     pair.add_argument("--administration-endpoint", required=True)
     run = commands.add_parser("run", help="run the bounded one-camera lab bridge")
     run.add_argument("--credential-endpoint", required=True)
+    run.add_argument("--credential-provider-endpoint", required=True)
+    run.add_argument("--credential-role-alias", required=True)
     run.add_argument("--detector-config", default=str(DEFAULT_DETECTOR_CONFIG))
     run.add_argument("--maximum-seconds", type=float, default=DEFAULT_LAB_MAX_SECONDS)
     run.add_argument("--poll-seconds", type=float, default=DEFAULT_LAB_POLL_SECONDS)
@@ -777,6 +796,8 @@ def main(argv: list[str] | None = None) -> int:
             run_lab(
                 root=args.root,
                 credential_endpoint=args.credential_endpoint,
+                credential_provider_endpoint=args.credential_provider_endpoint,
+                credential_role_alias=args.credential_role_alias,
                 detector_config_path=args.detector_config,
                 maximum_seconds=args.maximum_seconds,
                 poll_seconds=args.poll_seconds,

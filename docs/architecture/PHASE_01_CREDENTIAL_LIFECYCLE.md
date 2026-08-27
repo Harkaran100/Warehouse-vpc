@@ -13,7 +13,8 @@ export, or browser response.
 
 Cloud credential replacement is administrator initiated. It creates a newer
 Secrets Manager version under the same active credential identity. The paired
-edge reconciles a no-secret lifecycle response over the P1-027 mTLS HTTPS
+edge reconciles a no-secret lifecycle response over the P1-027
+IoT-certificate-scoped HTTPS
 boundary; if its protected local version is older, it performs the existing
 version-pinned delivery and atomically replaces the Keychain item before
 recording the new local metadata version.
@@ -44,7 +45,7 @@ item, preserving the approved offline behavior.
 The request and result contain only opaque credential/camera IDs, exact paired
 scope, operation/replay coordinates, `ACTIVE`/`REVOKED`, and an optional active
 version. They never contain an RTSP value. MQTT remains excluded from secret
-delivery; lifecycle status is the same narrow mTLS HTTPS family as P1-027.
+delivery; lifecycle status is the same narrow signed HTTPS family as P1-027.
 
 ## Cloud history and reassignment
 
@@ -69,7 +70,8 @@ cloud/edge logs, safe errors, metrics, audit payloads, diagnostics, ordinary
 exports, and test snapshots. Credential lifecycle payloads are secret-free;
 the canary is never accepted into their persisted rows or safe responses.
 
-Before pilot use, exercise the deployed API Gateway mTLS lifecycle endpoint,
-Secrets Manager deletion IAM, and the native Keychain-backed HTTPS client with
-a real current, revoked, and replacement certificate. This is AWS/platform
-composition validation, not a local plaintext-recovery gap.
+Before pilot use, exercise the deployed API Gateway IAM lifecycle endpoint,
+AWS IoT 15-minute credential exchange, Secrets Manager deletion IAM, and the
+native Keychain-backed HTTPS client with a real current, revoked, and
+replacement certificate. This is AWS/platform composition validation, not a
+local plaintext-recovery gap.

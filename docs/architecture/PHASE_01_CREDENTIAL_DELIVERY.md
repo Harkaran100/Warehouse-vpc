@@ -2,7 +2,7 @@
 
 **Implements:** P1-027
 **Depends on:** P1-014, P1-021, P1-026
-**Status:** Implemented and verified in the local boundary; AWS mTLS deployment validation remains required before pilot use
+**Status:** Implemented locally; corrected AWS IoT temporary-IAM deployment validation is owned by P2-028
 **Governing decisions:** HD-007, TD-004, and TD-005 in
 [`PHASE_01_DECISION_REGISTER.md`](PHASE_01_DECISION_REGISTER.md)
 
@@ -18,10 +18,14 @@ RTSP secret. The one credential-delivery request and the resulting plaintext
 are carried only by the dedicated HTTPS boundary:
 
 ```text
-edge installation -- mTLS HTTPS --> credential-delivery endpoint --> Keychain
-                                      |
-                                      +--> paired-cert/scope gate
-                                      +--> pinned Secrets Manager version
+edge certificate -- mTLS --> AWS IoT credential provider
+                                   |
+                                   +--> 15-minute certificate-scoped IAM session
+                                                |
+edge installation -- signed HTTPS --------------+--> credential endpoint --> Keychain
+                                                       |
+                                                       +--> active paired-cert/scope gate
+                                                       +--> pinned Secrets Manager version
 ```
 
 `credential.delivery` is an authenticated request envelope with only opaque
@@ -34,21 +38,26 @@ is decoded only at the local-secret boundary.
 
 ## HTTPS authentication and scope
 
-`POST /api/v1/agent/credential-delivery` is deliberately not a human bearer
-route and does not accept a certificate principal in a request header or body.
-It requires the API Gateway mTLS request context. The cloud parses the gateway-
-forwarded client certificate, fingerprints its public DER form with SHA-256,
-and maps that fingerprint to `agent_device_certificates`. P1-021 then derives
-the authoritative paired installation/facility scope from that certificate and
-compares it to the envelope claim. A malformed, unknown, revoked, wrong-scope,
-or stale request fails without target or secret disclosure.
+The certificate-bound delivery path is deliberately not a human bearer route
+and does not accept a certificate principal in a header or body. The agent
+authenticates its existing installation certificate only to AWS IoT's
+credential provider. AWS returns a 15-minute IAM session whose sole
+`execute-api:Invoke` resources contain
+`${credentials-iot:AwsCertificateId}` in the URL path for credential delivery
+and lifecycle.
 
-P1-027 adds the nullable, unique public `certificate_sha256` binding. The
-forward migration backfills it from valid previously stored public pairing or
-rotation certificates. A legacy malformed record without a usable fingerprint
-cannot use the HTTPS route: it fails closed rather than falling back to a
-caller-supplied identity. New pairing and rotation records write the fingerprint
-at issuance.
+API Gateway requires SigV4 on both methods, disables its default endpoint, and
+has an explicit resource-policy denial for every principal except the one
+credential-provider role. The application requires that exact assumed-role
+session and matching path parameter, then passes the certificate ID to P1-021's
+existing gate. That gate still derives authoritative installation/facility
+scope from `agent_device_certificates` and checks current pairing, active or
+bounded-cutover state, envelope scope, freshness, and replay. A malformed,
+unknown, revoked, wrong-scope, cross-certificate-path, or stale request fails
+without target or secret disclosure. Temporary AWS secret material exists only
+in process memory and is never written or represented. Certificate activation
+also versions a drifted existing per-installation IoT policy before enabling
+the certificate; unchanged policies are reused without producing versions.
 
 ## Version pinning and recovery
 
@@ -81,8 +90,9 @@ representations.
 
 ## Verification and required deployment follow-up
 
-Focused tests cover exact version pinning across rotation, unknown mTLS
-certificate rejection, strict camera/facility/install scope, MQTT rejection,
+Focused tests cover exact version pinning across rotation, unknown certificate
+rejection, wrong IAM role and cross-certificate path denial, strict
+camera/facility/install scope, MQTT rejection,
 AWS Secrets Manager exact-version reads, response redaction, lost response,
 and interruption after Keychain write before the SQLite receipt. Cloud migration
 tests use Docker PostgreSQL and secret-adapter tests use the isolated synthetic
@@ -91,16 +101,16 @@ AWS Secrets Manager emulator. No test opens an RTSP connection.
 Before pilot use, deploy and exercise all of the following with a real AWS
 account:
 
-- an API Gateway REST custom domain with mTLS enabled and a trust store that
-  accepts the issued AWS IoT device-certificate chain;
+- the AWS IoT credential-provider role alias with a 15-minute session and
+  certificate-ID resource policy;
 - the credential-delivery Lambda integration with only the exact route and
   Secrets Manager read permission required by the service;
-- API Gateway forwarding of `requestContext.identity.clientCert` to Mangum,
-  including an active, revoked, rotated-cutover, and wrong-installation
-  certificate; and
-- the platform-specific edge mTLS transport that uses the Keychain-held private
-  key without creating a plaintext key file, plus a lost HTTPS response retry.
+- API Gateway IAM and resource-policy enforcement for active, revoked,
+  rotated-cutover, cross-certificate, and unsigned requests; and
+- the platform-specific AWS IoT credential-provider mTLS exchange using the
+  Keychain-held private key without creating a plaintext key file, followed by
+  a signed HTTPS delivery and lost-response retry.
 
 Those are AWS/platform-composition checks, not a plaintext fallback or local
 recovery defect. The local Docker environment intentionally does not emulate
-AWS IoT or API Gateway mTLS.
+AWS IoT credential-provider or API Gateway IAM behavior.

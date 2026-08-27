@@ -74,10 +74,18 @@ broker authority. Replies are
 correlated to one request and reject oversized, malformed, conflicting, or
 mixed-shape results.
 
-Camera-secret delivery remains separate on the device-certificate mTLS HTTPS
-endpoint. The first authenticated credential may provision exactly one scoped
-camera locally; a second or conflicting camera is rejected before replacing a
-Keychain secret. Configuration polling supplies the complete confirmed profile
+Camera-secret delivery remains separate on HTTPS and never enters MQTT. The
+device certificate authenticates to AWS IoT's credential provider, which
+returns a 15-minute memory-only IAM session restricted to the API path
+containing that certificate's AWS IoT ID. API Gateway verifies the signed
+request and the application rechecks the same certificate's current paired,
+active, scope, freshness, replay, rotation, and revocation state. The first
+authenticated credential may provision exactly one scoped camera locally; a
+second or conflicting camera is rejected before replacing a Keychain secret.
+Pairing and certificate rotation also converge an existing per-installation
+IoT policy to this authority before activating the certificate, so an upgrade
+cannot silently reattach an obsolete default policy.
+Configuration polling supplies the complete confirmed profile
 document and exact fixed threshold content, and their canonical digests must
 match the immutable references before monitoring can start.
 
@@ -133,8 +141,9 @@ safe continuous error mapping. The existing protected-source and execution
 tests cover advertised-audio tolerance with zero subscriptions and
 configuration replacement during reconnect.
 
-The broader local suite also proves strict request/reply correlation, mTLS
-response bounds, exact upload grants and ambiguous-upload reconciliation,
+The broader local suite also proves strict request/reply correlation,
+certificate-scoped temporary-IAM response bounds, exact upload grants and
+ambiguous-upload reconciliation,
 database-backed setup-snapshot verification, complete configuration digest
 authority, one-camera credential admission, W-SAF-004 evaluation, evidence
 encoding/finalization, live boundary rechecks, bounded runner shutdown, and

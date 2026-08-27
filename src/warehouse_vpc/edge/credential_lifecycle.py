@@ -29,7 +29,7 @@ class EdgeCredentialLifecycleError(RuntimeError):
 
 
 class CredentialLifecycleTransport(Protocol):
-    """Narrow mTLS HTTPS no-secret status boundary for one paired credential."""
+    """Narrow IoT-authenticated HTTPS status boundary for one credential."""
 
     def reconcile(
         self, request: ContractEnvelope[CredentialLifecycleRequest]

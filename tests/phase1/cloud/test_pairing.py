@@ -181,6 +181,48 @@ class _AwsIotClient:
         self.delete_request = request
 
 
+class ResourceAlreadyExistsException(Exception):
+    """Provider-shaped conflict used to exercise policy convergence."""
+
+
+class _ExistingAwsIotClient(_AwsIotClient):
+    def __init__(self, current_policy: object) -> None:
+        super().__init__()
+        self.current_policy = current_policy
+        self.deleted_versions: list[dict[str, object]] = []
+        self.policy_version_request: dict[str, object] | None = None
+
+    def create_policy(self, **request: object) -> None:
+        self.policy_request = request
+        raise ResourceAlreadyExistsException
+
+    def get_policy(self, **request: object) -> dict[str, str]:
+        assert request["policyName"] == f"warehouse-vpc-agent-{INST_A}"
+        return {"defaultVersionId": "3"}
+
+    def get_policy_version(self, **request: object) -> dict[str, str]:
+        assert request == {
+            "policyName": f"warehouse-vpc-agent-{INST_A}",
+            "policyVersionId": "3",
+        }
+        return {"policyDocument": json.dumps(self.current_policy)}
+
+    def list_policy_versions(self, **request: object) -> dict[str, object]:
+        assert request["policyName"] == f"warehouse-vpc-agent-{INST_A}"
+        return {
+            "policyVersions": [
+                {"versionId": "2", "isDefaultVersion": False},
+                {"versionId": "3", "isDefaultVersion": True},
+            ]
+        }
+
+    def delete_policy_version(self, **request: object) -> None:
+        self.deleted_versions.append(request)
+
+    def create_policy_version(self, **request: object) -> None:
+        self.policy_version_request = request
+
+
 def _csr() -> str:
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     request = (
@@ -528,7 +570,15 @@ def test_aws_iot_issuer_accepts_only_its_public_response(
     valid_csr: str,
 ) -> None:
     client = _AwsIotClient()
-    issuer = AwsIotCertificateIssuer(client, control_endpoint="control.example.test")
+    role_alias_arn = (
+        "arn:aws:iot:ca-central-1:123456789012:rolealias/"
+        "warehouse-vpc-development-agent-credential"
+    )
+    issuer = AwsIotCertificateIssuer(
+        client,
+        control_endpoint="control.example.test",
+        credential_role_alias_arn=role_alias_arn,
+    )
 
     scope = AgentInstallationScope(
         organization_id=ORG_A,
@@ -555,8 +605,71 @@ def test_aws_iot_issuer_accepts_only_its_public_response(
         for statement in policy["Statement"]
     }
     assert all("*" not in resource for resource in resources)
-    assert all(INST_A in resource for resource in resources)
+    assert all(
+        INST_A in resource or resource == role_alias_arn for resource in resources
+    )
     assert all("${AWS::" not in resource for resource in resources)
+    assume = next(
+        statement
+        for statement in policy["Statement"]
+        if statement["Action"] == "iot:AssumeRoleWithCertificate"
+    )
+    assert assume["Resource"] == role_alias_arn
+
+
+def test_aws_iot_issuer_converges_existing_policy_before_activation() -> None:
+    role_alias_arn = (
+        "arn:aws:iot:ca-central-1:123456789012:rolealias/"
+        "warehouse-vpc-development-agent-credential"
+    )
+    scope = AgentInstallationScope(
+        organization_id=ORG_A,
+        facility_id=FAC_A,
+        site_agent_id=AGENT_A,
+        agent_installation_id=INST_A,
+    )
+    issued = IssuedDeviceCertificate(
+        CERTIFICATE,
+        "control.example.test",
+        "b" * 64,
+        "arn:aws:iot:ca-central-1:123456789012:cert/" + "b" * 64,
+    )
+    client = _ExistingAwsIotClient({"Version": "2012-10-17", "Statement": []})
+    issuer = AwsIotCertificateIssuer(
+        client,
+        control_endpoint="control.example.test",
+        credential_role_alias_arn=role_alias_arn,
+    )
+
+    issuer.activate(issued, scope)
+
+    assert client.deleted_versions == [
+        {
+            "policyName": f"warehouse-vpc-agent-{INST_A}",
+            "policyVersionId": "2",
+        }
+    ]
+    assert client.policy_version_request is not None
+    assert client.policy_version_request["setAsDefault"] is True
+    updated = json.loads(str(client.policy_version_request["policyDocument"]))
+    assert any(
+        statement["Action"] == "iot:AssumeRoleWithCertificate"
+        and statement["Resource"] == role_alias_arn
+        for statement in updated["Statement"]
+    )
+    assert client.update_request == {
+        "certificateId": "b" * 64,
+        "newStatus": "ACTIVE",
+    }
+
+    unchanged = _ExistingAwsIotClient(updated)
+    AwsIotCertificateIssuer(
+        unchanged,
+        control_endpoint="control.example.test",
+        credential_role_alias_arn=role_alias_arn,
+    ).activate(issued, scope)
+    assert unchanged.policy_version_request is None
+    assert unchanged.deleted_versions == []
 
 
 def test_database_rejects_locked_status_before_the_fifth_failure(

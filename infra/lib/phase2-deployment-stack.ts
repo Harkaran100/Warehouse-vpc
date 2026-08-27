@@ -37,12 +37,11 @@ export interface Phase2DeploymentStackProps extends StackProps {
   readonly applicationArtifactVersion: string;
   readonly administrationDomainName: string;
   readonly agentDomainName: string;
-  readonly agentTruststoreKey: string;
-  readonly agentTruststoreVersion: string;
   readonly certificateArn: string;
   readonly deploymentBoundaryArn: string;
   readonly hostedZoneId: string;
   readonly hostedZoneName: string;
+  readonly iotCredentialProviderEndpoint: string;
   readonly iotDataEndpoint: string;
 }
 
@@ -63,14 +62,11 @@ export class Phase2DeploymentStack extends Stack {
     if (props.applicationArtifactVersion.trim() === "") {
       throw new Error("applicationArtifactVersion is required for immutable Lambda code");
     }
-    if (!props.agentTruststoreKey.startsWith(`phase2/${props.artifactCommit}/`)) {
-      throw new Error("agentTruststoreKey must be namespaced by artifactCommit");
-    }
-    if (props.agentTruststoreVersion.trim() === "") {
-      throw new Error("agentTruststoreVersion is required for immutable mTLS trust");
-    }
     if (!/^[a-z0-9]+-ats\.iot\.us-east-1\.amazonaws\.com$/.test(props.iotDataEndpoint)) {
       throw new Error("iotDataEndpoint must be the account-specific us-east-1 ATS endpoint");
+    }
+    if (!/^[a-z0-9]+\.credentials\.iot\.us-east-1\.amazonaws\.com$/.test(props.iotCredentialProviderEndpoint)) {
+      throw new Error("iotCredentialProviderEndpoint must be the account-specific us-east-1 endpoint");
     }
 
     const environment = "development";
@@ -168,9 +164,33 @@ export class Phase2DeploymentStack extends Stack {
       props.applicationArtifactKey,
       props.applicationArtifactVersion,
     );
+    const agentCredentialRoleAliasName = "warehouse-vpc-development-agent-credential";
+    const agentCredentialRoleAliasArn = this.formatArn({
+      service: "iot",
+      resource: "rolealias",
+      resourceName: agentCredentialRoleAliasName,
+    });
+    const agentCredentialDeviceRole = new iam.Role(this, "AgentCredentialDeviceRole", {
+      assumedBy: new iam.ServicePrincipal("credentials.iot.amazonaws.com", {
+        conditions: {
+          ArnLike: { "aws:SourceArn": agentCredentialRoleAliasArn },
+          StringEquals: { "aws:SourceAccount": this.account },
+        },
+      }),
+      description: "Fifteen-minute certificate-scoped camera credential access",
+      maxSessionDuration: Duration.hours(1),
+      roleName: "warehouse-vpc-development-agent-credential",
+    });
+    const agentCredentialRoleAlias = new iot.CfnRoleAlias(this, "AgentCredentialRoleAlias", {
+      credentialDurationSeconds: 900,
+      roleAlias: agentCredentialRoleAliasName,
+      roleArn: agentCredentialDeviceRole.roleArn,
+    });
     const commonEnvironment = {
       AWS_USE_DUALSTACK_ENDPOINT: "true",
       WAREHOUSE_VPC_ARTIFACT_COMMIT: props.artifactCommit,
+      WAREHOUSE_VPC_AGENT_CREDENTIAL_ROLE_ALIAS_ARN: agentCredentialRoleAliasArn,
+      WAREHOUSE_VPC_AGENT_CREDENTIAL_ROLE_ARN: agentCredentialDeviceRole.roleArn,
       WAREHOUSE_VPC_DATABASE_HOST: cluster.clusterEndpoint.hostname,
       WAREHOUSE_VPC_DATABASE_NAME: "warehouse_vpc",
       WAREHOUSE_VPC_DATABASE_PORT: cluster.clusterEndpoint.port.toString(),
@@ -316,7 +336,9 @@ export class Phase2DeploymentStack extends Stack {
     }));
     humanApi.addToRolePolicy(new iam.PolicyStatement({
       actions: [
-        "iot:CreatePolicy", "iot:DeletePolicy", "iot:GetPolicy",
+        "iot:CreatePolicy", "iot:CreatePolicyVersion", "iot:DeletePolicy",
+        "iot:DeletePolicyVersion", "iot:GetPolicy", "iot:GetPolicyVersion",
+        "iot:ListPolicyVersions",
       ],
       resources: [this.formatArn({ service: "iot", resource: "policy", resourceName: "warehouse-vpc-agent-*" })],
     }));
@@ -338,6 +360,17 @@ export class Phase2DeploymentStack extends Stack {
       deployOptions: { stageName: "development" },
       disableExecuteApiEndpoint: true,
       endpointTypes: [apigateway.EndpointType.REGIONAL],
+      policy: new iam.PolicyDocument({
+        statements: [new iam.PolicyStatement({
+          actions: ["execute-api:Invoke"],
+          conditions: {
+            ArnNotEquals: { "aws:PrincipalArn": agentCredentialDeviceRole.roleArn },
+          },
+          effect: iam.Effect.DENY,
+          principals: [new iam.AnyPrincipal()],
+          resources: ["execute-api:/*"],
+        })],
+      }),
       restApiName: "warehouse-vpc-development-agent-credential-api",
     });
     const agentIntegration = new apigateway.LambdaIntegration(agentCredentialApi, {
@@ -345,18 +378,28 @@ export class Phase2DeploymentStack extends Stack {
       proxy: true,
     });
     const agentRoot = agentApi.root.addResource("api").addResource("v1").addResource("agent");
-    agentRoot.addResource("credential-delivery").addMethod("POST", agentIntegration);
-    agentRoot.addResource("credential-lifecycle").addMethod("POST", agentIntegration);
+    const agentCertificate = agentRoot.addResource("certificates").addResource("{certificate_principal}");
+    for (const operation of ["credential-delivery", "credential-lifecycle"]) {
+      agentCertificate.addResource(operation).addMethod("POST", agentIntegration, {
+        authorizationType: apigateway.AuthorizationType.IAM,
+      });
+    }
+    const certificatePolicyVariable = "${credentials-iot:AwsCertificateId}";
+    agentCredentialDeviceRole.addToPolicy(new iam.PolicyStatement({
+      actions: ["execute-api:Invoke"],
+      resources: ["credential-delivery", "credential-lifecycle"].map((operation) =>
+        agentApi.arnForExecuteApi(
+          "POST",
+          `/api/v1/agent/certificates/${certificatePolicyVariable}/${operation}`,
+          "development",
+        ),
+      ),
+    }));
     const agentDomain = new apigateway.DomainName(this, "AgentCredentialDomain", {
       certificate,
       domainName: props.agentDomainName,
       endpointType: apigateway.EndpointType.REGIONAL,
       mapping: agentApi,
-      mtls: {
-        bucket: artifactBucket,
-        key: props.agentTruststoreKey,
-        version: props.agentTruststoreVersion,
-      },
       securityPolicy: apigateway.SecurityPolicy.TLS_1_2,
     });
     new route53.ARecord(this, "AgentCredentialAlias", {
@@ -440,6 +483,8 @@ export class Phase2DeploymentStack extends Stack {
 
     new CfnOutput(this, "AdministrationUrl", { value: `https://${props.administrationDomainName}` });
     new CfnOutput(this, "AgentCredentialUrl", { value: `https://${props.agentDomainName}` });
+    new CfnOutput(this, "AgentCredentialProviderEndpoint", { value: props.iotCredentialProviderEndpoint });
+    new CfnOutput(this, "AgentCredentialRoleAliasName", { value: agentCredentialRoleAlias.ref });
     new CfnOutput(this, "AdministrationDistributionId", { value: distribution.distributionId });
     new CfnOutput(this, "AdministrationAccessLogBucketName", { value: accessLogBucket.bucketName });
     new CfnOutput(this, "DatabaseMigrationFunction", { value: migration.functionName });

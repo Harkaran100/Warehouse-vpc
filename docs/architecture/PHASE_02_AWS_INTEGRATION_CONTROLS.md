@@ -182,7 +182,8 @@ operator confirms all of the following in the private record:
 development composition. `infra/tests/phase2-account-controls.test.ts` and
 `infra/tests/phase2-deployment-assembly.test.ts` assert the trust, permissions
 boundary, tags, no-NAT/S3-gateway-only network, zero-minimum private database,
-immutable functions, modern TLS, mTLS route, object controls, and teardown
+immutable functions, modern TLS, certificate-scoped signed credential route,
+object controls, and teardown
 shape without requiring account access. The existing Phase 1 tests continue to
 prove the inherited domain and retention boundaries.
 

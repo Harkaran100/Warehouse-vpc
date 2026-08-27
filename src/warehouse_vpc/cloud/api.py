@@ -1368,7 +1368,7 @@ def create_cloud_api(
     if credential_delivery_service is not None:
 
         @app.post(
-            "/api/v1/agent/credential-lifecycle",
+            "/api/v1/agent/certificates/{certificate_principal}/credential-lifecycle",
             operation_id="reconcilePairedAgentCredential",
             response_model=None,
             responses={
@@ -1378,7 +1378,9 @@ def create_cloud_api(
             },
             summary="Return a paired agent's no-secret credential lifecycle state",
         )
-        async def reconcile_paired_agent_credential(request: Request) -> Response:
+        async def reconcile_paired_agent_credential(
+            certificate_principal: str, request: Request
+        ) -> Response:
             try:
                 envelope = ContractEnvelope[CredentialLifecycleRequest].from_json(await request.body())
                 definition = TRUST_CONTRACT_CATALOGUE.definition("credential.lifecycle")
@@ -1396,8 +1398,9 @@ def create_cloud_api(
             if not isinstance(event, dict):
                 return _safe_response(request, ErrorCode.FORBIDDEN, 403)
             try:
-                response = credential_delivery_service.lifecycle_from_api_gateway_mtls(
+                response = credential_delivery_service.lifecycle_from_api_gateway_iam(
                     api_gateway_event=event,
+                    certificate_principal=certificate_principal,
                     request=envelope,
                 )
             except CredentialDeliveryAuthenticationError:
@@ -1409,7 +1412,7 @@ def create_cloud_api(
             return Response(content=response.model_dump_json().encode("utf-8"), media_type="application/json")
 
         @app.post(
-            "/api/v1/agent/credential-delivery",
+            "/api/v1/agent/certificates/{certificate_principal}/credential-delivery",
             operation_id="deliverPairedAgentCredential",
             response_model=None,
             responses={
@@ -1417,10 +1420,12 @@ def create_cloud_api(
                 422: {"model": SafeContractError, "description": "Invalid credential request"},
                 503: {"model": SafeContractError, "description": "Credential delivery unavailable"},
             },
-            summary="Deliver one credential only through the paired-agent mTLS channel",
+            summary="Deliver one credential through the AWS IoT-authenticated HTTPS channel",
         )
-        async def deliver_paired_agent_credential(request: Request) -> Response:
-            """HTTPS-only RTSP delivery; no caller-controlled certificate header exists."""
+        async def deliver_paired_agent_credential(
+            certificate_principal: str, request: Request
+        ) -> Response:
+            """HTTPS-only RTSP delivery through the SigV4-bound certificate path."""
 
             try:
                 envelope = ContractEnvelope[CredentialDeliveryRequest].from_json(await request.body())
@@ -1439,8 +1444,9 @@ def create_cloud_api(
             if not isinstance(event, dict):
                 return _safe_response(request, ErrorCode.FORBIDDEN, 403)
             try:
-                response = credential_delivery_service.deliver_from_api_gateway_mtls(
+                response = credential_delivery_service.deliver_from_api_gateway_iam(
                     api_gateway_event=event,
+                    certificate_principal=certificate_principal,
                     request=envelope,
                 )
             except CredentialDeliveryAuthenticationError:

@@ -25,7 +25,7 @@ _RULE_SQL = (
 _BROKER_FIELDS = frozenset({"certificate_principal", "mqtt_topic"})
 # P1-027 keeps RTSP secret delivery off the IoT broker. The request contract is
 # authenticated by the same P1-021 authority, but is consumed only by the
-# dedicated mTLS HTTPS endpoint.
+# dedicated IoT-certificate-scoped HTTPS endpoint.
 _HTTPS_ONLY_CONTRACTS = frozenset({"credential.delivery"})
 
 

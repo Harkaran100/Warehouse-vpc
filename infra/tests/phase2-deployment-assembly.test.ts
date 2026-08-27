@@ -14,8 +14,6 @@ const deploymentTemplate = (): Template => Template.fromStack(
   new Phase2DeploymentStack(new App(), "Phase2DeploymentTest", {
     administrationDomainName: "admin.example.test",
     agentDomainName: "agent.example.test",
-    agentTruststoreKey: `phase2/${COMMIT}/truststore.pem`,
-    agentTruststoreVersion: "synthetic-truststore-version",
     artifactBucketName: "warehouse-vpc-synthetic-artifacts",
     artifactCommit: COMMIT,
     applicationArtifactKey: `phase2/${COMMIT}/application.zip`,
@@ -24,6 +22,7 @@ const deploymentTemplate = (): Template => Template.fromStack(
     deploymentBoundaryArn: BOUNDARY_ARN,
     hostedZoneId: "Z0000000000000000000",
     hostedZoneName: "example.test",
+    iotCredentialProviderEndpoint: "synthetic.credentials.iot.us-east-1.amazonaws.com",
     iotDataEndpoint: "synthetic-ats.iot.us-east-1.amazonaws.com",
   }),
 );
@@ -256,7 +255,7 @@ test("P2-026 uses immutable code and an explicit migration runner", () => {
       S3ObjectVersion: "synthetic-version-id",
     },
   });
-  template.resourceCountIs("AWS::IAM::Role", 5);
+  template.resourceCountIs("AWS::IAM::Role", 6);
   for (const suffix of ["human-api", "agent-ingress", "migration", "tenant-bootstrap", "agent-credential-api"]) {
     template.hasResourceProperties("AWS::IAM::Role", {
       RoleName: `warehouse-vpc-development-${suffix}`,
@@ -299,11 +298,26 @@ test("P2-026 composes API, device, secret, evidence, identity, and static delive
   template.hasResourceProperties("AWS::ApiGateway::DomainName", {
     DomainName: "agent.example.test",
     EndpointConfiguration: { Types: ["REGIONAL"] },
-    MutualTlsAuthentication: {
-      TruststoreUri: Match.anyValue(),
-      TruststoreVersion: "synthetic-truststore-version",
-    },
     SecurityPolicy: "TLS_1_2",
+  });
+  const resources = template.toJSON().Resources as Record<
+    string,
+    { Type: string; Properties?: Record<string, unknown> }
+  >;
+  const agentDomain = Object.values(resources).find((resource) =>
+    resource.Type === "AWS::ApiGateway::DomainName"
+    && resource.Properties?.DomainName === "agent.example.test"
+  );
+  assert.ok(agentDomain);
+  assert.equal("MutualTlsAuthentication" in (agentDomain.Properties ?? {}), false);
+  template.resourceCountIs("AWS::IoT::RoleAlias", 1);
+  template.hasResourceProperties("AWS::IoT::RoleAlias", {
+    CredentialDurationSeconds: 900,
+    RoleAlias: "warehouse-vpc-development-agent-credential",
+  });
+  template.hasResourceProperties("AWS::ApiGateway::Method", {
+    AuthorizationType: "AWS_IAM",
+    HttpMethod: "POST",
   });
   template.resourceCountIs("AWS::Cognito::UserPool", 1);
   template.resourceCountIs("AWS::IoT::TopicRule", 1);
@@ -393,7 +407,6 @@ test("P2-026 composes API, device, secret, evidence, identity, and static delive
     },
   });
 
-  const resources = template.toJSON().Resources as Record<string, { Type: string; Properties?: Record<string, unknown> }>;
   for (const resource of Object.values(resources)) {
     if (resource.Type !== "AWS::S3::Bucket") continue;
     const publicBlock = resource.Properties?.PublicAccessBlockConfiguration;
@@ -431,10 +444,53 @@ test("P2-028 pairing authorizes AWS IoT policy operations on their actual resour
   const create = statementFor("iot:CreatePolicy");
   assert.ok(create);
   assert.match(JSON.stringify(create.Resource), /:policy\/warehouse-vpc-agent-\*/);
+  for (const action of [
+    "iot:CreatePolicyVersion",
+    "iot:DeletePolicyVersion",
+    "iot:GetPolicyVersion",
+    "iot:ListPolicyVersions",
+  ]) {
+    const versioned = statementFor(action);
+    assert.ok(versioned);
+    assert.match(JSON.stringify(versioned.Resource), /:policy\/warehouse-vpc-agent-\*/);
+  }
 
   const list = statementFor("iot:ListAttachedPolicies");
   assert.ok(list);
   assert.deepEqual(list.Resource, "*");
+});
+
+test("P2-028 device credentials are temporary and certificate-path scoped", () => {
+  const resources = deploymentTemplate().toJSON().Resources as Record<
+    string,
+    { Type: string; Properties?: Record<string, unknown> }
+  >;
+  const deviceRole = Object.values(resources).find((resource) =>
+    resource.Type === "AWS::IAM::Role"
+    && resource.Properties?.RoleName === "warehouse-vpc-development-agent-credential"
+  );
+  assert.ok(deviceRole);
+  const trust = JSON.stringify(deviceRole.Properties?.AssumeRolePolicyDocument);
+  assert.match(trust, /credentials\.iot\.amazonaws\.com/);
+  assert.match(trust, /aws:SourceAccount/);
+  assert.match(trust, /rolealias\/warehouse-vpc-development-agent-credential/);
+
+  const rolePolicy = Object.values(resources).find((resource) =>
+    resource.Type === "AWS::IAM::Policy"
+    && JSON.stringify(resource.Properties?.Roles).includes("AgentCredentialDeviceRole")
+  );
+  assert.ok(rolePolicy);
+  const authority = JSON.stringify(rolePolicy.Properties?.PolicyDocument);
+  assert.match(authority, /credentials-iot:AwsCertificateId/);
+  assert.match(authority, /credential-delivery/);
+  assert.match(authority, /credential-lifecycle/);
+  assert.doesNotMatch(authority, /execute-api:\*/);
+
+  const signedMethods = Object.values(resources).filter((resource) =>
+    resource.Type === "AWS::ApiGateway::Method"
+    && resource.Properties?.AuthorizationType === "AWS_IAM"
+  );
+  assert.equal(signedMethods.length, 2);
 });
 
 test("P2-028 agent ingress has only exact response, shadow, and evidence-object authority", () => {
@@ -471,8 +527,6 @@ test("P2-026 rejects mutable or mismatched artifact inputs", () => {
       artifactBucketName: "synthetic",
       administrationDomainName: "admin.example.test",
       agentDomainName: "agent.example.test",
-      agentTruststoreKey: "phase2/abc/truststore.pem",
-      agentTruststoreVersion: "version",
       artifactCommit: "abc",
       applicationArtifactKey: "phase2/abc/application.zip",
       applicationArtifactVersion: "version",
@@ -480,6 +534,7 @@ test("P2-026 rejects mutable or mismatched artifact inputs", () => {
       deploymentBoundaryArn: BOUNDARY_ARN,
       hostedZoneId: "Z0000000000000000000",
       hostedZoneName: "example.test",
+      iotCredentialProviderEndpoint: "synthetic.credentials.iot.us-east-1.amazonaws.com",
       iotDataEndpoint: "synthetic-ats.iot.us-east-1.amazonaws.com",
     }),
     /full lowercase Git commit SHA/,
@@ -489,8 +544,6 @@ test("P2-026 rejects mutable or mismatched artifact inputs", () => {
       artifactBucketName: "synthetic",
       administrationDomainName: "admin.example.test",
       agentDomainName: "agent.example.test",
-      agentTruststoreKey: `phase2/${COMMIT}/truststore.pem`,
-      agentTruststoreVersion: "version",
       artifactCommit: COMMIT,
       applicationArtifactKey: "phase2/other/application.zip",
       applicationArtifactVersion: "version",
@@ -498,6 +551,7 @@ test("P2-026 rejects mutable or mismatched artifact inputs", () => {
       deploymentBoundaryArn: BOUNDARY_ARN,
       hostedZoneId: "Z0000000000000000000",
       hostedZoneName: "example.test",
+      iotCredentialProviderEndpoint: "synthetic.credentials.iot.us-east-1.amazonaws.com",
       iotDataEndpoint: "synthetic-ats.iot.us-east-1.amazonaws.com",
     }),
     /namespaced by artifactCommit/,
@@ -513,8 +567,6 @@ test("P2-028 rejects a generic or wrong-region IoT data endpoint", () => {
       () => new Phase2DeploymentStack(new App(), `WrongEndpoint${iotDataEndpoint.length}`, {
         administrationDomainName: "admin.example.test",
         agentDomainName: "agent.example.test",
-        agentTruststoreKey: `phase2/${COMMIT}/truststore.pem`,
-        agentTruststoreVersion: "version",
         artifactBucketName: "synthetic",
         artifactCommit: COMMIT,
         applicationArtifactKey: `phase2/${COMMIT}/application.zip`,
@@ -523,6 +575,7 @@ test("P2-028 rejects a generic or wrong-region IoT data endpoint", () => {
         deploymentBoundaryArn: BOUNDARY_ARN,
         hostedZoneId: "Z0000000000000000000",
         hostedZoneName: "example.test",
+        iotCredentialProviderEndpoint: "synthetic.credentials.iot.us-east-1.amazonaws.com",
         iotDataEndpoint,
       }),
       /account-specific us-east-1 ATS endpoint/,

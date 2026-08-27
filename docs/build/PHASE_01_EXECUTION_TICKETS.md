@@ -993,6 +993,11 @@ shadows cannot carry RTSP plaintext. Docker and synthetic-secret tests cover
 scope denial, version-pinned retry across rotation, response loss, protected
 write interruption, migration parity, and redaction. Real AWS API Gateway mTLS
 and Keychain-backed HTTPS client composition are documented pilot prerequisites.
+P2-028's real provider check superseded the API-Gateway-native-mTLS portion:
+AWS IoT now authenticates the same device certificate, issues a 15-minute
+certificate-ID-scoped IAM session, and API Gateway accepts only its two signed
+HTTPS operations. The application pairing/scope/replay gate and all secret
+handling remain unchanged.
 
 #### P1-028 — Enforce credential rotation, revocation, and leak scanning
 

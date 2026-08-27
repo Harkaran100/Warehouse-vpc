@@ -47,6 +47,9 @@ COMMIT_PATTERN = re.compile(r"^[0-9a-f]{40}$")
 IOT_DATA_ENDPOINT_PATTERN = re.compile(
     r"^[a-z0-9]+-ats\.iot\.us-east-1\.amazonaws\.com$"
 )
+IOT_CREDENTIAL_PROVIDER_ENDPOINT_PATTERN = re.compile(
+    r"^[a-z0-9]+\.credentials\.iot\.us-east-1\.amazonaws\.com$"
+)
 AGENT_REJECTION_ERRORS = (
     http.client.RemoteDisconnected,
     urllib.error.HTTPError,
@@ -92,6 +95,7 @@ APPROVED_RESOURCE_TYPES = {
     "AWS::EC2::VPCEndpoint",
     "AWS::IAM::Policy",
     "AWS::IAM::Role",
+    "AWS::IoT::RoleAlias",
     "AWS::IoT::TopicRule",
     "AWS::KMS::Alias",
     "AWS::KMS::Key",
@@ -353,6 +357,19 @@ def _iot_data_endpoint(session: boto3.Session) -> str:
     return endpoint
 
 
+def _iot_credential_provider_endpoint(session: boto3.Session) -> str:
+    response = session.client("iot").describe_endpoint(
+        endpointType="iot:CredentialProvider"
+    )
+    endpoint = response.get("endpointAddress")
+    if (
+        not isinstance(endpoint, str)
+        or IOT_CREDENTIAL_PROVIDER_ENDPOINT_PATTERN.fullmatch(endpoint) is None
+    ):
+        _fail("the account-specific AWS IoT credential provider is unavailable")
+    return endpoint
+
+
 def _verify_iot_data_endpoint(session: boto3.Session) -> None:
     expected = _iot_data_endpoint(session)
     response = session.client("lambda").get_function_configuration(
@@ -428,17 +445,6 @@ def _verify_external_domain_inputs(session: boto3.Session, values: dict[str, str
         _certificate_covers(values[key], names) for key in ("administration_domain", "agent_domain")
     ):
         _fail("the ACM certificate must cover both approved service names")
-
-
-def _truststore_path() -> Path:
-    configured = os.environ.get("WAREHOUSE_VPC_AGENT_TRUSTSTORE_PATH", "").strip()
-    path = Path(configured)
-    if not path.is_absolute() or not path.is_file():
-        _fail("WAREHOUSE_VPC_AGENT_TRUSTSTORE_PATH must name the reviewed absolute PEM file")
-    content = path.read_text(encoding="ascii")
-    if "PRIVATE KEY" in content or content.count("-----BEGIN CERTIFICATE-----") < 1:
-        _fail("the agent truststore must contain certificates and no private key")
-    return path
 
 
 def _wait_change_set(client: BaseClient, name: str) -> None:
@@ -537,21 +543,17 @@ def deploy(source: GuardedSession, confirmation: str | None) -> None:
     commit = manifest["source_commit"]
     session = _assume_deployer(source)
     iot_data_endpoint = _iot_data_endpoint(session)
+    iot_credential_provider_endpoint = _iot_credential_provider_endpoint(session)
     domain_inputs = _external_domain_inputs(source.account_id)
     _verify_external_domain_inputs(session, domain_inputs)
-    truststore = _truststore_path()
     bootstrap_outputs = _outputs(source.session.client("cloudformation"), BOOTSTRAP_STACK)
     bucket = bootstrap_outputs["ArtifactBucketName"]
     s3 = session.client("s3")
     application_key = f"phase2/{commit}/application.zip"
     version = _put_versioned(s3, bucket, application_key, application)
-    truststore_key = f"phase2/{commit}/truststore.pem"
-    truststore_version = _put_versioned(s3, bucket, truststore_key, truststore)
     synth_environment = {
         "WAREHOUSE_VPC_ADMINISTRATION_DOMAIN": domain_inputs["administration_domain"],
         "WAREHOUSE_VPC_AGENT_DOMAIN": domain_inputs["agent_domain"],
-        "WAREHOUSE_VPC_AGENT_TRUSTSTORE_KEY": truststore_key,
-        "WAREHOUSE_VPC_AGENT_TRUSTSTORE_VERSION": truststore_version,
         "WAREHOUSE_VPC_ARTIFACT_BUCKET": bucket,
         "WAREHOUSE_VPC_ARTIFACT_COMMIT": commit,
         "WAREHOUSE_VPC_APPLICATION_ARTIFACT_KEY": application_key,
@@ -560,6 +562,7 @@ def deploy(source: GuardedSession, confirmation: str | None) -> None:
         "WAREHOUSE_VPC_DEPLOYMENT_BOUNDARY_ARN": bootstrap_outputs["DeploymentBoundaryArn"],
         "WAREHOUSE_VPC_HOSTED_ZONE_ID": domain_inputs["hosted_zone_id"],
         "WAREHOUSE_VPC_HOSTED_ZONE_NAME": domain_inputs["hosted_zone_name"],
+        "WAREHOUSE_VPC_IOT_CREDENTIAL_PROVIDER_ENDPOINT": iot_credential_provider_endpoint,
         "WAREHOUSE_VPC_IOT_DATA_ENDPOINT": iot_data_endpoint,
     }
     _synth(synth_environment)
@@ -627,7 +630,10 @@ def verify(source: GuardedSession) -> None:
     else:
         _fail("the session route did not reject an unauthenticated request")
     agent_request = urllib.request.Request(
-        outputs["AgentCredentialUrl"] + "/api/v1/agent/credential-delivery",
+        outputs["AgentCredentialUrl"]
+        + "/api/v1/agent/certificates/"
+        + ("0" * 64)
+        + "/credential-delivery",
         data=b"{}",
         method="POST",
     )
@@ -636,7 +642,14 @@ def verify(source: GuardedSession) -> None:
     except AGENT_REJECTION_ERRORS:
         pass
     else:
-        _fail("the agent credential route did not reject a request without mTLS")
+        _fail("the agent credential route did not reject an unsigned request")
+    if (
+        outputs.get("AgentCredentialProviderEndpoint")
+        != _iot_credential_provider_endpoint(session)
+        or outputs.get("AgentCredentialRoleAliasName")
+        != "warehouse-vpc-development-agent-credential"
+    ):
+        _fail("the agent credential provider configuration is inconsistent")
     print(
         json.dumps(
             {

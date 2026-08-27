@@ -40,10 +40,6 @@ new Phase2DeploymentStack(app, "WarehouseVpcPhase2Development", {
     process.env.WAREHOUSE_VPC_ADMINISTRATION_DOMAIN ?? "admin.local.invalid",
   agentDomainName:
     process.env.WAREHOUSE_VPC_AGENT_DOMAIN ?? "agent.local.invalid",
-  agentTruststoreKey:
-    process.env.WAREHOUSE_VPC_AGENT_TRUSTSTORE_KEY ?? `phase2/${artifactCommit}/truststore.pem`,
-  agentTruststoreVersion:
-    process.env.WAREHOUSE_VPC_AGENT_TRUSTSTORE_VERSION ?? "local-synth-placeholder",
   artifactBucketName:
     process.env.WAREHOUSE_VPC_ARTIFACT_BUCKET ?? "warehouse-vpc-local-synth-placeholder",
   artifactCommit,
@@ -59,6 +55,9 @@ new Phase2DeploymentStack(app, "WarehouseVpcPhase2Development", {
     "arn:aws:iam::111111111111:policy/warehouse-vpc-development-boundary",
   hostedZoneId: process.env.WAREHOUSE_VPC_HOSTED_ZONE_ID ?? "Z0000000000000000000",
   hostedZoneName: process.env.WAREHOUSE_VPC_HOSTED_ZONE_NAME ?? "local.invalid",
+  iotCredentialProviderEndpoint:
+    process.env.WAREHOUSE_VPC_IOT_CREDENTIAL_PROVIDER_ENDPOINT
+    ?? "local.credentials.iot.us-east-1.amazonaws.com",
   iotDataEndpoint:
     process.env.WAREHOUSE_VPC_IOT_DATA_ENDPOINT ??
     "local-ats.iot.us-east-1.amazonaws.com",

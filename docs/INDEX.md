@@ -40,7 +40,7 @@ This directory records the company and product definition, canonical VPD semanti
 | `architecture/PHASE_01_EDGE_PAIRING.md` | How does an edge installation prove and retain one local identity through enrollment, response loss, and protected certificate receipt? |
 | `architecture/PHASE_01_AGENT_REQUEST_AUTHENTICATION.md` | How do AWS IoT mTLS requests derive installation scope and reject replay without adding a general agent HTTP API? |
 | `architecture/PHASE_01_AGENT_TRUST_LIFECYCLE.md` | How are installation certificates rotated, revoked, reset, and re-enrolled without retaining former tenant authority? |
-| `architecture/PHASE_01_CREDENTIAL_DELIVERY.md` | How is RTSP plaintext delivered once over an installation-bound HTTPS mTLS boundary and recovered safely? |
+| `architecture/PHASE_01_CREDENTIAL_DELIVERY.md` | How is RTSP plaintext delivered once over an AWS-IoT-certificate-scoped HTTPS boundary and recovered safely? |
 | `architecture/PHASE_01_CREDENTIAL_LIFECYCLE.md` | How are credential replacement, revocation, offline retention, local removal, and leak verification handled? |
 | `architecture/PHASE_01_EVIDENCE_MANIFESTS.md` | How are triggered-event and evidence identities, immutable manifests, and the later upload boundary constrained? |
 | `architecture/PHASE_01_EVENT_INGESTION.md` | How does authenticated event metadata reach one durable cloud lifecycle effect and replay-safe acknowledgement? |

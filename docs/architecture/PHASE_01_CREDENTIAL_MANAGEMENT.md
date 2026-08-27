@@ -51,8 +51,8 @@ network connection.
 
 P1-027 now owns the paired HTTPS delivery boundary; see
 [`PHASE_01_CREDENTIAL_DELIVERY.md`](PHASE_01_CREDENTIAL_DELIVERY.md). Before
-pilot use, validate deployed Secrets Manager IAM and the documented API Gateway
-mTLS delivery composition with real AWS credentials. This is an operational
+pilot use, validate deployed Secrets Manager IAM and the documented AWS IoT
+temporary-IAM delivery composition with real device credentials. This is an operational
 integration prerequisite, not a local code-recovery defect.
 
 P1-028 now owns revocation, local removal, reassignment, and the final canary

@@ -160,7 +160,13 @@ def _iot_certificate_issuer() -> AwsIotCertificateIssuer:
         raise RuntimeError("deployment device endpoint is unavailable") from error
     if not isinstance(endpoint, str):
         raise TypeError("deployment device endpoint is unavailable")
-    return AwsIotCertificateIssuer(client, control_endpoint=endpoint)
+    return AwsIotCertificateIssuer(
+        client,
+        control_endpoint=endpoint,
+        credential_role_alias_arn=_required_environment(
+            "WAREHOUSE_VPC_AGENT_CREDENTIAL_ROLE_ALIAS_ARN"
+        ),
+    )
 
 
 @lru_cache(maxsize=1)
@@ -243,14 +249,19 @@ def _agent_credential_handler() -> Callable[[Mapping[str, Any], object], Any]:
         create_lambda_handler(
             _NoHumanSessionAuthenticator(),
             credential_delivery_service=CredentialDeliveryService(
-                store, authenticator, secret_store
+                store,
+                authenticator,
+                secret_store,
+                iam_role_arn=_required_environment(
+                    "WAREHOUSE_VPC_AGENT_CREDENTIAL_ROLE_ARN"
+                ),
             ),
         ),
     )
 
 
 def agent_credential_handler(event: Mapping[str, Any], context: object) -> Any:
-    """API Gateway mTLS-only credential delivery and lifecycle entry point."""
+    """IoT-certificate-scoped IAM credential and lifecycle entry point."""
 
     with _COMPOSITION_LOCK:
         handler = _agent_credential_handler()

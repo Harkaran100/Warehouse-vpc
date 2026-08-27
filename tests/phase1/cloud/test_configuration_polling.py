@@ -22,6 +22,7 @@ from warehouse_vpc.cloud.configuration import (
     ConfigurationPollingService,
 )
 from warehouse_vpc.cloud.credential_delivery import (
+    CredentialDeliveryAuthenticationError,
     CredentialDeliveryError,
     CredentialDeliveryService,
 )
@@ -32,7 +33,6 @@ from warehouse_vpc.cloud.credentials import (
 )
 from warehouse_vpc.cloud.database import CloudDatabaseConfig, create_cloud_engine
 from warehouse_vpc.cloud.migrations import upgrade_database
-from warehouse_vpc.cloud.pairing import certificate_fingerprint
 from warehouse_vpc.cloud.repositories import CloudRepositoryStore
 from warehouse_vpc.cloud.schema import (
     agent_device_certificates,
@@ -611,14 +611,14 @@ def test_credential_delivery_pins_one_version_to_a_retried_paired_operation(
                 updated_at=NOW,
             )
         )
-        certificate = _certificate()
-        transaction._execute(
-            sa.update(agent_device_certificates)
-            .where(agent_device_certificates.c.certificate_principal == PRINCIPAL)
-            .values(certificate_sha256=certificate_fingerprint(certificate))
-        )
-    mtls_event = {
-        "requestContext": {"identity": {"clientCert": {"clientCertPem": certificate}}}
+    iam_event = {
+        "requestContext": {
+            "identity": {
+                "accessKey": "ASIA" + "1234567890123456",
+                "userArn": "arn:aws:sts::123456789012:assumed-role/warehouse-vpc-development-agent-credential/device-session",
+            }
+        },
+        "pathParameters": {"certificate_principal": PRINCIPAL},
     }
     authenticator = AgentRequestAuthenticator(
         store,
@@ -627,10 +627,17 @@ def test_credential_delivery_pins_one_version_to_a_retried_paired_operation(
         ),
         now=lambda: NOW,
     )
-    service = CredentialDeliveryService(store, authenticator, secrets, now=lambda: NOW)
+    service = CredentialDeliveryService(
+        store,
+        authenticator,
+        secrets,
+        iam_role_arn="arn:aws:iam::123456789012:role/warehouse-vpc-development-agent-credential",
+        now=lambda: NOW,
+    )
     operation_id = new_identity(IdentityKind.OPERATION)
-    first = service.deliver_from_api_gateway_mtls(
-        api_gateway_event=mtls_event,
+    first = service.deliver_from_api_gateway_iam(
+        api_gateway_event=iam_event,
+        certificate_principal=PRINCIPAL,
         request=_credential_request(operation_id=operation_id),
     )
     assert first.credential_version == 1
@@ -647,16 +654,18 @@ def test_credential_delivery_pins_one_version_to_a_retried_paired_operation(
     assert rotated.credential_id == CREDENTIAL
     assert rotated.credential_version == 2
     assert secrets.read(secret_reference=reference, version_reference="v2") == second_secret
-    retry = service.deliver_from_api_gateway_mtls(
-        api_gateway_event=mtls_event,
+    retry = service.deliver_from_api_gateway_iam(
+        api_gateway_event=iam_event,
+        certificate_principal=PRINCIPAL,
         request=_credential_request(
             operation_id=operation_id, message_id=new_identity(IdentityKind.MESSAGE)
         ),
     )
     assert retry.credential_version == 1
     assert retry.secret_bytes() == first_secret
-    lifecycle = service.lifecycle_from_api_gateway_mtls(
-        api_gateway_event=mtls_event,
+    lifecycle = service.lifecycle_from_api_gateway_iam(
+        api_gateway_event=iam_event,
+        certificate_principal=PRINCIPAL,
         request=_credential_lifecycle_request(operation_id=new_identity(IdentityKind.OPERATION)),
     )
     assert lifecycle.status == "ACTIVE"
@@ -666,25 +675,50 @@ def test_credential_delivery_pins_one_version_to_a_retried_paired_operation(
         scope=FacilityScope(organization_id=ORG, facility_id=FAC),
         camera_id=CAMERA,
     )
-    revoked = service.lifecycle_from_api_gateway_mtls(
-        api_gateway_event=mtls_event,
+    revoked = service.lifecycle_from_api_gateway_iam(
+        api_gateway_event=iam_event,
+        certificate_principal=PRINCIPAL,
         request=_credential_lifecycle_request(operation_id=new_identity(IdentityKind.OPERATION)),
     )
     assert revoked.status == "REVOKED"
     assert revoked.credential_version is None
     with pytest.raises(CredentialDeliveryError):
-        service.deliver_from_api_gateway_mtls(
-            api_gateway_event=mtls_event,
+        service.deliver_from_api_gateway_iam(
+            api_gateway_event=iam_event,
+            certificate_principal=PRINCIPAL,
             request=_credential_request(
                 operation_id=operation_id, message_id=new_identity(IdentityKind.MESSAGE)
             ),
         )
-    with pytest.raises(CredentialDeliveryError):
-        service.deliver_from_api_gateway_mtls(
+    with pytest.raises(AgentRequestAuthenticationError):
+        service.deliver_from_api_gateway_iam(
+            api_gateway_event={
+                "requestContext": iam_event["requestContext"],
+                "pathParameters": {"certificate_principal": "f" * 64},
+            },
+            certificate_principal="f" * 64,
+            request=_credential_request(operation_id=new_identity(IdentityKind.OPERATION)),
+        )
+    with pytest.raises(CredentialDeliveryAuthenticationError):
+        service.deliver_from_api_gateway_iam(
+            api_gateway_event={
+                "requestContext": iam_event["requestContext"],
+                "pathParameters": {"certificate_principal": "f" * 64},
+            },
+            certificate_principal=PRINCIPAL,
+            request=_credential_request(operation_id=new_identity(IdentityKind.OPERATION)),
+        )
+    with pytest.raises(CredentialDeliveryAuthenticationError):
+        service.deliver_from_api_gateway_iam(
             api_gateway_event={
                 "requestContext": {
-                    "identity": {"clientCert": {"clientCertPem": _certificate()}}
-                }
+                    "identity": {
+                        "accessKey": "ASIA" + "1234567890123456",
+                        "userArn": "arn:aws:sts::123456789012:assumed-role/unapproved/device-session",
+                    }
+                },
+                "pathParameters": {"certificate_principal": PRINCIPAL},
             },
+            certificate_principal=PRINCIPAL,
             request=_credential_request(operation_id=new_identity(IdentityKind.OPERATION)),
         )

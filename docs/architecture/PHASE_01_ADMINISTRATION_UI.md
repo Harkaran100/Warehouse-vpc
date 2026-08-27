@@ -85,7 +85,7 @@ protected-action/audit executor.
 The checked-in `contracts/openapi/human-api-v1.json` artifact changes from the
 current base-session-only description to the deterministic composed **human**
 API surface. The composition includes available human routes and excludes agent
-enrollment, MQTT, credential-delivery, and other installation/mTLS-only routes.
+enrollment, MQTT, credential-delivery, and other installation-only routes.
 P1-037 and P1-038 extend this artifact when they add their own human routes;
 they do not create a competing schema.
 
