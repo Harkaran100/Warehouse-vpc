@@ -92,6 +92,19 @@ export class Phase2DeploymentBootstrapStack extends Stack {
           resources: ["*"],
         }),
         new iam.PolicyStatement({
+          sid: "CertificateBoundAgentApiOnly",
+          effect: iam.Effect.ALLOW,
+          actions: ["execute-api:Invoke"],
+          resources: ["credential-delivery", "credential-lifecycle"].map((operation) =>
+            this.formatArn({
+              service: "execute-api",
+              resource: "*",
+              resourceName: `development/POST/api/v1/agent/certificates/*/${operation}`,
+              arnFormat: ArnFormat.SLASH_RESOURCE_NAME,
+            }),
+          ),
+        }),
+        new iam.PolicyStatement({
           sid: "BoundedRoleManagement",
           effect: iam.Effect.ALLOW,
           actions: [

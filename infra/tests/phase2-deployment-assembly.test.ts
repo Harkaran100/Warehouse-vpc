@@ -168,6 +168,25 @@ test("P2-026 boundary blocks fixed-cost networking and long-lived credentials", 
   });
 });
 
+test("P2-028 boundary permits only API invocation, not API administration", () => {
+  const resources = Template.fromStack(
+    new Phase2DeploymentBootstrapStack(new App(), "Phase2AgentApiBoundaryTest"),
+  ).toJSON().Resources as Record<
+    string,
+    { Type: string; Properties?: Record<string, unknown> }
+  >;
+  const boundary = Object.values(resources).find((resource) =>
+    resource.Type === "AWS::IAM::ManagedPolicy"
+    && resource.Properties?.ManagedPolicyName === "warehouse-vpc-development-boundary"
+  );
+  assert.ok(boundary);
+  const document = JSON.stringify(boundary.Properties?.PolicyDocument);
+  assert.match(document, /execute-api:Invoke/);
+  assert.match(document, /development\/POST\/api\/v1\/agent\/certificates\/\*\/credential-delivery/);
+  assert.match(document, /development\/POST\/api\/v1\/agent\/certificates\/\*\/credential-lifecycle/);
+  assert.doesNotMatch(document, /execute-api:\*/);
+});
+
 test("P2-026 permits only the exact required service-linked roles", () => {
   const template = Template.fromStack(
     new Phase2DeploymentBootstrapStack(new App(), "Phase2ServiceLinkedRoleTest"),
