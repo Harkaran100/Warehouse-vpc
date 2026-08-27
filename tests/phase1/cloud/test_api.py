@@ -19,6 +19,7 @@ from warehouse_vpc.cloud.auth import (
     SessionAuthenticationError,
 )
 from warehouse_vpc.cloud.authorization import AuthorizationDeniedError
+from warehouse_vpc.cloud.credentials import CredentialError, CredentialSecretStoreError
 from warehouse_vpc.cloud.health import AgentHealthSnapshot
 from warehouse_vpc.cloud.health_diagnostics import (
     ConfigurationDiagnostics,
@@ -72,6 +73,17 @@ class _CredentialService:
     def replace(self, **kwargs: object) -> CameraCredentialMetadata:
         self.received.append(kwargs)
         return _credential_metadata()
+
+
+class _FailingCredentialService:
+    def __init__(self, error: CredentialError) -> None:
+        self.error = error
+
+    def create(self, **_: object) -> CameraCredentialMetadata:
+        raise self.error
+
+    def replace(self, **_: object) -> CameraCredentialMetadata:
+        raise self.error
 
 
 class _CredentialDeliveryService:
@@ -404,6 +416,43 @@ def test_credential_api_is_write_only_and_never_returns_the_submitted_secret() -
     assert CANARY not in response.text
     assert len(service.received) == 1
     assert client.get(f"/api/v1/facilities/{FAC}/cameras/{CAM}/credential").status_code == 405
+
+
+@pytest.mark.parametrize(
+    ("error", "expected_status", "expected_code"),
+    [
+        (CredentialError("private validation detail"), 422, ErrorCode.INVALID_REQUEST),
+        (
+            CredentialSecretStoreError("private provider detail"),
+            503,
+            ErrorCode.SERVICE_UNAVAILABLE,
+        ),
+    ],
+)
+def test_credential_api_distinguishes_invalid_input_from_provider_unavailability(
+    error: CredentialError,
+    expected_status: int,
+    expected_code: ErrorCode,
+) -> None:
+    client = TestClient(
+        create_cloud_api(
+            _Authenticator(_session()),
+            credential_service=_FailingCredentialService(error),  # type: ignore[arg-type]
+        )
+    )
+
+    response = client.post(
+        f"/api/v1/facilities/{FAC}/cameras/{CAM}/credential",
+        headers={"Authorization": f"Bearer {TEST_ACCESS_TOKEN}"},
+        json={"organization_id": ORG, "username_hint": "canary", "rtsp_uri": CANARY},
+    )
+
+    assert response.status_code == expected_status
+    assert response.json()["code"] == expected_code
+    assert response.json()["retry_disposition"] == (
+        "RETRYABLE" if expected_status == 503 else "PERMANENT"
+    )
+    assert "private" not in response.text
 
 
 def test_health_api_is_authenticated_scoped_and_never_claims_camera_stream_health() -> None:

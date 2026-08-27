@@ -280,27 +280,23 @@ export class Phase2DeploymentStack extends Stack {
       actions: ["iot:UpdateThingShadow"],
       resources: [this.formatArn({ service: "iot", resource: "thing", resourceName: "inst_*" })],
     }));
+    const cameraCredentialSecrets = this.formatArn({
+      arnFormat: ArnFormat.COLON_RESOURCE_NAME,
+      service: "secretsmanager",
+      resource: "secret",
+      resourceName: "warehouse-vpc/credentials/v1/cred_*",
+    });
     humanApi.addToRolePolicy(new iam.PolicyStatement({
       actions: [
         "secretsmanager:CreateSecret", "secretsmanager:DeleteSecret", "secretsmanager:DescribeSecret",
         "secretsmanager:GetSecretValue", "secretsmanager:ListSecretVersionIds",
         "secretsmanager:PutSecretValue", "secretsmanager:TagResource", "secretsmanager:UpdateSecret",
       ],
-      resources: [this.formatArn({
-        arnFormat: ArnFormat.COLON_RESOURCE_NAME,
-        service: "secretsmanager",
-        resource: "secret",
-        resourceName: "warehouse-vpc/development/cameras/*",
-      })],
+      resources: [cameraCredentialSecrets],
     }));
     agentCredentialApi.addToRolePolicy(new iam.PolicyStatement({
       actions: ["secretsmanager:GetSecretValue"],
-      resources: [this.formatArn({
-        arnFormat: ArnFormat.COLON_RESOURCE_NAME,
-        service: "secretsmanager",
-        resource: "secret",
-        resourceName: "warehouse-vpc/development/cameras/*",
-      })],
+      resources: [cameraCredentialSecrets],
     }));
     humanApi.addToRolePolicy(new iam.PolicyStatement({
       actions: ["cognito-idp:GetUser"],

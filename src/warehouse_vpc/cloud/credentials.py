@@ -30,6 +30,10 @@ class CredentialError(RuntimeError):
     """A bounded credential lifecycle failure that never includes plaintext."""
 
 
+class CredentialSecretStoreError(CredentialError):
+    """The protected credential provider is unavailable or inconsistent."""
+
+
 class CredentialSecretReader(Protocol):
     def read(self, *, secret_reference: str, version_reference: str) -> bytes: ...
 
@@ -124,7 +128,7 @@ class AwsSecretsManagerCredentialStore:
             response = self._client.create_secret(Name=secret_name, SecretBinary=value)
             return _stored_secret(response)
         except (BotoCoreError, ClientError, KeyError, TypeError) as exc:
-            raise CredentialError("credential secret storage is unavailable") from exc
+            raise CredentialSecretStoreError("credential secret storage is unavailable") from exc
 
     def replace(self, *, secret_reference: str, value: bytes) -> StoredCredentialSecret:
         try:
@@ -136,7 +140,7 @@ class AwsSecretsManagerCredentialStore:
                 secret_reference=secret_reference, version_reference=version
             )
         except (BotoCoreError, ClientError, KeyError, TypeError, ValueError) as exc:
-            raise CredentialError("credential secret storage is unavailable") from exc
+            raise CredentialSecretStoreError("credential secret storage is unavailable") from exc
 
     def delete(self, *, secret_reference: str) -> None:
         try:
@@ -144,9 +148,9 @@ class AwsSecretsManagerCredentialStore:
         except ClientError as exc:
             if exc.response.get("Error", {}).get("Code") in {"ResourceNotFoundException"}:
                 return
-            raise CredentialError("credential secret cleanup is unavailable") from exc
+            raise CredentialSecretStoreError("credential secret cleanup is unavailable") from exc
         except BotoCoreError as exc:
-            raise CredentialError("credential secret cleanup is unavailable") from exc
+            raise CredentialSecretStoreError("credential secret cleanup is unavailable") from exc
 
     def restore(
         self, *, secret_reference: str, current_version: str, previous_version: str
@@ -159,7 +163,7 @@ class AwsSecretsManagerCredentialStore:
                 RemoveFromVersionId=current_version,
             )
         except (BotoCoreError, ClientError) as exc:
-            raise CredentialError("credential secret cleanup is unavailable") from exc
+            raise CredentialSecretStoreError("credential secret cleanup is unavailable") from exc
 
     def read(self, *, secret_reference: str, version_reference: str) -> bytes:
         try:
@@ -171,12 +175,12 @@ class AwsSecretsManagerCredentialStore:
                 raise ValueError("missing secret binary")
             return value
         except (BotoCoreError, ClientError, KeyError, TypeError, ValueError) as exc:
-            raise CredentialError("credential secret retrieval is unavailable") from exc
+            raise CredentialSecretStoreError("credential secret retrieval is unavailable") from exc
 
 
 def _stored_secret(response: object) -> StoredCredentialSecret:
     if not isinstance(response, dict):
-        raise CredentialError("credential secret storage is unavailable")
+        raise CredentialSecretStoreError("credential secret storage is unavailable")
     reference = response.get("ARN")
     version = response.get("VersionId")
     if (
@@ -185,7 +189,7 @@ def _stored_secret(response: object) -> StoredCredentialSecret:
         or not isinstance(version, str)
         or not version
     ):
-        raise CredentialError("credential secret storage is unavailable")
+        raise CredentialSecretStoreError("credential secret storage is unavailable")
     return StoredCredentialSecret(secret_reference=reference, version_reference=version)
 
 
@@ -396,7 +400,7 @@ class CameraCredentialService:
                             previous_version=previous,
                         )
                 except CredentialError as cleanup_error:
-                    raise CredentialError(
+                    raise CredentialSecretStoreError(
                         "credential secret compensation is unavailable"
                     ) from cleanup_error
             raise
@@ -491,6 +495,7 @@ __all__ = [
     "CredentialError",
     "CredentialSecretReader",
     "CredentialSecretStore",
+    "CredentialSecretStoreError",
     "RtspCredentialSubmission",
     "StoredCredentialSecret",
 ]

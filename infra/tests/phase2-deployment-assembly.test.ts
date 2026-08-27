@@ -323,7 +323,7 @@ test("P2-026 composes API, device, secret, evidence, identity, and static delive
                 { Ref: "AWS::Region" },
                 ":",
                 { Ref: "AWS::AccountId" },
-                ":secret:warehouse-vpc/development/cameras/*",
+                ":secret:warehouse-vpc/credentials/v1/cred_*",
               ],
             ],
           },
@@ -331,6 +331,33 @@ test("P2-026 composes API, device, secret, evidence, identity, and static delive
       ]),
     },
   });
+  template.hasResourceProperties("AWS::IAM::Policy", {
+    PolicyDocument: {
+      Statement: Match.arrayWith([
+        Match.objectLike({
+          Action: Match.arrayWith(["secretsmanager:CreateSecret"]),
+          Resource: {
+            "Fn::Join": [
+              "",
+              [
+                "arn:",
+                { Ref: "AWS::Partition" },
+                ":secretsmanager:",
+                { Ref: "AWS::Region" },
+                ":",
+                { Ref: "AWS::AccountId" },
+                ":secret:warehouse-vpc/credentials/v1/cred_*",
+              ],
+            ],
+          },
+        }),
+      ]),
+    },
+  });
+  assert.doesNotMatch(
+    JSON.stringify(template.toJSON()),
+    /warehouse-vpc\/development\/cameras/,
+  );
   template.resourceCountIs("AWS::KMS::Key", 1);
   template.resourceCountIs("AWS::CloudFront::Distribution", 1);
   template.hasResourceProperties("AWS::CloudFront::Distribution", {

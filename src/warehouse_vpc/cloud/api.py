@@ -44,6 +44,7 @@ from warehouse_vpc.cloud.credential_delivery import (
 from warehouse_vpc.cloud.credentials import (
     CameraCredentialService,
     CredentialError,
+    CredentialSecretStoreError,
     RtspCredentialSubmission,
 )
 from warehouse_vpc.cloud.evidence import EvidencePlaybackService
@@ -927,6 +928,13 @@ def create_cloud_api(
     @app.exception_handler(RepositoryPersistenceError)
     async def repository_unavailable_handler(
         request: Request, error: RepositoryPersistenceError
+    ) -> JSONResponse:
+        del error
+        return _safe_response(request, ErrorCode.SERVICE_UNAVAILABLE, 503)
+
+    @app.exception_handler(CredentialSecretStoreError)
+    async def credential_store_error_handler(
+        request: Request, error: CredentialSecretStoreError
     ) -> JSONResponse:
         del error
         return _safe_response(request, ErrorCode.SERVICE_UNAVAILABLE, 503)

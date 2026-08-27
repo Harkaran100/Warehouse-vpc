@@ -8,6 +8,7 @@ import boto3  # type: ignore[import-untyped]
 import pytest
 import sqlalchemy as sa
 from botocore.config import Config  # type: ignore[import-untyped]
+from botocore.exceptions import ClientError  # type: ignore[import-untyped]
 
 from warehouse_vpc.cloud.auth import AuthenticatedHumanSession
 from warehouse_vpc.cloud.authorization import AuthorizationDeniedError
@@ -15,6 +16,7 @@ from warehouse_vpc.cloud.credentials import (
     AwsSecretsManagerCredentialStore,
     CameraCredentialService,
     CredentialError,
+    CredentialSecretStoreError,
     RtspCredentialSubmission,
     StoredCredentialSecret,
 )
@@ -416,3 +418,22 @@ def test_aws_secret_manager_adapter_keeps_the_canary_only_in_the_secret_store(
     )
     assert replacement.secret_reference == secret.secret_reference
     adapter.delete(secret_reference=secret.secret_reference)
+
+
+def test_aws_secret_manager_provider_failure_is_distinct_from_invalid_input() -> None:
+    class DeniedSecretsManager:
+        def create_secret(self, **_: object) -> object:
+            raise ClientError(
+                {"Error": {"Code": "AccessDeniedException", "Message": "private detail"}},
+                "CreateSecret",
+            )
+
+    adapter = AwsSecretsManagerCredentialStore(DeniedSecretsManager())
+
+    with pytest.raises(CredentialSecretStoreError, match="storage is unavailable") as exc_info:
+        adapter.create(
+            secret_name="warehouse-vpc/credentials/v1/cred_" + "a" * 32,
+            value=b"SYNTHETIC_SECRET_VALUE",
+        )
+
+    assert "private detail" not in str(exc_info.value)
