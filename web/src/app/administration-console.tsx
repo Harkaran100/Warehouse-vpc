@@ -267,6 +267,19 @@ function sourceTestFacts(view: SetupOperationView) {
   return result !== null && result !== undefined && "facts" in result ? result.facts : undefined;
 }
 
+function sourceTestIsFresh(view: SetupOperationView, nowMilliseconds: number): boolean {
+  const result = view.response?.result;
+  if (
+    view.kind !== "source_test"
+    || view.response?.status !== "SUCCEEDED"
+    || result === null
+    || result === undefined
+    || !("facts" in result)
+  ) return false;
+  const freshUntil = Date.parse(result.fresh_until);
+  return Number.isFinite(freshUntil) && freshUntil > nowMilliseconds;
+}
+
 async function readLiveOperation(
   organizationId: string,
   facilityId: string,
@@ -377,6 +390,11 @@ export default function AdministrationConsole() {
   const [liveShadowControls, setLiveShadowControls] = useState<readonly LiveShadowControlView[]>([]);
   const [reviewDrafts, setReviewDrafts] = useState<readonly ReviewDraft[]>([]);
   const [reviewPlaybackGrants, setReviewPlaybackGrants] = useState<readonly ReviewPlaybackGrant[]>([]);
+  const [setupNowMilliseconds, setSetupNowMilliseconds] = useState(Date.now);
+  useEffect(() => {
+    const interval = window.setInterval(() => setSetupNowMilliseconds(Date.now()), 5_000);
+    return () => window.clearInterval(interval);
+  }, []);
 
   async function loadConsole(
     selectedOrganizationId?: string,
@@ -632,6 +650,10 @@ export default function AdministrationConsole() {
   }
 
   async function onRequestSetupSnapshot(source: SetupOperationView): Promise<void> {
+    if (!sourceTestIsFresh(source, Date.now())) {
+      setStatus("That source-test window expired. Request a new bounded source test before requesting a snapshot.");
+      return;
+    }
     setBusy(true);
     try {
       await requestSetupOperation({
@@ -1719,11 +1741,14 @@ export default function AdministrationConsole() {
           const facts = sourceTestFacts(view);
           const grant = snapshotPlaybackGrants.find((item) => item.operationId === view.operationId);
           const result = view.response?.result;
-          const sourceSucceeded = view.kind === "source_test" && view.response?.status === "SUCCEEDED";
+          const sourceSucceeded = sourceTestIsFresh(view, setupNowMilliseconds);
+          const sourceExpired = view.kind === "source_test"
+            && view.response?.status === "SUCCEEDED"
+            && !sourceSucceeded;
           const snapshotVerified = view.kind === "setup_snapshot" && view.response?.status === "SUCCEEDED";
           const pending = isPendingSetupOperation(view);
           const retryableSubmission = view.response === undefined && view.error !== undefined;
-          return <li key={view.operationId}><div><strong>{view.kind === "source_test" ? "Source test" : "Setup snapshot"} · {setupOperationLabel(view)}</strong><span>{view.agentInstallationId} · {view.cameraId}</span><span>{view.operationId}</span>{view.response?.completed_at !== null && view.response?.completed_at !== undefined ? <span>Completed {formatTime(view.response.completed_at)}</span> : null}</div>{facts !== undefined && facts !== null ? <p>Safe source facts: {facts.codec} · {facts.frame_space.width}×{facts.frame_space.height} · {facts.sampled_frame_count} sampled frames · {facts.sampled_cadence_milliseconds} ms cadence.</p> : null}{result?.diagnostics?.length ? <p>Safe diagnostic: {result.diagnostics.map((diagnostic) => diagnostic.code).join(", ")}</p> : null}{result?.error !== null && result?.error !== undefined ? <p>Safe result: {result.error.code}</p> : null}{view.error !== undefined ? <p className="notice" role="status">{view.error}</p> : null}{pending ? <div className="setup-actions"><button className="secondary" disabled={busy} onClick={() => void refreshSetupOperation(view)} type="button">Refresh operation status</button><button className="secondary" disabled={busy} onClick={() => void requestSetupOperation(view)} type="button">Retry same request</button><button className="danger" disabled={busy} onClick={() => void onCancelSetupOperation(view)} type="button">Cancel pending operation</button></div> : null}{retryableSubmission ? <button className="secondary" disabled={busy} onClick={() => void requestSetupOperation(view)} type="button">Retry same request</button> : null}{sourceSucceeded ? <button disabled={busy} onClick={() => void onRequestSetupSnapshot(view)} type="button">Request one setup snapshot</button> : null}{snapshotVerified ? <div className="setup-actions"><button disabled={busy} onClick={() => void onRequestSnapshotPlaybackGrant(view)} type="button">View verified setup snapshot</button>{grant !== undefined ? <div className="verified-snapshot"><p>Verified snapshot grant expires {formatTime(grant.expiresAt)}.</p><img alt="Verified setup snapshot" onError={() => { setLoadedSnapshotOperationIds((current) => current.filter((item) => item !== view.operationId)); setSnapshotPlaybackGrants((current) => current.filter((item) => item.operationId !== view.operationId)); setStatus("The verified setup snapshot grant expired or is unavailable."); }} src={grant.url} /></div> : null}</div> : null}</li>;
+          return <li key={view.operationId}><div><strong>{view.kind === "source_test" ? "Source test" : "Setup snapshot"} · {setupOperationLabel(view)}</strong><span>{view.agentInstallationId} · {view.cameraId}</span><span>{view.operationId}</span>{view.response?.completed_at !== null && view.response?.completed_at !== undefined ? <span>Completed {formatTime(view.response.completed_at)}</span> : null}</div>{facts !== undefined && facts !== null ? <p>Safe source facts: {facts.codec} · {facts.frame_space.width}×{facts.frame_space.height} · {facts.sampled_frame_count} sampled frames · {facts.sampled_cadence_milliseconds} ms cadence.</p> : null}{sourceExpired ? <p className="notice">The snapshot window expired. Request a new bounded source test.</p> : null}{result?.diagnostics?.length ? <p>Safe diagnostic: {result.diagnostics.map((diagnostic) => diagnostic.code).join(", ")}</p> : null}{result?.error !== null && result?.error !== undefined ? <p>Safe result: {result.error.code}</p> : null}{view.error !== undefined ? <p className="notice" role="status">{view.error}</p> : null}{pending ? <div className="setup-actions"><button className="secondary" disabled={busy} onClick={() => void refreshSetupOperation(view)} type="button">Refresh operation status</button><button className="secondary" disabled={busy} onClick={() => void requestSetupOperation(view)} type="button">Retry same request</button><button className="danger" disabled={busy} onClick={() => void onCancelSetupOperation(view)} type="button">Cancel pending operation</button></div> : null}{retryableSubmission ? <button className="secondary" disabled={busy} onClick={() => void requestSetupOperation(view)} type="button">Retry same request</button> : null}{sourceSucceeded ? <button disabled={busy} onClick={() => void onRequestSetupSnapshot(view)} type="button">Request one setup snapshot</button> : null}{snapshotVerified ? <div className="setup-actions"><button disabled={busy} onClick={() => void onRequestSnapshotPlaybackGrant(view)} type="button">View verified setup snapshot</button>{grant !== undefined ? <div className="verified-snapshot"><p>Verified snapshot grant expires {formatTime(grant.expiresAt)}.</p><img alt="Verified setup snapshot" onError={() => { setLoadedSnapshotOperationIds((current) => current.filter((item) => item !== view.operationId)); setSnapshotPlaybackGrants((current) => current.filter((item) => item.operationId !== view.operationId)); setStatus("The verified setup snapshot grant expired or is unavailable."); }} src={grant.url} /></div> : null}</div> : null}</li>;
         })}</ul>}</section>
         <section className="panel">
           <h2>Zone profiles and W-SAF-004 confirmation</h2>

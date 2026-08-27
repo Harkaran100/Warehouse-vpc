@@ -25,8 +25,10 @@ from warehouse_vpc.contracts.timestamps import UtcDateTime
 _KMS_KEY = re.compile(
     r"^arn:aws:kms:[a-z0-9-]+:[0-9]{12}:key/[A-Za-z0-9-]{1,128}$"
 )
+_AWS_REGION = r"[a-z]{2}(?:-gov)?-[a-z]+-[1-9][0-9]*"
 _S3_HOST = re.compile(
-    r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]\.s3(?:\.[a-z0-9-]+)?\.amazonaws\.com$"
+    rf"^[a-z0-9][a-z0-9.-]{{1,61}}[a-z0-9]\.s3"
+    rf"(?:\.{_AWS_REGION}|\.dualstack\.{_AWS_REGION})?\.amazonaws\.com$"
 )
 
 

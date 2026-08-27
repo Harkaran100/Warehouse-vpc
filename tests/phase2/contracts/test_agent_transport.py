@@ -60,6 +60,19 @@ def test_upload_grant_accepts_only_exact_aws_object_and_headers() -> None:
     assert "x-amz-server-side-encryption-aws-kms-key-id" not in repr(grant)
 
 
+def test_upload_grant_accepts_regional_dualstack_s3_url() -> None:
+    raw = _grant()
+    raw["url"] = (
+        "https:"
+        f"//evidence.s3.dualstack.us-east-1.amazonaws.com/{_OBJECT_KEY}"
+        "?X-Amz-Signature=test"
+    )
+
+    grant = AgentUploadGrant.model_validate(raw)
+
+    assert grant.object_key == _OBJECT_KEY
+
+
 @pytest.mark.parametrize(
     ("field", "replacement"),
     (
@@ -72,6 +85,13 @@ def test_upload_grant_accepts_only_exact_aws_object_and_headers() -> None:
         (
             "url",
             "https:" + f"//not-s3.amazonaws.com/{_OBJECT_KEY}?signature=test",
+        ),
+        (
+            "url",
+            (
+                "https:"
+                f"//evidence.s3.dualstack.amazonaws.com/{_OBJECT_KEY}?signature=test"
+            ),
         ),
     ),
 )

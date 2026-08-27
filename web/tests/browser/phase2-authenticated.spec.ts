@@ -389,6 +389,8 @@ test("authenticated setup-operation history is recovered after a fresh page load
   await mockCognitoAndSignIn(page);
 
   await expect(page.getByText("Source test · Source test succeeded")).toBeVisible();
+  await expect(page.getByText("The snapshot window expired. Request a new bounded source test.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Request one setup snapshot" })).toHaveCount(0);
   await expect(page.getByText("Setup snapshot · Verified setup snapshot")).toBeVisible();
   await expect(page.getByRole("heading", { name: `Verified snapshot ${snapshotOperationId}` })).toBeVisible();
   expect(historyReads).toBe(1);

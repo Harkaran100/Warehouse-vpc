@@ -21,6 +21,8 @@ test("P2 camera setup uses generated bounded-operation and verified-snapshot pat
   assert.match(consoleSource, /Retry same request/);
   assert.match(consoleSource, /Refresh operation status/);
   assert.match(consoleSource, /Request one setup snapshot/);
+  assert.match(consoleSource, /sourceTestIsFresh/);
+  assert.match(consoleSource, /The snapshot window expired/);
   assert.match(consoleSource, /View verified setup snapshot/);
   assert.match(consoleSource, /alt="Verified setup snapshot"/);
   assert.match(consoleSource, /recoveredSetupOperation/);
