@@ -29,6 +29,7 @@ from warehouse_vpc.contracts.catalogue import (
     AgentCapabilityAdvertisement,
 )
 from warehouse_vpc.contracts.health import HeartbeatAccelerator
+from warehouse_vpc.contracts.identity import IdentityKind, require_identity
 from warehouse_vpc.contracts.live import LiveShadowConfigurationBundle
 from warehouse_vpc.contracts.scope import CameraScope
 from warehouse_vpc.edge.aws_iot_transport import (
@@ -53,6 +54,7 @@ from warehouse_vpc.edge.heartbeat import (
 )
 from warehouse_vpc.edge.heartbeat_delivery import EdgeHeartbeatDeliveryService
 from warehouse_vpc.edge.installation import EdgeInstallation, InstallationPairingState
+from warehouse_vpc.edge.lease import EdgeLease, EdgeLeaseError
 from warehouse_vpc.edge.live_control import LiveShadowControlService
 from warehouse_vpc.edge.live_evaluator import ConfirmedLiveShadowEvaluator
 from warehouse_vpc.edge.live_evidence import (
@@ -94,6 +96,7 @@ from warehouse_vpc.edge.runtime import (
     DEFAULT_DETECTOR_CONFIG,
     RuntimePaths,
     require_supported_host,
+    uninstall_runtime,
 )
 from warehouse_vpc.edge.setup_operations import LiveSetupOperationExecutor
 from warehouse_vpc.edge.setup_snapshot import ProtectedSetupSnapshotCapture
@@ -103,12 +106,14 @@ from warehouse_vpc.edge.supervisor import (
     ServiceState,
     SupervisorResult,
 )
+from warehouse_vpc.edge.trust_lifecycle import apply_cloud_confirmed_revocation
 from warehouse_vpc.inference.yolo_tracker import YoloTracker
 
 DEFAULT_LAB_MAX_SECONDS: Final = 3_600.0
 DEFAULT_LAB_POLL_SECONDS: Final = 2.0
 DEFAULT_LAB_PAIR_POLL_SECONDS: Final = 3.0
 MAX_LAB_SECONDS: Final = 14_400.0
+_LAB_OPERATION_LOCK_NAME: Final = "p2-028-lab-operation.lock"
 
 
 class LabRuntimeError(RuntimeError):
@@ -265,6 +270,30 @@ def pair_lab_installation_until_confirmed(
 
 
 def run_lab(
+    *,
+    root: str | Path,
+    credential_endpoint: str,
+    detector_config_path: str | Path = DEFAULT_DETECTOR_CONFIG,
+    maximum_seconds: float = DEFAULT_LAB_MAX_SECONDS,
+    poll_seconds: float = DEFAULT_LAB_POLL_SECONDS,
+) -> dict[str, object]:
+    """Own the lab-operation lock while running the one-camera bridge."""
+
+    paths = RuntimePaths.open(root)
+    try:
+        with EdgeLease(paths.run_root / _LAB_OPERATION_LOCK_NAME):
+            return _run_lab_owned(
+                root=root,
+                credential_endpoint=credential_endpoint,
+                detector_config_path=detector_config_path,
+                maximum_seconds=maximum_seconds,
+                poll_seconds=poll_seconds,
+            )
+    except EdgeLeaseError as exc:
+        raise LabRuntimeError("another P2-028 lab operation is active") from exc
+
+
+def _run_lab_owned(
     *,
     root: str | Path,
     credential_endpoint: str,
@@ -506,6 +535,40 @@ def run_lab(
     return result
 
 
+def cleanup_cloud_revoked_lab_installation(
+    *,
+    root: str | Path,
+    expected_installation_id: str,
+    confirmed_cloud_revocation: bool,
+) -> None:
+    """Remove one exact stopped lab runtime only after cloud revocation."""
+
+    if not confirmed_cloud_revocation:
+        raise LabRuntimeError("cloud revocation confirmation is required")
+    installation_id = require_identity(
+        expected_installation_id,
+        IdentityKind.AGENT_INSTALLATION,
+    )
+    paths = RuntimePaths.open(root)
+    try:
+        with EdgeLease(paths.run_root / _LAB_OPERATION_LOCK_NAME):
+            installation = EdgeInstallation.inspect(paths.state_root)
+            if installation.record.installation_id != installation_id:
+                raise LabRuntimeError("lab cleanup installation identity does not match")
+            if installation.record.pairing_state not in {
+                InstallationPairingState.PAIRED,
+                InstallationPairingState.ROTATION_REQUIRED,
+                InstallationPairingState.REVOKED,
+            }:
+                raise LabRuntimeError("lab cleanup requires a cloud-revoked installation")
+            secrets = MacOSKeychainSecretStore()
+            apply_cloud_confirmed_revocation(installation)
+            installation.factory_reset(confirmed=True, secret_store=secrets)
+            uninstall_runtime(paths.root, confirmed=True)
+    except EdgeLeaseError as exc:
+        raise LabRuntimeError("another P2-028 lab operation is active") from exc
+
+
 def _start_live_run(
     *,
     bundle: LiveShadowConfigurationBundle,
@@ -685,6 +748,12 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--detector-config", default=str(DEFAULT_DETECTOR_CONFIG))
     run.add_argument("--maximum-seconds", type=float, default=DEFAULT_LAB_MAX_SECONDS)
     run.add_argument("--poll-seconds", type=float, default=DEFAULT_LAB_POLL_SECONDS)
+    cleanup = commands.add_parser(
+        "cleanup-revoked",
+        help="remove one exact stopped lab installation after cloud revocation",
+    )
+    cleanup.add_argument("--installation-id", required=True)
+    cleanup.add_argument("--confirm-cloud-revocation", action="store_true")
     return parser
 
 
@@ -713,6 +782,14 @@ def main(argv: list[str] | None = None) -> int:
                 poll_seconds=args.poll_seconds,
             )
             return 0
+        if args.command == "cleanup-revoked":
+            cleanup_cloud_revoked_lab_installation(
+                root=args.root,
+                expected_installation_id=args.installation_id,
+                confirmed_cloud_revocation=args.confirm_cloud_revocation,
+            )
+            _emit("lab.cleaned", {})
+            return 0
         raise LabRuntimeError("lab command is unsupported")
     except (LabRuntimeError, ValueError):
         print("P2-028 lab operation did not complete safely.", flush=True)
@@ -731,6 +808,7 @@ __all__ = [
     "DEFAULT_LAB_PAIR_POLL_SECONDS",
     "DEFAULT_LAB_POLL_SECONDS",
     "LabRuntimeError",
+    "cleanup_cloud_revoked_lab_installation",
     "lab_advertisement",
     "main",
     "pair_lab_installation",

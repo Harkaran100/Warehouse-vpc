@@ -1,4 +1,4 @@
-"""In-memory device-certificate HTTPS transport for camera credentials."""
+"""Protected device-certificate HTTPS transport for camera credentials."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from warehouse_vpc.contracts.credentials import (
 )
 from warehouse_vpc.contracts.envelope import ContractEnvelope
 from warehouse_vpc.contracts.errors import SafeContractError
+from warehouse_vpc.edge.aws_tls import create_client_mtls_context
 
 _DELIVERY_PATH = "/api/v1/agent/credential-delivery"
 _LIFECYCLE_PATH = "/api/v1/agent/credential-lifecycle"
@@ -32,7 +33,7 @@ class MutualTlsJsonTransport(Protocol):
 
 
 class CrtMutualTlsJsonClient:
-    """Use an in-memory certificate/private key; never create key files."""
+    """Use the protected certificate/private key without a plaintext key file."""
 
     def __init__(
         self,
@@ -60,11 +61,10 @@ class CrtMutualTlsJsonClient:
             or timeout_seconds > 120
         ):
             raise ValueError("agent credential timeout is invalid")
-        tls_options = io.TlsContextOptions.create_client_with_mtls(
-            cert_buffer=device_certificate,
-            key_buffer=device_private_key,
+        self._tls_context = create_client_mtls_context(
+            device_certificate=device_certificate,
+            device_private_key=device_private_key,
         )
-        self._tls_context = io.ClientTlsContext(tls_options)
         event_loop = io.EventLoopGroup(1)
         resolver = io.DefaultHostResolver(event_loop)
         self._bootstrap = io.ClientBootstrap(event_loop, resolver)

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -17,7 +18,6 @@ from functools import lru_cache
 from typing import Any, NoReturn, cast
 
 import boto3  # type: ignore[import-untyped]
-from botocore.config import Config  # type: ignore[import-untyped]
 from sqlalchemy.engine import URL
 
 from warehouse_vpc.cloud.administration import AdministrationService
@@ -72,6 +72,9 @@ from warehouse_vpc.cloud.trust_lifecycle import AgentTrustLifecycleService
 from warehouse_vpc.contracts.canonical import JsonValue, canonical_bytes
 
 _COMPOSITION_LOCK = threading.Lock()
+_IOT_DATA_ENDPOINT = re.compile(
+    r"^[a-z0-9]+-ats\.iot\.us-east-1\.amazonaws\.com$"
+)
 
 
 def _agent_request_policy() -> AgentRequestPolicy:
@@ -93,12 +96,16 @@ def _region() -> str:
 
 
 def _iot_data_client() -> Any:
-    """Use the public dual-stack data endpoint required by the no-NAT VPC."""
+    """Use the account-specific dual-stack data endpoint required by the no-NAT VPC."""
+
+    endpoint = _required_environment("WAREHOUSE_VPC_IOT_DATA_ENDPOINT")
+    if _IOT_DATA_ENDPOINT.fullmatch(endpoint) is None:
+        raise RuntimeError("deployment IoT data endpoint is invalid")
 
     return boto3.client(
         "iot-data",
         region_name=_region(),
-        config=Config(use_dualstack_endpoint=True),
+        endpoint_url=f"https://{endpoint}",
     )
 
 

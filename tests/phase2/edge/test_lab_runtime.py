@@ -9,15 +9,24 @@ from pathlib import Path
 
 import pytest
 
+from tests.phase1.edge.test_installation import _FakeKeychainApi
 from tests.phase2.edge.test_setup_operations import _paired_installation
 from warehouse_vpc.contracts.scope import AgentInstallationScope
 from warehouse_vpc.edge import lab_runtime
+from warehouse_vpc.edge.installation import EdgeInstallation, InstallationPairingState
+from warehouse_vpc.edge.lease import EdgeLease
+from warehouse_vpc.edge.local_secrets import (
+    LocalSecretPurpose,
+    LocalSecretRef,
+    MacOSKeychainSecretStore,
+)
 from warehouse_vpc.edge.pairing import (
     EnrollmentRetryableError,
     PairingCompleted,
     PairingPending,
     PairingReceipt,
 )
+from warehouse_vpc.edge.runtime import RuntimePaths, install_runtime
 from warehouse_vpc.edge.store import EdgeOperationalStore
 
 
@@ -35,6 +44,39 @@ def _completed_pairing() -> PairingCompleted:
             received_at="2026-08-26T17:00:00Z",
         )
     )
+
+
+def _installed_paired_lab(
+    tmp_path: Path,
+) -> tuple[RuntimePaths, EdgeInstallation, MacOSKeychainSecretStore, _FakeKeychainApi]:
+    paths = install_runtime(tmp_path / "p2-lab")
+    installation = EdgeInstallation.inspect(paths.state_root)
+    with (
+        EdgeOperationalStore(installation.paths.database_path) as store,
+        store.transaction() as transaction,
+    ):
+        transaction.execute(
+            """UPDATE agent_installations
+               SET organization_id = ?, facility_id = ?, site_agent_id = ?,
+                   pairing_state = 'PAIRED', updated_at = ?
+               WHERE agent_installation_id = ?""",
+            (
+                "org_" + "a" * 32,
+                "fac_" + "b" * 32,
+                "agent_" + "c" * 32,
+                "2026-08-26T17:00:00Z",
+                installation.record.installation_id,
+            ),
+        )
+    installation = EdgeInstallation.inspect(paths.state_root)
+    api = _FakeKeychainApi()
+    secrets = MacOSKeychainSecretStore(api)
+    for purpose in LocalSecretPurpose:
+        secrets.replace(
+            LocalSecretRef(installation.record.installation_id, purpose),
+            b"WVPC_SYNTHETIC_LOCAL_SECRET",
+        )
+    return paths, installation, secrets, api
 
 
 def test_lab_advertisement_is_exact_and_shadow_only() -> None:
@@ -107,6 +149,99 @@ def test_lab_pair_cli_never_prints_or_prompts_twice_for_the_challenge(
     assert challenges == ["SYNTHETIC_SECRET_MARKER"]
     assert "SYNTHETIC_SECRET_MARKER" not in output
     assert output == '{"event": "lab.paired"}\n'
+
+
+def test_lab_cleanup_cli_emits_only_completion(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    captured: dict[str, object] = {}
+
+    def cleanup(**arguments: object) -> None:
+        captured.update(arguments)
+
+    monkeypatch.setattr(lab_runtime, "cleanup_cloud_revoked_lab_installation", cleanup)
+
+    result = lab_runtime.main(
+        [
+            "--root",
+            "/private/unused",
+            "cleanup-revoked",
+            "--installation-id",
+            "inst_" + "d" * 32,
+            "--confirm-cloud-revocation",
+        ]
+    )
+
+    assert result == 0
+    assert captured["confirmed_cloud_revocation"] is True
+    assert capsys.readouterr().out == '{"event": "lab.cleaned"}\n'
+
+
+def test_lab_cleanup_requires_confirmation_exact_identity_and_stopped_runner(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    paths, installation, secrets, _api = _installed_paired_lab(tmp_path)
+    monkeypatch.setattr(lab_runtime, "MacOSKeychainSecretStore", lambda: secrets)
+
+    with pytest.raises(lab_runtime.LabRuntimeError, match="confirmation is required"):
+        lab_runtime.cleanup_cloud_revoked_lab_installation(
+            root=paths.root,
+            expected_installation_id=installation.record.installation_id,
+            confirmed_cloud_revocation=False,
+        )
+    with pytest.raises(lab_runtime.LabRuntimeError, match="identity does not match"):
+        lab_runtime.cleanup_cloud_revoked_lab_installation(
+            root=paths.root,
+            expected_installation_id="inst_" + "9" * 32,
+            confirmed_cloud_revocation=True,
+        )
+
+    with (
+        EdgeLease(paths.run_root / "p2-028-lab-operation.lock"),
+        pytest.raises(lab_runtime.LabRuntimeError, match="operation is active"),
+    ):
+        lab_runtime.cleanup_cloud_revoked_lab_installation(
+            root=paths.root,
+            expected_installation_id=installation.record.installation_id,
+            confirmed_cloud_revocation=True,
+        )
+
+    assert paths.root.exists()
+
+
+def test_lab_cleanup_removes_all_keychain_slots_and_marker_owned_runtime(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    paths, installation, secrets, api = _installed_paired_lab(tmp_path)
+    old_installation_id = installation.record.installation_id
+    monkeypatch.setattr(lab_runtime, "MacOSKeychainSecretStore", lambda: secrets)
+
+    lab_runtime.cleanup_cloud_revoked_lab_installation(
+        root=paths.root,
+        expected_installation_id=old_installation_id,
+        confirmed_cloud_revocation=True,
+    )
+
+    assert not paths.root.exists()
+    assert api.values == {}
+
+
+def test_lab_cleanup_refuses_an_unpaired_installation(
+    tmp_path: Path,
+) -> None:
+    paths = install_runtime(tmp_path / "p2-lab")
+    installation = EdgeInstallation.inspect(paths.state_root)
+    assert installation.record.pairing_state is InstallationPairingState.UNPAIRED
+
+    with pytest.raises(lab_runtime.LabRuntimeError, match="cloud-revoked"):
+        lab_runtime.cleanup_cloud_revoked_lab_installation(
+            root=paths.root,
+            expected_installation_id=installation.record.installation_id,
+            confirmed_cloud_revocation=True,
+        )
 
 
 def test_lab_pairing_keeps_one_challenge_in_memory_until_confirmed(

@@ -220,21 +220,34 @@ class EdgeTrustLifecycleService:
     def apply_revocation(self) -> None:
         """Persist cloud-confirmed revocation before a local factory reset."""
 
-        with self._installation.new_lease():
-            current = _bootstrap_record(self._installation.paths)
-            if current.pairing_state not in {
-                InstallationPairingState.PAIRED,
-                InstallationPairingState.ROTATION_REQUIRED,
-                InstallationPairingState.REVOKED,
-            }:
-                raise EdgeTrustLifecycleError("installation cannot apply revocation")
-            with EdgeOperationalStore(self._installation.paths.database_path) as store, store.transaction() as transaction:
-                transaction.execute(
-                    """UPDATE agent_installations SET pairing_state = ?, updated_at = ?
-                       WHERE agent_installation_id = ?""",
-                    (InstallationPairingState.REVOKED.value, utc_now_text(), current.installation_id),
-                )
-            self._installation.record = _bootstrap_record(self._installation.paths)
+        apply_cloud_confirmed_revocation(self._installation)
+
+
+def apply_cloud_confirmed_revocation(installation: EdgeInstallation) -> None:
+    """Persist an already-confirmed cloud revocation before local reset."""
+
+    with installation.new_lease():
+        current = _bootstrap_record(installation.paths)
+        if current.pairing_state not in {
+            InstallationPairingState.PAIRED,
+            InstallationPairingState.ROTATION_REQUIRED,
+            InstallationPairingState.REVOKED,
+        }:
+            raise EdgeTrustLifecycleError("installation cannot apply revocation")
+        with (
+            EdgeOperationalStore(installation.paths.database_path) as store,
+            store.transaction() as transaction,
+        ):
+            transaction.execute(
+                """UPDATE agent_installations SET pairing_state = ?, updated_at = ?
+                   WHERE agent_installation_id = ?""",
+                (
+                    InstallationPairingState.REVOKED.value,
+                    utc_now_text(),
+                    current.installation_id,
+                ),
+            )
+        installation.record = _bootstrap_record(installation.paths)
 
 
 def _csr(installation_id: str, private_key: ec.EllipticCurvePrivateKey) -> str:
@@ -391,6 +404,12 @@ def _receipt_expiry(value: str) -> datetime:
 
 
 __all__ = [
-    "CompletedRotation", "EdgeRotationExpiredError", "EdgeTrustLifecycleError", "EdgeTrustLifecycleService",
-    "RotationConfirmation", "RotationOffer", "RotationTransport",
+    "CompletedRotation",
+    "EdgeRotationExpiredError",
+    "EdgeTrustLifecycleError",
+    "EdgeTrustLifecycleService",
+    "RotationConfirmation",
+    "RotationOffer",
+    "RotationTransport",
+    "apply_cloud_confirmed_revocation",
 ]

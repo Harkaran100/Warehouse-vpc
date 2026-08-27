@@ -1,4 +1,4 @@
-"""P2-028 in-memory device-certificate HTTPS transport tests."""
+"""P2-028 protected device-certificate HTTPS transport tests."""
 
 from __future__ import annotations
 
@@ -63,17 +63,15 @@ class _Connection:
         return _completed()
 
 
-def test_crt_client_passes_key_material_only_as_memory_buffers(
+def test_crt_client_passes_key_material_to_platform_tls_factory(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     captured: dict[str, object] = {}
     connection = _Connection()
 
-    class TlsOptions:
-        @staticmethod
-        def create_client_with_mtls(**arguments: object) -> object:
-            captured.update(arguments)
-            return object()
+    def create_context(**arguments: object) -> _TlsContext:
+        captured.update(arguments)
+        return _TlsContext(object())
 
     class HttpConnection:
         @staticmethod
@@ -86,10 +84,13 @@ def test_crt_client_passes_key_material_only_as_memory_buffers(
 
     monkeypatch.setattr(
         aws_mtls_transport,
+        "create_client_mtls_context",
+        create_context,
+    )
+    monkeypatch.setattr(
+        aws_mtls_transport,
         "io",
         SimpleNamespace(
-            TlsContextOptions=TlsOptions,
-            ClientTlsContext=_TlsContext,
             EventLoopGroup=lambda _count: object(),
             DefaultHostResolver=lambda _loop: object(),
             ClientBootstrap=lambda _loop, _resolver: object(),
@@ -114,10 +115,8 @@ def test_crt_client_passes_key_material_only_as_memory_buffers(
     )
     status, body = client.post("/api/v1/agent/credential-delivery", b"{}")
 
-    assert captured["cert_buffer"] == b"certificate-memory"
-    assert captured["key_buffer"] == b"private-key-memory"
-    assert "cert_filepath" not in captured
-    assert "key_filepath" not in captured
+    assert captured["device_certificate"] == b"certificate-memory"
+    assert captured["device_private_key"] == b"private-key-memory"
     assert status == 200
     assert body == b'{"ok":true}'
     assert connection.closed
@@ -126,17 +125,15 @@ def test_crt_client_passes_key_material_only_as_memory_buffers(
 def test_crt_client_rejects_unapproved_path_before_network(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    class TlsOptions:
-        @staticmethod
-        def create_client_with_mtls(**_: object) -> object:
-            return object()
-
+    monkeypatch.setattr(
+        aws_mtls_transport,
+        "create_client_mtls_context",
+        lambda **_: _TlsContext(object()),
+    )
     monkeypatch.setattr(
         aws_mtls_transport,
         "io",
         SimpleNamespace(
-            TlsContextOptions=TlsOptions,
-            ClientTlsContext=_TlsContext,
             EventLoopGroup=lambda _count: object(),
             DefaultHostResolver=lambda _loop: object(),
             ClientBootstrap=lambda _loop, _resolver: object(),

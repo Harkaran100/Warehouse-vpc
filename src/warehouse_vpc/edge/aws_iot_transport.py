@@ -1,4 +1,4 @@
-"""In-memory mTLS AWS IoT request/reply and bounded S3 upload adapters."""
+"""Protected mTLS AWS IoT request/reply and bounded S3 upload adapters."""
 
 from __future__ import annotations
 
@@ -52,6 +52,7 @@ from warehouse_vpc.contracts.synchronization import (
     EvidenceUploadCompletion,
     EvidenceUploadCompletionAcknowledgement,
 )
+from warehouse_vpc.edge.aws_tls import create_client_mtls_context
 from warehouse_vpc.edge.outbox_sync import (
     EdgeOutboxSyncError,
     EvidenceManifestAuthorization,
@@ -133,11 +134,10 @@ class AwsIotRequestReplyChannel:
         if _ENDPOINT.fullmatch(endpoint) is None or ".." in endpoint:
             raise ValueError("AWS IoT endpoint is invalid")
         client_identity = require_identity(client_id, IdentityKind.AGENT_INSTALLATION)
-        tls_options = io.TlsContextOptions.create_client_with_mtls(
-            cert_buffer=device_certificate,
-            key_buffer=device_private_key,
+        tls_context = create_client_mtls_context(
+            device_certificate=device_certificate,
+            device_private_key=device_private_key,
         )
-        tls_context = io.ClientTlsContext(tls_options)
         event_loop = io.EventLoopGroup(1)
         resolver = io.DefaultHostResolver(event_loop)
         bootstrap = io.ClientBootstrap(event_loop, resolver)

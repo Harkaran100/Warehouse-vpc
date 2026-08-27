@@ -13,7 +13,6 @@ from typing import Any, cast
 
 import boto3  # type: ignore[import-untyped]
 import pytest
-from botocore.config import Config  # type: ignore[import-untyped]
 from botocore.exceptions import ClientError, WaiterError  # type: ignore[import-untyped]
 
 from scripts import phase2_aws_environment as environment
@@ -88,6 +87,9 @@ def _deployment_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         "WAREHOUSE_VPC_DATABASE_SECRET_ARN": (
             "arn:aws:secretsmanager:us-east-1:123456789012:secret:synthetic"
         ),
+        "WAREHOUSE_VPC_IOT_DATA_ENDPOINT": (
+            "synthetic-ats.iot.us-east-1.amazonaws.com"
+        ),
     }
     for name, value in values.items():
         monkeypatch.setenv(name, value)
@@ -112,7 +114,7 @@ def test_database_secret_is_resolved_lazily_and_remains_out_of_repr(
     deployment._database_config.cache_clear()
 
 
-def test_iot_data_client_uses_the_public_dual_stack_endpoint(
+def test_iot_data_client_uses_the_account_specific_dual_stack_endpoint(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     captured: dict[str, object] = {}
@@ -123,15 +125,102 @@ def test_iot_data_client_uses_the_public_dual_stack_endpoint(
         return object()
 
     monkeypatch.setenv("AWS_REGION", "us-east-1")
+    monkeypatch.setenv(
+        "WAREHOUSE_VPC_IOT_DATA_ENDPOINT",
+        "synthetic-ats.iot.us-east-1.amazonaws.com",
+    )
     monkeypatch.setattr(boto3, "client", client)
 
     deployment._iot_data_client()
 
     assert captured["service_name"] == "iot-data"
     assert captured["region_name"] == "us-east-1"
-    config = captured["config"]
-    assert isinstance(config, Config)
-    assert config.use_dualstack_endpoint is True
+    assert captured["endpoint_url"] == (
+        "https:" + "//synthetic-ats.iot.us-east-1.amazonaws.com"
+    )
+    assert "config" not in captured
+
+
+def test_iot_data_client_rejects_a_generic_or_wrong_region_endpoint(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("AWS_REGION", "us-east-1")
+    for endpoint in (
+        "data-ats.iot.us-east-1.api.aws",
+        "synthetic-ats.iot.us-west-2.amazonaws.com",
+    ):
+        monkeypatch.setenv("WAREHOUSE_VPC_IOT_DATA_ENDPOINT", endpoint)
+        with pytest.raises(RuntimeError, match="IoT data endpoint is invalid"):
+            deployment._iot_data_client()
+
+
+def test_deploy_resolves_only_the_account_specific_ats_iot_endpoint() -> None:
+    class IotClient:
+        def describe_endpoint(self, *, endpointType: str) -> dict[str, str]:
+            assert endpointType == "iot:Data-ATS"
+            return {
+                "endpointAddress": "synthetic-ats.iot.us-east-1.amazonaws.com"
+            }
+
+    class Session:
+        def client(self, service_name: str) -> IotClient:
+            assert service_name == "iot"
+            return IotClient()
+
+    session = cast(boto3.Session, Session())
+    assert environment._iot_data_endpoint(session) == (
+        "synthetic-ats.iot.us-east-1.amazonaws.com"
+    )
+
+    class InvalidIotClient(IotClient):
+        def describe_endpoint(self, *, endpointType: str) -> dict[str, str]:
+            assert endpointType == "iot:Data-ATS"
+            return {"endpointAddress": "data-ats.iot.us-east-1.api.aws"}
+
+    class InvalidSession:
+        def client(self, service_name: str) -> InvalidIotClient:
+            assert service_name == "iot"
+            return InvalidIotClient()
+
+    with pytest.raises(environment.EnvironmentGuardError, match="account-specific"):
+        environment._iot_data_endpoint(cast(boto3.Session, InvalidSession()))
+
+
+def test_deployment_verification_requires_the_resolved_iot_endpoint_on_ingress() -> None:
+    class IotClient:
+        def describe_endpoint(self, *, endpointType: str) -> dict[str, str]:
+            assert endpointType == "iot:Data-ATS"
+            return {
+                "endpointAddress": "synthetic-ats.iot.us-east-1.amazonaws.com"
+            }
+
+    class LambdaClient:
+        endpoint = "synthetic-ats.iot.us-east-1.amazonaws.com"
+
+        def get_function_configuration(self, *, FunctionName: str) -> dict[str, Any]:
+            assert FunctionName == "warehouse-vpc-development-agent-ingress"
+            return {
+                "Environment": {
+                    "Variables": {
+                        "WAREHOUSE_VPC_IOT_DATA_ENDPOINT": self.endpoint,
+                    }
+                }
+            }
+
+    lambda_client = LambdaClient()
+
+    class Session:
+        def client(self, service_name: str) -> object:
+            if service_name == "iot":
+                return IotClient()
+            assert service_name == "lambda"
+            return lambda_client
+
+    session = cast(boto3.Session, Session())
+    environment._verify_iot_data_endpoint(session)
+    lambda_client.endpoint = "data-ats.iot.us-east-1.api.aws"
+    with pytest.raises(environment.EnvironmentGuardError, match="agent ingress"):
+        environment._verify_iot_data_endpoint(session)
 
 
 def test_public_human_api_does_not_compose_agent_credential_routes(
@@ -178,6 +267,10 @@ def test_public_human_api_does_not_compose_agent_credential_routes(
     monkeypatch.setenv("AWS_REGION", "us-east-1")
     monkeypatch.setenv("WAREHOUSE_VPC_EVIDENCE_BUCKET", "synthetic-evidence")
     monkeypatch.setenv("WAREHOUSE_VPC_EVIDENCE_KMS_KEY_ARN", "synthetic-kms-key")
+    monkeypatch.setenv(
+        "WAREHOUSE_VPC_IOT_DATA_ENDPOINT",
+        "synthetic-ats.iot.us-east-1.amazonaws.com",
+    )
 
     def create_handler(_authenticator: object, **services: object) -> object:
         captured.update(services)

@@ -60,7 +60,10 @@ authentication failure and an invalid decoder remain safe terminal failures.
 ## Paired cloud and evidence bridge
 
 The lab agent uses the installation's device certificate and private key from
-the protected local secret store without writing temporary credential files.
+the protected local secret store without writing a plaintext key file. AWS CRT
+consumes PEM buffers directly on non-Apple hosts. On macOS, where Apple's TLS
+backend requires a PKCS#12 path, the agent writes one randomly encrypted,
+mode-0600 package and removes it immediately after the TLS context imports it.
 It opens one outbound AWS IoT MQTT request/reply channel, subscribes only to the
 installation's exact response topic, and publishes feature envelopes only to
 its exact request topic. Health updates remain scoped to the installation's
@@ -84,8 +87,9 @@ and exact returned object-version verification. Event upload recovery queries
 the exact object key and reconciles one matching immutable version before any
 retry. The Lambda role has only the object, KMS, response-topic, and SHADOW
 authority required by these paths. The private data plane continues to have no
-NAT gateway; its AWS SDK clients use the supported dual-stack AWS service
-endpoints instead.
+NAT gateway. Deployment resolves and pins the account-specific ATS IoT data
+endpoint, whose public DNS supplies IPv6 for the egress-only route; the generic
+Botocore IoT data hostname is never used.
 
 ## Bounded foreground lab runner
 
@@ -98,7 +102,8 @@ production daemon or fleet scheduler. The local overlay is not constructed and
 CPU fallback is unavailable.
 
 The reviewed operator entry points are `make p2-lab-install`,
-`make p2-lab-pair`, and `make p2-lab-run`. Pairing prompts for its one-time
+`make p2-lab-pair`, `make p2-lab-run`, and `make p2-lab-clean-revoked`.
+Pairing prompts for its one-time
 challenge without echo, retains it only in process memory, and remains open
 until the administrator confirms the pending installation or the 15-minute
 confirmation window expires. The same in-memory challenge then retrieves and
@@ -108,6 +113,15 @@ even before it has reported platform health. No source URI or camera credential
 is accepted on a command line. The run begins only after the temporary
 deployment is made from a reviewed local checkpoint and the installation is
 paired through the normal administration workflow.
+
+Cleanup is deliberately separate from browser revocation. Only after the
+website reports that exact installation's cloud revocation complete, a local
+operator supplies the same installation ID and explicit confirmation to the
+cleanup target. A dedicated lab-operation lock proves the foreground runner is
+stopped. Cleanup then removes every old Keychain slot and the entire
+marker-owned lab runtime; the cloud retains its revoked audit record. The
+cleanup target is not a remote wipe and is never run as part of ordinary agent
+startup.
 
 ## Verification
 

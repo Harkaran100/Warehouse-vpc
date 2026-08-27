@@ -9,6 +9,7 @@ P2_LAB_RUNTIME_ROOT ?= $(CURDIR)/data/p2-028-edge-runtime
 P2_LAB_ADMINISTRATION_ENDPOINT ?= https://app.warehouseproof.com
 P2_LAB_CREDENTIAL_ENDPOINT ?= https://agent.warehouseproof.com
 P2_LAB_MAX_SECONDS ?= 3600
+P2_LAB_REVOKED_INSTALLATION_ID ?=
 
 .PHONY: bootstrap python-sync node-sync repair-python-visibility cloud-migrate \
 	lint lint-python lint-node typecheck typecheck-python typecheck-node \
@@ -20,13 +21,14 @@ P2_LAB_MAX_SECONDS ?= 3600
 	edge-runtime-install edge-runtime-capabilities edge-runtime-status \
 	edge-runtime-start edge-runtime-stop edge-runtime-restart \
 	edge-runtime-diagnostics edge-runtime-uninstall \
-	p2-lab-install p2-lab-pair p2-lab-run \
+	p2-lab-install p2-lab-pair p2-lab-run p2-lab-clean-revoked \
 	phase2-aws-package phase2-aws-policy phase2-aws-preflight phase2-aws-bootstrap \
 	phase2-aws-deploy phase2-aws-verify phase2-aws-teardown
 
 # Command-line RUN_ID values are exported directly to the Python process. Never
 # expand them into recipe text, where shell metacharacters would be re-parsed.
 export RUN_ID
+export P2_LAB_REVOKED_INSTALLATION_ID
 
 bootstrap: python-sync node-sync
 
@@ -89,6 +91,11 @@ p2-lab-pair:
 p2-lab-run:
 	$(MAKE) --no-print-directory repair-python-visibility
 	$(PYTHON) -m warehouse_vpc.edge.lab_runtime --root "$(P2_LAB_RUNTIME_ROOT)" run --credential-endpoint "$(P2_LAB_CREDENTIAL_ENDPOINT)" --detector-config "$(EDGE_RUNTIME_DETECTOR_CONFIG)" --maximum-seconds "$(P2_LAB_MAX_SECONDS)"
+
+p2-lab-clean-revoked:
+	$(MAKE) --no-print-directory repair-python-visibility
+	@test -n "$${P2_LAB_REVOKED_INSTALLATION_ID}" || (echo "P2_LAB_REVOKED_INSTALLATION_ID is required" >&2; exit 2)
+	$(PYTHON) -m warehouse_vpc.edge.lab_runtime --root "$(P2_LAB_RUNTIME_ROOT)" cleanup-revoked --installation-id "$${P2_LAB_REVOKED_INSTALLATION_ID}" --confirm-cloud-revocation
 
 lint: lint-python lint-node
 

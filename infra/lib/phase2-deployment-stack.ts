@@ -43,6 +43,7 @@ export interface Phase2DeploymentStackProps extends StackProps {
   readonly deploymentBoundaryArn: string;
   readonly hostedZoneId: string;
   readonly hostedZoneName: string;
+  readonly iotDataEndpoint: string;
 }
 
 /** Complete P2 development composition. It references immutable artifacts and has no asset synthesis. */
@@ -67,6 +68,9 @@ export class Phase2DeploymentStack extends Stack {
     }
     if (props.agentTruststoreVersion.trim() === "") {
       throw new Error("agentTruststoreVersion is required for immutable mTLS trust");
+    }
+    if (!/^[a-z0-9]+-ats\.iot\.us-east-1\.amazonaws\.com$/.test(props.iotDataEndpoint)) {
+      throw new Error("iotDataEndpoint must be the account-specific us-east-1 ATS endpoint");
     }
 
     const environment = "development";
@@ -174,6 +178,7 @@ export class Phase2DeploymentStack extends Stack {
       WAREHOUSE_VPC_ENVIRONMENT: environment,
       WAREHOUSE_VPC_EVIDENCE_BUCKET: evidence.bucket.bucketName,
       WAREHOUSE_VPC_EVIDENCE_KMS_KEY_ARN: evidence.encryptionKey.keyArn,
+      WAREHOUSE_VPC_IOT_DATA_ENDPOINT: props.iotDataEndpoint,
       WAREHOUSE_VPC_USER_POOL_CLIENT_ID: identity.userPoolClient.userPoolClientId,
       WAREHOUSE_VPC_USER_POOL_ID: identity.userPool.userPoolId,
     };

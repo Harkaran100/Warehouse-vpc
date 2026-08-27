@@ -59,4 +59,7 @@ new Phase2DeploymentStack(app, "WarehouseVpcPhase2Development", {
     "arn:aws:iam::111111111111:policy/warehouse-vpc-development-boundary",
   hostedZoneId: process.env.WAREHOUSE_VPC_HOSTED_ZONE_ID ?? "Z0000000000000000000",
   hostedZoneName: process.env.WAREHOUSE_VPC_HOSTED_ZONE_NAME ?? "local.invalid",
+  iotDataEndpoint:
+    process.env.WAREHOUSE_VPC_IOT_DATA_ENDPOINT ??
+    "local-ats.iot.us-east-1.amazonaws.com",
 });

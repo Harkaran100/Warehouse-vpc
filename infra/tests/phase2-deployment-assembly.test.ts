@@ -24,6 +24,7 @@ const deploymentTemplate = (): Template => Template.fromStack(
     deploymentBoundaryArn: BOUNDARY_ARN,
     hostedZoneId: "Z0000000000000000000",
     hostedZoneName: "example.test",
+    iotDataEndpoint: "synthetic-ats.iot.us-east-1.amazonaws.com",
   }),
 );
 
@@ -92,6 +93,29 @@ test("P2-026 deployment identity trusts only the exact branch or signed-in opera
                   ],
                 },
               ]),
+            }),
+            Match.objectLike({
+              Sid: "VerifyAndRefreshExactDevelopmentDelivery",
+              Action: Match.arrayWith(["iot:DescribeEndpoint"]),
+              Resource: "*",
+            }),
+            Match.objectLike({
+              Sid: "VerifyExactAgentIngressConfiguration",
+              Action: "lambda:GetFunctionConfiguration",
+              Resource: {
+                "Fn::Join": [
+                  "",
+                  [
+                    "arn:",
+                    { Ref: "AWS::Partition" },
+                    ":lambda:",
+                    { Ref: "AWS::Region" },
+                    ":",
+                    { Ref: "AWS::AccountId" },
+                    ":function:warehouse-vpc-development-agent-ingress",
+                  ],
+                ],
+              },
             }),
           ]),
         },
@@ -183,6 +207,14 @@ test("P2-026 network is private dual-stack, no-NAT, and has only an S3 gateway e
     AssignIpv6AddressOnCreation: true,
     Ipv6CidrBlock: Match.anyValue(),
     MapPublicIpOnLaunch: false,
+  });
+  template.allResourcesProperties("AWS::Lambda::Function", {
+    Environment: {
+      Variables: Match.objectLike({
+        WAREHOUSE_VPC_IOT_DATA_ENDPOINT:
+          "synthetic-ats.iot.us-east-1.amazonaws.com",
+      }),
+    },
   });
 });
 
@@ -421,6 +453,7 @@ test("P2-026 rejects mutable or mismatched artifact inputs", () => {
       deploymentBoundaryArn: BOUNDARY_ARN,
       hostedZoneId: "Z0000000000000000000",
       hostedZoneName: "example.test",
+      iotDataEndpoint: "synthetic-ats.iot.us-east-1.amazonaws.com",
     }),
     /full lowercase Git commit SHA/,
   );
@@ -438,7 +471,34 @@ test("P2-026 rejects mutable or mismatched artifact inputs", () => {
       deploymentBoundaryArn: BOUNDARY_ARN,
       hostedZoneId: "Z0000000000000000000",
       hostedZoneName: "example.test",
+      iotDataEndpoint: "synthetic-ats.iot.us-east-1.amazonaws.com",
     }),
     /namespaced by artifactCommit/,
   );
+});
+
+test("P2-028 rejects a generic or wrong-region IoT data endpoint", () => {
+  for (const iotDataEndpoint of [
+    "data-ats.iot.us-east-1.api.aws",
+    "synthetic-ats.iot.us-west-2.amazonaws.com",
+  ]) {
+    assert.throws(
+      () => new Phase2DeploymentStack(new App(), `WrongEndpoint${iotDataEndpoint.length}`, {
+        administrationDomainName: "admin.example.test",
+        agentDomainName: "agent.example.test",
+        agentTruststoreKey: `phase2/${COMMIT}/truststore.pem`,
+        agentTruststoreVersion: "version",
+        artifactBucketName: "synthetic",
+        artifactCommit: COMMIT,
+        applicationArtifactKey: `phase2/${COMMIT}/application.zip`,
+        applicationArtifactVersion: "version",
+        certificateArn: "arn:aws:acm:us-east-1:123456789012:certificate/00000000-0000-4000-8000-000000000000",
+        deploymentBoundaryArn: BOUNDARY_ARN,
+        hostedZoneId: "Z0000000000000000000",
+        hostedZoneName: "example.test",
+        iotDataEndpoint,
+      }),
+      /account-specific us-east-1 ATS endpoint/,
+    );
+  }
 });

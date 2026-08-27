@@ -366,9 +366,20 @@ export class Phase2DeploymentBootstrapStack extends Stack {
                 Sid: "VerifyAndRefreshExactDevelopmentDelivery",
                 Effect: "Allow",
                 Action: [
-                  "cloudfront:CreateInvalidation", "ec2:DescribeVpcEndpoints",
+                  "cloudfront:CreateInvalidation", "ec2:DescribeVpcEndpoints", "iot:DescribeEndpoint",
                 ],
                 Resource: "*",
+              },
+              {
+                Sid: "VerifyExactAgentIngressConfiguration",
+                Effect: "Allow",
+                Action: "lambda:GetFunctionConfiguration",
+                Resource: this.formatArn({
+                  arnFormat: ArnFormat.COLON_RESOURCE_NAME,
+                  service: "lambda",
+                  resource: "function",
+                  resourceName: "warehouse-vpc-development-agent-ingress",
+                }),
               },
               {
                 Sid: "VerifyOwnedDnsAndCertificateInputs",

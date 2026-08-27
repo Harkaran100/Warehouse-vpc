@@ -44,6 +44,9 @@ REQUIRED_TAGS = {
 }
 ACCOUNT_PATTERN = re.compile(r"^[0-9]{12}$")
 COMMIT_PATTERN = re.compile(r"^[0-9a-f]{40}$")
+IOT_DATA_ENDPOINT_PATTERN = re.compile(
+    r"^[a-z0-9]+-ats\.iot\.us-east-1\.amazonaws\.com$"
+)
 AGENT_REJECTION_ERRORS = (
     http.client.RemoteDisconnected,
     urllib.error.HTTPError,
@@ -342,6 +345,24 @@ def _put_versioned(s3: BaseClient, bucket: str, key: str, source: Path) -> str:
     return version
 
 
+def _iot_data_endpoint(session: boto3.Session) -> str:
+    response = session.client("iot").describe_endpoint(endpointType="iot:Data-ATS")
+    endpoint = response.get("endpointAddress")
+    if not isinstance(endpoint, str) or IOT_DATA_ENDPOINT_PATTERN.fullmatch(endpoint) is None:
+        _fail("the account-specific AWS IoT data endpoint is unavailable")
+    return endpoint
+
+
+def _verify_iot_data_endpoint(session: boto3.Session) -> None:
+    expected = _iot_data_endpoint(session)
+    response = session.client("lambda").get_function_configuration(
+        FunctionName="warehouse-vpc-development-agent-ingress"
+    )
+    environment = response.get("Environment", {}).get("Variables", {})
+    if environment.get("WAREHOUSE_VPC_IOT_DATA_ENDPOINT") != expected:
+        _fail("the agent ingress does not use the account-specific AWS IoT data endpoint")
+
+
 def _external_domain_inputs(account_id: str) -> dict[str, str]:
     names = {
         "WAREHOUSE_VPC_ADMINISTRATION_DOMAIN": "administration_domain",
@@ -515,6 +536,7 @@ def deploy(source: GuardedSession, confirmation: str | None) -> None:
     manifest, application, web = _manifest()
     commit = manifest["source_commit"]
     session = _assume_deployer(source)
+    iot_data_endpoint = _iot_data_endpoint(session)
     domain_inputs = _external_domain_inputs(source.account_id)
     _verify_external_domain_inputs(session, domain_inputs)
     truststore = _truststore_path()
@@ -538,6 +560,7 @@ def deploy(source: GuardedSession, confirmation: str | None) -> None:
         "WAREHOUSE_VPC_DEPLOYMENT_BOUNDARY_ARN": bootstrap_outputs["DeploymentBoundaryArn"],
         "WAREHOUSE_VPC_HOSTED_ZONE_ID": domain_inputs["hosted_zone_id"],
         "WAREHOUSE_VPC_HOSTED_ZONE_NAME": domain_inputs["hosted_zone_name"],
+        "WAREHOUSE_VPC_IOT_DATA_ENDPOINT": iot_data_endpoint,
     }
     _synth(synth_environment)
     template_key = f"phase2/{commit}/template.json"
@@ -570,6 +593,7 @@ def deploy(source: GuardedSession, confirmation: str | None) -> None:
 
 def verify(source: GuardedSession) -> None:
     session = _assume_deployer(source)
+    _verify_iot_data_endpoint(session)
     cloudformation = session.client("cloudformation")
     response = cloudformation.describe_stacks(StackName=DEPLOYMENT_STACK)["Stacks"][0]
     if response["StackStatus"] not in {"CREATE_COMPLETE", "UPDATE_COMPLETE"}:

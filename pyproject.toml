@@ -5,7 +5,7 @@ description = "Warehouse Visual Procedure Compiler — v1 prototype"
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.16.0,<2.0.0",         # reviewed cloud migration chain
-    "awscrt>=0.36.0,<1.0.0",          # in-memory mTLS AWS IoT edge transport
+    "awscrt>=0.36.0,<1.0.0",          # protected platform mTLS AWS IoT edge transport
     "boto3>=1.39.0,<2.0.0",           # AWS adapters and local API emulator
     "botocore[crt]>=1.39.0,<2.0.0",   # short-lived AWS CLI login credential provider
     "fastapi>=0.116.0,<1.0.0",        # Phase 1 cloud API
