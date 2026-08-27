@@ -131,6 +131,73 @@ test("an authenticated administrator can create and directly select a facility",
   expect(pageErrors).toEqual([]);
 });
 
+test("a paired installation can be revoked before it reports platform health", async ({ page }) => {
+  let pairingState = "PAIRED";
+  let revokeRequests = 0;
+  await page.route("**/api/v1/**", async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === "/api/v1/administration/context") {
+      await route.fulfill({ json: administrationContext() });
+      return;
+    }
+    if (path === `/api/v1/organizations/${organizationId}/facilities`) {
+      await route.fulfill({ json: [facility()] });
+      return;
+    }
+    if (path === `/api/v1/organizations/${organizationId}/facilities/${facilityId}/setup`) {
+      await route.fulfill({
+        json: {
+          cameras: [],
+          installations: [{
+            agent_installation_id: installationId,
+            pairing_state: pairingState,
+            site_agent_id: siteAgentId,
+          }],
+          pairing_challenges: [],
+          site_agents: [],
+        },
+      });
+      return;
+    }
+    if (
+      request.method() === "DELETE"
+      && path === `/api/v1/organizations/${organizationId}/facilities/${facilityId}/agent-installations/${installationId}`
+    ) {
+      revokeRequests += 1;
+      pairingState = "REVOKED";
+      await route.fulfill({ json: { complete: true, operation_id: `op_${"9".repeat(32)}` } });
+      return;
+    }
+    if (path.endsWith(`/${installationId}/configuration`)) {
+      await route.fulfill({
+        json: {
+          acknowledgement_received_at: null,
+          agent_installation_id: installationId,
+          application_status: null,
+          bundles: [],
+          delivery_status: null,
+          latest_stale_acknowledgement_received_at: null,
+          selected_bundle_id: null,
+          site_agent_id: siteAgentId,
+          stale_acknowledgement_count: 0,
+        },
+      });
+      return;
+    }
+    await route.fulfill({ json: [] });
+  });
+  page.on("dialog", (dialog) => void dialog.accept());
+
+  await mockCognitoAndSignIn(page);
+  await expect(page.getByText("No agent health observations are available.")).toBeVisible();
+  await page.getByRole("button", { name: "Revoke installation" }).click();
+
+  await expect(page.getByText("REVOKED", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Revoke installation" })).toHaveCount(0);
+  expect(revokeRequests).toBe(1);
+});
+
 test("RTSP credentials are composed once, accepted, and then cleared from the form", async ({ page }) => {
   let writtenCredential: Record<string, unknown> | undefined;
   const metadata = {

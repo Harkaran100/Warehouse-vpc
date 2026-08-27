@@ -99,10 +99,15 @@ CPU fallback is unavailable.
 
 The reviewed operator entry points are `make p2-lab-install`,
 `make p2-lab-pair`, and `make p2-lab-run`. Pairing prompts for its one-time
-challenge without echo; no source URI or camera credential is accepted on a
-command line. The run begins only after the temporary deployment is made from
-a reviewed local checkpoint and the installation is paired through the normal
-administration workflow.
+challenge without echo, retains it only in process memory, and remains open
+until the administrator confirms the pending installation or the 15-minute
+confirmation window expires. The same in-memory challenge then retrieves and
+protects the issued device credential automatically; it is never written to
+disk or printed. A paired installation can be revoked from the pairing list
+even before it has reported platform health. No source URI or camera credential
+is accepted on a command line. The run begins only after the temporary
+deployment is made from a reviewed local checkpoint and the installation is
+paired through the normal administration workflow.
 
 ## Verification
 

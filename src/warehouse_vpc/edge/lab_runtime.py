@@ -17,6 +17,7 @@ import signal
 import stat
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -78,6 +79,7 @@ from warehouse_vpc.edge.local_secrets import (
 from warehouse_vpc.edge.outbox_sync import EdgeOutboxDispatcher
 from warehouse_vpc.edge.pairing import (
     EdgeEnrollmentService,
+    EnrollmentRetryableError,
     HttpsEnrollmentClient,
     PairingCompleted,
     PairingPending,
@@ -105,6 +107,7 @@ from warehouse_vpc.inference.yolo_tracker import YoloTracker
 
 DEFAULT_LAB_MAX_SECONDS: Final = 3_600.0
 DEFAULT_LAB_POLL_SECONDS: Final = 2.0
+DEFAULT_LAB_PAIR_POLL_SECONDS: Final = 3.0
 MAX_LAB_SECONDS: Final = 14_400.0
 
 
@@ -206,6 +209,59 @@ def pair_lab_installation(
         ).pair(challenge)
     finally:
         client.close()
+
+
+def pair_lab_installation_until_confirmed(
+    *,
+    root: str | Path,
+    administration_endpoint: str,
+    challenge: str,
+    poll_seconds: float = DEFAULT_LAB_PAIR_POLL_SECONDS,
+    now: Callable[[], datetime] | None = None,
+    sleep: Callable[[float], None] | None = None,
+    on_pending: Callable[[], None] | None = None,
+) -> PairingCompleted:
+    """Hold one challenge in memory until web confirmation completes pairing."""
+
+    if not 0.25 <= poll_seconds <= 30:
+        raise ValueError("lab pairing poll cadence is invalid")
+    current_time = now or (lambda: datetime.now(UTC))
+    wait = sleep or time.sleep
+    pending_coordinate: tuple[str, datetime] | None = None
+    while True:
+        if (
+            pending_coordinate is not None
+            and (pending_coordinate[1] - current_time()).total_seconds() <= 0
+        ):
+            raise LabRuntimeError("lab pairing confirmation expired")
+        try:
+            result = pair_lab_installation(
+                root=root,
+                administration_endpoint=administration_endpoint,
+                challenge=challenge,
+            )
+        except EnrollmentRetryableError:
+            if pending_coordinate is None:
+                raise
+            remaining = (pending_coordinate[1] - current_time()).total_seconds()
+            if remaining <= 0:
+                raise LabRuntimeError("lab pairing confirmation expired") from None
+            wait(min(poll_seconds, remaining))
+            continue
+        if isinstance(result, PairingCompleted):
+            return result
+        coordinate = (result.installation_id, result.confirmation_expires_at)
+        first_pending = pending_coordinate is None
+        if first_pending:
+            pending_coordinate = coordinate
+        elif coordinate != pending_coordinate:
+            raise LabRuntimeError("lab pairing confirmation coordinate changed")
+        remaining = (result.confirmation_expires_at - current_time()).total_seconds()
+        if remaining <= 0:
+            raise LabRuntimeError("lab pairing confirmation expired")
+        if first_pending and on_pending is not None:
+            on_pending()
+        wait(min(poll_seconds, remaining))
 
 
 def run_lab(
@@ -637,15 +693,16 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "pair":
             challenge = getpass.getpass("Enrollment challenge (hidden): ")
-            result = pair_lab_installation(
-                root=args.root,
-                administration_endpoint=args.administration_endpoint,
-                challenge=challenge,
-            )
-            if isinstance(result, PairingPending):
-                _emit("lab.pairing_pending", {})
-            else:
-                _emit("lab.paired", {})
+            try:
+                pair_lab_installation_until_confirmed(
+                    root=args.root,
+                    administration_endpoint=args.administration_endpoint,
+                    challenge=challenge,
+                    on_pending=lambda: _emit("lab.pairing_pending", {}),
+                )
+            finally:
+                challenge = ""
+            _emit("lab.paired", {})
             return 0
         if args.command == "run":
             run_lab(
@@ -671,10 +728,12 @@ if __name__ == "__main__":  # pragma: no cover - exercised through the CLI entry
 
 __all__ = [
     "DEFAULT_LAB_MAX_SECONDS",
+    "DEFAULT_LAB_PAIR_POLL_SECONDS",
     "DEFAULT_LAB_POLL_SECONDS",
     "LabRuntimeError",
     "lab_advertisement",
     "main",
     "pair_lab_installation",
+    "pair_lab_installation_until_confirmed",
     "run_lab",
 ]

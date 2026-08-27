@@ -45,6 +45,7 @@ test("administration uses an ephemeral Cognito session and human-only generated 
   assert.match(consoleSource, /Confirm this pending installation/);
   assert.match(consoleSource, /Rollback to this applied bundle/);
   assert.match(consoleSource, /Revoke this agent installation/);
+  assert.match(consoleSource, /Revoke installation/);
   assert.match(consoleSource, /not edge-active until the exact agent acknowledgement/);
   assert.doesNotMatch(generatedService, /\/api\/v1\/agent\//);
 });
