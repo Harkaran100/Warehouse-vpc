@@ -265,7 +265,7 @@ test("RTSP credentials are composed once, accepted, and then cleared from the fo
   expect(decodeURIComponent(uri.password)).toBe("pa:ss@ word");
 });
 
-test("authenticated setup-operation history is recovered after a fresh page load", async ({ page }) => {
+test("authenticated setup history supports safe, guided zone drawing", async ({ page }) => {
   const scope = {
     agent_installation_id: installationId,
     camera_id: cameraId,
@@ -329,6 +329,12 @@ test("authenticated setup-operation history is recovered after a fresh page load
     status: "SUCCEEDED",
   };
   let historyReads = 0;
+  await page.route("**/test-snapshot.svg", async (route) => {
+    await route.fulfill({
+      body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720"><rect width="1280" height="720" fill="#d8e5e9"/></svg>',
+      contentType: "image/svg+xml",
+    });
+  });
   await page.route("**/api/v1/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/api/v1/administration/context") {
@@ -367,6 +373,16 @@ test("authenticated setup-operation history is recovered after a fresh page load
       await route.fulfill({ json: [snapshot, source] });
       return;
     }
+    if (path.endsWith(`/${snapshotOperationId}/snapshot-playback-grant`)) {
+      await route.fulfill({
+        json: {
+          expires_at: new Date(Date.now() + 300_000).toISOString(),
+          required_headers: {},
+          url: "http://127.0.0.1:4173/test-snapshot.svg",
+        },
+      });
+      return;
+    }
     if (path.endsWith(`/${installationId}/configuration`)) {
       await route.fulfill({
         json: {
@@ -394,4 +410,66 @@ test("authenticated setup-operation history is recovered after a fresh page load
   await expect(page.getByText("Setup snapshot · Verified setup snapshot")).toBeVisible();
   await expect(page.getByRole("heading", { name: `Verified snapshot ${snapshotOperationId}` })).toBeVisible();
   expect(historyReads).toBe(1);
+
+  const profilePanel = page.locator("section.panel").filter({
+    has: page.getByRole("heading", { name: "Zone profiles and W-SAF-004 confirmation" }),
+  });
+  await profilePanel.getByRole("button", { name: "View verified setup snapshot" }).click();
+  await profilePanel.getByRole("button", { name: "Create named-zone profile" }).click();
+
+  const drawing = profilePanel.getByRole("img", { name: "Verified setup snapshot zone drawing" });
+  await expect(drawing).toHaveAttribute("aria-busy", "false");
+  let bounds = await drawing.boundingBox();
+  expect(bounds).not.toBeNull();
+  if (bounds === null) return;
+  const drawingSize = { height: bounds.height, width: bounds.width };
+  const position = (x: number, y: number) => ({ x: drawingSize.width * x, y: drawingSize.height * y });
+
+  await drawing.click({ position: position(0.2, 0.2) });
+  bounds = await drawing.boundingBox();
+  expect(bounds).not.toBeNull();
+  if (bounds === null) return;
+  await page.mouse.move(bounds.x + bounds.width * 0.5, bounds.y + bounds.height * 0.2);
+  await expect(drawing.locator(".zone-preview-line")).toHaveCount(1);
+  await drawing.click({ position: position(0.8, 0.2) });
+  await drawing.click({ position: position(0.8, 0.8) });
+  await drawing.click({ position: position(0.2, 0.8) });
+  await expect(drawing.locator('circle[aria-label="Zone 1, point 4"]')).toBeVisible();
+
+  const zoneEditor = profilePanel.getByRole("group", { name: "Zone 1" });
+  await zoneEditor.getByRole("button", { name: "Finish zone" }).click();
+  await expect(zoneEditor.getByText("Boundary: Finished")).toBeVisible();
+
+  const fourthPoint = drawing.locator('circle[aria-label="Zone 1, point 4"]');
+  await fourthPoint.scrollIntoViewIfNeeded();
+  bounds = await drawing.boundingBox();
+  expect(bounds).not.toBeNull();
+  if (bounds === null) return;
+  const originalX = await fourthPoint.getAttribute("cx");
+  const pointBounds = await fourthPoint.boundingBox();
+  expect(pointBounds).not.toBeNull();
+  if (pointBounds !== null) {
+    await page.mouse.move(pointBounds.x + pointBounds.width / 2, pointBounds.y + pointBounds.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(bounds.x + bounds.width * 0.25, bounds.y + bounds.height * 0.75, { steps: 5 });
+    await page.mouse.up();
+  }
+  await expect.poll(() => fourthPoint.getAttribute("cx")).not.toBe(originalX);
+
+  await zoneEditor.getByRole("button", { name: "Undo last point" }).click();
+  await expect(zoneEditor.getByText("Boundary: Open · 3 points")).toBeVisible();
+  await zoneEditor.getByRole("button", { name: "Clear zone" }).click();
+  await expect(zoneEditor.getByText("Boundary: Open · 0 points")).toBeVisible();
+
+  await drawing.click({ position: position(0.2, 0.2) });
+  await drawing.click({ position: position(0.8, 0.8) });
+  await drawing.click({ position: position(0.8, 0.2) });
+  bounds = await drawing.boundingBox();
+  expect(bounds).not.toBeNull();
+  if (bounds === null) return;
+  await page.mouse.move(bounds.x + bounds.width * 0.2, bounds.y + bounds.height * 0.8);
+  await expect(drawing.locator(".zone-preview-line.invalid")).toHaveCount(1);
+  await drawing.click({ position: position(0.2, 0.8) });
+  await expect(drawing.locator('circle[aria-label="Zone 1, point 4"]')).toHaveCount(0);
+  await expect(profilePanel.getByText("That change would make zone lines cross.")).toBeVisible();
 });

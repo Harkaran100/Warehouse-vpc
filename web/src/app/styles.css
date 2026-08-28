@@ -232,15 +232,75 @@ code {
   opacity: 0.72;
 }
 
-.zone-drawing polygon {
+.zone-shape polygon,
+.zone-shape polyline {
   fill: rgb(22 63 82 / 22%);
   stroke: #163f52;
   stroke-width: 3;
+  vector-effect: non-scaling-stroke;
 }
 
-.zone-drawing polygon.active-zone {
+.zone-shape polyline {
+  fill: none;
+}
+
+.zone-shape.active-zone polygon {
   fill: rgb(140 45 36 / 28%);
   stroke: #8c2d24;
+}
+
+.zone-shape.active-zone polyline {
+  stroke: #8c2d24;
+}
+
+.zone-preview-line {
+  pointer-events: none;
+  stroke: #8c2d24;
+  stroke-dasharray: 8 6;
+  stroke-width: 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.zone-preview-line.invalid {
+  stroke: #c1121f;
+  stroke-width: 5;
+}
+
+.zone-point circle {
+  touch-action: none;
+  cursor: grab;
+  fill: #fff;
+  stroke: #163f52;
+  stroke-width: 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.zone-shape.active-zone .zone-point circle {
+  stroke: #8c2d24;
+}
+
+.zone-point circle:active {
+  cursor: grabbing;
+}
+
+.zone-point text {
+  pointer-events: none;
+  fill: #172126;
+  font-weight: 800;
+  user-select: none;
+}
+
+.zone-drawing-message {
+  margin: 0;
+  padding: 0.7rem;
+  border-left: 4px solid #7a9dab;
+  background: #eef5f7;
+}
+
+.zone-drawing-message.invalid {
+  border-left-color: #c1121f;
+  background: #fff0f0;
+  color: #7a1018;
 }
 
 .point-form {
@@ -248,6 +308,19 @@ code {
   grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
   align-items: end;
   gap: 0.6rem;
+}
+
+.zone-point-list {
+  display: grid;
+  gap: 0.4rem;
+  padding-left: 1.5rem;
+}
+
+.zone-point-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
 }
 
 .profile-version,

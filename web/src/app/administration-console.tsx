@@ -2,7 +2,16 @@
 
 /* eslint-disable @next/next/no-img-element -- Exact version-specific evidence grants must not pass through an image proxy. */
 
-import { FormEvent, MouseEvent, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  FormEvent,
+  MouseEvent,
+  PointerEvent as ReactPointerEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import {
   CognitoBrowserSession,
@@ -38,6 +47,7 @@ import {
 } from "../generated/human-api";
 import { admitBrowserPlaybackGrant } from "./browser-playback-grant";
 import { composeRtspCredential } from "./rtsp-credential";
+import { type ZoneGeometryIssue, zoneGeometryIssue } from "./zone-geometry";
 
 type ConsoleState = {
   readonly facilities: FacilityResponse[];
@@ -79,6 +89,7 @@ type CredentialDraft = {
 };
 
 type ZoneDraft = {
+  readonly isClosed: boolean;
   readonly name: string;
   readonly polygon: readonly PixelPoint[];
   readonly purpose: LocationProfileZone["purpose"];
@@ -94,6 +105,12 @@ type ProfileDraft = {
   readonly setupSnapshotOperationId: string;
   readonly sourceTestOperationId: string;
   readonly zones: readonly ZoneDraft[];
+};
+
+type ProfilePointDrag = {
+  readonly pointIndex: number;
+  readonly pointerId: number;
+  readonly zoneId: string;
 };
 
 type LiveShadowFlow = {
@@ -186,6 +203,16 @@ function safeMessage(error: unknown): string {
     }
   }
   return "The request could not be completed. Please try again.";
+}
+
+function zoneGeometryMessage(issue: ZoneGeometryIssue): string {
+  if (issue === "SELF_INTERSECTION") {
+    return "That change would make zone lines cross. Trace the boundary in order around its outside edge.";
+  }
+  if (issue === "DUPLICATE_POINT") {
+    return "Each zone point must be in a different location.";
+  }
+  return "The zone must enclose an area rather than form a flat line.";
 }
 
 function isNotFound(error: unknown): boolean {
@@ -386,6 +413,9 @@ export default function AdministrationConsole() {
   const [loadedSnapshotOperationIds, setLoadedSnapshotOperationIds] = useState<readonly string[]>([]);
   const [profileDraft, setProfileDraft] = useState<ProfileDraft>();
   const [activeDraftZoneId, setActiveDraftZoneId] = useState<string>();
+  const [profileDrawingMessage, setProfileDrawingMessage] = useState<string>();
+  const [profilePointerPoint, setProfilePointerPoint] = useState<PixelPoint>();
+  const profilePointDrag = useRef<ProfilePointDrag | undefined>(undefined);
   const [liveShadowFlows, setLiveShadowFlows] = useState<readonly LiveShadowFlow[]>([]);
   const [liveShadowControls, setLiveShadowControls] = useState<readonly LiveShadowControlView[]>([]);
   const [reviewDrafts, setReviewDrafts] = useState<readonly ReviewDraft[]>([]);
@@ -811,9 +841,12 @@ export default function AdministrationConsole() {
       profileIdentityLocked: establishedProfile !== undefined,
       setupSnapshotOperationId: snapshot.operationId,
       sourceTestOperationId: source.operationId,
-      zones: [{ name: "", polygon: [], purpose: "dock", zoneId: initialZoneId }],
+      zones: [{ isClosed: false, name: "", polygon: [], purpose: "dock", zoneId: initialZoneId }],
     });
     setActiveDraftZoneId(initialZoneId);
+    setProfileDrawingMessage(undefined);
+    setProfilePointerPoint(undefined);
+    profilePointDrag.current = undefined;
   }
 
   function updateProfileDraftZone(zoneId: string, update: Partial<ZoneDraft>): void {
@@ -827,9 +860,11 @@ export default function AdministrationConsole() {
     const zoneId = newBoundedId("zone");
     setProfileDraft((current) => current === undefined ? current : {
       ...current,
-      zones: [...current.zones, { name: "", polygon: [], purpose: "other", zoneId }],
+      zones: [...current.zones, { isClosed: false, name: "", polygon: [], purpose: "other", zoneId }],
     });
     setActiveDraftZoneId(zoneId);
+    setProfileDrawingMessage(undefined);
+    setProfilePointerPoint(undefined);
   }
 
   function removeProfileZone(zoneId: string): void {
@@ -838,11 +873,15 @@ export default function AdministrationConsole() {
       if (activeDraftZoneId === zoneId) setActiveDraftZoneId(current.zones.find((zone) => zone.zoneId !== zoneId)?.zoneId);
       return { ...current, zones: current.zones.filter((zone) => zone.zoneId !== zoneId) };
     });
+    setProfileDrawingMessage(undefined);
+    setProfilePointerPoint(undefined);
   }
 
-  function appendProfilePoint(zoneId: string, point: PixelPoint): void {
+  function appendProfilePoint(zoneId: string, point: PixelPoint): boolean {
+    const zone = profileDraft?.zones.find((item) => item.zoneId === zoneId);
     if (
       profileDraft === undefined
+      || zone === undefined
       || !Number.isFinite(point.x)
       || !Number.isFinite(point.y)
       || point.x < 0
@@ -850,16 +889,31 @@ export default function AdministrationConsole() {
       || point.x > profileDraft.frameWidth
       || point.y > profileDraft.frameHeight
     ) {
-      setStatus("Zone points must be finite pixel coordinates inside the verified frame.");
-      return;
+      setProfileDrawingMessage("Zone points must be finite pixel coordinates inside the verified frame.");
+      return false;
     }
-    setStatus(undefined);
+    if (zone.isClosed) {
+      setProfileDrawingMessage("Reopen this finished zone before adding another point.");
+      return false;
+    }
+    if (zone.polygon.length >= 64) {
+      setProfileDrawingMessage("A zone can contain no more than 64 points.");
+      return false;
+    }
+    const polygon = [...zone.polygon, point];
+    const issue = zoneGeometryIssue(polygon, false);
+    if (issue !== undefined) {
+      setProfileDrawingMessage(zoneGeometryMessage(issue));
+      return false;
+    }
+    setProfileDrawingMessage(undefined);
     setProfileDraft((current) => current === undefined ? current : {
       ...current,
       zones: current.zones.map((zone) => zone.zoneId === zoneId
-        ? { ...zone, polygon: [...zone.polygon, point] }
+        ? { ...zone, polygon }
         : zone),
     });
+    return true;
   }
 
   function onAddProfilePoint(event: FormEvent<HTMLFormElement>, zoneId: string): void {
@@ -868,8 +922,36 @@ export default function AdministrationConsole() {
     const form = new FormData(submittedForm);
     const x = Number(form.get("x"));
     const y = Number(form.get("y"));
-    appendProfilePoint(zoneId, { x, y });
-    submittedForm.reset();
+    if (appendProfilePoint(zoneId, { x, y })) submittedForm.reset();
+  }
+
+  function profileFramePoint(
+    surface: SVGSVGElement,
+    clientX: number,
+    clientY: number,
+    clampToFrame = false,
+  ): PixelPoint | undefined {
+    if (profileDraft === undefined) return undefined;
+    const matrix = surface.getScreenCTM();
+    if (matrix === null) return;
+    const screenPoint = surface.createSVGPoint();
+    screenPoint.x = clientX;
+    screenPoint.y = clientY;
+    let framePoint: DOMPoint;
+    try {
+      framePoint = screenPoint.matrixTransform(matrix.inverse());
+    } catch {
+      setProfileDrawingMessage("The verified snapshot drawing surface is unavailable.");
+      return undefined;
+    }
+    const x = Math.round(framePoint.x);
+    const y = Math.round(framePoint.y);
+    return clampToFrame
+      ? {
+        x: Math.max(0, Math.min(profileDraft.frameWidth, x)),
+        y: Math.max(0, Math.min(profileDraft.frameHeight, y)),
+      }
+      : { x, y };
   }
 
   function onProfileDrawingClick(event: MouseEvent<SVGSVGElement>, zoneId: string): void {
@@ -877,37 +959,122 @@ export default function AdministrationConsole() {
       profileDraft === undefined
       || !loadedSnapshotOperationIds.includes(profileDraft.setupSnapshotOperationId)
     ) return;
-    const matrix = event.currentTarget.getScreenCTM();
-    if (matrix === null) return;
-    const screenPoint = event.currentTarget.createSVGPoint();
-    screenPoint.x = event.clientX;
-    screenPoint.y = event.clientY;
-    let framePoint: DOMPoint;
-    try {
-      framePoint = screenPoint.matrixTransform(matrix.inverse());
-    } catch {
-      setStatus("The verified snapshot drawing surface is unavailable.");
-      return;
-    }
-    appendProfilePoint(zoneId, {
-      x: Math.round(framePoint.x),
-      y: Math.round(framePoint.y),
-    });
+    const point = profileFramePoint(event.currentTarget, event.clientX, event.clientY);
+    if (point !== undefined) appendProfilePoint(zoneId, point);
   }
 
   function removeProfilePoint(zoneId: string, index: number): void {
     setProfileDraft((current) => current === undefined ? current : {
       ...current,
       zones: current.zones.map((zone) => zone.zoneId === zoneId
-        ? { ...zone, polygon: zone.polygon.filter((_, pointIndex) => pointIndex !== index) }
+        ? {
+          ...zone,
+          isClosed: false,
+          polygon: zone.polygon.filter((_, pointIndex) => pointIndex !== index),
+        }
         : zone),
     });
+    setProfileDrawingMessage(undefined);
+  }
+
+  function undoProfilePoint(zoneId: string): void {
+    setProfileDraft((current) => current === undefined ? current : {
+      ...current,
+      zones: current.zones.map((zone) => zone.zoneId === zoneId
+        ? { ...zone, isClosed: false, polygon: zone.polygon.slice(0, -1) }
+        : zone),
+    });
+    setProfileDrawingMessage(undefined);
+  }
+
+  function clearProfileZone(zoneId: string): void {
+    setProfileDraft((current) => current === undefined ? current : {
+      ...current,
+      zones: current.zones.map((zone) => zone.zoneId === zoneId
+        ? { ...zone, isClosed: false, polygon: [] }
+        : zone),
+    });
+    setProfileDrawingMessage(undefined);
+    setProfilePointerPoint(undefined);
+  }
+
+  function finishProfileZone(zoneId: string): void {
+    const zone = profileDraft?.zones.find((item) => item.zoneId === zoneId);
+    if (zone === undefined) return;
+    if (zone.polygon.length < 3) {
+      setProfileDrawingMessage("Add at least three points before finishing this zone.");
+      return;
+    }
+    const issue = zoneGeometryIssue(zone.polygon, true);
+    if (issue !== undefined) {
+      setProfileDrawingMessage(zoneGeometryMessage(issue));
+      return;
+    }
+    updateProfileDraftZone(zoneId, { isClosed: true });
+    setProfileDrawingMessage("Zone finished. Drag a numbered point to adjust it, or reopen the zone to add points.");
+    setProfilePointerPoint(undefined);
+  }
+
+  function reopenProfileZone(zoneId: string): void {
+    updateProfileDraftZone(zoneId, { isClosed: false });
+    setProfileDrawingMessage("Zone reopened. Continue tracing from its last numbered point.");
+  }
+
+  function replaceProfilePoint(zoneId: string, pointIndex: number, point: PixelPoint): void {
+    const zone = profileDraft?.zones.find((item) => item.zoneId === zoneId);
+    if (zone === undefined || zone.polygon[pointIndex] === undefined) return;
+    const polygon = zone.polygon.map((current, index) => index === pointIndex ? point : current);
+    const issue = zoneGeometryIssue(polygon, zone.isClosed);
+    if (issue !== undefined) {
+      setProfileDrawingMessage(zoneGeometryMessage(issue));
+      return;
+    }
+    updateProfileDraftZone(zoneId, { polygon });
+    setProfileDrawingMessage(undefined);
+  }
+
+  function onProfileDrawingPointerMove(event: ReactPointerEvent<SVGSVGElement>): void {
+    if (profileDraft === undefined || !draftSnapshotLoaded) return;
+    const point = profileFramePoint(
+      event.currentTarget,
+      event.clientX,
+      event.clientY,
+      profilePointDrag.current !== undefined,
+    );
+    if (point === undefined) return;
+    if (profilePointDrag.current !== undefined && profilePointDrag.current.pointerId === event.pointerId) {
+      replaceProfilePoint(profilePointDrag.current.zoneId, profilePointDrag.current.pointIndex, point);
+      return;
+    }
+    setProfilePointerPoint(point);
+  }
+
+  function onProfilePointPointerDown(
+    event: ReactPointerEvent<SVGCircleElement>,
+    zoneId: string,
+    pointIndex: number,
+  ): void {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setActiveDraftZoneId(zoneId);
+    setProfilePointerPoint(undefined);
+    profilePointDrag.current = { pointIndex, pointerId: event.pointerId, zoneId };
+  }
+
+  function endProfilePointDrag(event: ReactPointerEvent<SVGSVGElement>): void {
+    if (profilePointDrag.current?.pointerId === event.pointerId) profilePointDrag.current = undefined;
   }
 
   async function onSaveLocationProfile(): Promise<void> {
     if (state === undefined || profileDraft === undefined) return;
-    if (profileDraft.zones.some((zone) => zone.name.trim() === "" || zone.polygon.length < 3)) {
-      setStatus("Each named zone needs a name and at least three points before it can be saved.");
+    if (profileDraft.zones.some((zone) => zone.name.trim() === "" || zone.polygon.length < 3 || !zone.isClosed)) {
+      setStatus("Each named zone needs a name, at least three points, and a finished boundary before it can be saved.");
+      return;
+    }
+    if (profileDraft.zones.some((zone) => zoneGeometryIssue(zone.polygon, true) !== undefined)) {
+      setStatus("Correct the invalid zone geometry before saving the profile.");
       return;
     }
     setBusy(true);
@@ -1687,11 +1854,26 @@ export default function AdministrationConsole() {
     : snapshotPlaybackGrants.find((grant) => grant.operationId === profileDraft.setupSnapshotOperationId);
   const draftSnapshotLoaded = profileDraft !== undefined
     && loadedSnapshotOperationIds.includes(profileDraft.setupSnapshotOperationId);
+  const activeDraftZone = profileDraft?.zones.find((zone) => zone.zoneId === activeDraftZoneId);
+  const profilePreviewIssue = activeDraftZone !== undefined
+    && !activeDraftZone.isClosed
+    && profilePointerPoint !== undefined
+    ? zoneGeometryIssue([...activeDraftZone.polygon, profilePointerPoint], false)
+    : undefined;
+  const profilePointRadius = profileDraft === undefined
+    ? 10
+    : Math.max(10, Math.min(profileDraft.frameWidth, profileDraft.frameHeight) * 0.018);
+  const profileCanSave = profileDraft !== undefined && profileDraft.zones.every((zone) => (
+    zone.name.trim() !== ""
+    && zone.isClosed
+    && zone.polygon.length >= 3
+    && zoneGeometryIssue(zone.polygon, true) === undefined
+  ));
   return (
     <main className="shell">
       <header className="header">
         <div><p className="eyebrow">Warehouse VPC</p><h1>Facility setup</h1></div>
-        <button className="secondary" onClick={() => { session?.signOut(); setOneTimeChallenge(undefined); setCredentialDrafts({}); setSetupOperations([]); setSnapshotPlaybackGrants([]); setLoadedSnapshotOperationIds([]); setProfileDraft(undefined); setActiveDraftZoneId(undefined); setLiveShadowFlows([]); setLiveShadowControls([]); setReviewDrafts([]); setReviewPlaybackGrants([]); setStatus(undefined); setState(undefined); }} type="button">Sign out</button>
+        <button className="secondary" onClick={() => { session?.signOut(); setOneTimeChallenge(undefined); setCredentialDrafts({}); setSetupOperations([]); setSnapshotPlaybackGrants([]); setLoadedSnapshotOperationIds([]); setProfileDraft(undefined); setActiveDraftZoneId(undefined); setProfileDrawingMessage(undefined); setProfilePointerPoint(undefined); profilePointDrag.current = undefined; setLiveShadowFlows([]); setLiveShadowControls([]); setReviewDrafts([]); setReviewPlaybackGrants([]); setStatus(undefined); setState(undefined); }} type="button">Sign out</button>
       </header>
       <div className="selectors">
         <label className="selector">Organization
@@ -1770,18 +1952,96 @@ export default function AdministrationConsole() {
           </div>
           {profileDraft !== undefined ? <div className="profile-editor">
             <h3>Draw profile for {profileDraft.frameWidth}×{profileDraft.frameHeight} frame</h3>
-            <p>Click the image to add a point to the selected zone, or use the labelled coordinate fields for keyboard access. The server remains authoritative for polygon topology and snapshot provenance.</p>
+            <p>Trace each boundary in order around its outside edge, either clockwise or counter-clockwise. Click the image to add points, finish the boundary when it looks right, and drag any numbered point to adjust it. Labelled coordinate fields remain available for keyboard access.</p>
             <label>Immutable profile identifier<input maxLength={128} onChange={(event) => setProfileDraft((current) => current === undefined ? current : { ...current, locationProfileId: event.target.value })} readOnly={profileDraft.profileIdentityLocked} value={profileDraft.locationProfileId} /></label>
             {profileDraft.profileIdentityLocked ? <p>This camera’s established profile identity is reused automatically for the new immutable revision.</p> : null}
             {draftSnapshotGrant !== undefined ? <>
-              <svg aria-busy={!draftSnapshotLoaded} aria-label="Verified setup snapshot zone drawing" className="zone-drawing" data-drawing-disabled={!draftSnapshotLoaded} onClick={(event) => { if (draftSnapshotLoaded && activeDraftZoneId !== undefined) onProfileDrawingClick(event, activeDraftZoneId); }} role="img" viewBox={`0 0 ${profileDraft.frameWidth} ${profileDraft.frameHeight}`}>
+              <svg
+                aria-busy={!draftSnapshotLoaded}
+                aria-label="Verified setup snapshot zone drawing"
+                className="zone-drawing"
+                data-drawing-disabled={!draftSnapshotLoaded}
+                onClick={(event) => {
+                  if (draftSnapshotLoaded && activeDraftZoneId !== undefined && profilePointDrag.current === undefined) {
+                    onProfileDrawingClick(event, activeDraftZoneId);
+                  }
+                }}
+                onPointerCancel={endProfilePointDrag}
+                onPointerLeave={() => { if (profilePointDrag.current === undefined) setProfilePointerPoint(undefined); }}
+                onPointerMove={onProfileDrawingPointerMove}
+                onPointerUp={endProfilePointDrag}
+                role="img"
+                viewBox={`0 0 ${profileDraft.frameWidth} ${profileDraft.frameHeight}`}
+              >
                 <image aria-hidden="true" height={profileDraft.frameHeight} href={draftSnapshotGrant.url} onError={() => { setLoadedSnapshotOperationIds((current) => current.filter((item) => item !== profileDraft.setupSnapshotOperationId)); setSnapshotPlaybackGrants((current) => current.filter((item) => item.operationId !== profileDraft.setupSnapshotOperationId)); setStatus("The verified setup snapshot grant expired or is unavailable."); }} onLoad={() => setLoadedSnapshotOperationIds((current) => current.includes(profileDraft.setupSnapshotOperationId) ? current : [...current, profileDraft.setupSnapshotOperationId])} width={profileDraft.frameWidth} />
-                {profileDraft.zones.map((zone) => <polygon className={zone.zoneId === activeDraftZoneId ? "active-zone" : ""} key={zone.zoneId} points={zone.polygon.map((point) => `${point.x},${point.y}`).join(" ")} />)}
+                {profileDraft.zones.map((zone, zoneIndex) => {
+                  const points = zone.polygon.map((point) => `${point.x},${point.y}`).join(" ");
+                  const active = zone.zoneId === activeDraftZoneId;
+                  const lastPoint = zone.polygon.at(-1);
+                  return <g className={`zone-shape${active ? " active-zone" : ""}`} key={zone.zoneId}>
+                    {zone.isClosed
+                      ? <polygon points={points} />
+                      : <polyline points={points} />}
+                    {active && !zone.isClosed && lastPoint !== undefined && profilePointerPoint !== undefined
+                      ? <line
+                        className={`zone-preview-line${profilePreviewIssue === undefined ? "" : " invalid"}`}
+                        x1={lastPoint.x}
+                        x2={profilePointerPoint.x}
+                        y1={lastPoint.y}
+                        y2={profilePointerPoint.y}
+                      />
+                      : null}
+                    {zone.polygon.map((point, pointIndex) => <g className="zone-point" key={`${zone.zoneId}-${pointIndex}`}>
+                      <circle
+                        aria-label={`Zone ${zoneIndex + 1}, point ${pointIndex + 1}`}
+                        cx={point.x}
+                        cy={point.y}
+                        onClick={(event) => event.stopPropagation()}
+                        onPointerDown={(event) => onProfilePointPointerDown(event, zone.zoneId, pointIndex)}
+                        r={profilePointRadius}
+                        role="img"
+                      />
+                      <text
+                        aria-hidden="true"
+                        fontSize={profilePointRadius * 0.95}
+                        textAnchor="middle"
+                        x={point.x}
+                        y={point.y + profilePointRadius * 0.34}
+                      >{pointIndex + 1}</text>
+                    </g>)}
+                  </g>;
+                })}
               </svg>
               {!draftSnapshotLoaded ? <p className="notice" role="status">Wait for the verified snapshot to finish loading before drawing.</p> : null}
             </> : <p className="notice" role="status">Request a fresh verified snapshot playback grant to see the drawing surface. Existing draft coordinates remain in this browser only.</p>}
-            <div className="zone-list">{profileDraft.zones.map((zone, zoneIndex) => <fieldset className="zone-editor" key={zone.zoneId}><legend>Zone {zoneIndex + 1}</legend><label>Zone name<input maxLength={128} onChange={(event) => updateProfileDraftZone(zone.zoneId, { name: event.target.value })} value={zone.name} /></label><label>Purpose<select onChange={(event) => updateProfileDraftZone(zone.zoneId, { purpose: event.target.value as ZoneDraft["purpose"] })} value={zone.purpose}><option value="arrival">Arrival</option><option value="dock">Dock</option><option value="staging">Staging</option><option value="restricted">Restricted</option><option value="aisle">Aisle</option><option value="exit">Exit</option><option value="other">Other</option></select></label><div className="setup-actions"><button className="secondary" onClick={() => setActiveDraftZoneId(zone.zoneId)} type="button">{zone.zoneId === activeDraftZoneId ? "Selected drawing zone" : "Select drawing zone"}</button>{profileDraft.zones.length > 1 ? <button className="danger" onClick={() => removeProfileZone(zone.zoneId)} type="button">Remove zone</button> : null}</div><form className="point-form" onSubmit={(event) => onAddProfilePoint(event, zone.zoneId)}><label>X pixel<input inputMode="decimal" min="0" name="x" required step="any" type="number" /></label><label>Y pixel<input inputMode="decimal" min="0" name="y" required step="any" type="number" /></label><button className="secondary" type="submit">Add point coordinates</button></form><ol>{zone.polygon.map((point, pointIndex) => <li key={`${point.x}-${point.y}-${pointIndex}`}>{point.x}, {point.y} <button className="secondary" onClick={() => removeProfilePoint(zone.zoneId, pointIndex)} type="button">Remove point</button></li>)}</ol></fieldset>)}</div>
-            <div className="setup-actions"><button className="secondary" disabled={busy || profileDraft.zones.length >= 32} onClick={addProfileZone} type="button">Add named zone</button><button disabled={busy} onClick={() => void onSaveLocationProfile()} type="button">Save immutable zone profile</button><button className="secondary" disabled={busy} onClick={() => { setProfileDraft(undefined); setActiveDraftZoneId(undefined); }} type="button">Discard draft</button></div>
+            {profilePreviewIssue !== undefined
+              ? <p className="zone-drawing-message invalid" role="status">{zoneGeometryMessage(profilePreviewIssue)}</p>
+              : profileDrawingMessage !== undefined
+                ? <p className="zone-drawing-message" role="status">{profileDrawingMessage}</p>
+                : null}
+            <div className="zone-list">{profileDraft.zones.map((zone, zoneIndex) => <fieldset className="zone-editor" key={zone.zoneId}>
+              <legend>Zone {zoneIndex + 1}</legend>
+              <p><strong>Boundary: {zone.isClosed ? "Finished" : `Open · ${zone.polygon.length} point${zone.polygon.length === 1 ? "" : "s"}`}</strong></p>
+              <label>Zone name<input maxLength={128} onChange={(event) => updateProfileDraftZone(zone.zoneId, { name: event.target.value })} value={zone.name} /></label>
+              <label>Purpose<select onChange={(event) => updateProfileDraftZone(zone.zoneId, { purpose: event.target.value as ZoneDraft["purpose"] })} value={zone.purpose}><option value="arrival">Arrival</option><option value="dock">Dock</option><option value="staging">Staging</option><option value="restricted">Restricted</option><option value="aisle">Aisle</option><option value="exit">Exit</option><option value="other">Other</option></select></label>
+              <div className="setup-actions">
+                <button className="secondary" onClick={() => { setActiveDraftZoneId(zone.zoneId); setProfilePointerPoint(undefined); setProfileDrawingMessage(undefined); }} type="button">{zone.zoneId === activeDraftZoneId ? "Selected drawing zone" : "Select drawing zone"}</button>
+                {zone.isClosed
+                  ? <button className="secondary" disabled={busy} onClick={() => reopenProfileZone(zone.zoneId)} type="button">Reopen zone</button>
+                  : <button disabled={busy || zone.polygon.length < 3} onClick={() => finishProfileZone(zone.zoneId)} type="button">Finish zone</button>}
+                <button className="secondary" disabled={busy || zone.polygon.length === 0} onClick={() => undoProfilePoint(zone.zoneId)} type="button">Undo last point</button>
+                <button className="secondary" disabled={busy || zone.polygon.length === 0} onClick={() => clearProfileZone(zone.zoneId)} type="button">Clear zone</button>
+                {profileDraft.zones.length > 1 ? <button className="danger" onClick={() => removeProfileZone(zone.zoneId)} type="button">Remove zone</button> : null}
+              </div>
+              <p>Drag a numbered point on the image to adjust it. A change that crosses another line is blocked.</p>
+              <form className="point-form" onSubmit={(event) => onAddProfilePoint(event, zone.zoneId)}>
+                <label>X pixel<input disabled={zone.isClosed} inputMode="decimal" max={profileDraft.frameWidth} min="0" name="x" required step="any" type="number" /></label>
+                <label>Y pixel<input disabled={zone.isClosed} inputMode="decimal" max={profileDraft.frameHeight} min="0" name="y" required step="any" type="number" /></label>
+                <button className="secondary" disabled={zone.isClosed || zone.polygon.length >= 64} type="submit">Add point coordinates</button>
+              </form>
+              <ol className="zone-point-list">{zone.polygon.map((point, pointIndex) => <li key={`${zone.zoneId}-${pointIndex}`}><span>Point {pointIndex + 1}: {point.x}, {point.y}</span><button className="secondary" onClick={() => removeProfilePoint(zone.zoneId, pointIndex)} type="button">Remove point</button></li>)}</ol>
+            </fieldset>)}</div>
+            <div className="setup-actions"><button className="secondary" disabled={busy || profileDraft.zones.length >= 32} onClick={addProfileZone} type="button">Add named zone</button><button disabled={busy || !profileCanSave} onClick={() => void onSaveLocationProfile()} type="button">Save immutable zone profile</button><button className="secondary" disabled={busy} onClick={() => { setProfileDraft(undefined); setActiveDraftZoneId(undefined); setProfileDrawingMessage(undefined); setProfilePointerPoint(undefined); profilePointDrag.current = undefined; }} type="button">Discard draft</button></div>
           </div> : null}
           <div className="profile-history">
             <h3>Immutable profile history</h3>
