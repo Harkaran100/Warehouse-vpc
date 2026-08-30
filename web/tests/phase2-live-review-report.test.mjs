@@ -23,6 +23,8 @@ test("P2 review UI uses scoped verified evidence and immutable review/report pat
   assert.match(consoleSource, /Retry same immutable review/);
   assert.match(consoleSource, /Append-only review history/);
   assert.match(consoleSource, /Review denominator:/);
+  assert.match(consoleSource, /Bounded failed-evidence reasons:/);
+  assert.match(consoleSource, /failed_evidence_reasons/);
   assert.match(consoleSource, /does not make a model-performance/);
   assert.match(consoleSource, /admitBrowserPlaybackGrant/);
   assert.match(consoleSource, /<video aria-label="Verified event evidence" controls/);

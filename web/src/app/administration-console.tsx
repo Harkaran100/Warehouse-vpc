@@ -205,6 +205,26 @@ function safeMessage(error: unknown): string {
   return "The request could not be completed. Please try again.";
 }
 
+function requiresNewSignIn(error: unknown): boolean {
+  if (
+    typeof error === "object"
+    && error !== null
+    && "status" in error
+    && (error as { status?: unknown }).status === 401
+  ) return true;
+  return safeMessage(error) === "Your session has expired. Please sign in again."
+    || safeMessage(error) === "Sign-in is required.";
+}
+
+function rejectedSessionError(
+  results: readonly PromiseSettledResult<unknown>[],
+): unknown | undefined {
+  const rejected = results.find((result): result is PromiseRejectedResult => (
+    result.status === "rejected" && requiresNewSignIn(result.reason)
+  ));
+  return rejected?.reason;
+}
+
 function zoneGeometryMessage(issue: ZoneGeometryIssue): string {
   if (issue === "SELF_INTERSECTION") {
     return "That change would make zone lines cross. Trace the boundary in order around its outside edge.";
@@ -317,6 +337,8 @@ async function readLiveOperation(
     DefaultService.getCameraOperation({ organizationId, facilityId, agentInstallationId, cameraId }),
     DefaultService.listCameraCoverageGaps({ organizationId, facilityId, agentInstallationId, cameraId }),
   ]);
+  const sessionError = rejectedSessionError([operation, gaps]);
+  if (sessionError !== undefined) throw sessionError;
   return {
     agentInstallationId,
     cameraId,
@@ -348,6 +370,9 @@ function observedStateExplanation(observedState: CameraOperationResponse["observ
     SOURCE_AUTHENTICATION_FAILED: "Camera-source authentication or credential access failed.",
     SOURCE_DECODE_FAILED: "The camera source could not be decoded.",
     SOURCE_UNAVAILABLE: "The camera source is unavailable.",
+    INFERENCE_UNAVAILABLE: "The detection engine stopped, so monitoring is unavailable. It will remain stopped until a new SHADOW start is requested.",
+    EVIDENCE_UNAVAILABLE: "The agent could not safely create review evidence, so monitoring is unavailable. It will remain stopped until a new SHADOW start is requested.",
+    RUNTIME_UNAVAILABLE: "The camera-monitoring process stopped unexpectedly. Monitoring will remain stopped until a new SHADOW start is requested.",
   };
   return explanations[observedState];
 }
@@ -363,6 +388,8 @@ async function readLiveReview(
     DefaultService.listLiveEventReviews({ organizationId, facilityId, cameraId, procedureId }),
     DefaultService.getLiveReviewReport({ organizationId, facilityId, cameraId, procedureId }),
   ]);
+  const sessionError = rejectedSessionError([candidates, history, report]);
+  if (sessionError !== undefined) throw sessionError;
   return {
     cameraId,
     procedureId,
@@ -426,6 +453,52 @@ export default function AdministrationConsole() {
     return () => window.clearInterval(interval);
   }, []);
 
+  const clearTransientState = useCallback((): void => {
+    setPasswordUpdateRequired(false);
+    setNewPassword("");
+    setNewPasswordConfirmation("");
+    setShowNewPasswords(false);
+    setOneTimeChallenge(undefined);
+    setCredentialDrafts({});
+    setSetupOperations([]);
+    setSnapshotPlaybackGrants([]);
+    setLoadedSnapshotOperationIds([]);
+    setProfileDraft(undefined);
+    setActiveDraftZoneId(undefined);
+    setProfileDrawingMessage(undefined);
+    setProfilePointerPoint(undefined);
+    profilePointDrag.current = undefined;
+    setLiveShadowFlows([]);
+    setLiveShadowControls([]);
+    setReviewDrafts([]);
+    setReviewPlaybackGrants([]);
+    setState(undefined);
+    setBusy(false);
+  }, []);
+
+  const returnToSignIn = useCallback((error: unknown): boolean => {
+    if (!requiresNewSignIn(error)) return false;
+    session?.signOut();
+    OpenAPI.TOKEN = undefined;
+    clearTransientState();
+    setStatus("Your session has expired. Sign in again to continue.");
+    return true;
+  }, [clearTransientState, session]);
+
+  const handleRequestError = useCallback((
+    error: unknown,
+    onFailure: (message: string) => void = setStatus,
+  ): void => {
+    if (!returnToSignIn(error)) onFailure(safeMessage(error));
+  }, [returnToSignIn]);
+
+  function signOut(): void {
+    session?.signOut();
+    OpenAPI.TOKEN = undefined;
+    clearTransientState();
+    setStatus(undefined);
+  }
+
   async function loadConsole(
     selectedOrganizationId?: string,
     selectedFacilityId?: string,
@@ -449,6 +522,9 @@ export default function AdministrationConsole() {
       ? undefined
       : await DefaultService.getFacilitySetup({ organizationId: selectedOrganization, facilityId: selectedFacility });
     const installations = setup?.installations ?? [];
+    const operationalInstallations = installations.filter(
+      (installation) => installation.pairing_state === "PAIRED",
+    );
     const cameras = setup?.cameras ?? [];
     const warnings: string[] = [];
     let health: readonly PlatformHealthResponse[] = [];
@@ -468,7 +544,7 @@ export default function AdministrationConsole() {
           facilityId: selectedFacility,
           limit: 50,
         })),
-        Promise.all(installations.map((installation) => settled(
+        Promise.all(operationalInstallations.map((installation) => settled(
           DefaultService.getAgentConfigurationOperations({
             organizationId: selectedOrganization,
             facilityId: selectedFacility,
@@ -482,7 +558,7 @@ export default function AdministrationConsole() {
             cameraId: camera.camera_id,
           }),
         )] as const)),
-        Promise.all(installations.map(async (installation) => [
+        Promise.all(operationalInstallations.map(async (installation) => [
           installation.agent_installation_id,
           await settled(DefaultService.listLiveShadowConfigurations({
             organizationId: selectedOrganization,
@@ -490,7 +566,7 @@ export default function AdministrationConsole() {
             agentInstallationId: installation.agent_installation_id,
           })),
         ] as const)),
-        Promise.all(installations.flatMap((installation) => cameras.map((camera) => settled(
+        Promise.all(operationalInstallations.flatMap((installation) => cameras.map((camera) => settled(
           DefaultService.listCameraSetupOperations({
             organizationId: selectedOrganization,
             facilityId: selectedFacility,
@@ -499,6 +575,15 @@ export default function AdministrationConsole() {
           }),
         )))),
       ]);
+      const sessionError = rejectedSessionError([
+        healthResult,
+        auditResult,
+        ...configurationResults,
+        ...profileResults.map(([, result]) => result),
+        ...shadowResults.map(([, result]) => result),
+        ...operationResults,
+      ]);
+      if (sessionError !== undefined) throw sessionError;
       if (healthResult.status === "fulfilled") health = healthResult.value;
       else warnings.push("Platform health is temporarily unavailable.");
       if (auditResult.status === "fulfilled") audit = auditResult.value;
@@ -583,6 +668,18 @@ export default function AdministrationConsole() {
     await loadConsole(state.selectedOrganizationId, state.selectedFacilityId);
   }
 
+  async function refreshSetupSafely(): Promise<void> {
+    setBusy(true);
+    setStatus(undefined);
+    try {
+      await refreshSetup();
+    } catch (error) {
+      handleRequestError(error);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function refreshAfterAccepted(
     refresh: () => Promise<void>,
     acceptedMessage: string,
@@ -590,7 +687,9 @@ export default function AdministrationConsole() {
     try {
       await refresh();
     } catch (error) {
-      setStatus(`${acceptedMessage} The latest page data could not be refreshed: ${safeMessage(error)}`);
+      if (!returnToSignIn(error)) {
+        setStatus(`${acceptedMessage} The latest page data could not be refreshed: ${safeMessage(error)}`);
+      }
     }
   }
 
@@ -638,9 +737,10 @@ export default function AdministrationConsole() {
       }
       replaceSetupOperation({ ...view, response });
     } catch (error) {
-      const message = safeMessage(error);
-      replaceSetupOperation({ ...view, error: message });
-      setStatus(message);
+      handleRequestError(error, (message) => {
+        replaceSetupOperation({ ...view, error: message });
+        setStatus(message);
+      });
     }
   }
 
@@ -656,9 +756,9 @@ export default function AdministrationConsole() {
       });
       replaceSetupOperation({ ...view, response, error: undefined });
     } catch (error) {
-      replaceSetupOperation({ ...view, error: safeMessage(error) });
+      handleRequestError(error, (message) => replaceSetupOperation({ ...view, error: message }));
     }
-  }, [replaceSetupOperation, state]);
+  }, [handleRequestError, replaceSetupOperation, state]);
 
   async function onRequestSourceTest(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -712,9 +812,10 @@ export default function AdministrationConsole() {
       });
       replaceSetupOperation({ ...view, response, error: undefined });
     } catch (error) {
-      const message = safeMessage(error);
-      replaceSetupOperation({ ...view, error: message });
-      setStatus(message);
+      handleRequestError(error, (message) => {
+        replaceSetupOperation({ ...view, error: message });
+        setStatus(message);
+      });
     } finally {
       setBusy(false);
     }
@@ -748,9 +849,11 @@ export default function AdministrationConsole() {
         ...current.filter((item) => item.operationId !== view.operationId),
         { operationId: view.operationId, expiresAt: admitted.expiresAt, url: admitted.url },
       ]);
-    } catch {
-      setStatus("The verified setup snapshot is unavailable or its playback grant has expired.");
-      setSnapshotPlaybackGrants((current) => current.filter((item) => item.operationId !== view.operationId));
+    } catch (error) {
+      if (!returnToSignIn(error)) {
+        setStatus("The verified setup snapshot is unavailable or its playback grant has expired.");
+        setSnapshotPlaybackGrants((current) => current.filter((item) => item.operationId !== view.operationId));
+      }
     } finally {
       setBusy(false);
     }
@@ -1103,7 +1206,7 @@ export default function AdministrationConsole() {
       setActiveDraftZoneId(undefined);
       await refreshAfterAccepted(refreshSetup, "The location profile was saved.");
     } catch (error) {
-      setStatus(safeMessage(error));
+      handleRequestError(error);
     } finally {
       setBusy(false);
     }
@@ -1181,7 +1284,9 @@ export default function AdministrationConsole() {
       });
       replaceLiveShadowFlow({ agentInstallationId: installationId, profile, preview, semantic });
     } catch (error) {
-      replaceLiveShadowFlow({ agentInstallationId: installationId, error: safeMessage(error), profile, semantic });
+      handleRequestError(error, (message) => {
+        replaceLiveShadowFlow({ agentInstallationId: installationId, error: message, profile, semantic });
+      });
     } finally {
       setBusy(false);
     }
@@ -1199,7 +1304,7 @@ export default function AdministrationConsole() {
       });
       replaceLiveShadowFlow({ ...flow, confirmation, error: undefined });
     } catch (error) {
-      replaceLiveShadowFlow({ ...flow, error: safeMessage(error) });
+      handleRequestError(error, (message) => replaceLiveShadowFlow({ ...flow, error: message }));
     } finally {
       setBusy(false);
     }
@@ -1224,7 +1329,9 @@ export default function AdministrationConsole() {
       replaceLiveShadowFlow({ ...flow, error: undefined, publishOperationId, published });
       await refreshAfterAccepted(refreshSetup, "The live shadow configuration was published.");
     } catch (error) {
-      replaceLiveShadowFlow({ ...flow, error: safeMessage(error), publishOperationId });
+      handleRequestError(error, (message) => {
+        replaceLiveShadowFlow({ ...flow, error: message, publishOperationId });
+      });
     } finally {
       setBusy(false);
     }
@@ -1257,10 +1364,14 @@ export default function AdministrationConsole() {
       try {
         await refreshSetup();
       } catch (error) {
-        setStatus(`The request was accepted, but the refreshed operation state is unavailable: ${safeMessage(error)}`);
+        if (!returnToSignIn(error)) {
+          setStatus(`The request was accepted, but the refreshed operation state is unavailable: ${safeMessage(error)}`);
+        }
       }
     } catch (error) {
-      replaceLiveShadowControl({ ...request, error: safeMessage(error) });
+      handleRequestError(error, (message) => {
+        replaceLiveShadowControl({ ...request, error: message });
+      });
     } finally {
       setBusy(false);
     }
@@ -1310,10 +1421,12 @@ export default function AdministrationConsole() {
       try {
         await refreshSetup();
       } catch (error) {
-        setStatus(`The review was recorded, but refreshed review state is unavailable: ${safeMessage(error)}`);
+        if (!returnToSignIn(error)) {
+          setStatus(`The review was recorded, but refreshed review state is unavailable: ${safeMessage(error)}`);
+        }
       }
     } catch (error) {
-      replaceReviewDraft({ ...request, error: safeMessage(error) });
+      handleRequestError(error, (message) => replaceReviewDraft({ ...request, error: message }));
     } finally {
       setBusy(false);
     }
@@ -1343,9 +1456,11 @@ export default function AdministrationConsole() {
         ...current.filter((item) => item.eventId !== candidate.event_id),
         { eventId: candidate.event_id, expiresAt: admitted.expiresAt, url: admitted.url },
       ]);
-    } catch {
-      setStatus("The verified evidence is unavailable or its playback grant has expired or been revoked.");
-      setReviewPlaybackGrants((current) => current.filter((item) => item.eventId !== candidate.event_id));
+    } catch (error) {
+      if (!returnToSignIn(error)) {
+        setStatus("The verified evidence is unavailable or its playback grant has expired or been revoked.");
+        setReviewPlaybackGrants((current) => current.filter((item) => item.eventId !== candidate.event_id));
+      }
     } finally {
       setBusy(false);
     }
@@ -1418,7 +1533,7 @@ export default function AdministrationConsole() {
       }
       await loadConsole();
     } catch (error) {
-      setStatus(safeMessage(error));
+      handleRequestError(error);
       session.signOut();
     } finally {
       setBusy(false);
@@ -1454,7 +1569,7 @@ export default function AdministrationConsole() {
         setPasswordUpdateRequired(false);
         setStatus("Your password was updated. Sign in again to continue.");
       } else {
-        setStatus(safeMessage(error));
+        handleRequestError(error);
       }
     } finally {
       setBusy(false);
@@ -1478,7 +1593,7 @@ export default function AdministrationConsole() {
     try {
       await loadConsole(organizationId);
     } catch (error) {
-      setStatus(safeMessage(error));
+      handleRequestError(error);
     } finally {
       setBusy(false);
     }
@@ -1504,7 +1619,7 @@ export default function AdministrationConsole() {
     try {
       await loadConsole(state.selectedOrganizationId, facilityId);
     } catch (error) {
-      setStatus(safeMessage(error));
+      handleRequestError(error);
     } finally {
       setBusy(false);
     }
@@ -1535,7 +1650,7 @@ export default function AdministrationConsole() {
         "The facility was created.",
       );
     } catch (error) {
-      setStatus(safeMessage(error));
+      handleRequestError(error);
     } finally {
       setBusy(false);
     }
@@ -1562,7 +1677,7 @@ export default function AdministrationConsole() {
       submittedForm.reset();
       await refreshAfterAccepted(refreshSetup, "The site agent was created.");
     } catch (error) {
-      setStatus(safeMessage(error));
+      handleRequestError(error);
     } finally {
       setBusy(false);
     }
@@ -1584,7 +1699,7 @@ export default function AdministrationConsole() {
       setOneTimeChallenge(challenge);
       await refreshAfterAccepted(refreshSetup, "The enrollment challenge was created.");
     } catch (error) {
-      setStatus(safeMessage(error));
+      handleRequestError(error);
     } finally {
       setBusy(false);
     }
@@ -1607,7 +1722,7 @@ export default function AdministrationConsole() {
       });
       await refreshAfterAccepted(refreshSetup, "The installation was confirmed.");
     } catch (error) {
-      setStatus(safeMessage(error));
+      handleRequestError(error);
     } finally {
       setBusy(false);
     }
@@ -1645,7 +1760,7 @@ export default function AdministrationConsole() {
       submittedForm.reset();
       await refreshAfterAccepted(refreshSetup, "The camera was registered.");
     } catch (error) {
-      setStatus(safeMessage(error));
+      handleRequestError(error);
     } finally {
       setBusy(false);
     }
@@ -1668,7 +1783,7 @@ export default function AdministrationConsole() {
     try {
       credential = composeRtspCredential(draft.endpoint, draft.username, draft.password);
     } catch (error) {
-      setStatus(safeMessage(error));
+      handleRequestError(error);
       return;
     }
     setBusy(true);
@@ -1700,7 +1815,7 @@ export default function AdministrationConsole() {
       });
       await refreshAfterAccepted(refreshSetup, "The camera credential was saved.");
     } catch (error) {
-      setStatus(safeMessage(error));
+      handleRequestError(error);
     } finally {
       setBusy(false);
     }
@@ -1744,7 +1859,7 @@ export default function AdministrationConsole() {
       });
       await refreshAfterAccepted(refreshSetup, "The camera credential was revoked.");
     } catch (error) {
-      setStatus(safeMessage(error));
+      handleRequestError(error);
     } finally {
       setBusy(false);
     }
@@ -1767,7 +1882,7 @@ export default function AdministrationConsole() {
         requestBody: { camera_ids: [...cameraIds].sort(), credential_ids: [...credentialIds].sort() },
       });
       await refreshAfterAccepted(refreshSetup, "The agent configuration was published.");
-    } catch (error) { setStatus(safeMessage(error)); } finally { setBusy(false); }
+    } catch (error) { handleRequestError(error); } finally { setBusy(false); }
   }
 
   async function onRollbackConfiguration(installationId: string, bundleId: string): Promise<void> {
@@ -1780,7 +1895,7 @@ export default function AdministrationConsole() {
         agentInstallationId: installationId, configurationBundleId: bundleId,
       });
       await refreshAfterAccepted(refreshSetup, "The agent configuration rollback was accepted.");
-    } catch (error) { setStatus(safeMessage(error)); } finally { setBusy(false); }
+    } catch (error) { handleRequestError(error); } finally { setBusy(false); }
   }
 
   async function onRevokeAgent(installationId: string): Promise<void> {
@@ -1794,7 +1909,7 @@ export default function AdministrationConsole() {
       });
       setStatus(result.complete ? "Agent authority was revoked." : "Agent authority was revoked; provider certificate cleanup is pending reconciliation.");
       await refreshAfterAccepted(refreshSetup, "The agent revocation was accepted.");
-    } catch (error) { setStatus(safeMessage(error)); } finally { setBusy(false); }
+    } catch (error) { handleRequestError(error); } finally { setBusy(false); }
   }
 
   if (config === undefined) {
@@ -1819,11 +1934,11 @@ export default function AdministrationConsole() {
           <h1>Choose a new password</h1>
           <p>Your temporary password was accepted. Create your permanent password to finish sign-in.</p>
           <form autoComplete="off" className="panel form" onSubmit={onCompleteNewPassword}>
-            <label>New password<input required autoCapitalize="none" autoComplete="off" minLength={12} name="new_password" onChange={(event) => setNewPassword(event.currentTarget.value)} spellCheck={false} type={showNewPasswords ? "text" : "password"} value={newPassword} /></label>
-            <label>Confirm new password<input required autoCapitalize="none" autoComplete="off" minLength={12} name="confirm_password" onChange={(event) => setNewPasswordConfirmation(event.currentTarget.value)} spellCheck={false} type={showNewPasswords ? "text" : "password"} value={newPasswordConfirmation} /></label>
+            <label>New password<input required autoCapitalize="none" autoComplete="new-password" minLength={12} name="new_password" onChange={(event) => setNewPassword(event.currentTarget.value)} spellCheck={false} type={showNewPasswords ? "text" : "password"} value={newPassword} /></label>
+            <label>Confirm new password<input required autoCapitalize="none" autoComplete="new-password" minLength={12} name="confirm_password" onChange={(event) => setNewPasswordConfirmation(event.currentTarget.value)} spellCheck={false} type={showNewPasswords ? "text" : "password"} value={newPasswordConfirmation} /></label>
             <label><input checked={showNewPasswords} onChange={(event) => setShowNewPasswords(event.currentTarget.checked)} type="checkbox" />Show passwords</label>
             <p>Use at least 12 characters with an uppercase letter, lowercase letter, number, and symbol.</p>
-            <button disabled={busy} type="submit">{busy ? "Updating password…" : "Set new password"}</button>
+            <button aria-busy={busy} disabled={busy} type="submit">{busy ? "Updating password…" : "Set new password"}</button>
             <button className="secondary" disabled={busy} onClick={() => { session?.signOut(); setNewPassword(""); setNewPasswordConfirmation(""); setShowNewPasswords(false); setPasswordUpdateRequired(false); setStatus(undefined); }} type="button">Cancel</button>
             {status !== undefined ? <p className="notice" role="status">{status}</p> : null}
           </form>
@@ -1838,7 +1953,7 @@ export default function AdministrationConsole() {
         <form className="panel form" onSubmit={onSignIn}>
           <label>Email<input required autoComplete="username" name="email" type="email" /></label>
           <label>Password<input required autoComplete="current-password" name="password" type="password" /></label>
-          <button disabled={busy} type="submit">{busy ? "Signing in…" : "Sign in"}</button>
+          <button aria-busy={busy} disabled={busy} type="submit">{busy ? "Signing in…" : "Sign in"}</button>
           {status !== undefined ? <p className="notice" role="status">{status}</p> : null}
         </form>
       </main>
@@ -1873,7 +1988,7 @@ export default function AdministrationConsole() {
     <main className="shell">
       <header className="header">
         <div><p className="eyebrow">Warehouse VPC</p><h1>Facility setup</h1></div>
-        <button className="secondary" onClick={() => { session?.signOut(); setOneTimeChallenge(undefined); setCredentialDrafts({}); setSetupOperations([]); setSnapshotPlaybackGrants([]); setLoadedSnapshotOperationIds([]); setProfileDraft(undefined); setActiveDraftZoneId(undefined); setProfileDrawingMessage(undefined); setProfilePointerPoint(undefined); profilePointDrag.current = undefined; setLiveShadowFlows([]); setLiveShadowControls([]); setReviewDrafts([]); setReviewPlaybackGrants([]); setStatus(undefined); setState(undefined); }} type="button">Sign out</button>
+        <button className="secondary" onClick={signOut} type="button">Sign out</button>
       </header>
       <div className="selectors">
         <label className="selector">Organization
@@ -2116,7 +2231,7 @@ export default function AdministrationConsole() {
               </>}
               {view.operationError !== undefined ? <p className="notice" role="status">Operation read unavailable: {view.operationError}</p> : null}
               <div className="setup-actions">
-                <button className="secondary" disabled={busy} onClick={() => void refreshSetup()} type="button">Refresh operation and coverage</button>
+                <button className="secondary" disabled={busy} onClick={() => void refreshSetupSafely()} type="button">Refresh operation and coverage</button>
                 <button disabled={busy || configuration?.bundle.desired_state === "SHADOW"} onClick={() => void onRequestLiveShadowControl(view.agentInstallationId, view.cameraId, "SHADOW")} type="button">Request SHADOW start</button>
                 <button className="danger" disabled={busy || configuration?.bundle.desired_state === "PAUSED"} onClick={() => void onRequestLiveShadowControl(view.agentInstallationId, view.cameraId, "PAUSED")} type="button">Request PAUSED state</button>
               </div>
@@ -2141,6 +2256,10 @@ export default function AdministrationConsole() {
                 <p>{view.report.interpretation}</p>
                 <p>Review denominator: {view.report.candidate_count} candidate(s) · {view.report.reviewed_count} reviewed · {view.report.unreviewed_count} unreviewed.</p>
                 <p>Evidence state: {view.report.verified_evidence_count} verified · {view.report.awaiting_evidence_count} awaiting evidence · {view.report.failed_evidence_count} failed evidence.</p>
+                {view.report.failed_evidence_reasons.length === 0 ? null : <>
+                  <p>Bounded failed-evidence reasons:</p>
+                  <ul className="setup-list">{view.report.failed_evidence_reasons.map((reason) => <li key={reason.failure_code ?? "UNSPECIFIED"}><div><strong>{reason.failure_code ?? "UNSPECIFIED"} · {reason.count} {reason.count === 1 ? "candidate" : "candidates"}</strong></div></li>)}</ul>
+                </>}
               </>}
               {view.reportError !== undefined ? <p className="notice" role="status">Review report unavailable: {view.reportError}</p> : null}
               <h4>Verified evidence eligible for review</h4>
@@ -2172,7 +2291,7 @@ export default function AdministrationConsole() {
               {view.historyError !== undefined ? <p className="notice" role="status">Review history unavailable: {view.historyError}</p> : null}
               <h4>Explicit coverage gaps included in this report</h4>
               {view.report === undefined || view.report.coverage_gaps.length === 0 ? <p>No reportable coverage gaps are available. This does not remove the report’s unreviewed or evidence-state denominators.</p> : <ul className="setup-list">{view.report.coverage_gaps.map((gap) => <li key={gap.gap_operation_id}><div><strong>{gap.ended_at === null ? "Open gap" : "Closed gap"} · {gap.reason}</strong><span>Started {formatTime(gap.started_at)} · ended {gap.ended_at === null ? "not yet ended" : formatTime(gap.ended_at)}</span></div></li>)}</ul>}
-              <button className="secondary" disabled={busy} onClick={() => void refreshSetup()} type="button">Refresh review queue and report</button>
+              <button className="secondary" disabled={busy} onClick={() => void refreshSetupSafely()} type="button">Refresh review queue and report</button>
             </div>;
           })}</div>}
         </section>

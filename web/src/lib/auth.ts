@@ -21,6 +21,13 @@ type PendingNewPasswordChallenge = {
   readonly user: CognitoUser;
 };
 
+function isNotAuthorizedException(error: unknown): boolean {
+  return typeof error === "object"
+    && error !== null
+    && "code" in error
+    && (error as { code?: unknown }).code === "NotAuthorizedException";
+}
+
 function requiredChallengeAttributeData(
   userAttributes: unknown,
   requiredAttributes: unknown,
@@ -139,7 +146,11 @@ export class CognitoBrowserSession {
         newPassword,
         pending.requiredAttributeData,
         {
-          onFailure: () => reject(new Error("The new password was not accepted.")),
+          onFailure: (error: unknown) => reject(new Error(
+            isNotAuthorizedException(error)
+              ? "Your session has expired. Please sign in again."
+              : "The new password was not accepted.",
+          )),
           onSuccess: (result) => resolve(result),
           newPasswordRequired: () => reject(new Error("The password update was not completed.")),
         },

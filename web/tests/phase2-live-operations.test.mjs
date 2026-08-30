@@ -25,6 +25,10 @@ test("P2 operations UI reads server projections and requests audited desired sta
   assert.match(consoleSource, /Clock safety is UNTRUSTED/);
   assert.match(consoleSource, /Open coverage gap/);
   assert.match(consoleSource, /No edge observation has been received\. Coverage is unknown, not normal coverage\./);
+  assert.match(consoleSource, /INFERENCE_UNAVAILABLE: "The detection engine stopped/);
+  assert.match(consoleSource, /EVIDENCE_UNAVAILABLE: "The agent could not safely create review evidence/);
+  assert.match(consoleSource, /RUNTIME_UNAVAILABLE: "The camera-monitoring process stopped unexpectedly/);
+  assert.match(consoleSource, /remain stopped until a new SHADOW start is requested/);
   assert.match(consoleSource, /PAUSED is deliberate and never auto-resumes/);
   const operationsSection = consoleSource.slice(
     consoleSource.indexOf('<section className="panel">\n          <h2>Live camera operations'),

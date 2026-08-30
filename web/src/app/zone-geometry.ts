@@ -49,6 +49,31 @@ function segmentsIntersect(
     || (Math.abs(secondEndSide) <= geometryEpsilon && pointOnSegment(secondEnd, firstStart, firstEnd));
 }
 
+function adjacentEdgesOverlap(
+  firstStart: ZonePoint,
+  firstEnd: ZonePoint,
+  secondStart: ZonePoint,
+  secondEnd: ZonePoint,
+): boolean {
+  if (pointsEqual(firstStart, secondStart)) {
+    return pointOnSegment(firstEnd, secondStart, secondEnd)
+      || pointOnSegment(secondEnd, firstStart, firstEnd);
+  }
+  if (pointsEqual(firstStart, secondEnd)) {
+    return pointOnSegment(firstEnd, secondEnd, secondStart)
+      || pointOnSegment(secondStart, firstStart, firstEnd);
+  }
+  if (pointsEqual(firstEnd, secondStart)) {
+    return pointOnSegment(firstStart, secondStart, secondEnd)
+      || pointOnSegment(secondEnd, firstStart, firstEnd);
+  }
+  if (pointsEqual(firstEnd, secondEnd)) {
+    return pointOnSegment(firstStart, secondEnd, secondStart)
+      || pointOnSegment(secondStart, firstStart, firstEnd);
+  }
+  return false;
+}
+
 function polygonArea(points: readonly ZonePoint[]): number {
   return points.reduce((total, point, index) => {
     const next = points[(index + 1) % points.length];
@@ -62,6 +87,16 @@ export function zoneGeometryIssue(
 ): ZoneGeometryIssue | undefined {
   if (points.some((point, index) => points.slice(0, index).some((other) => pointsEqual(point, other)))) {
     return "DUPLICATE_POINT";
+  }
+  if (
+    closed
+    && points.length >= 3
+    && points.slice(2).every((point) => (
+      Math.abs(orientation(points[0] as ZonePoint, points[1] as ZonePoint, point))
+      <= geometryEpsilon
+    ))
+  ) {
+    return "DEGENERATE";
   }
 
   const edges = points.slice(0, -1).map((point, index) => ({
@@ -89,7 +124,10 @@ export function zoneGeometryIssue(
         || first.startIndex === second.endIndex
         || first.endIndex === second.startIndex
         || first.endIndex === second.endIndex;
-      if (!adjacent && segmentsIntersect(first.start, first.end, second.start, second.end)) {
+      if (
+        segmentsIntersect(first.start, first.end, second.start, second.end)
+        && (!adjacent || adjacentEdgesOverlap(first.start, first.end, second.start, second.end))
+      ) {
         return "SELF_INTERSECTION";
       }
     }

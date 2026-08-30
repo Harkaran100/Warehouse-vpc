@@ -8,6 +8,7 @@ const installationId = `inst_${"e".repeat(32)}`;
 const siteAgentId = `agent_${"f".repeat(32)}`;
 const sourceOperationId = `op_${"1".repeat(32)}`;
 const snapshotOperationId = `op_${"2".repeat(32)}`;
+const syntheticPrivateCameraHost = "192.168.250.250";
 
 function token(tokenUse: "access" | "id"): string {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -92,6 +93,232 @@ function facility() {
   };
 }
 
+function pairedSetup() {
+  return {
+    cameras: [{
+      camera_id: cameraId,
+      credential: null,
+      display_name: "Synthetic camera",
+      frame_height: null,
+      frame_width: null,
+      status: "REGISTERED",
+      time_zone: "America/Toronto",
+    }],
+    installations: [{
+      agent_installation_id: installationId,
+      pairing_state: "PAIRED",
+      site_agent_id: siteAgentId,
+    }],
+    pairing_challenges: [],
+    site_agents: [],
+  };
+}
+
+function liveShadowConfiguration() {
+  const semanticDigest = "3".repeat(64);
+  return {
+    bundle: {
+      configuration_bundle_id: `cfg_${"4".repeat(32)}`,
+      configuration_version: 1,
+      confirmation: {
+        confirmation_operation_id: `op_${"5".repeat(32)}`,
+        confirmed_at: "2026-08-29T16:00:00Z",
+        semantic_digest: semanticDigest,
+      },
+      content_digest: "6".repeat(64),
+      desired_state: "PAUSED",
+      location_profile_content: {},
+      semantic_configuration: {
+        location_profile: {
+          camera_id: cameraId,
+          content_hash: "7".repeat(64),
+          frame_space: { height: 720, width: 1280 },
+          location_profile_id: "synthetic-profile",
+          version: 1,
+        },
+        procedure: { procedure_id: "w-saf-004-shadow" },
+        scope: { camera_id: cameraId },
+      },
+      semantic_digest: semanticDigest,
+    },
+    duplicate: false,
+    published_at: "2026-08-29T16:00:01Z",
+  };
+}
+
+test("a temporary-password sign-in shows empty permanent-password fields and completes the challenge", async ({ page }) => {
+  const pageErrors: Error[] = [];
+  page.on("pageerror", (error) => pageErrors.push(error));
+  let cognitoRequests = 0;
+  let submittedNewPassword: string | undefined;
+  await page.route(/cognito-idp\.us-east-1\.amazonaws\.com/, async (route) => {
+    cognitoRequests += 1;
+    const target = route.request().headers()["x-amz-target"] ?? "";
+    const requestBody = (route.request().postDataJSON() ?? {}) as {
+      ChallengeName?: string;
+      ChallengeResponses?: Record<string, string>;
+    };
+    const headers = {
+      "Access-Control-Allow-Origin": "*",
+      "Content-Type": "application/x-amz-json-1.1",
+    };
+    if (target.endsWith(".InitiateAuth")) {
+      await route.fulfill({
+        headers,
+        json: {
+          ChallengeName: "PASSWORD_VERIFIER",
+          ChallengeParameters: {
+            SALT: "abc123",
+            SECRET_BLOCK: "verysecret",
+            SRP_B: "abc123",
+            USER_ID_FOR_SRP: "admin@example.test",
+          },
+          Session: "synthetic-srp-session",
+        },
+      });
+      return;
+    }
+    if (requestBody.ChallengeName === "PASSWORD_VERIFIER") {
+      await route.fulfill({
+        headers,
+        json: {
+          ChallengeName: "NEW_PASSWORD_REQUIRED",
+          ChallengeParameters: {
+            requiredAttributes: "[]",
+            userAttributes: JSON.stringify({ email: "admin@example.test" }),
+          },
+          Session: "synthetic-new-password-session",
+        },
+      });
+      return;
+    }
+    submittedNewPassword = requestBody.ChallengeResponses?.NEW_PASSWORD;
+    await route.fulfill({
+      headers,
+      json: {
+        AuthenticationResult: {
+          AccessToken: token("access"),
+          ExpiresIn: 3600,
+          IdToken: token("id"),
+          RefreshToken: "synthetic-refresh-token",
+          TokenType: "Bearer",
+        },
+      },
+    });
+  });
+  await page.route("**/api/v1/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/v1/administration/context") {
+      await route.fulfill({ json: administrationContext() });
+      return;
+    }
+    if (path === `/api/v1/organizations/${organizationId}/facilities`) {
+      await route.fulfill({ json: [] });
+      return;
+    }
+    await route.fulfill({ json: [] });
+  });
+
+  await page.goto("/");
+  await page.getByLabel("Email").fill("admin@example.test");
+  await page.getByLabel("Password").fill("Synthetic-temporary-1!");
+  await page.getByRole("button", { name: "Sign in" }).click();
+
+  await expect(page.getByRole("heading", { name: "Choose a new password" })).toBeVisible();
+  const newPassword = page.getByLabel("New password", { exact: true });
+  const confirmation = page.getByLabel("Confirm new password");
+  await expect(newPassword).toHaveValue("");
+  await expect(confirmation).toHaveValue("");
+  await expect(newPassword).toHaveAttribute("autocomplete", "new-password");
+  await expect(confirmation).toHaveAttribute("autocomplete", "new-password");
+
+  await newPassword.fill("Permanent-password-1!");
+  await confirmation.fill("Permanent-password-2!");
+  await page.getByRole("button", { name: "Set new password" }).click();
+  await expect(page.getByText("The new passwords do not match.")).toBeVisible();
+  expect(cognitoRequests).toBe(2);
+
+  await confirmation.fill("Permanent-password-1!");
+  await page.getByRole("button", { name: "Set new password" }).click();
+  await expect(page.getByRole("heading", { name: "Facility setup" })).toBeVisible();
+  expect(submittedNewPassword).toBe("Permanent-password-1!");
+  expect(cognitoRequests).toBe(3);
+  expect(pageErrors).toEqual([]);
+});
+
+test("an expired temporary-password challenge clears permanent-password drafts and returns to sign-in", async ({ page }) => {
+  const pageErrors: Error[] = [];
+  page.on("pageerror", (error) => pageErrors.push(error));
+  let cognitoRequests = 0;
+  await page.route(/cognito-idp\.us-east-1\.amazonaws\.com/, async (route) => {
+    cognitoRequests += 1;
+    const target = route.request().headers()["x-amz-target"] ?? "";
+    const requestBody = (route.request().postDataJSON() ?? {}) as { ChallengeName?: string };
+    const headers = {
+      "Access-Control-Allow-Origin": "*",
+      "Content-Type": "application/x-amz-json-1.1",
+    };
+    if (target.endsWith(".InitiateAuth")) {
+      await route.fulfill({
+        headers,
+        json: {
+          ChallengeName: "PASSWORD_VERIFIER",
+          ChallengeParameters: {
+            SALT: "abc123",
+            SECRET_BLOCK: "verysecret",
+            SRP_B: "abc123",
+            USER_ID_FOR_SRP: "admin@example.test",
+          },
+          Session: "synthetic-srp-session",
+        },
+      });
+      return;
+    }
+    if (requestBody.ChallengeName === "PASSWORD_VERIFIER") {
+      await route.fulfill({
+        headers,
+        json: {
+          ChallengeName: "NEW_PASSWORD_REQUIRED",
+          ChallengeParameters: {
+            requiredAttributes: "[]",
+            userAttributes: JSON.stringify({ email: "admin@example.test" }),
+          },
+          Session: "synthetic-expiring-password-session",
+        },
+      });
+      return;
+    }
+    await route.fulfill({
+      headers,
+      json: {
+        __type: "NotAuthorizedException",
+        message: "synthetic provider detail must never be rendered",
+      },
+      status: 400,
+    });
+  });
+
+  await page.goto("/");
+  await page.getByLabel("Email").fill("admin@example.test");
+  await page.getByLabel("Password").fill("Synthetic-temporary-1!");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Choose a new password" })).toBeVisible();
+
+  await page.getByLabel("New password", { exact: true }).fill("Permanent-password-1!");
+  await page.getByLabel("Confirm new password").fill("Permanent-password-1!");
+  await page.getByLabel("Show passwords").check();
+  await page.getByRole("button", { name: "Set new password" }).click();
+
+  await expect(page.getByRole("heading", { name: "Administration sign in" })).toBeVisible();
+  await expect(page.getByText("Your session has expired. Sign in again to continue.")).toBeVisible();
+  await expect(page.getByLabel("New password", { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel("Confirm new password")).toHaveCount(0);
+  await expect(page.getByLabel("Show passwords")).toHaveCount(0);
+  await expect(page.getByText("synthetic provider detail must never be rendered")).toHaveCount(0);
+  expect(cognitoRequests).toBe(3);
+  expect(pageErrors).toEqual([]);
+});
+
 test("an authenticated administrator can create and directly select a facility", async ({ page }) => {
   const pageErrors: Error[] = [];
   page.on("pageerror", (error) => pageErrors.push(error));
@@ -134,6 +361,7 @@ test("an authenticated administrator can create and directly select a facility",
 test("a paired installation can be revoked before it reports platform health", async ({ page }) => {
   let pairingState = "PAIRED";
   let revokeRequests = 0;
+  let rejectedPostRevokeRequests = 0;
   await page.route("**/api/v1/**", async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -169,6 +397,11 @@ test("a paired installation can be revoked before it reports platform health", a
       await route.fulfill({ json: { complete: true, operation_id: `op_${"9".repeat(32)}` } });
       return;
     }
+    if (pairingState === "REVOKED" && path.includes(installationId)) {
+      rejectedPostRevokeRequests += 1;
+      await route.fulfill({ status: 422, json: { detail: "revoked installation" } });
+      return;
+    }
     if (path.endsWith(`/${installationId}/configuration`)) {
       await route.fulfill({
         json: {
@@ -196,6 +429,50 @@ test("a paired installation can be revoked before it reports platform health", a
   await expect(page.getByText("REVOKED", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Revoke installation" })).toHaveCount(0);
   expect(revokeRequests).toBe(1);
+  expect(rejectedPostRevokeRequests).toBe(0);
+});
+
+test("an installation requiring credential rotation remains visible and revocable without operational reads", async ({ page }) => {
+  let operationalRequests = 0;
+  await page.route("**/api/v1/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/v1/administration/context") {
+      await route.fulfill({ json: administrationContext() });
+      return;
+    }
+    if (path === `/api/v1/organizations/${organizationId}/facilities`) {
+      await route.fulfill({ json: [facility()] });
+      return;
+    }
+    if (path === `/api/v1/organizations/${organizationId}/facilities/${facilityId}/setup`) {
+      await route.fulfill({
+        json: {
+          cameras: [],
+          installations: [{
+            agent_installation_id: installationId,
+            pairing_state: "ROTATION_REQUIRED",
+            site_agent_id: siteAgentId,
+          }],
+          pairing_challenges: [],
+          site_agents: [],
+        },
+      });
+      return;
+    }
+    if (path.includes(installationId)) {
+      operationalRequests += 1;
+      await route.fulfill({ status: 422, json: { detail: "installation is not paired" } });
+      return;
+    }
+    await route.fulfill({ json: [] });
+  });
+
+  await mockCognitoAndSignIn(page);
+
+  await expect(page.getByText("ROTATION_REQUIRED", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Revoke installation" })).toBeVisible();
+  await expect(page.getByText("Some administration data is temporarily unavailable.")).toHaveCount(0);
+  expect(operationalRequests).toBe(0);
 });
 
 test("RTSP credentials are composed once, accepted, and then cleared from the form", async ({ page }) => {
@@ -247,7 +524,7 @@ test("RTSP credentials are composed once, accepted, and then cleared from the fo
   });
 
   await mockCognitoAndSignIn(page);
-  await page.getByLabel("RTSP address").fill(["rtsp:", "", "10.0.0.70:8554", "live"].join("/"));
+  await page.getByLabel("RTSP address").fill(["rtsp:", "", `${syntheticPrivateCameraHost}:8554`, "live"].join("/"));
   await page.getByLabel("RTSP username").fill("camera user");
   await page.getByLabel("RTSP password", { exact: true }).fill("pa:ss@ word");
   await page.getByRole("button", { name: "Save credential" }).click();
@@ -259,10 +536,103 @@ test("RTSP credentials are composed once, accepted, and then cleared from the fo
   expect(writtenCredential?.username_hint).toBe("camera user");
   const uri = new URL(String(writtenCredential?.rtsp_uri));
   expect(uri.protocol).toBe("rtsp:");
-  expect(uri.hostname).toBe("10.0.0.70");
+  expect(uri.hostname).toBe(syntheticPrivateCameraHost);
   expect(uri.port).toBe("8554");
   expect(decodeURIComponent(uri.username)).toBe("camera user");
   expect(decodeURIComponent(uri.password)).toBe("pa:ss@ word");
+});
+
+test("an expired operational refresh clears sensitive drafts and visibly returns to sign-in", async ({ page }) => {
+  const pageErrors: Error[] = [];
+  page.on("pageerror", (error) => pageErrors.push(error));
+  let sessionExpired = false;
+  await page.route("**/api/v1/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (
+      sessionExpired
+      && path.endsWith(`/${installationId}/cameras/${cameraId}/operation`)
+    ) {
+      await route.fulfill({ status: 401, json: { detail: "Unauthorized" } });
+      return;
+    }
+    if (path === "/api/v1/administration/context") {
+      await route.fulfill({ json: administrationContext() });
+      return;
+    }
+    if (path === `/api/v1/organizations/${organizationId}/facilities`) {
+      await route.fulfill({ json: [facility()] });
+      return;
+    }
+    if (path === `/api/v1/organizations/${organizationId}/facilities/${facilityId}/setup`) {
+      await route.fulfill({ json: pairedSetup() });
+      return;
+    }
+    if (path.endsWith(`/${installationId}/configuration`)) {
+      await route.fulfill({
+        json: {
+          acknowledgement_received_at: null,
+          agent_installation_id: installationId,
+          application_status: null,
+          bundles: [],
+          delivery_status: null,
+          latest_stale_acknowledgement_received_at: null,
+          selected_bundle_id: null,
+          site_agent_id: siteAgentId,
+          stale_acknowledgement_count: 0,
+        },
+      });
+      return;
+    }
+    if (path.endsWith(`/${installationId}/live-shadow/configurations`)) {
+      await route.fulfill({ json: [liveShadowConfiguration()] });
+      return;
+    }
+    if (path.endsWith(`/${installationId}/cameras/${cameraId}/operation`)) {
+      await route.fulfill({ status: 404, json: { detail: "No operation" } });
+      return;
+    }
+    if (path.endsWith(`/${cameraId}/live-review-report`)) {
+      await route.fulfill({
+        json: {
+          awaiting_evidence_count: 0,
+          camera_id: cameraId,
+          candidate_count: 0,
+          coverage_gaps: [],
+          failed_evidence_count: 2,
+          failed_evidence_reasons: [{
+            count: 2,
+            failure_code: "ENCODER_FAILED",
+            internal_diagnostic: "synthetic detail must never be rendered",
+          }],
+          interpretation: "Synthetic report without a performance claim.",
+          procedure_id: "w-saf-004-shadow",
+          reviewed_count: 0,
+          unreviewed_count: 0,
+          verified_evidence_count: 0,
+        },
+      });
+      return;
+    }
+    await route.fulfill({ json: [] });
+  });
+
+  await mockCognitoAndSignIn(page);
+  await expect(page.getByText("ENCODER_FAILED · 2 candidates")).toBeVisible();
+  await expect(page.getByText("synthetic detail must never be rendered")).toHaveCount(0);
+  await page.getByLabel("RTSP address").fill(["rtsp:", "", `${syntheticPrivateCameraHost}:8554`, "live"].join("/"));
+  await page.getByLabel("RTSP username").fill("synthetic user");
+  await page.getByLabel("RTSP password", { exact: true }).fill("Synthetic-secret-1!");
+  const pausedButton = page.getByRole("button", { name: "Request PAUSED state" });
+  await expect(pausedButton).toBeDisabled();
+  expect(await pausedButton.evaluate((element) => getComputedStyle(element).cursor)).toBe("not-allowed");
+
+  sessionExpired = true;
+  await page.getByRole("button", { name: "Refresh operation and coverage" }).click();
+
+  await expect(page.getByRole("heading", { name: "Administration sign in" })).toBeVisible();
+  await expect(page.getByText("Your session has expired. Sign in again to continue.")).toBeVisible();
+  await expect(page.getByLabel("RTSP password", { exact: true })).toHaveCount(0);
+  expect(pageErrors).toEqual([]);
 });
 
 test("authenticated setup history supports safe, guided zone drawing", async ({ page }) => {

@@ -12,6 +12,7 @@ test("Next.js remains a static export without a server route", async () => {
 test("administration uses an ephemeral Cognito session and human-only generated client", async () => {
   const auth = await readFile(new URL("../src/lib/auth.ts", import.meta.url), "utf8");
   const consoleSource = await readFile(new URL("../src/app/administration-console.tsx", import.meta.url), "utf8");
+  const styles = await readFile(new URL("../src/app/styles.css", import.meta.url), "utf8");
   const generatedService = await readFile(
     new URL("../src/generated/human-api/services/DefaultService.ts", import.meta.url),
     "utf8",
@@ -37,6 +38,7 @@ test("administration uses an ephemeral Cognito session and human-only generated 
   assert.match(consoleSource, /Choose a new password/);
   assert.match(consoleSource, /Confirm new password/);
   assert.match(consoleSource, /minLength=\{12\}/);
+  assert.match(consoleSource, /autoComplete="new-password"/);
   assert.match(consoleSource, /Show passwords/);
   assert.match(consoleSource, /autoComplete="off"/);
   assert.match(consoleSource, /submittedForm\.reset\(\)/);
@@ -47,5 +49,7 @@ test("administration uses an ephemeral Cognito session and human-only generated 
   assert.match(consoleSource, /Revoke this agent installation/);
   assert.match(consoleSource, /Revoke installation/);
   assert.match(consoleSource, /not edge-active until the exact agent acknowledgement/);
+  assert.match(styles, /button:disabled\s*\{[^}]*cursor:\s*not-allowed/s);
+  assert.match(styles, /button\[aria-busy="true"\]:disabled\s*\{[^}]*cursor:\s*wait/s);
   assert.doesNotMatch(generatedService, /\/api\/v1\/agent\//);
 });
