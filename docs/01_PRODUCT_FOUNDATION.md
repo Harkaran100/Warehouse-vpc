@@ -1,9 +1,10 @@
 # Product Foundation
 
 **Working product category:** Warehouse Visual Procedure Compiler
-**Version:** 0.3
+**Version:** 0.4
 **Date:** 2026-08-06
-**Status:** Founding baseline
+**Updated:** 2026-08-30
+**Status:** Founding baseline + approved ten-preset target alignment
 **Initial industry:** Warehousing
 
 ## 1. Purpose
@@ -60,7 +61,7 @@ This path is a planned next stage; the initial product focuses on the preset/tem
 
 ## 7. Procedure template strategy
 
-The product maintains a catalogue of warehouse procedure templates across safety-observable monitoring, compliance and procedure verification, and efficiency and throughput. The first pilot catalogue contains four approved templates: person in a configured restricted zone, excessive dock vehicle dwell, vehicle queue threshold, and personnel congestion threshold. The catalogue expands by promoting customer-validated procedures whose required model outputs, VPD primitives, configuration, evidence, metrics, and acceptance tests are explicit. It is not held to an arbitrary template count. A template is packaging and validated procedure knowledge, not a separate execution-code path.
+The product maintains a catalogue of warehouse procedure templates across safety-observable monitoring, compliance and procedure verification, and efficiency and throughput. The first pilot catalogue targets ten selectable presets after Phase 3 maps customer value, observability, commercial data/model rights, required model outputs, reusable VPD primitives, configuration, evidence, metrics, and acceptance tests. Four founding candidates enter that decision: person in a configured restricted zone, excessive dock vehicle dwell, vehicle queue threshold, and personnel congestion threshold. They are inputs rather than an automatic final selection, and Phase 3 must not invent filler or superficial variations merely to reach ten. A controlled pilot may begin with a qualified subset; every promoted preset still requires explicit capability and per-camera validation. A template is packaging and validated procedure knowledge, not a separate execution-code path.
 
 ## 8. Shadow mode, activation, and location adaptation
 
@@ -139,7 +140,7 @@ Each assumption remains unverified until evidence is recorded.
 |---|---|---|
 | A-001 | Warehouse buyers will pay to measure and improve repetitive physical workflows using existing cameras. | Multiple paid validations and production conversions. |
 | A-002 | Existing fixed-camera coverage is sufficient for at least one high-value workflow per facility. | Camera assessment at five qualified facilities. |
-| A-003 | Distinct warehouse templates can share one procedure representation and lifecycle. | The initial four templates and each promoted template compile without template-specific execution code. |
+| A-003 | Distinct warehouse templates can share one procedure representation and lifecycle. | Every Phase 3-approved initial preset and each later promoted template compiles without template-specific execution code. |
 | A-004 | Site personnel will review enough shadow-mode events to validate a procedure. | ≥80% of requested validation items reviewed within two business days across three early deployments. |
 | A-005 | Evidence-backed reports will cause or validate an operational change. | Documented operational action from at least two early customers. |
 | A-006 | Configuration and lightweight adaptation can reach activation thresholds without full per-site fine-tune. | Activation threshold reached at three facilities using the adaptation hierarchy. |

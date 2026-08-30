@@ -3,7 +3,7 @@
 **Baseline date:** 2026-08-06
 **Document version:** 1.0
 **Updated:** 2026-08-30
-**Status:** Founding baseline + approved Phase 3–13 roadmap + Phase 0/1 closeouts + qualified Phase 2 closeout approved 2026-08-30; ED2-003 preserves P2-029 as unpassed/unwaived and reassigns its representative exercise to the Phase 8 pre-pilot gate; Phase 3 detailed planning is authorized only
+**Status:** Founding baseline + approved Phase 3–13 roadmap + Phase 0/1 closeouts + qualified Phase 2 closeout approved 2026-08-30; ED2-003 preserves P2-029 as unpassed/unwaived and reassigns its representative exercise to the Phase 8 pre-pilot gate; Phase 3 P3-001–P3-006 research execution is authorized
 
 This directory records the company and product definition, canonical VPD semantics, approved high-level architecture, and phased product roadmap. Detailed implementation architecture is created one phase at a time.
 
@@ -24,6 +24,7 @@ This directory records the company and product definition, canonical VPD semanti
 | `build/PHASE_03_EXECUTION_TICKETS.md` | In what bounded order will Phase 3 research warehouse presets, reusable capabilities, model and dataset rights, and offline evaluation before founder approval? |
 | `architecture/PHASE_01_DECISION_REGISTER.md` | Which P1-001 founder and technical architecture decisions were approved, and why? |
 | `architecture/PHASE_02_DECISION_REGISTER.md` | Which founder decisions approve the Phase 2 one-camera live slice and constrain its later execution tickets? |
+| `architecture/PHASE_03_DECISION_REGISTER.md` | What does the current product verifiably support, which Phase 3 decisions remain open, and how must research evidence be recorded? |
 | `architecture/PHASE_02_THREAT_MODEL.md` | Which live-workflow assets, data flows, trust boundaries, and risks must Phase 2 controls address? |
 | `architecture/PHASE_02_SECURITY_VERIFICATION_MATRIX.md` | Which future test, gate, synthetic canary, and safe evidence closes each Phase 2 live-workflow threat? |
 | `architecture/PHASE_02_LIVE_CONTRACT_CORE.md` | Which exact safe, versioned shared facts may later Phase 2 cloud and edge tickets exchange? |
@@ -70,14 +71,15 @@ This directory records the company and product definition, canonical VPD semanti
 The detailed Phase 2 dependency, verification, and controlled-camera backlog is
 [PHASE_02_EXECUTION_TICKETS.md](build/PHASE_02_EXECUTION_TICKETS.md).
 
-## Phase 3 planning drafts
+## Phase 3 planning and execution
 
-The proposed Phase 3 scope and research controls are in
+The approved Phase 3 scope and research controls are in
 [PHASE_03_CAPABILITY_RIGHTS_DEFINITION.md](build/PHASE_03_CAPABILITY_RIGHTS_DEFINITION.md).
-Its proposed eight-ticket execution backlog is
-[PHASE_03_EXECUTION_TICKETS.md](build/PHASE_03_EXECUTION_TICKETS.md). Both are
-drafts pending founder approval; neither document authorizes research execution,
-external action, acquisition, training, implementation, deployment, or spend.
+Its eight-ticket execution backlog is
+[PHASE_03_EXECUTION_TICKETS.md](build/PHASE_03_EXECUTION_TICKETS.md). The founder
+authorized P3-001–P3-006 read-only research execution on 2026-08-30. P3-007
+decisions and P3-008 closeout remain gated, and no document authorizes external
+action, acquisition, training, implementation, deployment, or spend.
 
 ## Authority order
 

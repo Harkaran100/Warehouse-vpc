@@ -3,9 +3,10 @@
 **Parent plan:**
 [`PHASE_03_CAPABILITY_RIGHTS_DEFINITION.md`](PHASE_03_CAPABILITY_RIGHTS_DEFINITION.md)
 **Parent roadmap:** [`../ROADMAP.md`](../ROADMAP.md)
-**Version:** 0.1-draft
+**Version:** 1.0
 **Date:** 2026-08-30
-**Status:** Draft for founder review; no ticket is approved or executable
+**Status:** P3-001–P3-006 founder-authorized for research execution; P3-007
+decisions and P3-008 closeout remain pending
 **Scope:** Research and approve the warehouse capability, commercial-rights,
 model-path, dataset, and offline-evaluation inputs required before Phase 4
 
@@ -473,26 +474,29 @@ boundary, and Phase 4 planning prerequisites. Obtain founder closeout approval.
 
 ## 7. Progress ledger
 
-No row may move to `In progress` until the plan and backlog are founder
-approved. `Blocked` requires a named external or founder dependency, not merely
-uncertainty or difficult research.
+The plan and backlog were approved for P3-001–P3-006 on 2026-08-30. `Blocked`
+requires a named external or founder dependency, not merely uncertainty or
+difficult research.
 
 | Ticket | Wave | Status | Depends on |
 |---|---|---|---|
-| P3-001 | A — entry controls | Draft | Founder approval of plan/backlog |
-| P3-002 | B — preset research | Draft | P3-001 |
-| P3-003 | B — capability mapping | Draft | P3-002 |
-| P3-004 | B — model-stack research | Draft | P3-001 |
-| P3-005 | C — dataset rights | Draft | P3-003, P3-004 |
-| P3-006 | D — evaluation protocol | Draft | P3-003, P3-004, P3-005 |
-| P3-007 | E — founder decisions | Draft | P3-002–P3-006 |
-| P3-008 | E — independent closeout | Draft | Approved P3-007 decisions |
+| P3-001 | A — entry controls | Complete | Founder approval of plan/backlog |
+| P3-002 | B — preset research | Authorized; not started | P3-001 |
+| P3-003 | B — capability mapping | Authorized; not started | P3-002 |
+| P3-004 | B — model-stack research | Authorized; not started | P3-001 |
+| P3-005 | C — dataset rights | Authorized; not started | P3-003, P3-004 |
+| P3-006 | D — evaluation protocol | Authorized; not started | P3-003, P3-004, P3-005 |
+| P3-007 | E — founder decisions | Not authorized | P3-002–P3-006 |
+| P3-008 | E — independent closeout | Not authorized | Approved P3-007 decisions |
 
-## 8. Draft approval record
+## 8. Approval record
 
-- Founder approval of parent plan: **Pending**
-- Founder approval of this ticket backlog: **Pending**
-- Approved first executable ticket: **None**
-- Research execution authority: **Not granted by this draft**
+- Founder approval of parent plan: **Approved 2026-08-30 for P3-001–P3-006**
+- Founder approval of this ticket backlog: **Approved 2026-08-30 for
+  P3-001–P3-006**
+- Approved executable tickets: **P3-001–P3-006, in dependency order**
+- Research execution authority: **Read-only research, one focused local commit
+  per ticket, no push**
+- P3-007 founder decisions and P3-008 closeout authority: **Not granted**
 - External action, spend, acquisition, training, deployment, camera, or hardware
   authority: **Not granted**

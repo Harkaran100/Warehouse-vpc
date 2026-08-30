@@ -1,9 +1,10 @@
 # Phase 3 — Warehouse Capability and Rights Definition
 
 **Parent roadmap:** [`../ROADMAP.md`](../ROADMAP.md)
-**Version:** 0.1-draft
+**Version:** 1.0
 **Date:** 2026-08-30
-**Status:** Draft for founder review; not approved or executable
+**Status:** Founder-approved for P3-001–P3-006 research execution; P3-007
+decisions and P3-008 closeout remain pending
 **Execution backlog:**
 [`PHASE_03_EXECUTION_TICKETS.md`](PHASE_03_EXECUTION_TICKETS.md)
 **Entry baseline:** Phase 2 qualified functional closeout at `311ef07`, followed
@@ -498,8 +499,8 @@ cross-document synchronization, and validation evidence. Tickets do not stage,
 commit, or push unrelated work. A ticket that reaches a founder decision is not
 complete until the decision is explicitly recorded.
 
-Recommended future Phase 3 artifacts are created by their owning tickets, not by
-this draft:
+Recommended future Phase 3 artifacts are created by their owning tickets, not
+by the planning ticket:
 
 - `docs/architecture/PHASE_03_DECISION_REGISTER.md`
 - `docs/product/PHASE_03_PRESET_CANDIDATES.md`
@@ -540,11 +541,13 @@ Phase 3 is complete only when:
 Planning documents, tickets, citations, or recommendations alone do not satisfy
 these conditions before their execution evidence and decisions exist.
 
-## 20. Draft approval record
+## 20. Approval record
 
-- Founder approval of this plan: **Pending**
-- Founder approval of the execution backlog: **Pending**
-- Phase 3 implementation/research execution authority: **Not granted by this
-  draft**
+- Founder approval of this plan: **Approved 2026-08-30 for P3-001–P3-006**
+- Founder approval of the execution backlog: **Approved 2026-08-30 for
+  P3-001–P3-006**
+- Phase 3 read-only research execution authority: **Granted for P3-001–P3-006,
+  ticket-by-ticket, with one local commit per ticket and no push**
+- P3-007 founder decisions and P3-008 closeout authority: **Pending**
 - Dataset acquisition/training/spend authority: **Not granted**
 - Camera/AWS/hardware/customer authority: **Not granted**
