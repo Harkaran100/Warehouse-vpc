@@ -27,29 +27,35 @@ class _Presence:
     last_event_at: float = -1.0
 
 
+def confirmed_live_zones(bundle: LiveShadowConfigurationBundle) -> tuple[Zone, ...]:
+    """Build the exact pixel-space zones used by live evaluation and diagnostics."""
+
+    frame_space = bundle.semantic_configuration.frame_space
+    zones = tuple(
+        Zone(
+            zone_id=zone.zone_id,
+            name=zone.name,
+            purpose=zone.purpose,
+            polygon=tuple((point.x, point.y) for point in zone.polygon),
+            occupancy_rule=OccupancyRule.BOTTOM_CENTER,
+        )
+        for zone in bundle.location_profile_content.content.zones
+    )
+    for zone in zones:
+        for x, y in zone.polygon:
+            if not (0 <= x <= frame_space.width and 0 <= y <= frame_space.height):
+                raise ValueError("live zone coordinate is outside the confirmed frame")
+    return zones
+
+
 class ConfirmedLiveShadowEvaluator:
     """Evaluate one exact, confirmed configuration for one stream session."""
 
     def __init__(self, bundle: LiveShadowConfigurationBundle) -> None:
         if bundle.desired_state is not DesiredLiveState.SHADOW:
             raise ValueError("live evaluator requires a SHADOW configuration")
-        semantic = bundle.semantic_configuration
-        frame_space = semantic.frame_space
         self._bundle = bundle
-        self._zones = tuple(
-            Zone(
-                zone_id=zone.zone_id,
-                name=zone.name,
-                purpose=zone.purpose,
-                polygon=tuple((point.x, point.y) for point in zone.polygon),
-                occupancy_rule=OccupancyRule.BOTTOM_CENTER,
-            )
-            for zone in bundle.location_profile_content.content.zones
-        )
-        for zone in self._zones:
-            for x, y in zone.polygon:
-                if not (0 <= x <= frame_space.width and 0 <= y <= frame_space.height):
-                    raise ValueError("live zone coordinate is outside the confirmed frame")
+        self._zones = confirmed_live_zones(bundle)
         self._presence: dict[tuple[str, int], _Presence] = {}
         self._last_frame_timestamp: float | None = None
 
@@ -139,4 +145,4 @@ class ConfirmedLiveShadowEvaluator:
         self._last_frame_timestamp = None
 
 
-__all__ = ["ConfirmedLiveShadowEvaluator"]
+__all__ = ["ConfirmedLiveShadowEvaluator", "confirmed_live_zones"]

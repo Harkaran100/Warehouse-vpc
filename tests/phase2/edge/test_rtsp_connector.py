@@ -193,6 +193,38 @@ def test_connector_rejects_redirected_or_substituted_actual_peer(
     assert capture.release_count == 1
 
 
+def test_connector_fails_closed_when_an_unrelated_connection_appears_during_open() -> None:
+    capture = _Capture()
+    inspector = _Inspector(
+        deque(
+            [
+                frozenset(),
+                frozenset(
+                    {
+                        (17, "192.168.20.10", 49152, str(_TARGET_ADDRESS), 8554),
+                        (18, "192.168.20.10", 49153, "192.168.20.99", 443),
+                    }
+                ),
+            ]
+        )
+    )
+    connector = OpenCvRtspConnector(
+        _capture_factory=_Factory(capture),
+        _peer_inspector=inspector,
+    )
+
+    with pytest.raises(SourceRedirectError, match="peer did not match pin"):
+        connector.open(
+            target=_TARGET,
+            connection=_CONNECTION,
+            transport=RtspTransport.TCP,
+            open_timeout_seconds=5.0,
+            read_timeout_seconds=2.0,
+        )
+
+    assert capture.release_count == 1
+
+
 def test_connector_rejects_unpinned_connection_before_capture_or_socket_inspection() -> None:
     capture = _Capture()
     factory = _Factory(capture)

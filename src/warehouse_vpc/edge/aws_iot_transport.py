@@ -7,6 +7,7 @@ import hashlib
 import re
 import threading
 import time
+import weakref
 from concurrent.futures import Future
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -28,7 +29,7 @@ from warehouse_vpc.contracts.configuration import (
     ConfigurationPollResponse,
 )
 from warehouse_vpc.contracts.envelope import ContractEnvelope
-from warehouse_vpc.contracts.errors import SafeContractError
+from warehouse_vpc.contracts.errors import RetryDisposition, SafeContractError
 from warehouse_vpc.contracts.health import HeartbeatObservation
 from warehouse_vpc.contracts.identity import IdentityKind, require_identity
 from warehouse_vpc.contracts.live import (
@@ -75,6 +76,8 @@ class AwsIotTransportRejected(AwsIotTransportError):
 
     def __init__(self, error: SafeContractError) -> None:
         self.error = error
+        self.failure_code = error.code.value
+        self.retryable = error.retry_disposition is RetryDisposition.RETRYABLE
         super().__init__(error.code.value)
 
 
@@ -87,6 +90,10 @@ class _MqttConnection(Protocol):
 
     def publish(
         self, topic: str, payload: bytes, qos: mqtt.QoS, retain: bool = False
+    ) -> tuple[Future[dict[str, Any]], int]: ...
+
+    def resubscribe_existing_topics(
+        self,
     ) -> tuple[Future[dict[str, Any]], int]: ...
 
     def disconnect(self) -> Future[dict[str, Any]]: ...
@@ -117,8 +124,10 @@ class AwsIotRequestReplyChannel:
         self._request_lock = threading.Lock()
         self._responses: dict[str, AgentTransportResponse] = {}
         self._invalid_response_generation = 0
+        self._interruption_generation = 0
         self._awaiting_message_id: str | None = None
         self._connected = False
+        self._subscription_ready = False
 
     @classmethod
     def from_mtls_credentials(
@@ -142,23 +151,48 @@ class AwsIotRequestReplyChannel:
         resolver = io.DefaultHostResolver(event_loop)
         bootstrap = io.ClientBootstrap(event_loop, resolver)
         client = mqtt.Client(bootstrap=bootstrap, tls_ctx=tls_context)
+        channel_ref: weakref.ReferenceType[AwsIotRequestReplyChannel] | None = None
+
+        def on_connection_interrupted(**_: Any) -> None:
+            channel = None if channel_ref is None else channel_ref()
+            if channel is not None:
+                channel._on_connection_interrupted()
+
+        def on_connection_resumed(
+            connection: _MqttConnection,
+            return_code: mqtt.ConnectReturnCode,
+            session_present: bool,
+            **_: Any,
+        ) -> None:
+            channel = None if channel_ref is None else channel_ref()
+            if channel is not None:
+                channel._on_connection_resumed(
+                    connection=connection,
+                    return_code=return_code,
+                    session_present=session_present,
+                )
+
         connection = mqtt.Connection(
             client=client,
             host_name=endpoint,
             port=8883,
             client_id=client_identity,
             clean_session=True,
+            on_connection_interrupted=on_connection_interrupted,
+            on_connection_resumed=on_connection_resumed,
             keep_alive_secs=60,
             ping_timeout_ms=5_000,
             protocol_operation_timeout_ms=30_000,
             reconnect_min_timeout_secs=1,
             reconnect_max_timeout_secs=30,
         )
-        return cls(
+        channel = cls(
             installation_id=installation_id,
             connection=cast(_MqttConnection, connection),
             response_timeout_seconds=response_timeout_seconds,
         )
+        channel_ref = weakref.ref(channel)
+        return channel
 
     def connect(self) -> None:
         if self._connected:
@@ -179,7 +213,79 @@ class AwsIotRequestReplyChannel:
         except Exception:  # noqa: BLE001 - CRT failures have provider-specific types.
             self._disconnect_after_failed_connect()
             raise AwsIotTransportError("AWS IoT connection is unavailable") from None
-        self._connected = True
+        with self._condition:
+            self._connected = True
+            self._subscription_ready = True
+            self._condition.notify_all()
+
+    def _on_connection_interrupted(self) -> None:
+        """Fail current work promptly while the broker connection is absent."""
+
+        with self._condition:
+            if not self._connected:
+                return
+            self._subscription_ready = False
+            self._interruption_generation += 1
+            self._condition.notify_all()
+
+    def _on_connection_resumed(
+        self,
+        *,
+        connection: _MqttConnection,
+        return_code: mqtt.ConnectReturnCode,
+        session_present: bool,
+    ) -> None:
+        """Restore the exact response subscription after a clean-session reconnect."""
+
+        if return_code != mqtt.ConnectReturnCode.ACCEPTED:
+            return
+        with self._condition:
+            if not self._connected:
+                return
+            interruption_generation = self._interruption_generation
+        if session_present:
+            self._mark_subscription_ready(interruption_generation)
+            return
+        try:
+            future, _ = connection.resubscribe_existing_topics()
+            future.add_done_callback(
+                lambda completed: self._on_resubscribe_complete(
+                    completed,
+                    interruption_generation,
+                )
+            )
+        except Exception:  # noqa: BLE001 - a later reconnect/restart remains safe.
+            return
+
+    def _on_resubscribe_complete(
+        self,
+        future: Future[dict[str, Any]],
+        interruption_generation: int,
+    ) -> None:
+        try:
+            result = future.result()
+            topics = result.get("topics")
+            if not isinstance(topics, list) or not any(
+                isinstance(item, tuple)
+                and len(item) == 2
+                and item[0] == self._response_topic
+                and item[1] == mqtt.QoS.AT_LEAST_ONCE
+                for item in topics
+            ):
+                return
+        except Exception:  # noqa: BLE001 - keep the channel unavailable and fail closed.
+            return
+        self._mark_subscription_ready(interruption_generation)
+
+    def _mark_subscription_ready(self, interruption_generation: int) -> None:
+        with self._condition:
+            if (
+                not self._connected
+                or interruption_generation != self._interruption_generation
+            ):
+                return
+            self._subscription_ready = True
+            self._condition.notify_all()
 
     def _disconnect_after_failed_connect(self) -> None:
         try:
@@ -188,14 +294,21 @@ class AwsIotRequestReplyChannel:
             pass
 
     def close(self) -> None:
-        if not self._connected:
-            return
+        with self._condition:
+            if not self._connected:
+                return
+            self._connected = False
+            self._subscription_ready = False
+            self._interruption_generation += 1
+            self._condition.notify_all()
         try:
             self._connection.disconnect().result(timeout=self._timeout)
         except Exception:  # noqa: BLE001 - CRT failures have provider-specific types.
             raise AwsIotTransportError("AWS IoT disconnect did not complete") from None
         finally:
-            self._connected = False
+            with self._condition:
+                self._connected = False
+                self._subscription_ready = False
 
     def exchange[
         RequestT: ContractModel,
@@ -218,7 +331,10 @@ class AwsIotRequestReplyChannel:
             raise AwsIotTransportError("AWS IoT request is too large")
         with self._request_lock:
             with self._condition:
+                if not self._connected or not self._subscription_ready:
+                    raise AwsIotTransportError("AWS IoT response subscription is unavailable")
                 invalid_before = self._invalid_response_generation
+                interruption_before = self._interruption_generation
                 self._responses.pop(request.message_id, None)
                 self._awaiting_message_id = request.message_id
             try:
@@ -234,7 +350,11 @@ class AwsIotRequestReplyChannel:
                     self._awaiting_message_id = None
                 raise AwsIotTransportError("AWS IoT request publication is unavailable") from None
             try:
-                response = self._await_response(request.message_id, invalid_before)
+                response = self._await_response(
+                    request.message_id,
+                    invalid_before,
+                    interruption_before,
+                )
             finally:
                 with self._condition:
                     self._awaiting_message_id = None
@@ -279,7 +399,10 @@ class AwsIotRequestReplyChannel:
             raise AwsIotTransportError("AWS IoT request is too large")
         with self._request_lock:
             with self._condition:
+                if not self._connected or not self._subscription_ready:
+                    raise AwsIotTransportError("AWS IoT response subscription is unavailable")
                 invalid_before = self._invalid_response_generation
+                interruption_before = self._interruption_generation
                 self._responses.pop(request.message_id, None)
                 self._awaiting_message_id = request.message_id
             try:
@@ -292,7 +415,11 @@ class AwsIotRequestReplyChannel:
                     self._awaiting_message_id = None
                 raise AwsIotTransportError("AWS IoT request publication is unavailable") from None
             try:
-                response = self._await_response(request.message_id, invalid_before)
+                response = self._await_response(
+                    request.message_id,
+                    invalid_before,
+                    interruption_before,
+                )
             finally:
                 with self._condition:
                     self._awaiting_message_id = None
@@ -321,13 +448,18 @@ class AwsIotRequestReplyChannel:
             self._condition.notify_all()
 
     def _await_response(
-        self, message_id: str, invalid_before: int
+        self,
+        message_id: str,
+        invalid_before: int,
+        interruption_before: int,
     ) -> AgentTransportResponse:
         deadline = time.monotonic() + self._timeout
         with self._condition:
             while message_id not in self._responses:
                 if self._invalid_response_generation != invalid_before:
                     raise AwsIotTransportError("AWS IoT response is invalid")
+                if self._interruption_generation != interruption_before:
+                    raise AwsIotTransportError("AWS IoT connection was interrupted")
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     raise AwsIotTransportError("AWS IoT response timed out")
@@ -398,7 +530,11 @@ class MqttLiveStatusTransport:
 class MqttSetupSnapshotTransport:
     channel: AwsIotRequestReplyChannel
     http_client: httpx.Client = field(
-        default_factory=lambda: httpx.Client(timeout=60.0, follow_redirects=False),
+        default_factory=lambda: httpx.Client(
+            timeout=60.0,
+            follow_redirects=False,
+            trust_env=False,
+        ),
         repr=False,
     )
 
@@ -451,6 +587,15 @@ class MqttSetupSnapshotTransport:
             raise AwsIotTransportError("setup snapshot upload is ambiguous")
         return version_id
 
+    def reconcile(self, request: ContractEnvelope[SetupSnapshotManifest]) -> str | None:
+        response = self.channel.raw_exchange(
+            request,
+            action="RECONCILE_EVIDENCE",
+        )
+        if response.envelope is not None or response.upload_grant is not None:
+            raise AwsIotTransportError("setup snapshot reconciliation is invalid")
+        return response.object_version_id
+
     def complete(
         self, request: ContractEnvelope[SetupSnapshotUploadCompletion]
     ) -> ContractEnvelope[SetupSnapshotUploadAcknowledgement]:
@@ -471,7 +616,11 @@ class MqttHeartbeatTransport:
 class MqttEdgeOutboxTransport:
     channel: AwsIotRequestReplyChannel
     http_client: httpx.Client = field(
-        default_factory=lambda: httpx.Client(timeout=60.0, follow_redirects=False),
+        default_factory=lambda: httpx.Client(
+            timeout=60.0,
+            follow_redirects=False,
+            trust_env=False,
+        ),
         repr=False,
     )
 

@@ -39,6 +39,25 @@ def test_fixture_guard_rejects_real_material(
         assert_phase2_fixture_safety(repository)
 
 
+def test_fixture_guard_allows_only_the_exact_svg_namespace_identifier(
+    tmp_path: Path,
+) -> None:
+    repository = _fixture_repository(
+        tmp_path,
+        'IMAGE = \'<svg xmlns="http://www.w3.org/2000/svg"></svg>\'\n',
+    )
+
+    assert_phase2_fixture_safety(repository)
+
+    target = repository / "tests" / "phase2" / "cloud" / "fixture.py"
+    target.write_text(
+        'IMAGE = \'<svg xmlns="http' + '://www.w3.org/2000/svg/unsafe"></svg>\'\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(pytest.fail.Exception, match="non-loopback endpoint"):
+        assert_phase2_fixture_safety(repository)
+
+
 def test_fixture_guard_includes_phase2_documentation_material(tmp_path: Path) -> None:
     target = tmp_path / "docs" / "build" / "PHASE_02_UNSAFE_FIXTURE.md"
     target.parent.mkdir(parents=True)

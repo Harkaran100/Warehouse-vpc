@@ -188,6 +188,36 @@ class EdgeTransaction:
             self.__connection.set_authorizer(_authorize_public_transaction)
         return cursor.rowcount
 
+    def delete_live_setup_snapshot_progress(self, operation_id: str) -> int:
+        """Remove only the bounded JPEG for one terminal setup operation."""
+
+        self.__connection.set_authorizer(None)
+        try:
+            cursor = self.__connection.execute(
+                "DELETE FROM live_setup_snapshot_progress WHERE operation_id = ?",
+                (operation_id,),
+            )
+        finally:
+            self.__connection.set_authorizer(_authorize_public_transaction)
+        return cursor.rowcount
+
+    def prune_expired_live_setup_snapshot_progress(self, expires_at: str) -> int:
+        """Remove only bounded JPEGs whose setup receipt is already expired."""
+
+        self.__connection.set_authorizer(None)
+        try:
+            cursor = self.__connection.execute(
+                """DELETE FROM live_setup_snapshot_progress
+                   WHERE operation_id IN (
+                       SELECT operation_id FROM live_setup_operation_receipts
+                       WHERE state IN ('PENDING', 'INTERRUPTED') AND expires_at <= ?
+                   )""",
+                (expires_at,),
+            )
+        finally:
+            self.__connection.set_authorizer(_authorize_public_transaction)
+        return cursor.rowcount
+
 
 class EdgeOperationalStore:
     """Own one controlled SQLite writer with bounded busy handling.
@@ -256,6 +286,11 @@ class EdgeOperationalStore:
             self._connection.execute("PRAGMA foreign_keys = ON")
             self._connection.execute("PRAGMA recursive_triggers = ON")
             self._connection.execute("PRAGMA synchronous = FULL")
+            # Setup snapshots are the only bounded raw-media bytes admitted to
+            # this database.  SQLite's default logical DELETE may leave their
+            # content in reusable pages, so require deletion-time scrubbing for
+            # every operational-store connection before any migration or write.
+            self._connection.execute("PRAGMA secure_delete = ON")
             self._validate_database_before_migration()
             self._migrate(migration_fault)
             self._validate_complete_schema()
@@ -478,6 +513,8 @@ class EdgeOperationalStore:
             raise InvalidEdgeSchemaError("SQLite foreign-key enforcement is disabled")
         if self._connection.execute("PRAGMA recursive_triggers").fetchone()[0] != 1:
             raise InvalidEdgeSchemaError("SQLite recursive-trigger enforcement is disabled")
+        if self._connection.execute("PRAGMA secure_delete").fetchone()[0] != 1:
+            raise InvalidEdgeSchemaError("SQLite secure deletion is disabled")
 
     def _validate_schema_fingerprint(
         self,

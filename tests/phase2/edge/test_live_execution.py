@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import json
+import threading
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 
 import numpy as np
@@ -17,20 +21,24 @@ from tests.phase2.shared.fakes import fixed_clock
 from warehouse_vpc.common.types import Frame, TrackedDetection
 from warehouse_vpc.contracts.canonical import canonical_sha256
 from warehouse_vpc.contracts.live import (
+    CoverageGapReason,
     FrameSpace,
     LiveShadowCompatibility,
     LiveShadowConfigurationBundle,
     LiveShadowSemanticConfiguration,
     ProcedureConfirmationReference,
 )
+from warehouse_vpc.edge.live_evidence import LiveEvidenceFinalizer, LiveEvidenceObserver
 from warehouse_vpc.edge.live_execution import (
     BoundedLatestFrameQueue,
     ClockObservation,
     ContinuousLiveShadowAdapter,
+    LiveExecutionError,
     LiveExecutionPolicy,
     LiveSafeState,
     LiveSourceFrame,
     LiveSourceUnavailable,
+    RuntimeMpsAdmission,
 )
 from warehouse_vpc.edge.live_overlay import LiveOverlayHandoffResult
 from warehouse_vpc.edge.live_state import LiveBlockCode, LiveEdgeState
@@ -229,6 +237,54 @@ class _MpsAdmission:
             raise RuntimeError("synthetic MPS absence")
 
 
+def test_runtime_mps_admission_latches_one_success_across_threads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    probe_started = threading.Event()
+    release_probe = threading.Event()
+    calls: list[str] = []
+
+    def probe(detector_config: str) -> None:
+        calls.append(detector_config)
+        probe_started.set()
+        assert release_probe.wait(timeout=1)
+
+    monkeypatch.setattr("warehouse_vpc.edge.runtime.require_supported_host", probe)
+    admission = RuntimeMpsAdmission("config/detector.json")
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        futures = [pool.submit(admission.require_mps) for _ in range(8)]
+        assert probe_started.wait(timeout=1)
+        release_probe.set()
+        for future in futures:
+            future.result(timeout=1)
+
+    admission.require_mps()
+
+    assert calls == ["config/detector.json"]
+
+
+def test_runtime_mps_admission_never_latches_a_failed_probe(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    attempts = 0
+
+    def probe(_detector_config: str) -> None:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise RuntimeError("synthetic MPS absence")
+
+    monkeypatch.setattr("warehouse_vpc.edge.runtime.require_supported_host", probe)
+    admission = RuntimeMpsAdmission("config/detector.json")
+
+    with pytest.raises(RuntimeError, match="synthetic MPS absence"):
+        admission.require_mps()
+    admission.require_mps()
+    admission.require_mps()
+
+    assert attempts == 2
+
+
 class _Observer:
     def __init__(self) -> None:
         self.candidates: list[tuple[CandidateEvent, datetime, float]] = []
@@ -275,6 +331,18 @@ class _FailingDeveloperOverlay(_DeveloperOverlay):
         raise RuntimeError("synthetic local overlay failure")
 
 
+class _FailingRing(_Ring):
+    def push(self, frame: Frame, detections: list[TrackedDetection]) -> None:
+        del frame, detections
+        raise OSError("synthetic evidence ring failure")
+
+
+class _FailingObserver(_Observer):
+    def on_candidate(self, observation: Any) -> None:
+        del observation
+        raise OSError("synthetic evidence observer failure")
+
+
 def _clock_sequence(*observations: ClockObservation) -> Callable[[], ClockObservation]:
     queued = list(observations)
 
@@ -319,6 +387,7 @@ def _adapter(
     backoff: _Backoff | None = None,
     policy: LiveExecutionPolicy | None = None,
     clock: Callable[[], ClockObservation] | None = None,
+    evidence_ring_factory: Callable[[int], Any] | None = None,
 ) -> ContinuousLiveShadowAdapter:
     return ContinuousLiveShadowAdapter(
         state=state,
@@ -328,7 +397,7 @@ def _adapter(
         tracker=tracker,
         evaluator_factory=evaluator_factory,
         mps_admission=_MpsAdmission(),
-        evidence_ring_factory=lambda _capacity: _Ring(),
+        evidence_ring_factory=evidence_ring_factory or (lambda _capacity: _Ring()),
         observer=observer,
         developer_overlay=developer_overlay,
         backoff=backoff,
@@ -776,6 +845,317 @@ def test_mps_failure_blocks_configuration_without_cpu_or_source_open(tmp_path: P
     assert snapshot is not None
     assert snapshot.observed_state == "BLOCKED_CONFIGURATION"
     assert observer.safe_states == [LiveSafeState.HOST_ADMISSION_FAILED]
+
+
+def test_tracker_detection_failure_is_not_reported_as_source_decode(tmp_path: Path) -> None:
+    state, scope = _acknowledged_state(tmp_path)
+    observer = _Observer()
+
+    def fail_detection(_frame: Frame) -> None:
+        raise RuntimeError("synthetic model failure")
+
+    result = _adapter(
+        state,
+        scope,
+        _ScriptedSource([_ScriptedStream([[_frame(1)]])]),
+        _Tracker(on_detect=fail_detection),
+        _Evaluator,
+        observer=observer,
+    ).execute(SupervisorControl())
+
+    assert result.status is AdapterStatus.FAILED
+    assert result.failure_code == "inference_unavailable"
+    assert result.payload.terminal_safe_state is LiveSafeState.INFERENCE_UNAVAILABLE
+    assert observer.safe_states == [LiveSafeState.INFERENCE_UNAVAILABLE]
+    snapshot = state.snapshot(scope)
+    assert snapshot is not None
+    assert snapshot.observed_state == "INFERENCE_UNAVAILABLE"
+    assert snapshot.acknowledged_state is None
+    assert state.coverage_gaps(scope)[-1].reason is CoverageGapReason.INFERENCE_UNAVAILABLE
+    assert state._store.fetch_one("SELECT reason FROM live_coverage_gaps") == (
+        "BLOCKED_CONFIGURATION",
+    )
+
+
+def test_inference_failure_from_old_run_cannot_block_replacement(tmp_path: Path) -> None:
+    state, scope = _acknowledged_state(tmp_path)
+    replacement = _bundle(
+        configuration_bundle_id="cfg_" + "f" * 32,
+        configuration_version=2,
+    )
+
+    def replace_then_fail(_frame: Frame) -> None:
+        state.stage_configuration(replacement)
+        state.acknowledge_configuration(scope, replacement.configuration_bundle_id)
+        raise RuntimeError("synthetic old-run inference failure")
+
+    result = _adapter(
+        state,
+        scope,
+        _ScriptedSource([_ScriptedStream([[_frame(1)]])]),
+        _Tracker(on_detect=replace_then_fail),
+        _Evaluator,
+    ).execute(SupervisorControl())
+
+    snapshot = state.snapshot(scope)
+    assert result.status is AdapterStatus.COMPLETED
+    assert result.payload.terminal_safe_state is LiveSafeState.CONFIGURATION_CHANGED
+    assert snapshot is not None
+    assert snapshot.configuration_bundle_id == replacement.configuration_bundle_id
+    assert snapshot.acknowledged_state is not None
+    assert snapshot.observed_state == "SHADOW_STARTING"
+    assert state._store.fetch_one(
+        "SELECT application_state, processing_failure_code "
+        "FROM live_configuration_applications WHERE configuration_bundle_id = ?",
+        (replacement.configuration_bundle_id,),
+    ) == ("ACKNOWLEDGED", None)
+
+
+def test_tracker_load_failure_blocks_before_source_open(tmp_path: Path) -> None:
+    state, scope = _acknowledged_state(tmp_path)
+    source = _ScriptedSource([])
+
+    class FailingLoadTracker(_Tracker):
+        def load(self) -> None:
+            super().load()
+            raise RuntimeError("synthetic model load failure")
+
+    result = _adapter(
+        state,
+        scope,
+        source,
+        FailingLoadTracker(),
+        _Evaluator,
+    ).execute(SupervisorControl())
+
+    snapshot = state.snapshot(scope)
+    assert result.failure_code == "inference_unavailable"
+    assert source.open_count == 0
+    assert snapshot is not None
+    assert snapshot.observed_state == "INFERENCE_UNAVAILABLE"
+    assert snapshot.acknowledged_state is None
+    assert state.coverage_gaps(scope)[-1].reason is CoverageGapReason.INFERENCE_UNAVAILABLE
+
+
+def test_evaluator_failure_is_not_reported_as_source_decode(tmp_path: Path) -> None:
+    state, scope = _acknowledged_state(tmp_path)
+    observer = _Observer()
+
+    def fail_evaluation() -> None:
+        raise RuntimeError("synthetic evaluator failure")
+
+    result = _adapter(
+        state,
+        scope,
+        _ScriptedSource([_ScriptedStream([[_frame(1)]])]),
+        _Tracker(),
+        lambda: _Evaluator(on_evaluate=fail_evaluation),
+        observer=observer,
+    ).execute(SupervisorControl())
+
+    assert result.status is AdapterStatus.FAILED
+    assert result.failure_code == "inference_unavailable"
+    assert observer.safe_states == [LiveSafeState.INFERENCE_UNAVAILABLE]
+
+
+def test_ring_and_observer_failures_are_bounded_evidence_failures(tmp_path: Path) -> None:
+    state, scope = _acknowledged_state(tmp_path / "ring")
+    ring_observer = _Observer()
+    ring_result = _adapter(
+        state,
+        scope,
+        _ScriptedSource([_ScriptedStream([[_frame(1)]])]),
+        _Tracker(),
+        _Evaluator,
+        observer=ring_observer,
+        evidence_ring_factory=lambda _capacity: _FailingRing(),
+    ).execute(SupervisorControl())
+
+    observer_state, observer_scope = _acknowledged_state(tmp_path / "observer")
+    observer_result = _adapter(
+        observer_state,
+        observer_scope,
+        _ScriptedSource([_ScriptedStream([[_frame(1)]])]),
+        _Tracker(),
+        lambda: _Evaluator([_candidate()]),
+        observer=_FailingObserver(),
+    ).execute(SupervisorControl())
+
+    assert ring_result.failure_code == "evidence_unavailable"
+    assert ring_result.payload.terminal_safe_state is LiveSafeState.EVIDENCE_UNAVAILABLE
+    assert ring_observer.safe_states == [LiveSafeState.EVIDENCE_UNAVAILABLE]
+    ring_snapshot = state.snapshot(scope)
+    assert ring_snapshot is not None
+    assert ring_snapshot.observed_state == "EVIDENCE_UNAVAILABLE"
+    assert observer_result.failure_code == "evidence_unavailable"
+    assert observer_result.payload.candidates_emitted == 1
+    observer_snapshot = observer_state.snapshot(observer_scope)
+    assert observer_snapshot is not None
+    assert observer_snapshot.observed_state == "EVIDENCE_UNAVAILABLE"
+
+
+def test_all_same_frame_candidates_are_durably_failed_before_evidence_block(
+    tmp_path: Path,
+) -> None:
+    state, scope = _acknowledged_state(tmp_path)
+    bundle = _bundle()
+
+    class NeverEncoder:
+        def encode(self, request: object, output_path: Path) -> None:
+            del request, output_path
+            raise AssertionError("disk reserve must be checked before encoding")
+
+    finalizer = LiveEvidenceFinalizer(
+        store=state._store,
+        state=state,
+        configuration=bundle,
+        evidence_root=tmp_path / "evidence",
+        encoder=NeverEncoder(),
+        disk_usage=lambda _path: SimpleNamespace(free=0),
+    )
+    semantic = bundle.semantic_configuration
+    candidate = replace(
+        _candidate(),
+        procedure_id=semantic.procedure.procedure_id,
+        procedure_version=semantic.procedure.version,
+        procedure_hash=semantic.procedure.content_hash,
+        location_profile_id=semantic.location_profile.location_profile_id,
+        location_profile_version=semantic.location_profile.version,
+        location_profile_hash=semantic.location_profile.content_hash,
+        template_id=semantic.procedure.template_id,
+    )
+    second_candidate = replace(candidate, track_id=2)
+    stream = _ScriptedStream(
+        [
+            [_frame(1)],
+            AssertionError("no subsequent frame may run after evidence failure"),
+        ]
+    )
+
+    result = _adapter(
+        state,
+        scope,
+        _ScriptedSource([stream]),
+        _Tracker(),
+        lambda: _Evaluator([candidate, second_candidate]),
+        observer=cast(Any, LiveEvidenceObserver(finalizer)),
+    ).execute(SupervisorControl())
+
+    assert result.status is AdapterStatus.FAILED
+    assert result.failure_code == "evidence_unavailable"
+    assert result.payload.candidates_emitted == 2
+    assert state._store.fetch_all(
+        """SELECT state, block_code FROM live_event_evidence_finalizations
+           ORDER BY candidate_digest"""
+    ) == (
+        ("BLOCKED", "DISK_RESERVE_LOW"),
+        ("BLOCKED", "DISK_RESERVE_LOW"),
+    )
+    assert state._store.fetch_one(
+        "SELECT COUNT(*) FROM outbox_operations WHERE state = 'PENDING'"
+    ) == (2,)
+    snapshot = state.snapshot(scope)
+    assert snapshot is not None
+    assert snapshot.observed_state == "EVIDENCE_UNAVAILABLE"
+
+
+def test_evidence_failure_from_old_run_cannot_block_replacement(tmp_path: Path) -> None:
+    state, scope = _acknowledged_state(tmp_path)
+    replacement = _bundle(
+        configuration_bundle_id="cfg_" + "f" * 32,
+        configuration_version=2,
+    )
+
+    class ReplacingFailingRing(_Ring):
+        def push(self, frame: Frame, detections: list[TrackedDetection]) -> None:
+            del frame, detections
+            state.stage_configuration(replacement)
+            state.acknowledge_configuration(scope, replacement.configuration_bundle_id)
+            raise OSError("synthetic old-run evidence failure")
+
+    result = _adapter(
+        state,
+        scope,
+        _ScriptedSource([_ScriptedStream([[_frame(1)]])]),
+        _Tracker(),
+        _Evaluator,
+        evidence_ring_factory=lambda _capacity: ReplacingFailingRing(),
+    ).execute(SupervisorControl())
+
+    snapshot = state.snapshot(scope)
+    assert result.status is AdapterStatus.COMPLETED
+    assert result.payload.terminal_safe_state is LiveSafeState.CONFIGURATION_CHANGED
+    assert snapshot is not None
+    assert snapshot.configuration_bundle_id == replacement.configuration_bundle_id
+    assert snapshot.acknowledged_state is not None
+    assert snapshot.observed_state == "SHADOW_STARTING"
+
+
+def test_source_decoder_failure_keeps_its_source_specific_gap(tmp_path: Path) -> None:
+    state, scope = _acknowledged_state(tmp_path)
+    result = _adapter(
+        state,
+        scope,
+        _ScriptedSource([
+            _ScriptedStream([[_frame(1)], LiveExecutionError("synthetic decode failure")])
+        ]),
+        _Tracker(),
+        _Evaluator,
+    ).execute(SupervisorControl())
+
+    assert result.failure_code == "source_decode_failed"
+    assert state._store.fetch_one("SELECT reason FROM live_coverage_gaps") == (
+        "SOURCE_DECODE_FAILED",
+    )
+
+
+def test_unexpected_runtime_failure_blocks_without_automatic_readmission(tmp_path: Path) -> None:
+    state, scope = _acknowledged_state(tmp_path)
+    result = _adapter(
+        state,
+        scope,
+        _ScriptedSource([_ScriptedStream([RuntimeError("synthetic runtime failure")])]),
+        _Tracker(),
+        _Evaluator,
+    ).execute(SupervisorControl())
+
+    snapshot = state.snapshot(scope)
+    assert result.failure_code == "runtime_unavailable"
+    assert snapshot is not None
+    assert snapshot.observed_state == "RUNTIME_UNAVAILABLE"
+    assert snapshot.acknowledged_state is None
+    assert state.coverage_gaps(scope)[-1].reason is CoverageGapReason.RUNTIME_UNAVAILABLE
+
+
+def test_runtime_failure_from_old_run_cannot_block_replacement(tmp_path: Path) -> None:
+    state, scope = _acknowledged_state(tmp_path)
+    replacement = _bundle(
+        configuration_bundle_id="cfg_" + "f" * 32,
+        configuration_version=2,
+    )
+
+    class ReplacingRuntimeFailureStream(_ScriptedStream):
+        def read_frames(self, *, timeout_seconds: float) -> Sequence[LiveSourceFrame]:
+            del timeout_seconds
+            state.stage_configuration(replacement)
+            state.acknowledge_configuration(scope, replacement.configuration_bundle_id)
+            raise RuntimeError("synthetic old-run runtime failure")
+
+    result = _adapter(
+        state,
+        scope,
+        _ScriptedSource([ReplacingRuntimeFailureStream([])]),
+        _Tracker(),
+        _Evaluator,
+    ).execute(SupervisorControl())
+
+    snapshot = state.snapshot(scope)
+    assert result.status is AdapterStatus.COMPLETED
+    assert result.payload.terminal_safe_state is LiveSafeState.CONFIGURATION_CHANGED
+    assert snapshot is not None
+    assert snapshot.configuration_bundle_id == replacement.configuration_bundle_id
+    assert snapshot.acknowledged_state is not None
+    assert snapshot.observed_state == "SHADOW_STARTING"
 
 
 def test_bounded_latest_queue_discards_oldest_frame_and_keeps_pipeline_live() -> None:

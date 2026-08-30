@@ -409,6 +409,64 @@ def test_configuration_replacement_ends_active_observation_before_new_start(tmp_
         )
 
 
+def test_exact_current_redelivery_preserves_active_monitoring_state(tmp_path: Path) -> None:
+    clock = fixed_clock()
+    bundle = _bundle()
+    scope = bundle.semantic_configuration.scope
+    with _paired_store(tmp_path / "edge.db") as store:
+        state = _state(store, clock)
+        state.stage_configuration(bundle)
+        state.acknowledge_configuration(scope, bundle.configuration_bundle_id)
+        state.start_processing_run(scope, _RUN_ID)
+        state.open_stream_session(scope, _STREAM_ID)
+        before = state.snapshot(scope)
+
+        state.acknowledge_configuration(scope, bundle.configuration_bundle_id)
+
+        assert state.snapshot(scope) == before
+        assert store.fetch_one(
+            "SELECT status, finished_at FROM live_processing_runs WHERE processing_run_id = ?",
+            (_RUN_ID,),
+        ) == ("STARTED", None)
+        assert store.fetch_one(
+            "SELECT ended_at, end_reason FROM live_stream_sessions WHERE stream_session_id = ?",
+            (_STREAM_ID,),
+        ) == (None, None)
+        assert store.fetch_one("SELECT COUNT(*) FROM live_coverage_gaps") == (0,)
+
+
+def test_replacement_closes_processing_run_before_first_stream_frame(tmp_path: Path) -> None:
+    clock = fixed_clock()
+    original = _bundle()
+    replacement = _bundle(
+        configuration_bundle_id="cfg_" + "e" * 32,
+        configuration_version=2,
+    )
+    scope = original.semantic_configuration.scope
+    with _paired_store(tmp_path / "edge.db") as store:
+        state = _state(store, clock)
+        state.stage_configuration(original)
+        state.acknowledge_configuration(scope, original.configuration_bundle_id)
+        state.start_processing_run(scope, _RUN_ID)
+
+        state.stage_configuration(replacement)
+        state.acknowledge_configuration(scope, replacement.configuration_bundle_id)
+
+        snapshot = state.snapshot(scope)
+        assert snapshot is not None
+        assert snapshot.configuration_bundle_id == replacement.configuration_bundle_id
+        assert snapshot.observed_state == CameraObservedState.SHADOW_STARTING.value
+        assert snapshot.processing_run_id is None
+        assert snapshot.stream_session_id is None
+        assert store.fetch_one(
+            "SELECT status, finished_at FROM live_processing_runs WHERE processing_run_id = ?",
+            (_RUN_ID,),
+        ) == ("INTERRUPTED", clock.now().isoformat().replace("+00:00", "Z"))
+        assert store.fetch_one(
+            "SELECT prior_stream_session_id, reason, ended_at FROM live_coverage_gaps"
+        ) == (None, CoverageGapReason.BLOCKED_CONFIGURATION.value, None)
+
+
 def test_blocked_configuration_keeps_only_allowlisted_reason_across_restart(tmp_path: Path) -> None:
     clock = fixed_clock()
     bundle = _bundle()
@@ -443,6 +501,181 @@ def test_blocked_configuration_keeps_only_allowlisted_reason_across_restart(tmp_
             )
 
 
+@pytest.mark.parametrize(
+    ("block_code", "observed"),
+    (
+        (LiveBlockCode.INFERENCE_UNAVAILABLE, CameraObservedState.INFERENCE_UNAVAILABLE),
+        (LiveBlockCode.EVIDENCE_UNAVAILABLE, CameraObservedState.EVIDENCE_UNAVAILABLE),
+    ),
+)
+def test_processing_failure_blocks_exact_configuration_until_fresh_request(
+    tmp_path: Path,
+    block_code: LiveBlockCode,
+    observed: CameraObservedState,
+) -> None:
+    clock = fixed_clock()
+    bundle = _bundle()
+    scope = bundle.semantic_configuration.scope
+    with _paired_store(tmp_path / "edge.db") as store:
+        state = _state(store, clock)
+        state.stage_configuration(bundle)
+        state.acknowledge_configuration(scope, bundle.configuration_bundle_id)
+        state.start_processing_run(scope, _RUN_ID)
+        state.open_stream_session(scope, _STREAM_ID)
+
+        state.acknowledge_configuration(
+            scope,
+            bundle.configuration_bundle_id,
+            blocked=True,
+            safe_block_code=block_code,
+        )
+
+        snapshot = state.snapshot(scope)
+        assert snapshot is not None
+        assert snapshot.observed_state == observed.value
+        assert snapshot.last_transition_reason == observed.value
+        assert snapshot.acknowledged_state is None
+        assert state.coverage_gaps(scope)[-1].reason is CoverageGapReason(observed.value)
+        assert store.fetch_one(
+            "SELECT safe_block_code, processing_failure_code "
+            "FROM live_configuration_applications WHERE configuration_bundle_id = ?",
+            (bundle.configuration_bundle_id,),
+        ) == (None, observed.value)
+        with pytest.raises(LiveEdgeStateError, match="fresh audited request"):
+            state.acknowledge_configuration(scope, bundle.configuration_bundle_id)
+        with pytest.raises(LiveEdgeStateError, match="acknowledged SHADOW"):
+            state.start_processing_run(scope, "run_" + "d" * 32)
+
+        replacement = _bundle(
+            configuration_bundle_id="cfg_" + "e" * 32,
+            configuration_version=2,
+        )
+        state.stage_configuration(replacement)
+        state.acknowledge_configuration(scope, replacement.configuration_bundle_id)
+        state.start_processing_run(scope, "run_" + "f" * 32)
+
+
+def test_runtime_failure_cas_cannot_block_a_replacement_configuration(
+    tmp_path: Path,
+) -> None:
+    clock = fixed_clock()
+    original = _bundle()
+    replacement = _bundle(
+        configuration_bundle_id="cfg_" + "e" * 32,
+        configuration_version=2,
+    )
+    scope = original.semantic_configuration.scope
+    with _paired_store(tmp_path / "edge.db") as store:
+        state = _state(store, clock)
+        state.stage_configuration(original)
+        state.acknowledge_configuration(scope, original.configuration_bundle_id)
+        state.start_processing_run(scope, _RUN_ID)
+        state.open_stream_session(scope, _STREAM_ID)
+        state.stage_configuration(replacement)
+        state.acknowledge_configuration(scope, replacement.configuration_bundle_id)
+
+        blocked = state.block_configuration_if_current(
+            scope,
+            original.configuration_bundle_id,
+            safe_block_code=LiveBlockCode.INFERENCE_UNAVAILABLE,
+        )
+
+        snapshot = state.snapshot(scope)
+        assert blocked is False
+        assert snapshot is not None
+        assert snapshot.configuration_bundle_id == replacement.configuration_bundle_id
+        assert snapshot.acknowledged_state is DesiredLiveState.SHADOW
+        assert snapshot.observed_state == CameraObservedState.SHADOW_STARTING.value
+        assert store.fetch_one(
+            "SELECT application_state, processing_failure_code "
+            "FROM live_configuration_applications WHERE configuration_bundle_id = ?",
+            (replacement.configuration_bundle_id,),
+        ) == ("ACKNOWLEDGED", None)
+
+
+def test_processing_start_is_bound_to_the_expected_configuration(tmp_path: Path) -> None:
+    clock = fixed_clock()
+    original = _bundle()
+    replacement = _bundle(
+        configuration_bundle_id="cfg_" + "e" * 32,
+        configuration_version=2,
+    )
+    scope = original.semantic_configuration.scope
+    with _paired_store(tmp_path / "edge.db") as store:
+        state = _state(store, clock)
+        state.stage_configuration(original)
+        state.acknowledge_configuration(scope, original.configuration_bundle_id)
+        state.stage_configuration(replacement)
+        state.acknowledge_configuration(scope, replacement.configuration_bundle_id)
+
+        with pytest.raises(LiveEdgeStateError, match="changed before processing start"):
+            state.start_processing_run(
+                scope,
+                _RUN_ID,
+                expected_configuration_bundle_id=original.configuration_bundle_id,
+            )
+
+        snapshot = state.snapshot(scope)
+        assert snapshot is not None
+        assert snapshot.configuration_bundle_id == replacement.configuration_bundle_id
+        assert snapshot.processing_run_id is None
+
+
+def test_known_old_configuration_cannot_be_replayed_after_newer_acceptance(
+    tmp_path: Path,
+) -> None:
+    clock = fixed_clock()
+    original = _bundle()
+    replacement = _bundle(
+        configuration_bundle_id="cfg_" + "e" * 32,
+        configuration_version=2,
+    )
+    scope = original.semantic_configuration.scope
+    database_path = tmp_path / "edge.db"
+    with _paired_store(database_path) as store:
+        state = _state(store, clock)
+        state.stage_configuration(original)
+        state.acknowledge_configuration(scope, original.configuration_bundle_id)
+        state.stage_configuration(replacement)
+        state.acknowledge_configuration(scope, replacement.configuration_bundle_id)
+
+    with EdgeOperationalStore(database_path) as restarted_store:
+        restarted = _state(restarted_store, clock)
+        with pytest.raises(LiveStateConflictError, match="superseded"):
+            restarted.require_configuration_candidate(original)
+        with pytest.raises(LiveStateConflictError, match="superseded"):
+            restarted.stage_configuration(original)
+        with pytest.raises(LiveStateConflictError, match="superseded"):
+            restarted.acknowledge_configuration(scope, original.configuration_bundle_id)
+
+        snapshot = restarted.snapshot(scope)
+        assert snapshot is not None
+        assert snapshot.configuration_bundle_id == replacement.configuration_bundle_id
+        assert snapshot.acknowledged_state is DesiredLiveState.SHADOW
+
+
+def test_exact_latest_configuration_remains_idempotent_after_restart(tmp_path: Path) -> None:
+    clock = fixed_clock()
+    bundle = _bundle()
+    scope = bundle.semantic_configuration.scope
+    database_path = tmp_path / "edge.db"
+    with _paired_store(database_path) as store:
+        state = _state(store, clock)
+        state.stage_configuration(bundle)
+        state.acknowledge_configuration(scope, bundle.configuration_bundle_id)
+
+    with EdgeOperationalStore(database_path) as restarted_store:
+        restarted = _state(restarted_store, clock)
+        restarted.require_configuration_candidate(bundle)
+        restarted.stage_configuration(bundle)
+        restarted.acknowledge_configuration(scope, bundle.configuration_bundle_id)
+
+        snapshot = restarted.snapshot(scope)
+        assert snapshot is not None
+        assert snapshot.configuration_bundle_id == bundle.configuration_bundle_id
+        assert snapshot.acknowledged_state is DesiredLiveState.SHADOW
+
+
 def test_restart_closes_unfinished_session_opens_recovery_gap_and_requires_new_ids(
     tmp_path: Path,
 ) -> None:
@@ -472,6 +705,38 @@ def test_restart_closes_unfinished_session_opens_recovery_gap_and_requires_new_i
         state.start_processing_run(scope, "run_" + "e" * 32)
         state.open_stream_session(scope, "stream_" + "f" * 32)
         assert store.fetch_one("SELECT COUNT(*) FROM live_stream_sessions") == (2,)
+
+
+def test_restart_interrupts_pre_frame_run_and_requires_a_fresh_run_id(
+    tmp_path: Path,
+) -> None:
+    clock = fixed_clock()
+    with _paired_store(tmp_path / "edge.db") as store:
+        state, scope = _acknowledged_state(store, clock)
+        state.start_processing_run(scope, _RUN_ID)
+        clock.advance(timedelta(seconds=5))
+
+        result = state.recover_after_restart()
+
+        assert result.sessions_closed == 0
+        assert result.runs_interrupted == 1
+        assert result.gaps_opened == 1
+        snapshot = state.snapshot(scope)
+        assert snapshot is not None
+        assert snapshot.observed_state == CameraObservedState.SHADOW_STARTING.value
+        assert snapshot.processing_run_id is None
+        assert snapshot.stream_session_id is None
+        assert store.fetch_one(
+            "SELECT status, finished_at FROM live_processing_runs"
+        ) == ("INTERRUPTED", "2026-08-23T00:00:05Z")
+        assert store.fetch_one(
+            """SELECT prior_stream_session_id, reason, ended_at
+               FROM live_coverage_gaps"""
+        ) == (None, CoverageGapReason.RECOVERY_RESTART.value, None)
+
+        fresh_run_id = "run_" + "e" * 32
+        state.start_processing_run(scope, fresh_run_id)
+        assert state.snapshot(scope).processing_run_id == fresh_run_id  # type: ignore[union-attr]
 
 
 def test_setup_receipt_converges_duplicate_and_interrupted_operations(tmp_path: Path) -> None:

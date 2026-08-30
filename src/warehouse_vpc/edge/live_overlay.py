@@ -133,14 +133,18 @@ class LocalDevelopmentOverlay:
         window_factory: WindowFactory = OpenCvLocalOverlayWindow,
         renderer: PreviewRenderer = render_live_preview,
         worker_join_timeout_seconds: float = 0.25,
+        present_on_calling_thread: bool = False,
     ) -> None:
         if not math.isfinite(worker_join_timeout_seconds) or worker_join_timeout_seconds <= 0:
             raise ValueError("local overlay close timeout must be finite and positive")
+        if not isinstance(present_on_calling_thread, bool):
+            raise TypeError("local overlay presentation mode must be boolean")
         self._settings = settings
         self._zones = tuple(zones)
         self._window_factory = window_factory
         self._renderer = renderer
         self._worker_join_timeout_seconds = worker_join_timeout_seconds
+        self._present_on_calling_thread = present_on_calling_thread
         self._lock = threading.Lock()
         self._wake = threading.Event()
         self._queue: deque[_PreviewWork] = deque()
@@ -157,6 +161,7 @@ class LocalDevelopmentOverlay:
         environ: Mapping[str, str] | None = None,
         window_factory: WindowFactory = OpenCvLocalOverlayWindow,
         renderer: PreviewRenderer = render_live_preview,
+        present_on_calling_thread: bool = False,
     ) -> LocalDevelopmentOverlay:
         """Construct this optional adapter from its sole host-local setting."""
 
@@ -165,6 +170,7 @@ class LocalDevelopmentOverlay:
             zones=zones,
             window_factory=window_factory,
             renderer=renderer,
+            present_on_calling_thread=present_on_calling_thread,
         )
 
     @property
@@ -172,6 +178,12 @@ class LocalDevelopmentOverlay:
         """Whether the explicit local setting admits preview work."""
 
         return self._settings.enabled
+
+    @property
+    def requires_presenter_pump(self) -> bool:
+        """Whether the composition root must present queued work on this thread."""
+
+        return self._settings.enabled and self._present_on_calling_thread
 
     def offer(
         self,
@@ -187,7 +199,7 @@ class LocalDevelopmentOverlay:
         try:
             if self._closed or self._failed:
                 return LiveOverlayHandoffResult.CLOSED
-            if self._worker is None:
+            if not self._present_on_calling_thread and self._worker is None:
                 worker = threading.Thread(
                     target=self._run,
                     name="warehouse-vpc-local-overlay",
@@ -209,6 +221,43 @@ class LocalDevelopmentOverlay:
         finally:
             self._lock.release()
 
+    def present_latest(self) -> LiveOverlayHandoffResult:
+        """Present the newest queued preview from a caller-owned desktop thread."""
+
+        if not self._settings.enabled:
+            return LiveOverlayHandoffResult.DISABLED
+        if not self._present_on_calling_thread:
+            return LiveOverlayHandoffResult.DROPPED
+        if threading.current_thread() is not threading.main_thread():
+            return LiveOverlayHandoffResult.DROPPED
+        with self._lock:
+            if self._closed or self._failed:
+                should_close = self._window is not None
+                work = None
+            elif not self._queue:
+                return LiveOverlayHandoffResult.DROPPED
+            else:
+                should_close = False
+                work = self._queue.pop()
+                self._queue.clear()
+        if should_close:
+            self.close_presenter()
+            return LiveOverlayHandoffResult.CLOSED
+        if work is None:
+            return LiveOverlayHandoffResult.CLOSED
+        try:
+            window = self._window_or_create()
+            if window is None:
+                return LiveOverlayHandoffResult.CLOSED
+            image = self._renderer(work.frame, self._zones, work.detections)
+            if window.present(image):
+                return LiveOverlayHandoffResult.ACCEPTED
+        except Exception:  # noqa: BLE001, S110 - desktop failures are local/drop-only.
+            pass
+        self._mark_failed()
+        self.close_presenter()
+        return LiveOverlayHandoffResult.CLOSED
+
     def close(self) -> None:
         """Drop queued work and close the local window without delaying shutdown."""
 
@@ -224,10 +273,23 @@ class LocalDevelopmentOverlay:
             self._wake.set()
         finally:
             self._lock.release()
+        if self._present_on_calling_thread:
+            return
         if window is not None:
             _close_quietly(window)
         if worker is not None and worker is not threading.current_thread():
             worker.join(self._worker_join_timeout_seconds)
+
+    def close_presenter(self) -> None:
+        """Close a caller-pumped desktop presenter from its owning thread."""
+
+        with self._lock:
+            self._closed = True
+            self._queue.clear()
+            window = self._window
+            self._window = None
+        if window is not None:
+            _close_quietly(window)
 
     def _run(self) -> None:
         while True:

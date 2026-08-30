@@ -63,6 +63,14 @@ class LiveSourceAuthenticationFailed(LiveExecutionError):
     """An injected source rejected the currently admitted credential."""
 
 
+class LiveInferenceUnavailable(LiveExecutionError):
+    """A tracker, model, or evaluator cannot safely continue inference."""
+
+
+class LiveEvidenceUnavailable(LiveExecutionError):
+    """A candidate evidence buffer or durable observer cannot safely continue."""
+
+
 @dataclass(frozen=True, slots=True)
 class LiveSourceFrame:
     """One decoded frame and its process-monotonic arrival coordinate.
@@ -215,6 +223,9 @@ class LiveSafeState(StrEnum):
     RESOLUTION_BLOCKED = "RESOLUTION_BLOCKED"
     HOST_ADMISSION_FAILED = "HOST_ADMISSION_FAILED"
     CONFIGURATION_CHANGED = "CONFIGURATION_CHANGED"
+    INFERENCE_UNAVAILABLE = "INFERENCE_UNAVAILABLE"
+    EVIDENCE_UNAVAILABLE = "EVIDENCE_UNAVAILABLE"
+    RUNTIME_UNAVAILABLE = "RUNTIME_UNAVAILABLE"
 
 
 @dataclass(frozen=True, slots=True)
@@ -287,15 +298,26 @@ class _DefaultBackoff:
 
 
 class RuntimeMpsAdmission:
-    """Reuse the existing development-host MPS-only admission check."""
+    """Latch one successful active MPS admission for the runner lifetime.
+
+    Capability is actively exercised before the runner starts. Later control
+    and execution checks share this object and therefore remain passive while
+    live inference owns the accelerator.
+    """
 
     def __init__(self, detector_config: str) -> None:
         self._detector_config = detector_config
+        self._lock = threading.Lock()
+        self._admitted = False
 
     def require_mps(self) -> None:
-        from warehouse_vpc.edge.runtime import require_supported_host
+        with self._lock:
+            if self._admitted:
+                return
+            from warehouse_vpc.edge.runtime import require_supported_host
 
-        require_supported_host(self._detector_config)
+            require_supported_host(self._detector_config)
+            self._admitted = True
 
 
 class ContinuousLiveShadowAdapter:
@@ -306,6 +328,7 @@ class ContinuousLiveShadowAdapter:
         *,
         state: LiveEdgeState,
         scope: CameraScope,
+        configuration_bundle_id: str | None = None,
         expected_frame_space: FrameSpace,
         source: ContinuousLiveSource,
         tracker: LiveTracker,
@@ -322,6 +345,14 @@ class ContinuousLiveShadowAdapter:
     ) -> None:
         self._state = state
         self._scope = scope
+        snapshot = state.snapshot(scope)
+        self._configuration_bundle_id = (
+            configuration_bundle_id
+            if configuration_bundle_id is not None
+            else snapshot.configuration_bundle_id
+            if snapshot is not None
+            else None
+        )
         self._expected_frame_space = expected_frame_space
         self._source = source
         self._tracker = tracker
@@ -356,14 +387,19 @@ class ContinuousLiveShadowAdapter:
         try:
             self._mps_admission.require_mps()
         except Exception:  # noqa: BLE001 - host details must not cross this boundary.
-            self._block_current_configuration(LiveBlockCode.HOST_ADMISSION_FAILED)
+            if not self._block_expected_configuration(LiveBlockCode.HOST_ADMISSION_FAILED):
+                return self._configuration_changed(summary)
             self._safe_state(LiveSafeState.HOST_ADMISSION_FAILED)
             return _failed(summary, "host_admission_failed", "MPS host admission is unavailable")
 
         try:
             self._tracker.load()
         except Exception:  # noqa: BLE001 - model details must not cross this boundary.
-            return _failed(summary, "tracker_unavailable", "live tracker is unavailable")
+            if not self._block_expected_configuration(LiveBlockCode.INFERENCE_UNAVAILABLE):
+                return self._configuration_changed(summary)
+            self._safe_state(LiveSafeState.INFERENCE_UNAVAILABLE)
+            summary.terminal_safe_state = LiveSafeState.INFERENCE_UNAVAILABLE
+            return _failed(summary, "inference_unavailable", "live inference is unavailable")
 
         try:
             self._begin_run(summary)
@@ -372,7 +408,7 @@ class ContinuousLiveShadowAdapter:
 
         evaluator: LiveEvaluator | None = None
         ring: EvidenceRing | None = None
-        active_configuration_id = self._configuration_id()
+        active_configuration_id = self._configuration_bundle_id
         last_clock: ClockObservation | None = None
         clock_was_safe = True
         reconnects = 0
@@ -382,10 +418,7 @@ class ContinuousLiveShadowAdapter:
             stream: LiveFrameStream | None = None
             try:
                 if not self._configuration_remains_active(active_configuration_id):
-                    self._end_boundary(CoverageGapReason.BLOCKED_CONFIGURATION)
-                    self._safe_state(LiveSafeState.CONFIGURATION_CHANGED)
-                    summary.terminal_safe_state = LiveSafeState.CONFIGURATION_CHANGED
-                    return _completed(summary, interrupted=False)
+                    return self._configuration_changed(summary)
                 stream = self._source.open(timeout_seconds=self._policy.source_open_timeout_seconds)
                 queue = BoundedLatestFrameQueue(self._policy.frame_queue_capacity)
                 while not self._should_stop(control):
@@ -409,18 +442,17 @@ class ContinuousLiveShadowAdapter:
                         if not self._configuration_remains_active(
                             active_configuration_id
                         ):
-                            self._end_boundary(CoverageGapReason.BLOCKED_CONFIGURATION)
-                            self._safe_state(LiveSafeState.CONFIGURATION_CHANGED)
-                            summary.terminal_safe_state = LiveSafeState.CONFIGURATION_CHANGED
-                            return _completed(summary, interrupted=False)
+                            return self._configuration_changed(summary)
 
                         actual_frame_space = FrameSpace(
                             width=current.frame.width,
                             height=current.frame.height,
                         )
                         if actual_frame_space != self._expected_frame_space:
-                            self._end_boundary(CoverageGapReason.RESOLUTION_CHANGED)
-                            self._block_current_configuration(LiveBlockCode.PROFILE_FRAME_MISMATCH)
+                            if not self._block_expected_configuration(
+                                LiveBlockCode.PROFILE_FRAME_MISMATCH
+                            ):
+                                return self._configuration_changed(summary)
                             self._safe_state(LiveSafeState.RESOLUTION_BLOCKED)
                             summary.terminal_safe_state = LiveSafeState.RESOLUTION_BLOCKED
                             return _completed(summary, interrupted=False)
@@ -449,7 +481,10 @@ class ContinuousLiveShadowAdapter:
                                 self._scope, ClockSafetyCondition.TRUSTED
                             )
                         assert evaluator is not None and ring is not None
-                        detections = self._tracker.detect(current.frame)
+                        try:
+                            detections = self._tracker.detect(current.frame)
+                        except Exception as exc:
+                            raise LiveInferenceUnavailable from exc
                         # Control delivery can replace configuration while a
                         # detector call is in flight. Recheck before either
                         # evidence admission or candidate emission so an event
@@ -457,47 +492,58 @@ class ContinuousLiveShadowAdapter:
                         if not self._configuration_remains_active(
                             active_configuration_id
                         ):
-                            self._end_boundary(CoverageGapReason.BLOCKED_CONFIGURATION)
-                            self._safe_state(LiveSafeState.CONFIGURATION_CHANGED)
-                            summary.terminal_safe_state = LiveSafeState.CONFIGURATION_CHANGED
-                            return _completed(summary, interrupted=False)
-                        ring.push(current.frame, detections)
-                        candidates = evaluator.evaluate(
-                            detections,
-                            current.frame.timestamp_s,
-                            clock_observation.observed_at,
-                        )
+                            return self._configuration_changed(summary)
+                        try:
+                            ring.push(current.frame, detections)
+                        except Exception as exc:
+                            raise LiveEvidenceUnavailable from exc
+                        try:
+                            candidates = evaluator.evaluate(
+                                detections,
+                                current.frame.timestamp_s,
+                                clock_observation.observed_at,
+                            )
+                        except Exception as exc:
+                            raise LiveInferenceUnavailable from exc
                         if not self._configuration_remains_active(
                             active_configuration_id
                         ):
-                            self._end_boundary(CoverageGapReason.BLOCKED_CONFIGURATION)
-                            self._safe_state(LiveSafeState.CONFIGURATION_CHANGED)
-                            summary.terminal_safe_state = LiveSafeState.CONFIGURATION_CHANGED
-                            return _completed(summary, interrupted=False)
+                            return self._configuration_changed(summary)
                         snapshot = self._state.snapshot(self._scope)
                         if (
                             snapshot is None
                             or snapshot.processing_run_id is None
                             or snapshot.stream_session_id is None
                         ):
-                            self._end_boundary(CoverageGapReason.BLOCKED_CONFIGURATION)
-                            self._safe_state(LiveSafeState.CONFIGURATION_CHANGED)
-                            summary.terminal_safe_state = LiveSafeState.CONFIGURATION_CHANGED
-                            return _completed(summary, interrupted=False)
+                            return self._configuration_changed(summary)
                         self._offer_developer_overlay(current.frame, detections)
+                        evidence_failure: LiveEvidenceUnavailable | None = None
                         for candidate in candidates:
-                            self._observer.on_candidate(
-                                LiveCandidateObservation(
-                                    candidate=candidate,
-                                    scope=self._scope,
-                                    processing_run_id=snapshot.processing_run_id,
-                                    stream_session_id=snapshot.stream_session_id,
-                                    occurrence_at=clock_observation.observed_at,
-                                    monotonic_at=clock_observation.monotonic_seconds,
-                                    evidence_ring=ring,
-                                )
-                            )
                             summary.candidates_emitted += 1
+                            try:
+                                self._observer.on_candidate(
+                                    LiveCandidateObservation(
+                                        candidate=candidate,
+                                        scope=self._scope,
+                                        processing_run_id=snapshot.processing_run_id,
+                                        stream_session_id=snapshot.stream_session_id,
+                                        occurrence_at=clock_observation.observed_at,
+                                        monotonic_at=clock_observation.monotonic_seconds,
+                                        evidence_ring=ring,
+                                    )
+                                )
+                            except LiveEvidenceUnavailable:
+                                if evidence_failure is None:
+                                    evidence_failure = LiveEvidenceUnavailable(
+                                        "live evidence is unavailable"
+                                    )
+                            except Exception:  # noqa: BLE001 - observer implementations define failures.
+                                if evidence_failure is None:
+                                    evidence_failure = LiveEvidenceUnavailable(
+                                        "live evidence is unavailable"
+                                    )
+                        if evidence_failure is not None:
+                            raise evidence_failure
                         summary.frames_inferred += 1
                         fresh_frames_since_reconnect += 1
                         if (
@@ -533,10 +579,34 @@ class ContinuousLiveShadowAdapter:
                         summary.terminal_safe_state = LiveSafeState.CONFIGURATION_CHANGED
                         return _completed(summary, interrupted=False)
                     self._begin_run(summary)
-            except Exception:  # noqa: BLE001 - injected decoder/tracker failures are untrusted.
+            except LiveEvidenceUnavailable:
+                if not self._block_expected_configuration(LiveBlockCode.EVIDENCE_UNAVAILABLE):
+                    return self._configuration_changed(summary)
+                self._safe_state(LiveSafeState.EVIDENCE_UNAVAILABLE)
+                summary.terminal_safe_state = LiveSafeState.EVIDENCE_UNAVAILABLE
+                return _failed(
+                    summary, "evidence_unavailable", "live evidence is unavailable"
+                )
+            except LiveInferenceUnavailable:
+                if not self._block_expected_configuration(LiveBlockCode.INFERENCE_UNAVAILABLE):
+                    return self._configuration_changed(summary)
+                self._safe_state(LiveSafeState.INFERENCE_UNAVAILABLE)
+                summary.terminal_safe_state = LiveSafeState.INFERENCE_UNAVAILABLE
+                return _failed(
+                    summary, "inference_unavailable", "live inference is unavailable"
+                )
+            except LiveExecutionError:
                 self._end_boundary(CoverageGapReason.SOURCE_DECODE_FAILED)
                 return _failed(
-                    summary, "live_execution_failed", "live source or inference is unavailable"
+                    summary, "source_decode_failed", "live source decode is unavailable"
+                )
+            except Exception:  # noqa: BLE001 - host/runtime details must not cross this boundary.
+                if not self._block_expected_configuration(LiveBlockCode.RUNTIME_UNAVAILABLE):
+                    return self._configuration_changed(summary)
+                self._safe_state(LiveSafeState.RUNTIME_UNAVAILABLE)
+                summary.terminal_safe_state = LiveSafeState.RUNTIME_UNAVAILABLE
+                return _failed(
+                    summary, "runtime_unavailable", "live runtime is unavailable"
                 )
             finally:
                 self._close_stream(stream)
@@ -548,6 +618,7 @@ class ContinuousLiveShadowAdapter:
         self._state.start_processing_run(
             self._scope,
             self._new_identity(IdentityKind.PROCESSING_RUN),
+            expected_configuration_bundle_id=self._configuration_bundle_id,
         )
         summary.processing_runs_started += 1
 
@@ -561,22 +632,24 @@ class ContinuousLiveShadowAdapter:
         return evaluator, ring
 
     def _reset_pipeline(self) -> tuple[LiveEvaluator, EvidenceRing]:
-        self._tracker.reset()
-        return self._evaluator_factory(), self._evidence_ring_factory(
-            self._policy.evidence_ring_capacity
-        )
+        try:
+            self._tracker.reset()
+            evaluator = self._evaluator_factory()
+        except Exception as exc:
+            raise LiveInferenceUnavailable from exc
+        try:
+            ring = self._evidence_ring_factory(self._policy.evidence_ring_capacity)
+        except Exception as exc:
+            raise LiveEvidenceUnavailable from exc
+        return evaluator, ring
 
     def _end_boundary(self, reason: CoverageGapReason) -> None:
         try:
             self._state.end_stream_session(self._scope, reason)
-        except LiveEdgeStateError:
+        except Exception:  # noqa: BLE001 - recovery owns an unavailable state journal.
             # A no-frame source failure can have no open session. The state
             # remains SHADOW_STARTING and the bounded retry loop owns recovery.
             return
-
-    def _configuration_id(self) -> str | None:
-        snapshot = self._state.snapshot(self._scope)
-        return snapshot.configuration_bundle_id if snapshot is not None else None
 
     def _configuration_remains_active(self, configuration_id: str | None) -> bool:
         snapshot = self._state.snapshot(self._scope)
@@ -587,19 +660,21 @@ class ContinuousLiveShadowAdapter:
             and snapshot.acknowledged_state is DesiredLiveState.SHADOW
         )
 
-    def _block_current_configuration(self, code: LiveBlockCode) -> None:
-        snapshot = self._state.snapshot(self._scope)
-        if snapshot is None or snapshot.configuration_bundle_id is None:
-            return
-        try:
-            self._state.acknowledge_configuration(
-                self._scope,
-                snapshot.configuration_bundle_id,
-                blocked=True,
-                safe_block_code=code,
-            )
-        except LiveEdgeStateError:
-            return
+    def _block_expected_configuration(self, code: LiveBlockCode) -> bool:
+        if self._configuration_bundle_id is None:
+            return False
+        return self._state.block_configuration_if_current(
+            self._scope,
+            self._configuration_bundle_id,
+            safe_block_code=code,
+        )
+
+    def _configuration_changed(
+        self, summary: _MutableSummary
+    ) -> AdapterResult[LiveExecutionSummary]:
+        self._safe_state(LiveSafeState.CONFIGURATION_CHANGED)
+        summary.terminal_safe_state = LiveSafeState.CONFIGURATION_CHANGED
+        return _completed(summary, interrupted=False)
 
     def _safe_state(self, state: LiveSafeState) -> None:
         try:
@@ -722,11 +797,13 @@ __all__ = [
     "EvidenceRing",
     "LiveCandidateObservation",
     "LiveEvaluator",
+    "LiveEvidenceUnavailable",
     "LiveExecutionError",
     "LiveExecutionObserver",
     "LiveExecutionPolicy",
     "LiveExecutionSummary",
     "LiveFrameStream",
+    "LiveInferenceUnavailable",
     "LiveSafeState",
     "LiveSourceAuthenticationFailed",
     "LiveSourceFrame",

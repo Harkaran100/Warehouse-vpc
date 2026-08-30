@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from concurrent.futures import Future
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -23,10 +24,13 @@ from warehouse_vpc.contracts.envelope import ContractEnvelope, OperationReferenc
 from warehouse_vpc.contracts.errors import ErrorCode, SafeContractError
 from warehouse_vpc.contracts.live import SetupOperationPollRequest
 from warehouse_vpc.contracts.scope import AgentInstallationScope
+from warehouse_vpc.edge import aws_iot_transport
 from warehouse_vpc.edge.aws_iot_transport import (
     AwsIotRequestReplyChannel,
     AwsIotTransportError,
     AwsIotTransportRejected,
+    MqttEdgeOutboxTransport,
+    MqttSetupSnapshotTransport,
 )
 
 _INSTALLATION = "inst_" + "a" * 32
@@ -86,6 +90,7 @@ class _Connection:
         self.published_topic: str | None = None
         self.published_frame: AgentTransportRequest | None = None
         self.disconnected = False
+        self.resubscribe_count = 0
 
     def connect(self) -> Future[dict[str, Any]]:
         return _completed({})
@@ -111,6 +116,24 @@ class _Connection:
         if self.responder is not None:
             self.responder(self.published_frame, self.callback)
         return _completed({}), 2
+
+    def resubscribe_existing_topics(
+        self,
+    ) -> tuple[Future[dict[str, Any]], int]:
+        self.resubscribe_count += 1
+        return (
+            _completed(
+                {
+                    "topics": [
+                        (
+                            f"warehouse-vpc/v1/{_INSTALLATION}/responses",
+                            mqtt.QoS.AT_LEAST_ONCE,
+                        )
+                    ]
+                }
+            ),
+            3,
+        )
 
     def disconnect(self) -> Future[dict[str, Any]]:
         self.disconnected = True
@@ -199,6 +222,36 @@ def test_safe_cloud_rejection_is_preserved() -> None:
     with pytest.raises(AwsIotTransportRejected) as caught:
         channel.exchange(request, None)
     assert caught.value.error.code is ErrorCode.UNAUTHORIZED
+    assert caught.value.failure_code == "UNAUTHORIZED"
+    assert caught.value.retryable is False
+
+
+def test_retryable_cloud_rejection_preserves_dispatch_classification() -> None:
+    error = SafeContractError.create(
+        ErrorCode.SERVICE_UNAVAILABLE,
+        "corr_" + "9" * 32,
+    )
+
+    rejected = AwsIotTransportRejected(error)
+
+    assert rejected.failure_code == "SERVICE_UNAVAILABLE"
+    assert rejected.retryable is True
+
+
+def test_media_http_clients_ignore_ambient_proxy_and_ca_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:9")
+    monkeypatch.setenv("SSL_CERT_FILE", "/synthetic/untrusted/ca.pem")
+    channel = cast(AwsIotRequestReplyChannel, object())
+    setup = MqttSetupSnapshotTransport(channel)
+    outbox = MqttEdgeOutboxTransport(channel)
+    try:
+        assert setup.http_client._trust_env is False
+        assert outbox.http_client._trust_env is False
+    finally:
+        setup.http_client.close()
+        outbox.http_client.close()
 
 
 def test_missing_response_times_out_safely() -> None:
@@ -243,6 +296,126 @@ def test_failed_initial_connection_still_requests_transport_cleanup() -> None:
     with pytest.raises(AwsIotTransportError, match="connection is unavailable"):
         channel.connect()
     assert connection.disconnected
+
+
+def test_clean_session_reconnect_restores_exact_response_subscription(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = _request()
+
+    def respond(
+        _frame: AgentTransportRequest, callback: Callable[..., None]
+    ) -> None:
+        response = AgentTransportResponse(
+            request_message_id=request.message_id,
+            status="SUCCEEDED",
+        )
+        callback(
+            topic=f"warehouse-vpc/v1/{_INSTALLATION}/responses",
+            payload=canonical_bytes(response.model_dump(mode="json")),
+        )
+
+    connection = _Connection(respond)
+    captured: dict[str, object] = {}
+    monkeypatch.setattr(
+        aws_iot_transport,
+        "create_client_mtls_context",
+        lambda **_arguments: object(),
+    )
+    monkeypatch.setattr(
+        aws_iot_transport,
+        "io",
+        SimpleNamespace(
+            EventLoopGroup=lambda _count: object(),
+            DefaultHostResolver=lambda _loop: object(),
+            ClientBootstrap=lambda _loop, _resolver: object(),
+        ),
+    )
+    monkeypatch.setattr(mqtt, "Client", lambda **_arguments: object())
+
+    def create_connection(**arguments: object) -> _Connection:
+        captured.update(arguments)
+        return connection
+
+    monkeypatch.setattr(mqtt, "Connection", create_connection)
+    channel = AwsIotRequestReplyChannel.from_mtls_credentials(
+        endpoint="synthetic-ats.iot.us-east-1.amazonaws.com",
+        installation_id=_INSTALLATION,
+        client_id=_INSTALLATION,
+        device_certificate=b"certificate-memory",
+        device_private_key=b"private-key-memory",
+        response_timeout_seconds=0.05,
+    )
+    channel.connect()
+
+    assert captured["clean_session"] is True
+    interrupted = cast(Callable[..., None], captured["on_connection_interrupted"])
+    resumed = cast(Callable[..., None], captured["on_connection_resumed"])
+    interrupted(connection=connection, error=RuntimeError("synthetic outage"))
+    with pytest.raises(AwsIotTransportError, match="subscription is unavailable"):
+        channel.exchange(request, None)
+
+    resumed(
+        connection=connection,
+        return_code=mqtt.ConnectReturnCode.ACCEPTED,
+        session_present=False,
+    )
+
+    assert connection.resubscribe_count == 1
+    assert channel.exchange(request, None) is None
+
+
+def test_failed_resubscribe_remains_fail_closed() -> None:
+    class FailedResubscribe(_Connection):
+        def resubscribe_existing_topics(
+            self,
+        ) -> tuple[Future[dict[str, Any]], int]:
+            return _failed(RuntimeError("synthetic provider detail")), 3
+
+    connection = FailedResubscribe()
+    channel = _channel(connection)
+    channel._on_connection_interrupted()
+    channel._on_connection_resumed(
+        connection=connection,
+        return_code=mqtt.ConnectReturnCode.ACCEPTED,
+        session_present=False,
+    )
+
+    with pytest.raises(AwsIotTransportError, match="subscription is unavailable"):
+        channel.exchange(_request(), None)
+
+
+def test_stale_resubscribe_completion_cannot_reopen_a_newer_interruption() -> None:
+    pending: Future[dict[str, Any]] = Future()
+
+    class DelayedResubscribe(_Connection):
+        def resubscribe_existing_topics(
+            self,
+        ) -> tuple[Future[dict[str, Any]], int]:
+            return pending, 3
+
+    connection = DelayedResubscribe()
+    channel = _channel(connection)
+    channel._on_connection_interrupted()
+    channel._on_connection_resumed(
+        connection=connection,
+        return_code=mqtt.ConnectReturnCode.ACCEPTED,
+        session_present=False,
+    )
+    channel._on_connection_interrupted()
+    pending.set_result(
+        {
+            "topics": [
+                (
+                    f"warehouse-vpc/v1/{_INSTALLATION}/responses",
+                    mqtt.QoS.AT_LEAST_ONCE,
+                )
+            ]
+        }
+    )
+
+    with pytest.raises(AwsIotTransportError, match="subscription is unavailable"):
+        channel.exchange(_request(), None)
 
 
 def test_oversized_current_response_is_rejected_before_parsing() -> None:

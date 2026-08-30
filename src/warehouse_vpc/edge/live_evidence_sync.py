@@ -25,7 +25,10 @@ from warehouse_vpc.contracts.canonical import (
 )
 from warehouse_vpc.contracts.identity import IdentityKind, new_identity
 from warehouse_vpc.contracts.scope import AgentInstallationScope
-from warehouse_vpc.contracts.synchronization import LiveEventProvenance
+from warehouse_vpc.contracts.synchronization import (
+    LiveEventProvenance,
+    LiveEvidenceFailureCode,
+)
 from warehouse_vpc.edge.live_evidence import (
     LiveEvidenceFinalizationError,
     remove_invalid_final_directory,
@@ -40,6 +43,10 @@ _MANIFEST_OPERATION = "evidence.manifest.v1"
 
 class LiveEvidenceSyncError(RuntimeError):
     """A local journal cannot safely enter the normal evidence sync path."""
+
+
+class LiveEvidenceArtifactError(LiveEvidenceSyncError):
+    """A finalized clip cannot safely be represented by an evidence manifest."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,11 +97,15 @@ class LiveEvidenceSyncAdapter:
                 """SELECT f.outbox_item_id
                    FROM live_event_evidence_finalizations f
                    JOIN outbox_operations o ON o.outbox_item_id = f.outbox_item_id
-                   LEFT JOIN live_event_evidence_delivery_links l
-                     ON l.finalization_outbox_item_id = f.outbox_item_id
-                   WHERE f.agent_installation_id = ? AND f.state = 'FINALIZED'
+                   LEFT JOIN live_event_evidence_delivery_links delivered
+                     ON delivered.finalization_outbox_item_id = f.outbox_item_id
+                   LEFT JOIN live_event_evidence_failure_delivery_links failed
+                     ON failed.finalization_outbox_item_id = f.outbox_item_id
+                   WHERE f.agent_installation_id = ?
+                     AND f.state IN ('FINALIZED', 'BLOCKED')
                      AND o.operation_kind = ? AND o.state = 'PENDING'
-                     AND l.finalization_outbox_item_id IS NULL
+                     AND delivered.finalization_outbox_item_id IS NULL
+                     AND failed.finalization_outbox_item_id IS NULL
                    ORDER BY f.created_at, f.event_id LIMIT ?""",
                 (scope.agent_installation_id, _FINALIZATION_OPERATION, limit),
             )
@@ -103,15 +114,25 @@ class LiveEvidenceSyncAdapter:
             finalization_id = str(row[0])
             try:
                 results.append(self._materialize_one(scope, finalization_id))
-            except (LiveEvidenceSyncError, sqlite3.IntegrityError):
-                quarantined = self._quarantine_invalid(scope, finalization_id)
+            except LiveEvidenceArtifactError:
+                blocked = self._block_invalid_artifact(scope, finalization_id)
+                if blocked:
+                    try:
+                        results.append(self._materialize_one(scope, finalization_id))
+                        continue
+                    except (LiveEvidenceSyncError, sqlite3.IntegrityError):
+                        pass
                 results.append(
                     LiveEvidenceMaterialization(
                         finalization_id,
                         None,
                         None,
-                        "QUARANTINED" if quarantined else "DEFERRED",
+                        "DEFERRED",
                     )
+                )
+            except (LiveEvidenceSyncError, sqlite3.IntegrityError):
+                results.append(
+                    LiveEvidenceMaterialization(finalization_id, None, None, "DEFERRED")
                 )
         return tuple(results)
 
@@ -128,11 +149,13 @@ class LiveEvidenceSyncAdapter:
                           f.location_profile_version, f.location_profile_hash, f.model_id, f.model_version,
                           f.pipeline_id, f.pipeline_version, f.occurrence_at, f.local_relative_path,
                           f.byte_size, f.sha256_digest, f.capture_status, f.capture_end_reason,
+                          f.state, f.block_code,
                           o.canonical_payload
                    FROM live_event_evidence_finalizations f
                    JOIN outbox_operations o ON o.outbox_item_id = f.outbox_item_id
-                   WHERE f.outbox_item_id = ? AND f.state = 'FINALIZED'""",
-                (finalization_id,),
+                   WHERE f.outbox_item_id = ? AND f.state IN ('FINALIZED', 'BLOCKED')
+                     AND o.operation_kind = ? AND o.state = 'PENDING'""",
+                (finalization_id, _FINALIZATION_OPERATION),
             ).fetchone()
             if row is None:
                 raise LiveEvidenceSyncError("live finalization is unavailable")
@@ -148,34 +171,70 @@ class LiveEvidenceSyncAdapter:
                 return LiveEvidenceMaterialization(
                     finalization_id, str(existing[0]), str(existing[1]), "REUSED"
                 )
-            _verify_artifact(self._root, data)
+            failed = tx.execute(
+                """SELECT event_outbox_item_id
+                   FROM live_event_evidence_failure_delivery_links
+                   WHERE finalization_outbox_item_id = ?""",
+                (finalization_id,),
+            ).fetchone()
+            if failed is not None:
+                return LiveEvidenceMaterialization(
+                    finalization_id, str(failed[0]), None, "REUSED"
+                )
+            is_blocked = data["state"] == "BLOCKED"
+            if is_blocked:
+                failure_code = _failure_code(data["block_code"])
+            else:
+                failure_code = None
+                _verify_artifact(self._root, data)
             event_id = str(data["event_id"])
             evidence_id = str(data["evidence_id"])
             provenance = _provenance(data)
-            event_document = _event_document(data, provenance)
-            manifest_document = _manifest_document(data, provenance)
+            event_document = _event_document(data, provenance, failure_code)
             event_outbox_id = self._new_identity(IdentityKind.OUTBOX_ITEM)
-            manifest_outbox_id = self._new_identity(IdentityKind.OUTBOX_ITEM)
+            manifest_outbox_id = (
+                None if is_blocked else self._new_identity(IdentityKind.OUTBOX_ITEM)
+            )
             now_text = utc_now_text()
             self._ensure_processing_run(tx, data)
             self._insert_event(tx, data, event_document, now_text)
-            self._insert_evidence(tx, data, now_text)
             _insert_outbox(
                 tx, event_outbox_id, data, _EVENT_OPERATION, "event", event_id,
                 event_document, now_text,
             )
-            _insert_outbox(
-                tx, manifest_outbox_id, data, _MANIFEST_OPERATION, "evidence", evidence_id,
-                manifest_document, now_text,
-            )
-            tx.execute(
-                """INSERT INTO live_event_evidence_delivery_links(
+            if is_blocked:
+                assert failure_code is not None
+                tx.execute(
+                    """INSERT INTO live_event_evidence_failure_delivery_links(
+                           finalization_outbox_item_id, event_outbox_item_id,
+                           event_id, evidence_id, failure_code, materialized_at,
+                           schema_version
+                       ) VALUES (?, ?, ?, ?, ?, ?, 1)""",
+                    (
+                        finalization_id,
+                        event_outbox_id,
+                        event_id,
+                        evidence_id,
+                        failure_code.value,
+                        now_text,
+                    ),
+                )
+            else:
+                assert manifest_outbox_id is not None
+                manifest_document = _manifest_document(data, provenance)
+                self._insert_evidence(tx, data, now_text)
+                _insert_outbox(
+                    tx, manifest_outbox_id, data, _MANIFEST_OPERATION, "evidence", evidence_id,
+                    manifest_document, now_text,
+                )
+                tx.execute(
+                    """INSERT INTO live_event_evidence_delivery_links(
                        finalization_outbox_item_id, event_outbox_item_id,
                        manifest_outbox_item_id, event_id, evidence_id, materialized_at,
                        schema_version
                    ) VALUES (?, ?, ?, ?, ?, ?, 1)""",
-                (finalization_id, event_outbox_id, manifest_outbox_id, event_id, evidence_id, now_text),
-            )
+                    (finalization_id, event_outbox_id, manifest_outbox_id, event_id, evidence_id, now_text),
+                )
             acknowledgement = canonical_bytes(cast(JsonValue, {"status": "MATERIALIZED"}))
             tx.execute(
                 """INSERT INTO acknowledgements(
@@ -189,7 +248,10 @@ class LiveEvidenceSyncAdapter:
                    WHERE outbox_item_id = ? AND state = 'PENDING'""",
                 (now_text, finalization_id),
             )
-        return LiveEvidenceMaterialization(finalization_id, event_outbox_id, manifest_outbox_id, "MATERIALIZED")
+        disposition = "MATERIALIZED_FAILED" if is_blocked else "MATERIALIZED"
+        return LiveEvidenceMaterialization(
+            finalization_id, event_outbox_id, manifest_outbox_id, disposition
+        )
 
     @staticmethod
     def _ensure_processing_run(tx: EdgeTransaction, data: dict[str, Any]) -> None:
@@ -264,9 +326,10 @@ class LiveEvidenceSyncAdapter:
             ),
         )
 
-    def _quarantine_invalid(
+    def _block_invalid_artifact(
         self, scope: AgentInstallationScope, finalization_id: str
     ) -> bool:
+        event_id: str | None = None
         with EdgeOperationalStore(self._database_path) as store, store.transaction() as tx:
             row = tx.execute(
                 """SELECT event_id FROM live_event_evidence_finalizations
@@ -275,29 +338,26 @@ class LiveEvidenceSyncAdapter:
             ).fetchone()
             if row is None:
                 return False
-            try:
-                remove_invalid_final_directory(
-                    self._root / str(row[0]), self._root, event_id=str(row[0])
-                )
-            except (LiveEvidenceFinalizationError, OSError):
-                return False
+            event_id = str(row[0])
             now_text = utc_now_text()
             tx.execute(
                 """UPDATE live_event_evidence_finalizations
-                   SET state = 'BLOCKED', block_code = 'RECOVERY_FAILED',
+                   SET state = 'BLOCKED', block_code = 'ARTIFACT_INVALID',
                        local_relative_path = NULL, byte_size = NULL, sha256_digest = NULL,
                        capture_status = NULL, capture_end_reason = NULL,
                        media_start_timestamp_s = NULL, media_end_timestamp_s = NULL,
                        finalized_at = ? WHERE outbox_item_id = ?""",
                 (now_text, finalization_id),
             )
-            tx.execute(
-                """UPDATE outbox_operations SET state = 'QUARANTINED', next_attempt_at = NULL,
-                       last_error_code = 'LIVE_EVIDENCE_ARTIFACT_INVALID',
-                       last_error_retryable = 0 WHERE outbox_item_id = ?""",
-                (finalization_id,),
+        assert event_id is not None
+        try:
+            remove_invalid_final_directory(
+                self._root / event_id, self._root, event_id=event_id
             )
-            return True
+        except (LiveEvidenceFinalizationError, OSError):
+            # The failed event-only path never reads or uploads this residue.
+            pass
+        return True
 
 
 def load_live_evidence_sync_facts(
@@ -365,7 +425,8 @@ def _row_data(row: tuple[Any, ...]) -> dict[str, Any]:
         "confirmation_operation_id", "procedure_id", "procedure_version", "procedure_hash",
         "location_profile_id", "location_profile_version", "location_profile_hash", "model_id",
         "model_version", "pipeline_id", "pipeline_version", "occurrence_at", "local_relative_path",
-        "byte_size", "sha256_digest", "capture_status", "capture_end_reason", "journal_payload",
+        "byte_size", "sha256_digest", "capture_status", "capture_end_reason", "state",
+        "block_code", "journal_payload",
     )
     return dict(zip(names, row, strict=True))
 
@@ -411,13 +472,21 @@ def _provenance(data: dict[str, Any]) -> LiveEventProvenance:
     )
 
 
-def _event_document(data: dict[str, Any], provenance: LiveEventProvenance) -> JsonValue:
-    return {
+def _event_document(
+    data: dict[str, Any],
+    provenance: LiveEventProvenance,
+    failure_code: LiveEvidenceFailureCode | None,
+) -> JsonValue:
+    document: dict[str, JsonValue] = {
         "event_id": data["event_id"], "processing_run_id": data["processing_run_id"],
         "stream_session_id": data["stream_session_id"], "occurred_at": data["occurrence_at"],
         "lifecycle": {"status": "OPEN", "transition_version": 1, "status_at": data["occurrence_at"]},
+        "evidence_status": "FAILED" if failure_code is not None else "AWAITING_EVIDENCE",
         "live_provenance": provenance.model_dump(mode="json"), "schema_version": 1,
     }
+    if failure_code is not None:
+        document["evidence_failure_code"] = failure_code.value
+    return cast(JsonValue, document)
 
 
 def _manifest_document(data: dict[str, Any], provenance: LiveEventProvenance) -> JsonValue:
@@ -447,22 +516,31 @@ def _insert_outbox(
 def _verify_artifact(root: Path, data: dict[str, Any]) -> None:
     relative = Path(str(data["local_relative_path"]))
     if relative.is_absolute() or ".." in relative.parts:
-        raise LiveEvidenceSyncError("live evidence path is invalid")
+        raise LiveEvidenceArtifactError("live evidence path is invalid")
     path = root / relative
     try:
         if path.parent.parent != root or path.name != "event.mp4":
-            raise LiveEvidenceSyncError("live evidence path is invalid")
+            raise LiveEvidenceArtifactError("live evidence path is invalid")
         for candidate in (path.parent, path):
             metadata = os.lstat(candidate)
             if stat.S_ISLNK(metadata.st_mode):
-                raise LiveEvidenceSyncError("live evidence path is invalid")
+                raise LiveEvidenceArtifactError("live evidence path is invalid")
         if not stat.S_ISREG(os.lstat(path).st_mode):
-            raise LiveEvidenceSyncError("live evidence is not a regular file")
+            raise LiveEvidenceArtifactError("live evidence is not a regular file")
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
     except OSError as exc:
-        raise LiveEvidenceSyncError("live evidence is unavailable") from exc
+        raise LiveEvidenceArtifactError("live evidence is unavailable") from exc
     if digest != data["sha256_digest"] or path.stat().st_size != data["byte_size"]:
-        raise LiveEvidenceSyncError("live evidence does not match its immutable manifest")
+        raise LiveEvidenceArtifactError("live evidence does not match its immutable manifest")
+
+
+def _failure_code(value: object) -> LiveEvidenceFailureCode:
+    if not isinstance(value, str):
+        raise LiveEvidenceSyncError("blocked live evidence has no bounded reason")
+    try:
+        return LiveEvidenceFailureCode(value)
+    except ValueError as exc:
+        raise LiveEvidenceSyncError("blocked live evidence reason is invalid") from exc
 
 
 def _candidate_string(value: dict[str, Any], key: str) -> str:
@@ -473,6 +551,7 @@ def _candidate_string(value: dict[str, Any], key: str) -> str:
 
 
 __all__ = [
+    "LiveEvidenceArtifactError",
     "LiveEvidenceMaterialization",
     "LiveEvidenceSyncAdapter",
     "LiveEvidenceSyncError",

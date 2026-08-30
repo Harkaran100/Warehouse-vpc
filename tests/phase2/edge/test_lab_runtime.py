@@ -6,15 +6,20 @@ import getpass
 import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
 from tests.phase1.edge.test_installation import _FakeKeychainApi
+from tests.phase2.edge.test_live_execution import _acknowledged_state, _bundle
 from tests.phase2.edge.test_setup_operations import _paired_installation
 from warehouse_vpc.contracts.scope import AgentInstallationScope
 from warehouse_vpc.edge import lab_runtime
 from warehouse_vpc.edge.installation import EdgeInstallation, InstallationPairingState
 from warehouse_vpc.edge.lease import EdgeLease
+from warehouse_vpc.edge.live_evaluator import confirmed_live_zones
+from warehouse_vpc.edge.live_overlay import LocalDevelopmentOverlay
+from warehouse_vpc.edge.live_state import LiveBlockCode
 from warehouse_vpc.edge.local_secrets import (
     LocalSecretPurpose,
     LocalSecretRef,
@@ -96,6 +101,23 @@ def test_lab_advertisement_is_exact_and_shadow_only() -> None:
     assert "live-shadow.configuration" in {
         support.contract_name for support in advertisement.supported_contracts
     }
+
+
+def test_lab_developer_overlay_is_default_off_and_uses_exact_evaluator_zones() -> None:
+    bundle = _bundle()
+
+    assert lab_runtime._configured_local_development_overlay(bundle, environ={}) is None
+
+    overlay = lab_runtime._configured_local_development_overlay(
+        bundle,
+        environ={"WAREHOUSE_VPC_ENABLE_LOCAL_DEVELOPMENT_OVERLAY": "1"},
+    )
+
+    assert isinstance(overlay, LocalDevelopmentOverlay)
+    assert overlay.enabled is True
+    assert overlay.requires_presenter_pump is True
+    assert overlay._zones == confirmed_live_zones(bundle)
+    overlay.close()
 
 
 def test_lab_cli_never_prints_provider_exception_detail(
@@ -450,3 +472,68 @@ def test_lab_credential_coordinate_rejects_any_conflicting_active_id(
 
     with pytest.raises(lab_runtime.LabRuntimeError, match="conflicting active credentials"):
         lab_runtime._current_credential_coordinate(installation, scope)
+
+
+def test_lab_processing_failure_rejects_cached_bundle_until_new_audited_request() -> None:
+    failed = _bundle()
+    replacement = _bundle(
+        configuration_bundle_id="cfg_" + "9" * 32,
+        configuration_version=2,
+    )
+
+    class Control:
+        bundle = failed
+
+        def monitoring_bundle(self, _scope: object) -> object:
+            return self.bundle
+
+    control = Control()
+    scope = failed.semantic_configuration.scope
+    assert (
+        lab_runtime._eligible_live_restart_bundle(
+            cast(Any, control),
+            scope,
+            failed_bundle_id=failed.configuration_bundle_id,
+        )
+        is None
+    )
+
+    control.bundle = replacement
+    assert (
+        lab_runtime._eligible_live_restart_bundle(
+            cast(Any, control),
+            scope,
+            failed_bundle_id=failed.configuration_bundle_id,
+        )
+        is replacement
+    )
+
+
+def test_lab_unknown_supervisor_failure_requires_runtime_block() -> None:
+    assert lab_runtime._failed_live_block(None) is LiveBlockCode.RUNTIME_UNAVAILABLE
+
+
+def test_lab_recovery_cannot_block_a_replacement_configuration(tmp_path: Path) -> None:
+    state, scope = _acknowledged_state(tmp_path)
+    original = state.configuration_bundle(scope)
+    assert original is not None
+    replacement = _bundle(
+        configuration_bundle_id="cfg_" + "9" * 32,
+        configuration_version=2,
+    )
+    state.stage_configuration(replacement)
+    state.acknowledge_configuration(scope, replacement.configuration_bundle_id)
+
+    blocked = lab_runtime._recover_failed_live_run(
+        state,
+        scope,
+        original.configuration_bundle_id,
+        LiveBlockCode.RUNTIME_UNAVAILABLE,
+    )
+
+    snapshot = state.snapshot(scope)
+    assert blocked is False
+    assert snapshot is not None
+    assert snapshot.configuration_bundle_id == replacement.configuration_bundle_id
+    assert snapshot.acknowledged_state is not None
+    assert snapshot.observed_state == "SHADOW_STARTING"

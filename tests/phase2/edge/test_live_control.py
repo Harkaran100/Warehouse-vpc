@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
+import pytest
+
 from tests.phase2.edge.test_live_state import _bundle as _fixture_bundle
 from tests.phase2.edge.test_setup_operations import (
     _CAMERA,
@@ -26,11 +28,24 @@ from warehouse_vpc.contracts.live import (
     LiveShadowConfigurationPollResponse,
 )
 from warehouse_vpc.edge.live_control import LiveShadowControlService
-from warehouse_vpc.edge.live_state import LiveBlockCode, LiveEdgeState
+from warehouse_vpc.edge.live_state import (
+    LiveBlockCode,
+    LiveEdgeState,
+    LiveStateConflictError,
+)
 
 
-def _bundle(*, desired: DesiredLiveState = DesiredLiveState.SHADOW, version: int = 1) -> LiveShadowConfigurationBundle:
-    base = _fixture_bundle(desired_state=desired, configuration_version=version)
+def _bundle(
+    *,
+    desired: DesiredLiveState = DesiredLiveState.SHADOW,
+    version: int = 1,
+    configuration_bundle_id: str | None = None,
+) -> LiveShadowConfigurationBundle:
+    base = _fixture_bundle(
+        desired_state=desired,
+        configuration_bundle_id=configuration_bundle_id,
+        configuration_version=version,
+    )
     semantic = base.semantic_configuration.model_copy(
         update={
             "scope": _scope(),
@@ -96,9 +111,25 @@ class _Storage:
             raise RuntimeError("synthetic low disk")
 
 
+@dataclass
+class _Synchronizer:
+    calls: int = 0
+
+    def synchronize_live(self, bundle: LiveShadowConfigurationBundle) -> bool:
+        del bundle
+        self.calls += 1
+        return True
+
+
 class _Transport:
-    def __init__(self, bundle: LiveShadowConfigurationBundle | None) -> None:
+    def __init__(
+        self,
+        bundle: LiveShadowConfigurationBundle | None,
+        *,
+        suppress_matching: bool = True,
+    ) -> None:
         self.bundle = bundle
+        self.suppress_matching = suppress_matching
         self.requests: list[ContractEnvelope[LiveShadowConfigurationPollRequest]] = []
 
     def poll(
@@ -106,7 +137,7 @@ class _Transport:
     ) -> ContractEnvelope[LiveShadowConfigurationPollResponse]:
         self.requests.append(request)
         bundle = self.bundle
-        if bundle is not None and (
+        if self.suppress_matching and bundle is not None and (
             request.payload.active_configuration_bundle_id == bundle.configuration_bundle_id
             and request.payload.active_configuration_content_digest == bundle.content_digest
         ):
@@ -132,6 +163,7 @@ def _service(
     credential: _Credential,
     mps: _Mps,
     storage: _Storage,
+    synchronizer: _Synchronizer | None = None,
 ) -> tuple[LiveShadowControlService, LiveEdgeState]:
     installation, state = _paired_installation(tmp_path)
     return LiveShadowControlService(
@@ -141,6 +173,7 @@ def _service(
         credential,
         mps,
         storage,
+        credential_synchronizer=synchronizer,
         now=lambda: _NOW,
     ), state
 
@@ -221,3 +254,64 @@ def test_acknowledged_bundle_reports_no_change_on_next_outbound_poll(tmp_path: P
     assert service.poll_and_apply().disposition == "ACKNOWLEDGED"
     assert service.poll_and_apply().disposition == "NO_CHANGE"
     assert transport.requests[-1].payload.active_configuration_bundle_id == bundle.configuration_bundle_id
+
+
+def test_known_old_bundle_replay_is_rejected_before_credential_synchronization(
+    tmp_path: Path,
+) -> None:
+    original = _bundle()
+    replacement = _bundle(
+        version=2,
+        configuration_bundle_id="cfg_" + "9" * 32,
+    )
+    transport = _Transport(original)
+    synchronizer = _Synchronizer()
+    service, state = _service(
+        tmp_path,
+        transport,
+        _Credential(),
+        _Mps(),
+        _Storage(),
+        synchronizer,
+    )
+    assert service.poll_and_apply().disposition == "ACKNOWLEDGED"
+    transport.bundle = replacement
+    assert service.poll_and_apply().disposition == "ACKNOWLEDGED"
+    calls_before_replay = synchronizer.calls
+
+    transport.bundle = original
+    with pytest.raises(LiveStateConflictError, match="superseded"):
+        service.poll_and_apply()
+
+    snapshot = state.snapshot(_scope())
+    assert synchronizer.calls == calls_before_replay
+    assert snapshot is not None
+    assert snapshot.configuration_bundle_id == replacement.configuration_bundle_id
+    assert snapshot.acknowledged_state is DesiredLiveState.SHADOW
+
+
+def test_exact_current_bundle_redelivery_remains_idempotent(tmp_path: Path) -> None:
+    bundle = _bundle()
+    transport = _Transport(bundle, suppress_matching=False)
+    service, state = _service(
+        tmp_path,
+        transport,
+        _Credential(),
+        _Mps(),
+        _Storage(),
+    )
+
+    assert service.poll_and_apply().disposition == "ACKNOWLEDGED"
+    state.start_processing_run(_scope(), "run_" + "8" * 32)
+    state.open_stream_session(_scope(), "stream_" + "7" * 32)
+    before = state.snapshot(_scope())
+    assert service.poll_and_apply().disposition == "ACKNOWLEDGED"
+
+    snapshot = state.snapshot(_scope())
+    assert snapshot == before
+    assert state._store.fetch_one(
+        "SELECT status, finished_at FROM live_processing_runs"
+    ) == ("STARTED", None)
+    assert state._store.fetch_one(
+        "SELECT ended_at, end_reason FROM live_stream_sessions"
+    ) == (None, None)

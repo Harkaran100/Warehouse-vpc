@@ -130,6 +130,7 @@ class LiveShadowControlService:
             if bundle is None:
                 return LiveControlApplicationResult("NO_CHANGE")
             self._validate_bundle_scope(installation_scope, bundle)
+            self._state.require_configuration_candidate(bundle)
             if (
                 bundle.desired_state is DesiredLiveState.SHADOW
                 and self._credential_synchronizer is not None

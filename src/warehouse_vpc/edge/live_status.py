@@ -324,6 +324,9 @@ def _observation(
         CoverageGapReason.SOURCE_AUTHENTICATION_FAILED.value,
         CoverageGapReason.SOURCE_DECODE_FAILED.value,
         CoverageGapReason.SOURCE_UNAVAILABLE.value,
+        CoverageGapReason.INFERENCE_UNAVAILABLE.value,
+        CoverageGapReason.EVIDENCE_UNAVAILABLE.value,
+        CoverageGapReason.RUNTIME_UNAVAILABLE.value,
     }:
         observed_state = CameraObservedState(snapshot.last_transition_reason)
     observed_at = (

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -33,7 +33,7 @@ from warehouse_vpc.edge.live_evidence import (
     LiveEvidencePolicy,
     TriggeredClipRequest,
 )
-from warehouse_vpc.edge.live_execution import LiveCandidateObservation
+from warehouse_vpc.edge.live_execution import LiveCandidateObservation, LiveEvidenceUnavailable
 from warehouse_vpc.vpd.model import CandidateEvent, EventOutcome, ProcedureMode
 
 
@@ -52,9 +52,11 @@ class _Encoder:
     def __init__(self, *, fail: bool = False) -> None:
         self.fail = fail
         self.requests = 0
+        self.output_paths: list[Path] = []
 
     def encode(self, _request: Any, output_path: Path) -> None:
         self.requests += 1
+        self.output_paths.append(output_path)
         if self.fail:
             raise RuntimeError("synthetic encoder failure")
         output_path.write_bytes(b"synthetic-live-event-mp4")
@@ -176,10 +178,13 @@ def test_confirmed_clip_encoder_rejects_unconfirmed_candidate_zone(
 def test_finalizes_exact_triggered_clip_and_metadata_only_outbox(tmp_path: Path) -> None:
     store, state, bundle, observation = _active_observation(tmp_path / "edge.db")
     with store:
-        finalizer = _finalizer(store, state, bundle, tmp_path / "evidence", _Encoder())
+        encoder = _Encoder()
+        finalizer = _finalizer(store, state, bundle, tmp_path / "evidence", encoder)
         result = finalizer.finalize(observation)
 
         assert result.state is LiveEvidenceFinalizationState.FINALIZED
+        assert encoder.output_paths[0].name == ".event.partial.mp4"
+        assert encoder.output_paths[0].suffix == ".mp4"
         row = store.fetch_one(
             "SELECT state, processing_run_id, stream_session_id, configuration_bundle_id, "
             "procedure_id, location_profile_id, capture_status, capture_end_reason "
@@ -194,12 +199,11 @@ def test_finalizes_exact_triggered_clip_and_metadata_only_outbox(tmp_path: Path)
         assert outbox is not None
         assert outbox[:2] == ("live.evidence.finalized.v1", "PENDING")
         document = json.loads(bytes(outbox[2]))
-        assert document["artifact"]["object_kind"] == "EVENT_CLIP"
-        assert document["artifact"]["local_relative_path"] == f"{result.event_id}/event.mp4"
+        assert "artifact" not in document
         assert set(document) == {
             "schema_version", "event_id", "occurrence_id", "evidence_id", "outbox_item_id", "scope",
             "processing_run_id", "stream_session_id", "configuration", "procedure", "location_profile",
-            "model_pipeline", "candidate", "occurrence_at", "monotonic_at", "artifact",
+            "model_pipeline", "candidate", "occurrence_at", "monotonic_at",
         }
         assert not any("frame" in key or "image" in key for key in json.dumps(document).lower().split('"'))
         assert (tmp_path / "evidence" / str(result.event_id) / "event.mp4").read_bytes() == b"synthetic-live-event-mp4"
@@ -225,10 +229,8 @@ def test_gap_or_wrong_provenance_creates_no_event_or_outbox(tmp_path: Path) -> N
         state.end_stream_session(observation.scope, CoverageGapReason.SOURCE_UNAVAILABLE)
         result = _finalizer(store, state, bundle, tmp_path / "evidence", _Encoder()).finalize(observation)
 
-        assert result == type(result)(
-            LiveEvidenceFinalizationState.BLOCKED,
-            block_code=LiveEvidenceBlockCode.GAP_BOUNDARY,
-        )
+        assert result.state is LiveEvidenceFinalizationState.DEFERRED
+        assert result.block_code is LiveEvidenceBlockCode.GAP_BOUNDARY
         assert store.fetch_one("SELECT COUNT(*) FROM live_event_evidence_finalizations") == (0,)
         assert store.fetch_one("SELECT COUNT(*) FROM outbox_operations") == (0,)
 
@@ -241,12 +243,20 @@ def test_disk_reserve_and_encoder_failure_are_visible_safe_blocks(tmp_path: Path
             encoder=_Encoder(), disk_usage=lambda _path: SimpleNamespace(free=0),
         )
         assert low.finalize(observation).block_code is LiveEvidenceBlockCode.DISK_RESERVE_LOW
-        failed = _finalizer(store, state, bundle, tmp_path / "evidence-failed", _Encoder(fail=True))
-        assert failed.finalize(observation).block_code is LiveEvidenceBlockCode.ENCODER_FAILED
-        assert store.fetch_one("SELECT state, block_code FROM live_event_evidence_finalizations") == (
-            "BLOCKED", "ENCODER_FAILED",
+        second_observation = replace(
+            observation,
+            occurrence_at=observation.occurrence_at + timedelta(seconds=1),
+            monotonic_at=observation.monotonic_at + 1,
         )
-        assert store.fetch_one("SELECT COUNT(*) FROM outbox_operations") == (0,)
+        failed = _finalizer(store, state, bundle, tmp_path / "evidence-failed", _Encoder(fail=True))
+        assert failed.finalize(second_observation).block_code is LiveEvidenceBlockCode.ENCODER_FAILED
+        assert set(store.fetch_all(
+            "SELECT state, block_code FROM live_event_evidence_finalizations"
+        )) == {
+            ("BLOCKED", "DISK_RESERVE_LOW"),
+            ("BLOCKED", "ENCODER_FAILED"),
+        }
+        assert store.fetch_one("SELECT COUNT(*) FROM outbox_operations") == (2,)
 
 
 def test_insufficient_frames_is_durable_block_and_observer_never_exposes_ring(tmp_path: Path) -> None:
@@ -261,13 +271,14 @@ def test_insufficient_frames_is_durable_block_and_observer_never_exposes_ring(tm
         observer = LiveEvidenceObserver(_finalizer(
             store, state, bundle, tmp_path / "evidence", _Encoder(), policy=LiveEvidencePolicy(minimum_frame_count=2),
         ))
-        observer.on_candidate(sparse)
+        with pytest.raises(LiveEvidenceUnavailable, match="evidence is unavailable"):
+            observer.on_candidate(sparse)
 
         assert observer.results[0].block_code is LiveEvidenceBlockCode.INSUFFICIENT_FRAMES
         assert store.fetch_one("SELECT state, block_code FROM live_event_evidence_finalizations") == (
             "BLOCKED", "INSUFFICIENT_FRAMES",
         )
-        assert store.fetch_one("SELECT COUNT(*) FROM outbox_operations") == (0,)
+        assert store.fetch_one("SELECT COUNT(*) FROM outbox_operations") == (1,)
 
 
 def test_database_interruption_recovers_as_block_without_duplicate_outbox(tmp_path: Path) -> None:
@@ -284,14 +295,14 @@ def test_database_interruption_recovers_as_block_without_duplicate_outbox(tmp_pa
         result = finalizer.finalize(observation)
         assert result.state is LiveEvidenceFinalizationState.DEFERRED
         assert store.fetch_one("SELECT state FROM live_event_evidence_finalizations") == ("STAGING",)
-        assert store.fetch_one("SELECT COUNT(*) FROM outbox_operations") == (0,)
+        assert store.fetch_one("SELECT COUNT(*) FROM outbox_operations") == (1,)
 
         recovered = finalizer.recover()
         assert recovered[0].block_code is LiveEvidenceBlockCode.RECOVERY_FAILED
         assert store.fetch_one("SELECT state, block_code FROM live_event_evidence_finalizations") == (
             "BLOCKED", "RECOVERY_FAILED",
         )
-        assert store.fetch_one("SELECT COUNT(*) FROM outbox_operations") == (0,)
+        assert store.fetch_one("SELECT COUNT(*) FROM outbox_operations") == (1,)
 
 
 def test_post_commit_publication_interruption_recovers_one_effect(
@@ -338,6 +349,6 @@ def test_unverified_artifact_is_quarantined_after_restart_recovery(tmp_path: Pat
             "BLOCKED", "RECOVERY_FAILED",
         )
         assert store.fetch_one("SELECT state, last_error_code FROM outbox_operations") == (
-            "QUARANTINED", "LIVE_EVIDENCE_RECOVERY_FAILED",
+            "PENDING", None,
         )
         assert not (tmp_path / "evidence" / str(result.event_id)).exists()

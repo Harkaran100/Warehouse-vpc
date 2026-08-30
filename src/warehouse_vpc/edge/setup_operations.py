@@ -43,6 +43,7 @@ from warehouse_vpc.contracts.trust import TRUST_CONTRACT_CATALOGUE, validate_env
 from warehouse_vpc.edge.configuration import _paired_scope
 from warehouse_vpc.edge.installation import EdgeInstallation, _bootstrap_record
 from warehouse_vpc.edge.live_state import LiveEdgeState, LiveSetupOperationState
+from warehouse_vpc.edge.setup_snapshot import SetupSnapshotDeliveryUnavailable
 
 
 class SetupOperationExecutionError(RuntimeError):
@@ -71,7 +72,11 @@ class SetupSnapshotCapture(Protocol):
     path, but may not expose raw media, a source URI, or a preview interface.
     """
 
-    def capture(self, request: SetupSnapshotRequest) -> SetupSnapshotResult: ...
+    def capture(
+        self,
+        request: SetupSnapshotRequest,
+        state: LiveEdgeState,
+    ) -> SetupSnapshotResult: ...
 
 
 class SetupSourceTester(Protocol):
@@ -130,6 +135,7 @@ class LiveSetupOperationExecutor:
         """Poll, durably execute at most one operation, then report its receipt."""
 
         with self._installation.new_lease():
+            self._state.discard_expired_setup_snapshot_progress()
             record = _bootstrap_record(self._installation.paths)
             self._installation.record = record
             scope = _paired_scope(record)
@@ -233,11 +239,15 @@ class LiveSetupOperationExecutor:
         if not self._source.credential_is_current(operation):
             return _unavailable_snapshot_result(operation, self._now())
         try:
-            result = self._snapshot_capture.capture(operation)
+            result = self._snapshot_capture.capture(operation, self._state)
             validate_setup_result_for_request(operation, result)
             if not self._source.credential_is_current(operation):
                 return _unavailable_snapshot_result(operation, self._now())
             return result
+        except SetupSnapshotDeliveryUnavailable:
+            raise SetupOperationPollingUnavailable(
+                "setup snapshot delivery is unavailable"
+            ) from None
         except Exception:  # noqa: BLE001 - capture/delivery details must never enter the result.
             return _unavailable_snapshot_result(operation, self._now())
 

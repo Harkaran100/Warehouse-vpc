@@ -3,7 +3,8 @@
 This is deliberately an operator-controlled integration runner, not the
 production background service. It composes the already-reviewed pairing,
 outbound control, credential, RTSP, inference, evidence, retry, and status
-boundaries for one camera while keeping the local overlay disabled.
+boundaries for one camera. The P2-013 process-local overlay remains default-off
+and may be explicitly enabled only on the development host.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ import signal
 import stat
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -58,7 +59,10 @@ from warehouse_vpc.edge.heartbeat_delivery import EdgeHeartbeatDeliveryService
 from warehouse_vpc.edge.installation import EdgeInstallation, InstallationPairingState
 from warehouse_vpc.edge.lease import EdgeLease, EdgeLeaseError
 from warehouse_vpc.edge.live_control import LiveShadowControlService
-from warehouse_vpc.edge.live_evaluator import ConfirmedLiveShadowEvaluator
+from warehouse_vpc.edge.live_evaluator import (
+    ConfirmedLiveShadowEvaluator,
+    confirmed_live_zones,
+)
 from warehouse_vpc.edge.live_evidence import (
     ConfirmedLiveClipEncoder,
     LiveEvidenceFinalizer,
@@ -69,11 +73,15 @@ from warehouse_vpc.edge.live_execution import (
     LiveExecutionSummary,
     RuntimeMpsAdmission,
 )
+from warehouse_vpc.edge.live_overlay import (
+    LocalDevelopmentOverlay,
+    LocalDevelopmentOverlaySettings,
+)
 from warehouse_vpc.edge.live_source import (
     ProtectedLiveSource,
     SystemAddressResolver,
 )
-from warehouse_vpc.edge.live_state import LiveEdgeState
+from warehouse_vpc.edge.live_state import LiveBlockCode, LiveEdgeState
 from warehouse_vpc.edge.live_status import LiveCameraStatusReporter
 from warehouse_vpc.edge.local_secrets import (
     LocalSecretPurpose,
@@ -97,13 +105,13 @@ from warehouse_vpc.edge.rtsp_connector import (
 from warehouse_vpc.edge.runtime import (
     DEFAULT_DETECTOR_CONFIG,
     RuntimePaths,
-    require_supported_host,
     uninstall_runtime,
 )
 from warehouse_vpc.edge.setup_operations import LiveSetupOperationExecutor
 from warehouse_vpc.edge.setup_snapshot import ProtectedSetupSnapshotCapture
 from warehouse_vpc.edge.store import EdgeOperationalStore
 from warehouse_vpc.edge.supervisor import (
+    AdapterResult,
     EdgeSupervisor,
     ServiceState,
     SupervisorResult,
@@ -115,6 +123,7 @@ DEFAULT_LAB_MAX_SECONDS: Final = 3_600.0
 DEFAULT_LAB_POLL_SECONDS: Final = 2.0
 DEFAULT_LAB_PAIR_POLL_SECONDS: Final = 3.0
 MAX_LAB_SECONDS: Final = 14_400.0
+_LOCAL_OVERLAY_PUMP_SECONDS: Final = 1.0 / 30.0
 _LAB_OPERATION_LOCK_NAME: Final = "p2-028-lab-operation.lock"
 
 
@@ -130,6 +139,8 @@ class _LabCounts:
     frames_inferred: int = 0
     candidates_emitted: int = 0
     evidence_finalized: int = 0
+    evidence_blocked: int = 0
+    evidence_deferred: int = 0
     deferred_operations: int = 0
 
 
@@ -140,6 +151,7 @@ class _LiveRun:
     observer: LiveEvidenceObserver
     outcomes: list[SupervisorResult[LiveExecutionSummary]]
     thread: threading.Thread
+    developer_overlay: LocalDevelopmentOverlay | None
 
 
 class _StorageReadiness:
@@ -316,7 +328,8 @@ def _run_lab_owned(
         or not 0.25 <= poll_seconds <= 30
     ):
         raise ValueError("lab duration or poll cadence is invalid")
-    require_supported_host(detector_config_path)
+    mps_admission = RuntimeMpsAdmission(str(detector_config_path))
+    mps_admission.require_mps()
     detector_config = load_detector_config(detector_config_path)
     paths = RuntimePaths.open(root)
     installation = EdgeInstallation.inspect(paths.state_root)
@@ -357,6 +370,9 @@ def _run_lab_owned(
     last_control_contact: datetime | None = None
     next_lifecycle = 0.0
     next_heartbeat = 0.0
+    live_recovery_required = False
+    pending_live_block: LiveBlockCode | None = None
+    failed_live_bundle_id: str | None = None
 
     try:
         certificate_principal = aws_iot_certificate_principal(certificate)
@@ -409,7 +425,6 @@ def _run_lab_owned(
                 setup_transport,
                 credential_synchronizer=credential_sync,
             )
-            mps_admission = RuntimeMpsAdmission(str(detector_config_path))
             live_control = LiveShadowControlService(
                 installation,
                 state,
@@ -440,6 +455,15 @@ def _run_lab_owned(
 
             while not stop.is_set() and time.monotonic() - started < maximum_seconds:
                 loop_degraded = False
+                if active is not None and not active.thread.is_alive():
+                    succeeded, failure_block = _collect_live_run(active, counts)
+                    if not succeeded:
+                        live_recovery_required = True
+                        pending_live_block = failure_block
+                        if failure_block is not None:
+                            failed_live_bundle_id = active.bundle_id
+                    _close_local_development_overlay(active)
+                    active = None
                 try:
                     setup_executor.poll_once()
                     counts.setup_polls += 1
@@ -447,13 +471,14 @@ def _run_lab_owned(
                 except Exception:  # noqa: BLE001 - the next bounded poll retries safely.
                     counts.deferred_operations += 1
                     loop_degraded = True
-                try:
-                    live_control.poll_and_apply()
-                    counts.live_control_polls += 1
-                    last_control_contact = datetime.now(UTC)
-                except Exception:  # noqa: BLE001 - retained state remains authoritative.
-                    counts.deferred_operations += 1
-                    loop_degraded = True
+                if not live_recovery_required:
+                    try:
+                        live_control.poll_and_apply()
+                        counts.live_control_polls += 1
+                        last_control_contact = datetime.now(UTC)
+                    except Exception:  # noqa: BLE001 - retained state remains authoritative.
+                        counts.deferred_operations += 1
+                        loop_degraded = True
 
                 scope = _single_camera_scope(installation)
                 now_monotonic = time.monotonic()
@@ -472,15 +497,41 @@ def _run_lab_owned(
                 bundle = (
                     None if scope is None else live_control.monitoring_bundle(scope)
                 )
-                if active is not None and not active.thread.is_alive():
-                    _collect_live_run(active, counts)
-                    active = None
                 if active is not None and (
                     bundle is None
                     or bundle.configuration_bundle_id != active.bundle_id
                 ):
                     active.supervisor.request_shutdown()
-                if active is None and bundle is not None:
+                if active is None and live_recovery_required:
+                    try:
+                        if pending_live_block is not None:
+                            if scope is None:
+                                raise LabRuntimeError("live recovery scope is unavailable")
+                            if failed_live_bundle_id is None:
+                                raise LabRuntimeError("live recovery configuration is unavailable")
+                            blocked = _recover_failed_live_run(
+                                state,
+                                scope,
+                                failed_live_bundle_id,
+                                pending_live_block,
+                            )
+                            if not blocked:
+                                failed_live_bundle_id = None
+                        else:
+                            state.recover_after_restart()
+                    except Exception:  # noqa: BLE001 - never restart over an unclosed journal.
+                        loop_degraded = True
+                        counts.deferred_operations += 1
+                    else:
+                        live_recovery_required = False
+                        pending_live_block = None
+                if active is None and not live_recovery_required:
+                    bundle = _eligible_live_restart_bundle(
+                        live_control,
+                        scope,
+                        failed_bundle_id=failed_live_bundle_id,
+                    )
+                if active is None and bundle is not None and not live_recovery_required:
                     active = _start_live_run(
                         bundle=bundle,
                         state=state,
@@ -488,9 +539,10 @@ def _run_lab_owned(
                         protected_source=protected_source,
                         evidence_root=evidence_root,
                         detector_config=detector_config,
-                        detector_config_path=detector_config_path,
+                        mps_admission=mps_admission,
                     )
                     counts.live_runs_started += 1
+                    failed_live_bundle_id = None
                     _emit("lab.live_started", {})
 
                 if scope is not None:
@@ -508,7 +560,11 @@ def _run_lab_owned(
                     try:
                         facts = collect_local_heartbeat_facts(
                             installation,
-                            process_state="DEGRADED" if loop_degraded else "RUNNING",
+                            process_state=(
+                                "DEGRADED"
+                                if loop_degraded or live_recovery_required
+                                else "RUNNING"
+                            ),
                             accelerator=HeartbeatAccelerator(
                                 configured_device="MPS", execution_available=True
                             ),
@@ -519,7 +575,7 @@ def _run_lab_owned(
                     except Exception:  # noqa: BLE001 - retained heartbeat retries safely.
                         counts.deferred_operations += 1
                     next_heartbeat = now_monotonic + 10
-                stop.wait(poll_seconds)
+                _wait_for_next_poll(stop, poll_seconds, active)
 
             if active is not None:
                 active.supervisor.request_shutdown()
@@ -527,10 +583,13 @@ def _run_lab_owned(
                 if active.thread.is_alive():
                     raise LabRuntimeError("live adapter did not stop before its deadline")
                 _collect_live_run(active, counts)
+                _close_local_development_overlay(active)
     finally:
         if active is not None and active.thread.is_alive():
             active.supervisor.request_shutdown()
             active.thread.join(timeout=35)
+        if active is not None:
+            _close_local_development_overlay(active)
         _restore_signal_handlers(signal_handlers)
         try:
             channel.close()
@@ -546,6 +605,8 @@ def _run_lab_owned(
         "frames_inferred": counts.frames_inferred,
         "candidates_emitted": counts.candidates_emitted,
         "evidence_finalized": counts.evidence_finalized,
+        "evidence_blocked": counts.evidence_blocked,
+        "evidence_deferred": counts.evidence_deferred,
         "deferred_operations": counts.deferred_operations,
     }
     _emit("lab.completed", result)
@@ -594,7 +655,7 @@ def _start_live_run(
     protected_source: ProtectedLiveSource,
     evidence_root: Path,
     detector_config: DetectorConfig,
-    detector_config_path: str | Path,
+    mps_admission: RuntimeMpsAdmission,
 ) -> _LiveRun:
     finalizer = LiveEvidenceFinalizer(
         store=store,
@@ -611,15 +672,18 @@ def _start_live_run(
         confidence_floor=detector_config.confidence_floor,
         class_filter=detector_config.class_filter,
     )
+    developer_overlay = _configured_local_development_overlay(bundle)
     adapter = ContinuousLiveShadowAdapter(
         state=state,
         scope=bundle.semantic_configuration.scope,
+        configuration_bundle_id=bundle.configuration_bundle_id,
         expected_frame_space=bundle.semantic_configuration.frame_space,
         source=ProtectedContinuousRtspSource(protected_source, state, bundle),
         tracker=tracker,
         evaluator_factory=lambda: ConfirmedLiveShadowEvaluator(bundle),
-        mps_admission=RuntimeMpsAdmission(str(detector_config_path)),
+        mps_admission=mps_admission,
         observer=observer,
+        developer_overlay=developer_overlay,
     )
     supervisor = EdgeSupervisor(adapter)
     outcomes: list[SupervisorResult[LiveExecutionSummary]] = []
@@ -634,12 +698,54 @@ def _start_live_run(
         observer,
         outcomes,
         thread,
+        developer_overlay,
     )
     thread.start()
     return run
 
 
-def _collect_live_run(run: _LiveRun, counts: _LabCounts) -> None:
+def _configured_local_development_overlay(
+    bundle: LiveShadowConfigurationBundle,
+    *,
+    environ: Mapping[str, str] | None = None,
+) -> LocalDevelopmentOverlay | None:
+    """Construct P2-013 only for the exact host-local opt-in."""
+
+    settings = LocalDevelopmentOverlaySettings.from_environment(environ)
+    if not settings.enabled:
+        return None
+    return LocalDevelopmentOverlay(
+        settings=settings,
+        zones=confirmed_live_zones(bundle),
+        present_on_calling_thread=True,
+    )
+
+
+def _wait_for_next_poll(
+    stop: threading.Event,
+    poll_seconds: float,
+    active: _LiveRun | None,
+) -> None:
+    """Keep the macOS presenter responsive without delaying live inference."""
+
+    deadline = time.monotonic() + poll_seconds
+    while not stop.is_set():
+        if active is not None and active.developer_overlay is not None:
+            active.developer_overlay.present_latest()
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return
+        stop.wait(min(_LOCAL_OVERLAY_PUMP_SECONDS, remaining))
+
+
+def _close_local_development_overlay(run: _LiveRun) -> None:
+    if run.developer_overlay is not None:
+        run.developer_overlay.close_presenter()
+
+
+def _collect_live_run(
+    run: _LiveRun, counts: _LabCounts
+) -> tuple[bool, LiveBlockCode | None]:
     if len(run.outcomes) != 1:
         raise LabRuntimeError("live supervisor outcome is unavailable")
     outcome = run.outcomes[0]
@@ -653,6 +759,12 @@ def _collect_live_run(run: _LiveRun, counts: _LabCounts) -> None:
         result.state.value in {"FINALIZED", "REUSED"}
         for result in run.observer.results
     )
+    counts.evidence_blocked += sum(
+        result.state.value == "BLOCKED" for result in run.observer.results
+    )
+    counts.evidence_deferred += sum(
+        result.state.value == "DEFERRED" for result in run.observer.results
+    )
     _emit(
         "lab.live_stopped",
         {
@@ -663,8 +775,69 @@ def _collect_live_run(run: _LiveRun, counts: _LabCounts) -> None:
             "candidates_emitted": (
                 0 if adapter_result is None else adapter_result.payload.candidates_emitted
             ),
+            "evidence_blocked": sum(
+                result.state.value == "BLOCKED" for result in run.observer.results
+            ),
+            "evidence_deferred": sum(
+                result.state.value == "DEFERRED" for result in run.observer.results
+            ),
+            "failure_code": (
+                None if adapter_result is None else adapter_result.failure_code
+            ),
         },
     )
+    failure_block = None
+    if not outcome.succeeded:
+        failure_block = _failed_live_block(adapter_result)
+    return outcome.succeeded, failure_block
+
+
+def _failed_live_block(
+    adapter_result: AdapterResult[LiveExecutionSummary] | None,
+) -> LiveBlockCode | None:
+    """Map only bounded processing failures; an absent outcome is runtime failure."""
+
+    if adapter_result is None:
+        return LiveBlockCode.RUNTIME_UNAVAILABLE
+    if adapter_result.failure_code is None:
+        return None
+    return {
+        "inference_unavailable": LiveBlockCode.INFERENCE_UNAVAILABLE,
+        "evidence_unavailable": LiveBlockCode.EVIDENCE_UNAVAILABLE,
+        "runtime_unavailable": LiveBlockCode.RUNTIME_UNAVAILABLE,
+    }.get(adapter_result.failure_code)
+
+
+def _recover_failed_live_run(
+    state: LiveEdgeState,
+    scope: CameraScope,
+    failed_bundle_id: str,
+    failure_block: LiveBlockCode,
+) -> bool:
+    """Recover the journal, then CAS-block only the run's exact configuration."""
+
+    state.recover_after_restart()
+    return state.block_configuration_if_current(
+        scope,
+        failed_bundle_id,
+        safe_block_code=failure_block,
+    )
+
+
+def _eligible_live_restart_bundle(
+    live_control: LiveShadowControlService,
+    scope: CameraScope | None,
+    *,
+    failed_bundle_id: str | None,
+) -> LiveShadowConfigurationBundle | None:
+    """Re-read authority and never restart the exact processing-failed request."""
+
+    if scope is None:
+        return None
+    bundle = live_control.monitoring_bundle(scope)
+    if bundle is not None and bundle.configuration_bundle_id == failed_bundle_id:
+        return None
+    return bundle
 
 
 def _single_camera_scope(installation: EdgeInstallation) -> CameraScope | None:

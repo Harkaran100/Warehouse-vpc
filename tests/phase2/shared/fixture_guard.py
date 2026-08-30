@@ -11,6 +11,7 @@ _AWS_ACCESS_KEY = re.compile(r"\bAKIA[0-9A-Z]{16}\b")
 _PRIVATE_KEY = re.compile(r"-----BEGIN (?:RSA|EC|OPENSSH) PRIVATE KEY-----")
 _LIVE_SCHEMES = ("rtsp" + "://", "rtsps" + "://")
 _VIDEO_SUFFIXES = frozenset({".avi", ".mkv", ".mov", ".mp4", ".mpeg", ".webm"})
+_NON_NETWORK_IDENTIFIERS = frozenset({"http://www.w3.org/2000/svg"})
 _TEXT_SUFFIXES = frozenset(
     {".json", ".md", ".mjs", ".py", ".ts", ".tsx", ".yaml", ".yml"}
 )
@@ -59,7 +60,10 @@ def assert_phase2_fixture_safety(repository: Path) -> None:
             violations.append(f"credential material is prohibited: {path.relative_to(repository)}")
         if "docs" not in path.relative_to(repository).parts:
             for value in re.findall(r"https?://[^\s\"')]+", text):
-                if not value.startswith("http://127.0.0.1:"):
+                if (
+                    value not in _NON_NETWORK_IDENTIFIERS
+                    and not value.startswith("http://127.0.0.1:")
+                ):
                     violations.append(
                         f"non-loopback endpoint is prohibited: {path.relative_to(repository)}"
                     )

@@ -151,7 +151,11 @@ class _Snapshot:
     fail: bool = False
     credential_to_rotate: _Source | None = None
 
-    def capture(self, request: SetupSnapshotRequest) -> SetupSnapshotResult:
+    def capture(
+        self,
+        request: SetupSnapshotRequest,
+        _state: LiveEdgeState,
+    ) -> SetupSnapshotResult:
         self.calls += 1
         if self.fail:
             raise RuntimeError("synthetic encoder or object failure")

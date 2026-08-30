@@ -39,6 +39,12 @@ window close. Window, rendering, and overlay-callback failures are intentionally
 silent local drops; they cannot alter inference, VPD candidates, evidence,
 coverage, outbox state, or supervisor outcome.
 
+The macOS P2-028 composition pumps only the desktop presentation on its main
+thread because Cocoa windows cannot be created safely by the background
+handoff worker. Inference still offers frames through the same bounded,
+non-blocking latest-preview queue; rendering and display remain outside the
+inference thread and have no authoritative effect.
+
 ## Verification
 
 Synthetic tests prove default-off operation, strict explicit enablement,

@@ -27,6 +27,7 @@ from warehouse_vpc.contracts.canonical import (
 )
 from warehouse_vpc.contracts.catalogue import AgentCapabilityAdvertisement
 from warehouse_vpc.contracts.envelope import ContractEnvelope, OperationReference
+from warehouse_vpc.contracts.errors import RetryDisposition, SafeContractError
 from warehouse_vpc.contracts.identity import IdentityKind, new_identity
 from warehouse_vpc.contracts.scope import AgentInstallationScope
 from warehouse_vpc.contracts.synchronization import (
@@ -39,6 +40,7 @@ from warehouse_vpc.contracts.synchronization import (
     EvidenceUploadCompletion,
     EvidenceUploadCompletionAcknowledgement,
     LiveEventProvenance,
+    LiveEvidenceFailureCode,
 )
 from warehouse_vpc.contracts.trust import TRUST_CONTRACT_CATALOGUE, validate_envelope_policy
 from warehouse_vpc.edge.configuration import _paired_scope
@@ -272,10 +274,14 @@ class EdgeOutboxDispatcher:
         except Exception as exc:  # noqa: BLE001 - transport implementations define their own failures.
             # No transport or storage exception text is persisted; it may be
             # sensitive and cannot prove a permanent cloud-side conflict.
-            retryable = getattr(exc, "retryable", True)
-            remote_code = getattr(exc, "failure_code", None)
-            code = remote_code if isinstance(remote_code, str) and remote_code else "TRANSPORT_UNAVAILABLE"
-            if retryable is False:
+            safe_error = getattr(exc, "error", None)
+            if isinstance(safe_error, SafeContractError):
+                code = safe_error.code.value
+                retryable = safe_error.retry_disposition is RetryDisposition.RETRYABLE
+            else:
+                code = "TRANSPORT_UNAVAILABLE"
+                retryable = True
+            if not retryable:
                 self._quarantine(scope, outbox_item_id, code)
                 return OutboxDispatchResult(outbox_item_id, "QUARANTINED", code)
             self._retry(scope, outbox_item_id, code)
@@ -376,6 +382,8 @@ class EdgeOutboxDispatcher:
             source_asset_id = raw.get("source_asset_id")
             stream_session_id = raw.get("stream_session_id")
             live_raw = raw.get("live_provenance")
+            evidence_status = raw.get("evidence_status", "AWAITING_EVIDENCE")
+            failure_raw = raw.get("evidence_failure_code")
             payload = EventLifecycle(
                 correlation_id=_correlation_for(item.outbox_item_id),
                 advertisement=self._advertisement,
@@ -396,6 +404,15 @@ class EdgeOutboxDispatcher:
                 occurred_at=_timestamp(_string(raw, "occurred_at")),
                 live_provenance=(
                     LiveEventProvenance.model_validate(live_raw) if live_raw is not None else None
+                ),
+                evidence_status=cast(
+                    Literal["AWAITING_EVIDENCE", "FAILED"],
+                    evidence_status,
+                ),
+                evidence_failure_code=(
+                    None
+                    if failure_raw is None
+                    else LiveEvidenceFailureCode(failure_raw)
                 ),
             )
             if payload.event_id != item.referenced_resource_id:

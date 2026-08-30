@@ -1,17 +1,17 @@
-"""Durable, secret-free state transitions for the Phase 2 live edge adapter.
+"""Durable state transitions for the Phase 2 live edge adapter.
 
-This module owns only local durable coordinates.  It does not connect to a
+This module owns local durable coordinates plus one explicitly bounded setup
+JPEG while its exact cloud delivery is unresolved. It does not connect to a
 source, resolve credentials, run inference, publish cloud status, or create a
-second delivery queue.  Later tickets attach those behaviours through the
-existing edge boundaries and use these transitions to make every observation
-boundary explicit.
+second delivery queue. The setup JPEG is deleted in the same transaction that
+records a terminal setup result, or by bounded expiry cleanup.
 """
 
 from __future__ import annotations
 
 import hashlib
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import cast
@@ -78,6 +78,9 @@ class LiveBlockCode(StrEnum):
     PROFILE_FRAME_MISMATCH = "PROFILE_FRAME_MISMATCH"
     HOST_ADMISSION_FAILED = "HOST_ADMISSION_FAILED"
     DISK_RESERVE_LOW = "DISK_RESERVE_LOW"
+    INFERENCE_UNAVAILABLE = "INFERENCE_UNAVAILABLE"
+    EVIDENCE_UNAVAILABLE = "EVIDENCE_UNAVAILABLE"
+    RUNTIME_UNAVAILABLE = "RUNTIME_UNAVAILABLE"
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,6 +120,24 @@ class LiveRecoveryResult:
     runs_interrupted: int
     gaps_opened: int
     operations_interrupted: int
+
+
+@dataclass(frozen=True, slots=True)
+class LiveSetupSnapshotProgress:
+    """Exact bounded media and immutable delivery coordinates pending verification."""
+
+    operation_id: str
+    frame_width: int
+    frame_height: int
+    byte_size: int
+    sha256_digest: str
+    jpeg_content: bytes = field(repr=False)
+    manifest_operation_id: str
+    manifest_correlation_id: str
+    completion_operation_id: str
+    completion_correlation_id: str
+    evidence_id: str | None
+    object_version_id: str | None
 
 
 FaultHook = Callable[[str], None]
@@ -172,15 +193,21 @@ class LiveEdgeState:
                    WHERE configuration_bundle_id = ?""",
                 (bundle.configuration_bundle_id,),
             ).fetchone()
+            latest = transaction.execute(
+                """SELECT MAX(configuration_version)
+                   FROM live_configuration_applications
+                   WHERE agent_installation_id = ? AND camera_id = ?""",
+                (scope.agent_installation_id, scope.camera_id),
+            ).fetchone()
+            latest_version = (
+                None
+                if latest is None or latest[0] is None
+                else int(latest[0])
+            )
             if existing is None:
-                latest = transaction.execute(
-                    """SELECT MAX(configuration_version)
-                       FROM live_configuration_applications
-                       WHERE agent_installation_id = ? AND camera_id = ?""",
-                    (scope.agent_installation_id, scope.camera_id),
-                ).fetchone()
-                if latest is not None and latest[0] is not None and bundle.configuration_version <= int(
-                    latest[0]
+                if (
+                    latest_version is not None
+                    and bundle.configuration_version <= latest_version
                 ):
                     raise LiveStateConflictError(
                         "live configuration version must advance monotonically"
@@ -197,8 +224,16 @@ class LiveEdgeState:
                                  NULL, NULL, NULL, ?)""",
                     (*values, staged_at, _LIVE_SCHEMA_VERSION),
                 )
-            elif existing != values:
-                raise LiveStateConflictError("live configuration identity was reused differently")
+            else:
+                if (
+                    latest_version is not None
+                    and bundle.configuration_version < latest_version
+                ):
+                    raise LiveStateConflictError("live configuration is superseded")
+                if existing != values:
+                    raise LiveStateConflictError(
+                        "live configuration identity was reused differently"
+                    )
             document = canonical_bytes(bundle.model_dump(mode="json"))
             stored_document = transaction.execute(
                 """SELECT content_digest, canonical_bundle
@@ -227,6 +262,91 @@ class LiveEdgeState:
             self._ensure_runtime_row(transaction, scope, staged_at)
             self._fault("after_configuration_stage")
 
+    def require_configuration_candidate(
+        self, bundle: LiveShadowConfigurationBundle
+    ) -> None:
+        """Read-only preflight before protected credential synchronization.
+
+        Staging repeats these checks transactionally. This earlier boundary
+        prevents a known stale or identity-conflicting cloud response from
+        causing credential work before it is rejected.
+        """
+
+        if not isinstance(bundle, LiveShadowConfigurationBundle):
+            raise TypeError("bundle must be a live shadow configuration")
+        scope = bundle.semantic_configuration.scope
+        self._require_scope(scope)
+        values = (
+            bundle.configuration_bundle_id,
+            scope.agent_installation_id,
+            scope.organization_id,
+            scope.facility_id,
+            scope.camera_id,
+            bundle.configuration_version,
+            bundle.content_digest,
+            bundle.semantic_digest,
+            bundle.confirmation.confirmation_operation_id,
+            bundle.semantic_configuration.location_profile.location_profile_id,
+            bundle.semantic_configuration.location_profile.version,
+            bundle.semantic_configuration.location_profile.content_hash,
+            bundle.desired_state.value,
+        )
+        document = canonical_bytes(bundle.model_dump(mode="json"))
+        with self._store.transaction() as transaction:
+            self._require_paired_camera(transaction, scope)
+            existing = transaction.execute(
+                """SELECT configuration_bundle_id, agent_installation_id, organization_id,
+                          facility_id, camera_id, configuration_version, content_digest,
+                          semantic_digest, confirmation_operation_id, location_profile_id,
+                          location_profile_version, location_profile_hash, requested_state
+                   FROM live_configuration_applications
+                   WHERE configuration_bundle_id = ?""",
+                (bundle.configuration_bundle_id,),
+            ).fetchone()
+            latest = transaction.execute(
+                """SELECT MAX(configuration_version)
+                   FROM live_configuration_applications
+                   WHERE agent_installation_id = ? AND camera_id = ?""",
+                (scope.agent_installation_id, scope.camera_id),
+            ).fetchone()
+            latest_version = (
+                None
+                if latest is None or latest[0] is None
+                else int(latest[0])
+            )
+            if (
+                existing is None
+                and latest_version is not None
+                and bundle.configuration_version <= latest_version
+            ):
+                raise LiveStateConflictError(
+                    "live configuration version must advance monotonically"
+                )
+            if existing is not None:
+                if (
+                    latest_version is not None
+                    and bundle.configuration_version < latest_version
+                ):
+                    raise LiveStateConflictError("live configuration is superseded")
+                if existing != values:
+                    raise LiveStateConflictError(
+                        "live configuration identity was reused differently"
+                    )
+                stored_document = transaction.execute(
+                    """SELECT content_digest, canonical_bundle
+                       FROM live_configuration_documents
+                       WHERE configuration_bundle_id = ?""",
+                    (bundle.configuration_bundle_id,),
+                ).fetchone()
+                if (
+                    stored_document is None
+                    or str(stored_document[0]) != bundle.content_digest
+                    or bytes(stored_document[1]) != document
+                ):
+                    raise LiveStateConflictError(
+                        "live configuration document was reused differently"
+                    )
+
     def acknowledge_configuration(
         self,
         scope: CameraScope,
@@ -249,37 +369,50 @@ class LiveEdgeState:
             application = self._application_for_camera(
                 transaction, scope.camera_id, configuration_bundle_id
             )
+            latest = transaction.execute(
+                """SELECT MAX(configuration_version)
+                   FROM live_configuration_applications
+                   WHERE agent_installation_id = ? AND camera_id = ?""",
+                (scope.agent_installation_id, scope.camera_id),
+            ).fetchone()
+            if (
+                latest is not None
+                and latest[0] is not None
+                and int(str(application[4])) < int(latest[0])
+            ):
+                raise LiveStateConflictError("live configuration is superseded")
             requested = DesiredLiveState(str(application[0]))
+            prior_application_state = str(application[1])
+            prior_processing_failure = application[2]
             if blocked:
                 assert safe_block_code is not None
-                transaction.execute(
-                    """UPDATE live_configuration_applications
-                       SET application_state = 'BLOCKED', blocked_at = ?, safe_block_code = ?
-                       WHERE configuration_bundle_id = ?""",
-                    (now, safe_block_code.value, configuration_bundle_id),
-                )
-                self._end_active_session(
+                self._apply_configuration_block(
                     transaction,
                     scope,
-                    reason=CoverageGapReason.BLOCKED_CONFIGURATION,
-                    at=now,
-                )
-                self._update_runtime(
-                    transaction,
-                    scope.camera_id,
                     configuration_bundle_id=configuration_bundle_id,
-                    requested_state=requested,
-                    acknowledged_state=None,
-                    observed_state=CameraObservedState.BLOCKED_CONFIGURATION.value,
-                    processing_run_id=None,
-                    stream_session_id=None,
-                    transition_reason=CoverageGapReason.BLOCKED_CONFIGURATION.value,
-                    updated_at=now,
+                    requested=requested,
+                    safe_block_code=safe_block_code,
+                    now=now,
                 )
             else:
+                if prior_application_state == "BLOCKED" and prior_processing_failure is not None:
+                    raise LiveEdgeStateError(
+                        "a processing-failed configuration requires a fresh audited request"
+                    )
                 runtime = self._runtime_for_camera(transaction, scope.camera_id)
                 if (
-                    runtime[6] is not None
+                    prior_application_state == "ACKNOWLEDGED"
+                    and runtime[0] is not None
+                    and str(runtime[0]) == configuration_bundle_id
+                ):
+                    if runtime[2] != requested.value or runtime[3] != requested.value:
+                        raise LiveStateConflictError(
+                            "acknowledged live configuration runtime is inconsistent"
+                        )
+                    self._fault("after_configuration_acknowledgement")
+                    return
+                if (
+                    (runtime[5] is not None or runtime[6] is not None)
                     and runtime[0] is not None
                     and str(runtime[0]) != configuration_bundle_id
                 ):
@@ -297,7 +430,8 @@ class LiveEdgeState:
                 transaction.execute(
                     """UPDATE live_configuration_applications
                        SET application_state = 'ACKNOWLEDGED', acknowledged_at = ?,
-                           blocked_at = NULL, safe_block_code = NULL
+                           blocked_at = NULL, safe_block_code = NULL,
+                           processing_failure_code = NULL
                        WHERE configuration_bundle_id = ?""",
                     (now, configuration_bundle_id),
                 )
@@ -327,15 +461,80 @@ class LiveEdgeState:
                 )
             self._fault("after_configuration_acknowledgement")
 
+    def block_configuration_if_current(
+        self,
+        scope: CameraScope,
+        configuration_bundle_id: str,
+        *,
+        safe_block_code: LiveBlockCode,
+    ) -> bool:
+        """Atomically block only the exact configuration still owning runtime state.
+
+        Live inference executes concurrently with control polling. A failure from
+        an older adapter must therefore never block a replacement that became
+        current while model, evaluator, or evidence work was in flight.
+        """
+
+        self._require_scope(scope)
+        require_identity(configuration_bundle_id, IdentityKind.CONFIGURATION_BUNDLE)
+        if not isinstance(safe_block_code, LiveBlockCode):
+            raise TypeError("safe_block_code must be an allowlisted live block code")
+        now = self._time_text()
+        with self._store.transaction() as transaction:
+            self._require_paired_camera(transaction, scope)
+            application = self._application_for_camera(
+                transaction, scope.camera_id, configuration_bundle_id
+            )
+            runtime = self._runtime_for_camera(transaction, scope.camera_id)
+            if runtime[0] is None or str(runtime[0]) != configuration_bundle_id:
+                return False
+
+            requested = DesiredLiveState(str(application[0]))
+            application_state = str(application[1])
+            processing_failure = _processing_failure_code(safe_block_code)
+            stored_processing_failure = (
+                str(application[2]) if application[2] is not None else None
+            )
+            stored_safe_block = str(application[3]) if application[3] is not None else None
+            if application_state == "BLOCKED":
+                return (
+                    stored_processing_failure == processing_failure
+                    if processing_failure is not None
+                    else stored_safe_block == safe_block_code.value
+                )
+            if (
+                application_state != "ACKNOWLEDGED"
+                or runtime[2] != requested.value
+                or runtime[3] != requested.value
+            ):
+                return False
+
+            self._apply_configuration_block(
+                transaction,
+                scope,
+                configuration_bundle_id=configuration_bundle_id,
+                requested=requested,
+                safe_block_code=safe_block_code,
+                now=now,
+            )
+            self._fault("after_configuration_acknowledgement")
+            return True
+
     def start_processing_run(
         self,
         scope: CameraScope,
         processing_run_id: str,
+        *,
+        expected_configuration_bundle_id: str | None = None,
     ) -> None:
         """Durably begin an acknowledged SHADOW adapter run before any session."""
 
         self._require_scope(scope)
         require_identity(processing_run_id, IdentityKind.PROCESSING_RUN)
+        if expected_configuration_bundle_id is not None:
+            require_identity(
+                expected_configuration_bundle_id, IdentityKind.CONFIGURATION_BUNDLE
+            )
         now = self._time_text()
         with self._store.transaction() as transaction:
             self._require_paired_camera(transaction, scope)
@@ -349,6 +548,11 @@ class LiveEdgeState:
                     "a setup operation must finish before live monitoring can start"
                 )
             runtime = self._runtime_for_camera(transaction, scope.camera_id)
+            if (
+                expected_configuration_bundle_id is not None
+                and runtime[0] != expected_configuration_bundle_id
+            ):
+                raise LiveEdgeStateError("live configuration changed before processing start")
             if (
                 runtime[0] is None
                 or runtime[2] != DesiredLiveState.SHADOW.value
@@ -493,13 +697,28 @@ class LiveEdgeState:
             self._end_active_session(transaction, scope, reason=reason, at=now)
             runtime = self._runtime_for_camera(transaction, scope.camera_id)
             paused = reason is CoverageGapReason.PAUSED
-            blocked = reason is CoverageGapReason.BLOCKED_CONFIGURATION
-            requested = DesiredLiveState.PAUSED if paused else DesiredLiveState(str(runtime[2]))
-            acknowledged = (
-                DesiredLiveState.PAUSED
-                if paused
-                else (DesiredLiveState(str(runtime[3])) if runtime[3] is not None else None)
+            processing_failure = _processing_failure_reason(reason)
+            blocked = (
+                reason is CoverageGapReason.BLOCKED_CONFIGURATION
+                or processing_failure is not None
             )
+            requested = DesiredLiveState.PAUSED if paused else DesiredLiveState(str(runtime[2]))
+            if paused:
+                acknowledged = DesiredLiveState.PAUSED
+            elif processing_failure is not None:
+                acknowledged = None
+            else:
+                acknowledged = (
+                    DesiredLiveState(str(runtime[3])) if runtime[3] is not None else None
+                )
+            if processing_failure is not None and runtime[0] is not None:
+                transaction.execute(
+                    """UPDATE live_configuration_applications
+                       SET application_state = 'BLOCKED', blocked_at = ?,
+                           safe_block_code = NULL, processing_failure_code = ?
+                       WHERE configuration_bundle_id = ?""",
+                    (now, processing_failure, str(runtime[0])),
+                )
             observed = (
                 CameraObservedState.PAUSED.value
                 if paused
@@ -518,6 +737,7 @@ class LiveEdgeState:
                 stream_session_id=None,
                 transition_reason=_runtime_transition_reason(reason),
                 updated_at=now,
+                processing_failure_state=processing_failure,
             )
             self._fault("after_stream_session_end")
 
@@ -609,8 +829,9 @@ class LiveEdgeState:
         """Atomically retain an idempotent terminal receipt with safe bytes only.
 
         Accepting the strict shared result model, rather than caller-provided
-        bytes, closes the local persistence path to raw frames, source strings,
-        credentials, and arbitrary diagnostics.
+        bytes, keeps terminal receipts free of frames, source strings,
+        credentials, and arbitrary diagnostics. The separate bounded setup
+        progress row is deleted atomically with this terminal transition.
         """
 
         require_identity(operation_id, IdentityKind.OPERATION)
@@ -657,8 +878,210 @@ class LiveEdgeState:
                 raise LiveStateConflictError(
                     "setup-operation terminal receipt was reused differently"
                 )
+            transaction.delete_live_setup_snapshot_progress(operation_id)
             self._fault("after_setup_operation_complete")
             return state
+
+    def begin_setup_snapshot_progress(
+        self,
+        operation_id: str,
+        *,
+        frame_width: int,
+        frame_height: int,
+        jpeg_content: bytes,
+        manifest_operation_id: str,
+        manifest_correlation_id: str,
+        completion_operation_id: str,
+        completion_correlation_id: str,
+    ) -> LiveSetupSnapshotProgress:
+        """Persist one exact JPEG before any remote manifest or object effect."""
+
+        require_identity(operation_id, IdentityKind.OPERATION)
+        require_identity(manifest_operation_id, IdentityKind.OPERATION)
+        require_identity(manifest_correlation_id, IdentityKind.CORRELATION)
+        require_identity(completion_operation_id, IdentityKind.OPERATION)
+        require_identity(completion_correlation_id, IdentityKind.CORRELATION)
+        if (
+            isinstance(frame_width, bool)
+            or isinstance(frame_height, bool)
+            or not 1 <= frame_width <= 16_384
+            or not 1 <= frame_height <= 16_384
+            or type(jpeg_content) is not bytes
+            or not 1 <= len(jpeg_content) <= 20_971_520
+        ):
+            raise ValueError("setup snapshot progress is invalid")
+        digest = hashlib.sha256(jpeg_content).hexdigest()
+        now = self._time_text()
+        immutable = (
+            operation_id,
+            frame_width,
+            frame_height,
+            len(jpeg_content),
+            digest,
+            jpeg_content,
+            manifest_operation_id,
+            manifest_correlation_id,
+            completion_operation_id,
+            completion_correlation_id,
+        )
+        with self._store.transaction() as transaction:
+            receipt = transaction.execute(
+                """SELECT operation_kind, state FROM live_setup_operation_receipts
+                   WHERE operation_id = ?""",
+                (operation_id,),
+            ).fetchone()
+            if receipt is None or str(receipt[0]) != "setup_snapshot" or str(receipt[1]) not in {
+                LiveSetupOperationState.PENDING.value,
+                LiveSetupOperationState.INTERRUPTED.value,
+            }:
+                raise LiveEdgeStateError("setup snapshot operation is not pending")
+            existing = transaction.execute(
+                """SELECT operation_id, frame_width, frame_height, byte_size,
+                          sha256_digest, jpeg_content, manifest_operation_id,
+                          manifest_correlation_id, completion_operation_id,
+                          completion_correlation_id
+                   FROM live_setup_snapshot_progress WHERE operation_id = ?""",
+                (operation_id,),
+            ).fetchone()
+            if existing is None:
+                transaction.execute(
+                    """INSERT INTO live_setup_snapshot_progress(
+                           operation_id, frame_width, frame_height, byte_size,
+                           sha256_digest, jpeg_content, manifest_operation_id,
+                           manifest_correlation_id, completion_operation_id,
+                           completion_correlation_id, evidence_id, object_version_id,
+                           created_at, updated_at, schema_version
+                       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?)""",
+                    (*immutable, now, now, _LIVE_SCHEMA_VERSION),
+                )
+            elif tuple(existing[:5]) + (bytes(existing[5]),) + tuple(existing[6:]) != immutable:
+                raise LiveStateConflictError(
+                    "setup snapshot operation was captured differently"
+                )
+        progress = self.setup_snapshot_progress(operation_id)
+        if progress is None:
+            raise LiveEdgeStateError("setup snapshot progress is unavailable")
+        return progress
+
+    def setup_snapshot_progress(
+        self, operation_id: str
+    ) -> LiveSetupSnapshotProgress | None:
+        """Load and revalidate one unresolved exact setup snapshot."""
+
+        require_identity(operation_id, IdentityKind.OPERATION)
+        row = self._store.fetch_one(
+            """SELECT operation_id, frame_width, frame_height, byte_size,
+                      sha256_digest, jpeg_content, manifest_operation_id,
+                      manifest_correlation_id, completion_operation_id,
+                      completion_correlation_id, evidence_id, object_version_id
+               FROM live_setup_snapshot_progress WHERE operation_id = ?""",
+            (operation_id,),
+        )
+        if row is None:
+            return None
+        content = bytes(row[5])
+        if int(row[3]) != len(content) or str(row[4]) != hashlib.sha256(content).hexdigest():
+            raise LiveEdgeStateError("setup snapshot progress integrity is invalid")
+        try:
+            require_identity(str(row[0]), IdentityKind.OPERATION)
+            require_identity(str(row[6]), IdentityKind.OPERATION)
+            require_identity(str(row[7]), IdentityKind.CORRELATION)
+            require_identity(str(row[8]), IdentityKind.OPERATION)
+            require_identity(str(row[9]), IdentityKind.CORRELATION)
+            evidence_id = (
+                None
+                if row[10] is None
+                else require_identity(str(row[10]), IdentityKind.EVIDENCE)
+            )
+            version_id = None if row[11] is None else self._validate_object_version(str(row[11]))
+        except ValueError as exc:
+            raise LiveEdgeStateError("setup snapshot progress integrity is invalid") from exc
+        return LiveSetupSnapshotProgress(
+            operation_id=str(row[0]),
+            frame_width=int(row[1]),
+            frame_height=int(row[2]),
+            byte_size=int(row[3]),
+            sha256_digest=str(row[4]),
+            jpeg_content=content,
+            manifest_operation_id=str(row[6]),
+            manifest_correlation_id=str(row[7]),
+            completion_operation_id=str(row[8]),
+            completion_correlation_id=str(row[9]),
+            evidence_id=evidence_id,
+            object_version_id=version_id,
+        )
+
+    def record_setup_snapshot_evidence(self, operation_id: str, evidence_id: str) -> None:
+        """Bind the first cloud-issued evidence identity monotonically."""
+
+        require_identity(operation_id, IdentityKind.OPERATION)
+        validated = require_identity(evidence_id, IdentityKind.EVIDENCE)
+        self._record_setup_snapshot_coordinate(operation_id, "evidence_id", validated)
+
+    def record_setup_snapshot_version(self, operation_id: str, version_id: str) -> None:
+        """Bind the sole reconciled or returned immutable object version."""
+
+        require_identity(operation_id, IdentityKind.OPERATION)
+        validated = self._validate_object_version(version_id)
+        with self._store.transaction() as transaction:
+            row = transaction.execute(
+                """SELECT evidence_id, object_version_id
+                   FROM live_setup_snapshot_progress WHERE operation_id = ?""",
+                (operation_id,),
+            ).fetchone()
+            if row is None or row[0] is None:
+                raise LiveEdgeStateError("setup snapshot evidence is not durable")
+            if row[1] is not None and str(row[1]) != validated:
+                raise LiveStateConflictError("setup snapshot object version conflicts")
+            transaction.execute(
+                """UPDATE live_setup_snapshot_progress
+                   SET object_version_id = ?, updated_at = ?
+                   WHERE operation_id = ?""",
+                (validated, self._time_text(), operation_id),
+            )
+
+    def discard_expired_setup_snapshot_progress(self) -> int:
+        """Remove bounded media after expiry and release its interrupted receipt."""
+
+        now = self._time_text()
+        with self._store.transaction() as transaction:
+            deleted = transaction.prune_expired_live_setup_snapshot_progress(now)
+            transaction.execute(
+                """UPDATE live_setup_operation_receipts SET state = 'INTERRUPTED'
+                   WHERE state = 'PENDING' AND expires_at <= ?""",
+                (now,),
+            )
+        return max(deleted, 0)
+
+    def _record_setup_snapshot_coordinate(
+        self, operation_id: str, column: str, value: str
+    ) -> None:
+        if column != "evidence_id":
+            raise ValueError("setup snapshot coordinate is invalid")
+        with self._store.transaction() as transaction:
+            row = transaction.execute(
+                "SELECT evidence_id FROM live_setup_snapshot_progress WHERE operation_id = ?",
+                (operation_id,),
+            ).fetchone()
+            if row is None:
+                raise LiveEdgeStateError("setup snapshot progress is unavailable")
+            if row[0] is not None and str(row[0]) != value:
+                raise LiveStateConflictError("setup snapshot evidence identity conflicts")
+            transaction.execute(
+                """UPDATE live_setup_snapshot_progress SET evidence_id = ?, updated_at = ?
+                   WHERE operation_id = ?""",
+                (value, self._time_text(), operation_id),
+            )
+
+    @staticmethod
+    def _validate_object_version(value: str) -> str:
+        if (
+            type(value) is not str
+            or not 1 <= len(value) <= 1024
+            or any(ord(character) < 32 or ord(character) == 127 for character in value)
+        ):
+            raise ValueError("setup snapshot object version is invalid")
+        return value
 
     def setup_operation_result(self, operation_id: str) -> SetupOperationResult | None:
         """Restore one terminal safe receipt for report-only retry after loss."""
@@ -701,7 +1124,7 @@ class LiveEdgeState:
                 """SELECT camera_id, agent_installation_id, organization_id, facility_id,
                           requested_state, acknowledged_state, active_stream_session_id,
                           active_processing_run_id, current_configuration_bundle_id,
-                          observed_state
+                          observed_state, processing_failure_state
                    FROM live_camera_operational_state ORDER BY camera_id"""
             ).fetchall()
             for row in rows:
@@ -715,7 +1138,12 @@ class LiveEdgeState:
                 requested = DesiredLiveState(str(row[4]))
                 active_session = row[6]
                 active_run = row[7]
-                if active_session is not None:
+                if active_session is not None or active_run is not None:
+                    open_gap_before = transaction.execute(
+                        """SELECT 1 FROM live_coverage_gaps
+                           WHERE camera_id = ? AND ended_at IS NULL LIMIT 1""",
+                        (scope.camera_id,),
+                    ).fetchone()
                     self._end_active_session(
                         transaction,
                         scope,
@@ -726,8 +1154,16 @@ class LiveEdgeState:
                         ),
                         at=now,
                     )
-                    sessions_closed += 1
-                    gaps_opened += int(requested is not DesiredLiveState.PAUSED)
+                    sessions_closed += int(active_session is not None)
+                    if requested is not DesiredLiveState.PAUSED:
+                        open_gap_after = transaction.execute(
+                            """SELECT 1 FROM live_coverage_gaps
+                               WHERE camera_id = ? AND ended_at IS NULL LIMIT 1""",
+                            (scope.camera_id,),
+                        ).fetchone()
+                        gaps_opened += int(
+                            open_gap_before is None and open_gap_after is not None
+                        )
                 elif (
                     requested is DesiredLiveState.SHADOW
                     and row[9] == CameraObservedState.MONITORING.value
@@ -742,10 +1178,9 @@ class LiveEdgeState:
                     )
                     gaps_opened += 1
                 if active_run is not None:
-                    # ``_end_active_session`` closes the associated run in the
-                    # same transaction.  Count the recovery effect from the
-                    # persisted coordinate rather than trying to update it a
-                    # second time after it has become terminal.
+                    # ``_end_active_session`` closes a pre-frame run as well as
+                    # one with an open stream session in the same transaction.
+                    # Count the recovery effect from the persisted coordinate.
                     runs_interrupted += 1
                 if requested is DesiredLiveState.PAUSED:
                     observed = CameraObservedState.PAUSED.value
@@ -770,6 +1205,9 @@ class LiveEdgeState:
                     stream_session_id=None,
                     transition_reason=reason,
                     updated_at=now,
+                    processing_failure_state=(
+                        str(row[10]) if row[10] is not None else None
+                    ),
                 )
             changed = transaction.execute(
                 """UPDATE live_setup_operation_receipts SET state = 'INTERRUPTED'
@@ -791,7 +1229,8 @@ class LiveEdgeState:
         row = self._store.fetch_one(
             """SELECT current_configuration_bundle_id, requested_state, acknowledged_state,
                       observed_state, active_processing_run_id, active_stream_session_id,
-                      last_observed_at, last_transition_reason, updated_at, clock_safety
+                      last_observed_at, last_transition_reason, updated_at, clock_safety,
+                      processing_failure_state
                FROM live_camera_operational_state WHERE camera_id = ?""",
             (scope.camera_id,),
         )
@@ -802,11 +1241,15 @@ class LiveEdgeState:
             configuration_bundle_id=str(row[0]) if row[0] is not None else None,
             requested_state=DesiredLiveState(str(row[1])),
             acknowledged_state=DesiredLiveState(str(row[2])) if row[2] is not None else None,
-            observed_state=str(row[3]),
+            observed_state=str(row[10]) if row[10] is not None else str(row[3]),
             processing_run_id=str(row[4]) if row[4] is not None else None,
             stream_session_id=str(row[5]) if row[5] is not None else None,
             last_observed_at=str(row[6]) if row[6] is not None else None,
-            last_transition_reason=str(row[7]) if row[7] is not None else None,
+            last_transition_reason=(
+                str(row[10])
+                if row[10] is not None
+                else (str(row[7]) if row[7] is not None else None)
+            ),
             updated_at=str(row[8]) if row[8] is not None else None,
             clock_safety=ClockSafetyCondition(str(row[9])),
         )
@@ -832,7 +1275,8 @@ class LiveEdgeState:
 
         self._require_scope(scope)
         rows = self._store.fetch_all(
-            """SELECT coverage_gap_id, prior_stream_session_id, started_at, ended_at, reason
+            """SELECT coverage_gap_id, prior_stream_session_id, started_at, ended_at, reason,
+                      processing_failure_reason
                FROM live_coverage_gaps WHERE camera_id = ? ORDER BY coverage_gap_id""",
             (scope.camera_id,),
         )
@@ -843,7 +1287,7 @@ class LiveEdgeState:
                 prior_stream_session_id=None if row[1] is None else str(row[1]),
                 started_at=str(row[2]),
                 ended_at=None if row[3] is None else str(row[3]),
-                reason=CoverageGapReason(str(row[4])),
+                reason=CoverageGapReason(str(row[5]) if row[5] is not None else str(row[4])),
             )
             for row in rows
         )
@@ -912,11 +1356,16 @@ class LiveEdgeState:
         run_id = runtime[5]
         if session_id is not None:
             transaction.execute(
-                """UPDATE live_stream_sessions SET ended_at = ?, end_reason = ?
+                """UPDATE live_stream_sessions SET ended_at = ?, end_reason = ?,
+                       processing_failure_reason = ?
                    WHERE stream_session_id = ? AND ended_at IS NULL""",
-                (at, _stream_end_reason(reason), session_id),
+                (at, _stream_end_reason(reason), _processing_failure_reason(reason), session_id),
             )
-        if session_id is not None or run_id is not None:
+        if (
+            session_id is not None
+            or run_id is not None
+            or _processing_failure_reason(reason) is not None
+        ):
             self._open_gap_if_needed(
                 transaction,
                 scope,
@@ -943,17 +1392,27 @@ class LiveEdgeState:
         at: str,
     ) -> None:
         open_gap = transaction.execute(
-            """SELECT coverage_gap_id FROM live_coverage_gaps
+            """SELECT coverage_gap_id, reason, processing_failure_reason
+               FROM live_coverage_gaps
                WHERE camera_id = ? AND ended_at IS NULL""",
             (scope.camera_id,),
         ).fetchone()
         if open_gap is not None:
-            return
+            processing_failure = _processing_failure_reason(reason)
+            existing_reason = str(open_gap[2]) if open_gap[2] is not None else str(open_gap[1])
+            if processing_failure is None or existing_reason == processing_failure:
+                return
+            transaction.execute(
+                """UPDATE live_coverage_gaps SET ended_at = ?
+                   WHERE coverage_gap_id = ? AND ended_at IS NULL""",
+                (at, int(open_gap[0])),
+            )
         transaction.execute(
             """INSERT INTO live_coverage_gaps(
                    agent_installation_id, organization_id, facility_id, camera_id,
-                   prior_stream_session_id, started_at, ended_at, reason, schema_version
-               ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)""",
+                   prior_stream_session_id, started_at, ended_at, reason,
+                   processing_failure_reason, schema_version
+               ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)""",
             (
                 scope.agent_installation_id,
                 scope.organization_id,
@@ -961,9 +1420,60 @@ class LiveEdgeState:
                 scope.camera_id,
                 prior_stream_session_id,
                 at,
-                reason.value,
+                _stored_gap_reason(reason),
+                _processing_failure_reason(reason),
                 _LIVE_SCHEMA_VERSION,
             ),
+        )
+
+    def _apply_configuration_block(
+        self,
+        transaction: EdgeTransaction,
+        scope: CameraScope,
+        *,
+        configuration_bundle_id: str,
+        requested: DesiredLiveState,
+        safe_block_code: LiveBlockCode,
+        now: str,
+    ) -> None:
+        processing_failure = _processing_failure_code(safe_block_code)
+        block_reason = (
+            CoverageGapReason(processing_failure)
+            if processing_failure is not None
+            else CoverageGapReason.RESOLUTION_CHANGED
+            if safe_block_code is LiveBlockCode.PROFILE_FRAME_MISMATCH
+            else CoverageGapReason.BLOCKED_CONFIGURATION
+        )
+        transaction.execute(
+            """UPDATE live_configuration_applications
+               SET application_state = 'BLOCKED', blocked_at = ?, safe_block_code = ?,
+                   processing_failure_code = ?
+               WHERE configuration_bundle_id = ?""",
+            (
+                now,
+                None if processing_failure is not None else safe_block_code.value,
+                processing_failure,
+                configuration_bundle_id,
+            ),
+        )
+        self._end_active_session(
+            transaction,
+            scope,
+            reason=block_reason,
+            at=now,
+        )
+        self._update_runtime(
+            transaction,
+            scope.camera_id,
+            configuration_bundle_id=configuration_bundle_id,
+            requested_state=requested,
+            acknowledged_state=None,
+            observed_state=CameraObservedState.BLOCKED_CONFIGURATION.value,
+            processing_run_id=None,
+            stream_session_id=None,
+            transition_reason=_runtime_transition_reason(block_reason),
+            updated_at=now,
+            processing_failure_state=processing_failure,
         )
 
     def _ensure_runtime_row(
@@ -1005,12 +1515,14 @@ class LiveEdgeState:
         stream_session_id: str | None,
         transition_reason: str | None,
         updated_at: str,
+        processing_failure_state: str | None = None,
     ) -> None:
         transaction.execute(
             """UPDATE live_camera_operational_state
                SET current_configuration_bundle_id = ?, requested_state = ?,
                    acknowledged_state = ?, observed_state = ?, active_processing_run_id = ?,
-                   active_stream_session_id = ?, last_transition_reason = ?, updated_at = ?
+                   active_stream_session_id = ?, last_transition_reason = ?, updated_at = ?,
+                   processing_failure_state = ?
                WHERE camera_id = ?""",
             (
                 configuration_bundle_id,
@@ -1021,6 +1533,7 @@ class LiveEdgeState:
                 stream_session_id,
                 transition_reason,
                 updated_at,
+                processing_failure_state,
                 camera_id,
             ),
         )
@@ -1030,7 +1543,9 @@ class LiveEdgeState:
         transaction: EdgeTransaction, camera_id: str, configuration_bundle_id: str
     ) -> tuple[object, ...]:
         row = transaction.execute(
-            """SELECT requested_state FROM live_configuration_applications
+            """SELECT requested_state, application_state, processing_failure_code,
+                      safe_block_code, configuration_version
+               FROM live_configuration_applications
                WHERE camera_id = ? AND configuration_bundle_id = ?""",
             (camera_id, configuration_bundle_id),
         ).fetchone()
@@ -1116,13 +1631,43 @@ def _stream_end_reason(reason: CoverageGapReason) -> str:
     truth for absence of observation.
     """
 
-    return "SHUTDOWN" if reason is CoverageGapReason.AGENT_OFFLINE else reason.value
+    if reason is CoverageGapReason.AGENT_OFFLINE:
+        return "SHUTDOWN"
+    if _processing_failure_reason(reason) is not None:
+        return CoverageGapReason.BLOCKED_CONFIGURATION.value
+    return reason.value
 
 
 def _runtime_transition_reason(reason: CoverageGapReason) -> str:
     """Use the same established durable vocabulary for current state facts."""
 
     return _stream_end_reason(reason)
+
+
+def _processing_failure_code(code: LiveBlockCode) -> str | None:
+    if code in {
+        LiveBlockCode.INFERENCE_UNAVAILABLE,
+        LiveBlockCode.EVIDENCE_UNAVAILABLE,
+        LiveBlockCode.RUNTIME_UNAVAILABLE,
+    }:
+        return code.value
+    return None
+
+
+def _processing_failure_reason(reason: CoverageGapReason) -> str | None:
+    if reason in {
+        CoverageGapReason.INFERENCE_UNAVAILABLE,
+        CoverageGapReason.EVIDENCE_UNAVAILABLE,
+        CoverageGapReason.RUNTIME_UNAVAILABLE,
+    }:
+        return reason.value
+    return None
+
+
+def _stored_gap_reason(reason: CoverageGapReason) -> str:
+    if _processing_failure_reason(reason) is not None:
+        return CoverageGapReason.BLOCKED_CONFIGURATION.value
+    return reason.value
 
 
 __all__ = [

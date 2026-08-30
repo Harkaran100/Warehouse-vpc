@@ -171,6 +171,7 @@ def test_fresh_database_applies_the_complete_ordered_registry(tmp_path: Path) ->
         ) == tuple((migration.to_version, migration.name) for migration in MIGRATIONS)
         assert store.fetch_one("SELECT 1 FROM pragma_foreign_keys") == (1,)
         assert store.fetch_one("SELECT synchronous FROM pragma_synchronous") == (2,)
+        assert store.fetch_one("SELECT secure_delete FROM pragma_secure_delete") == (1,)
         assert store.fetch_one("SELECT journal_mode FROM pragma_journal_mode") == ("delete",)
 
 

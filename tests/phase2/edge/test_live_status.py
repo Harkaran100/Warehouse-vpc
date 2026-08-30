@@ -17,7 +17,7 @@ from warehouse_vpc.contracts.live import (
     LiveShadowConfigurationBundle,
 )
 from warehouse_vpc.edge.installation import EdgeInstallation
-from warehouse_vpc.edge.live_state import LiveEdgeState
+from warehouse_vpc.edge.live_state import LiveBlockCode, LiveEdgeState
 from warehouse_vpc.edge.live_status import LiveCameraStatusReporter, LiveStatusPolicy
 
 
@@ -118,4 +118,27 @@ def test_gap_open_close_and_cloud_retry_preserve_exact_operation_id(tmp_path: Pa
     closing = transport.reports[-1].payload
     assert closing.coverage_gap is not None and closing.coverage_gap.ended_at is not None
     assert closing.coverage_gap_operation_id == pending.payload.coverage_gap_operation_id
+
+
+def test_processing_failure_status_preserves_exact_bounded_reason(tmp_path: Path) -> None:
+    clock = [_NOW]
+    installation, state, bundle = _acknowledged_state(tmp_path, clock)
+    transport = _Transport()
+    reporter = LiveCameraStatusReporter(installation, state, transport, now=lambda: clock[0])
+    state.start_processing_run(_scope(), new_identity(IdentityKind.PROCESSING_RUN))
+    state.open_stream_session(_scope(), new_identity(IdentityKind.STREAM_SESSION))
+
+    state.acknowledge_configuration(
+        _scope(),
+        bundle.configuration_bundle_id,
+        blocked=True,
+        safe_block_code=LiveBlockCode.EVIDENCE_UNAVAILABLE,
+    )
+
+    assert reporter.publish(_scope()).disposition == "DELIVERED"
+    report = transport.reports[-1].payload
+    assert report.observation.observed_state.value == "EVIDENCE_UNAVAILABLE"
+    assert report.observation.acknowledged_state is None
+    assert report.coverage_gap is not None
+    assert report.coverage_gap.reason is CoverageGapReason.EVIDENCE_UNAVAILABLE
     assert reporter.publish(_scope()).disposition == "NOT_DUE"

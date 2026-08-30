@@ -161,6 +161,28 @@ def test_slow_window_never_blocks_pipeline_and_replaces_old_preview_work() -> No
     assert window.closed.is_set()
 
 
+def test_caller_pumped_presenter_keeps_window_work_on_the_main_thread() -> None:
+    window = _Window()
+    overlay = LocalDevelopmentOverlay(
+        settings=LocalDevelopmentOverlaySettings(enabled=True),
+        window_factory=lambda: window,
+        renderer=_identity_renderer,
+        present_on_calling_thread=True,
+    )
+
+    assert overlay.requires_presenter_pump is True
+    assert overlay.offer(_frame(1), []) is LiveOverlayHandoffResult.ACCEPTED
+    assert overlay.offer(_frame(2), []) is LiveOverlayHandoffResult.REPLACED
+    assert not window.entered.is_set()
+
+    assert overlay.present_latest() is LiveOverlayHandoffResult.ACCEPTED
+    assert window.frames == [2]
+    overlay.close()
+    assert not window.closed.is_set()
+    assert overlay.present_latest() is LiveOverlayHandoffResult.CLOSED
+    assert window.closed.is_set()
+
+
 def test_closed_or_failed_window_drops_future_work_and_clean_close_is_idempotent() -> None:
     window = _Window(visible=False)
     overlay = LocalDevelopmentOverlay(

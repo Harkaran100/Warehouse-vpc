@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-CURRENT_SCHEMA_VERSION = 16
+CURRENT_SCHEMA_VERSION = 19
 
 
 class EdgeMigrationError(RuntimeError):
@@ -1570,6 +1570,177 @@ def _migrate_15_to_16(connection: MigrationSession) -> None:
     )
 
 
+def _migrate_16_to_17(connection: MigrationSession) -> None:
+    """Retain one bounded setup JPEG only while exact delivery is unresolved."""
+
+    _execute_statements(
+        connection,
+        (
+            f"""CREATE TABLE live_setup_snapshot_progress (
+                operation_id              TEXT PRIMARY KEY
+                    REFERENCES live_setup_operation_receipts(operation_id),
+                frame_width               INTEGER NOT NULL CHECK (
+                    frame_width > 0 AND frame_width <= 16384
+                ),
+                frame_height              INTEGER NOT NULL CHECK (
+                    frame_height > 0 AND frame_height <= 16384
+                ),
+                byte_size                 INTEGER NOT NULL CHECK (
+                    byte_size > 0 AND byte_size <= 20971520
+                ),
+                sha256_digest             TEXT NOT NULL CHECK (
+                    length(sha256_digest) = 64
+                    AND sha256_digest NOT GLOB '*[^0-9a-f]*'
+                ),
+                jpeg_content              BLOB NOT NULL CHECK (
+                    typeof(jpeg_content) = 'blob'
+                    AND length(jpeg_content) = byte_size
+                ),
+                manifest_operation_id     TEXT NOT NULL CHECK (
+                    {_opaque_id_check("manifest_operation_id", "op_")}
+                ),
+                manifest_correlation_id   TEXT NOT NULL CHECK (
+                    {_opaque_id_check("manifest_correlation_id", "corr_")}
+                ),
+                completion_operation_id   TEXT NOT NULL CHECK (
+                    {_opaque_id_check("completion_operation_id", "op_")}
+                ),
+                completion_correlation_id TEXT NOT NULL CHECK (
+                    {_opaque_id_check("completion_correlation_id", "corr_")}
+                ),
+                evidence_id               TEXT CHECK (
+                    {_opaque_id_check("evidence_id", "evd_", nullable=True)}
+                ),
+                object_version_id         TEXT CHECK (
+                    object_version_id IS NULL
+                    OR length(object_version_id) BETWEEN 1 AND 1024
+                ),
+                created_at                TEXT NOT NULL,
+                updated_at                TEXT NOT NULL,
+                schema_version            INTEGER NOT NULL CHECK (schema_version > 0),
+                CHECK (object_version_id IS NULL OR evidence_id IS NOT NULL)
+            )""",
+            """CREATE TRIGGER immutable_live_setup_snapshot_coordinates
+                BEFORE UPDATE OF operation_id, frame_width, frame_height, byte_size,
+                    sha256_digest, jpeg_content, manifest_operation_id,
+                    manifest_correlation_id, completion_operation_id,
+                    completion_correlation_id, created_at, schema_version
+                    ON live_setup_snapshot_progress
+                BEGIN
+                    SELECT RAISE(ABORT, 'setup snapshot progress coordinates are immutable');
+                END""",
+            """CREATE TRIGGER monotonic_live_setup_snapshot_evidence
+                BEFORE UPDATE OF evidence_id ON live_setup_snapshot_progress
+                WHEN OLD.evidence_id IS NOT NULL AND NEW.evidence_id IS NOT OLD.evidence_id
+                BEGIN
+                    SELECT RAISE(ABORT, 'setup snapshot evidence identity is immutable');
+                END""",
+            """CREATE TRIGGER monotonic_live_setup_snapshot_version
+                BEFORE UPDATE OF object_version_id ON live_setup_snapshot_progress
+                WHEN OLD.object_version_id IS NOT NULL
+                     AND NEW.object_version_id IS NOT OLD.object_version_id
+                BEGIN
+                    SELECT RAISE(ABORT, 'setup snapshot object version is immutable');
+                END""",
+        ),
+    )
+
+
+def _migrate_17_to_18(connection: MigrationSession) -> None:
+    """Link an evidence-blocked live candidate to its event-only sync lane."""
+
+    _execute_statements(
+        connection,
+        (
+            f"""CREATE TABLE live_event_evidence_failure_delivery_links (
+                finalization_outbox_item_id TEXT PRIMARY KEY
+                    REFERENCES outbox_operations(outbox_item_id),
+                event_outbox_item_id        TEXT NOT NULL UNIQUE
+                    REFERENCES outbox_operations(outbox_item_id),
+                event_id                    TEXT NOT NULL UNIQUE
+                    REFERENCES operational_events(event_id),
+                evidence_id                 TEXT NOT NULL UNIQUE,
+                failure_code                TEXT NOT NULL CHECK (
+                    failure_code IN (
+                        'GAP_BOUNDARY', 'DISK_RESERVE_LOW', 'INSUFFICIENT_FRAMES',
+                        'ENCODER_FAILED', 'ARTIFACT_INVALID', 'RECOVERY_FAILED'
+                    )
+                ),
+                materialized_at             TEXT NOT NULL,
+                schema_version              INTEGER NOT NULL CHECK (schema_version > 0),
+                CHECK ({_opaque_id_check("finalization_outbox_item_id", "outbox_")}),
+                CHECK ({_opaque_id_check("event_outbox_item_id", "outbox_")}),
+                CHECK ({_opaque_id_check("event_id", "evt_")}),
+                CHECK ({_opaque_id_check("evidence_id", "evd_")})
+            )""",
+            """CREATE TRIGGER immutable_live_event_evidence_failure_delivery_link
+                BEFORE UPDATE ON live_event_evidence_failure_delivery_links
+                BEGIN
+                    SELECT RAISE(ABORT, 'live event evidence failure delivery link is immutable');
+                END""",
+            """CREATE INDEX idx_live_event_evidence_failure_delivery_links_event
+                ON live_event_evidence_failure_delivery_links(event_id)""",
+        ),
+    )
+
+
+def _migrate_18_to_19(connection: MigrationSession) -> None:
+    """Retain bounded processing-failure meaning without weakening v12 checks."""
+
+    _execute_statements(
+        connection,
+        (
+            """ALTER TABLE live_configuration_applications
+                ADD COLUMN processing_failure_code TEXT CHECK (
+                    processing_failure_code IS NULL OR (
+                        application_state = 'BLOCKED' AND safe_block_code IS NULL
+                        AND processing_failure_code IN (
+                            'INFERENCE_UNAVAILABLE', 'EVIDENCE_UNAVAILABLE',
+                            'RUNTIME_UNAVAILABLE'
+                        )
+                    )
+                )""",
+            """ALTER TABLE live_camera_operational_state
+                ADD COLUMN processing_failure_state TEXT CHECK (
+                    processing_failure_state IS NULL OR (
+                        observed_state = 'BLOCKED_CONFIGURATION'
+                        AND acknowledged_state IS NULL
+                        AND processing_failure_state IN (
+                            'INFERENCE_UNAVAILABLE', 'EVIDENCE_UNAVAILABLE',
+                            'RUNTIME_UNAVAILABLE'
+                        )
+                    )
+                )""",
+            """ALTER TABLE live_stream_sessions
+                ADD COLUMN processing_failure_reason TEXT CHECK (
+                    processing_failure_reason IS NULL OR (
+                        ended_at IS NOT NULL AND end_reason = 'BLOCKED_CONFIGURATION'
+                        AND processing_failure_reason IN (
+                            'INFERENCE_UNAVAILABLE', 'EVIDENCE_UNAVAILABLE',
+                            'RUNTIME_UNAVAILABLE'
+                        )
+                    )
+                )""",
+            """ALTER TABLE live_coverage_gaps
+                ADD COLUMN processing_failure_reason TEXT CHECK (
+                    processing_failure_reason IS NULL OR (
+                        reason = 'BLOCKED_CONFIGURATION'
+                        AND processing_failure_reason IN (
+                            'INFERENCE_UNAVAILABLE', 'EVIDENCE_UNAVAILABLE',
+                            'RUNTIME_UNAVAILABLE'
+                        )
+                    )
+                )""",
+            """CREATE TRIGGER immutable_live_processing_failure_gap_reason
+                BEFORE UPDATE OF processing_failure_reason ON live_coverage_gaps
+                WHEN NEW.processing_failure_reason IS NOT OLD.processing_failure_reason
+                BEGIN
+                    SELECT RAISE(ABORT, 'coverage processing failure reason is immutable');
+                END""",
+        ),
+    )
+
+
 _CANONICAL_MIGRATIONS: tuple[Migration, ...] = (
     Migration(0, 1, "001_edge_identity_and_configuration", _migrate_0_to_1),
     Migration(1, 2, "002_edge_events_evidence_and_outbox", _migrate_1_to_2),
@@ -1593,6 +1764,9 @@ _CANONICAL_MIGRATIONS: tuple[Migration, ...] = (
     Migration(13, 14, "014_edge_live_configuration_documents", _migrate_13_to_14),
     Migration(14, 15, "015_edge_live_status_delivery", _migrate_14_to_15),
     Migration(15, 16, "016_edge_live_event_evidence_delivery", _migrate_15_to_16),
+    Migration(16, 17, "017_edge_setup_snapshot_delivery_progress", _migrate_16_to_17),
+    Migration(17, 18, "018_edge_live_event_evidence_failures", _migrate_17_to_18),
+    Migration(18, 19, "019_edge_live_processing_failures", _migrate_18_to_19),
 )
 MIGRATIONS = _CANONICAL_MIGRATIONS
 
