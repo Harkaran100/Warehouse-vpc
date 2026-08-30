@@ -2,7 +2,8 @@
 
 **Product:** Warehouse Visual Procedure Compiler
 **Date:** 2026-08-06
-**Status:** Approved high-level sequence; Phase 1 closeout formally approved 2026-08-22; each future phase requires its own build plan
+**Updated:** 2026-08-30
+**Status:** Approved high-level sequence; Phase 1 and qualified Phase 2 closeouts formally approved; Phase 3 detailed planning authorized and each implementation phase requires its own build plan
 
 This roadmap defines the intended order, outcome, dependencies, and exit gate
 for the warehouse product beyond the v1 prototype. It is deliberately not a
@@ -225,7 +226,8 @@ contracts.
 **Closeout status:** The evidence-backed Phase 1 closeout report is formally
 approved at [`audits/PHASE_01_CLOSEOUT_REPORT.md`](audits/PHASE_01_CLOSEOUT_REPORT.md).
 The approved Phase 2 plan has progressed through P2-028's controlled iPhone/MPS
-lab integration; the fixed-camera measurement and Phase 2 closeout remain.
+lab integration. The qualified Phase 2 closeout was approved on 2026-08-30;
+the fixed-camera qualification transferred intact to the Phase 3 entry gate.
 
 ---
 
@@ -268,21 +270,31 @@ upload, review, and reporting from the web UI.
 configured and reviewed through the UI without editing JSON or invoking a
 developer script.
 
-**Progress status:** P2-001–P2-028 are complete, including the controlled AWS
-verification and authorized iPhone/MPS lab workflow. On 2026-08-29 the founder
-deferred P2-029's fixed-camera eight-observable-hour measurement and authorized
-an interim P2-030 report. That report does not waive P2-029, close Phase 2, or
-make Phase 3 ready for execution. No repository status statement itself
-authorizes a camera connection or a production deployment.
+**Closeout status:** The founder approved the qualified Phase 2 functional
+closeout on 2026-08-30. P2-001–P2-028 are complete, including the controlled AWS
+verification and authorized iPhone/MPS workflow. P2-029's unchanged fixed-camera
+eight-observable-hour qualification is transferred—not passed or waived—to the
+mandatory Phase 3 entry gate. The evidence and exact boundary are recorded in
+[`audits/PHASE_02_CLOSEOUT_REPORT.md`](audits/PHASE_02_CLOSEOUT_REPORT.md). No
+repository status statement itself authorizes a camera connection or a
+production deployment.
 
 ---
 
 ## Phase 3 — Pilot-Ready Single-Site Product
 
+**Planning status:** Detailed planning is authorized by the qualified Phase 2
+closeout. Before pilot-server selection or purchase, Linux/CUDA qualification
+on the selected host, multi-camera capacity work or claims, or an external
+pilot, complete the transferred P2-029 fixed-camera qualification and record its
+safe aggregate measurements, fault results, AWS cleanup/cost posture, and
+hardware constraints.
+
 **Outcome:** A warehouse can operate the product on the standardized site
 server with up to six cameras and the approved initial catalogue.
 
-- Select and purchase the pilot-server class from Phase 2 live measurements,
+- Complete the transferred fixed-camera qualification, select and purchase the
+  pilot-server class from its live measurements,
   then qualify Linux/CUDA packaging and explicit accelerator behavior.
 - Support up to six concurrent fixed cameras with measured capacity and
   per-camera isolation.

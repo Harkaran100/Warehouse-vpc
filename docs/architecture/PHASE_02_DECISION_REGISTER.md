@@ -1,9 +1,9 @@
 # Phase 2 Architecture Decision Register
 
 **Planning checkpoint:** Founder-decision closeout before P2-001 technical security design
-**Version:** 0.7-draft
-**Date:** 2026-08-29
-**Status:** All currently required Phase 2 architecture decisions approved; P2-001–P2-028 complete, P2-029 founder-deferred, and P2-030 interim reporting authorized without closing Phase 2
+**Version:** 0.8
+**Date:** 2026-08-30
+**Status:** Qualified Phase 2 functional closeout approved 2026-08-30; P2-029 transferred intact to the mandatory Phase 3 entry gate; Phase 3 detailed planning authorized only
 **Parent plan:** [`../build/PHASE_02_LIVE_VERTICAL_SLICE.md`](../build/PHASE_02_LIVE_VERTICAL_SLICE.md)
 **Phase 1 closeout:** [`../audits/PHASE_01_CLOSEOUT_REPORT.md`](../audits/PHASE_01_CLOSEOUT_REPORT.md)
 **Phase 1 decision register:** [`PHASE_01_DECISION_REGISTER.md`](PHASE_01_DECISION_REGISTER.md)
@@ -204,6 +204,8 @@ or establish model accuracy/performance for activation.
 
 ### ED2-001 — Defer P2-029 and issue an interim P2-030 report
 
+**Status:** Historical interim disposition; superseded by ED2-002 on 2026-08-30.
+
 **Decision:** Approved 2026-08-29. The founder directed that P2-029's
 fixed-camera eight-observable-hour exercise be deferred and that P2-030 proceed
 only far enough to produce an evidence-backed interim report.
@@ -224,14 +226,45 @@ founder closeout decision.
 turning missing fixed-camera evidence into an implied success or losing the
 gate needed for later hardware and pilot decisions.
 
+### ED2-002 — Close the functional slice and transfer fixed-camera qualification
+
+**Decision:** Approved 2026-08-30. Close Phase 2 as the successfully verified
+functional live slice through P2-028 and complete P2-030 under this amended
+boundary. Transfer P2-029's complete fixed-camera eight-observable-hour scope,
+fault matrix, safe measurements, privacy conditions, and acceptance criteria to
+the mandatory Phase 3 entry qualification.
+
+**Evidence basis:** The authorized P2-028 workflow proved protected RTSP/H.264
+admission, setup, immutable zone/procedure configuration, MPS-only monitoring,
+triggered evidence, cloud delivery, review, pause, coverage gaps, reconnect,
+restart, and cloud-interruption recovery. It did not prove sustained behavior
+on a permanently installed camera or supply hardware/capacity measurements.
+
+**Transfer rule:** P2-029 is not passed, cancelled, or waived. Its affected
+security-matrix and non-functional rows remain unverified. Before pilot-server
+selection or purchase, Linux/CUDA qualification on the selected host,
+multi-camera capacity work or claims, or an external pilot, the Phase 3 entry
+record must satisfy the original P2-029 acceptance criteria and record current
+AWS cleanup/cost posture.
+
+**Authorization boundary:** This decision authorizes detailed Phase 3 planning
+only. It does not authorize Phase 3 implementation, another live connection or
+AWS mutation, hardware purchase, production use, active alerts, a customer
+pilot, or a release.
+
+**Why it matters:** Phase 2 can close on the functionality it actually proved
+without pretending the missing longevity and fixed-camera evidence exists. The
+measurement stays attached to the decisions that depend on it.
+
 ## 5. Decision closeout rule
 
-Every currently required HD2 decision has a recorded founder answer. The
-commit-sized execution backlog is drafted in
+Every currently required HD2 decision and the qualified functional-closeout
+amendment have a recorded founder answer. The commit-sized execution backlog is
+recorded in
 [PHASE_02_EXECUTION_TICKETS.md](../build/PHASE_02_EXECUTION_TICKETS.md), whose
 work packages retain the recorded footage, local-preview, authority,
 camera-connectivity, recovery, and measurement boundaries. The P2-001 ticket
 there owns the technical threat model and verification matrix; it does not
-reopen a founder decision. This decision closeout and backlog do not authorize
-implementation, an RTSP connection, a camera purchase, or a customer
-deployment.
+reopen a founder decision. The qualified closeout authorizes detailed Phase 3
+planning only; it does not authorize implementation, an RTSP connection, an AWS
+mutation, a camera or server purchase, or a customer deployment.

@@ -1,12 +1,12 @@
 # Phase 2 — One-Camera Live Vertical Slice
 
 **Parent roadmap:** [`../ROADMAP.md`](../ROADMAP.md)
-**Version:** 0.6-draft
-**Date:** 2026-08-23
-**Status:** Founder decisions approved; P2-001–P2-028 complete through the controlled iPhone/MPS lab workflow; P2-029 is founder-deferred and P2-030 has an interim report only, so Phase 2 remains open
+**Version:** 0.7
+**Date:** 2026-08-30
+**Status:** Qualified functional closeout approved; P2-001–P2-028 and P2-030 complete; P2-029 transferred intact and unverified at mandatory Phase 3 entry
 **Entry gate:** [`PHASE_01_CLOSEOUT_REPORT.md`](../audits/PHASE_01_CLOSEOUT_REPORT.md)
 **Decision register:** [`../architecture/PHASE_02_DECISION_REGISTER.md`](../architecture/PHASE_02_DECISION_REGISTER.md)
-**Governs:** A single fixed-camera, live, shadow-only vertical slice on the existing development host
+**Governs:** The Phase 2 functional one-camera live slice and the fixed-camera qualification transferred to Phase 3 entry
 
 ## 1. Purpose
 
@@ -329,8 +329,8 @@ authorization and its own ticket dependencies.
 | D — outbound integration and review | Join cloud/edge setup, control/recovery, coverage, exact delivery, and server-side review/report behavior. | Packages B and C | P2-014–P2-018 prove one bounded, outbound-controlled workflow. |
 | E — human workflow | Extend the static generated-client UI for setup, profiles/configuration, operations/coverage, review, and report. | Package D and its owning cloud services | P2-019–P2-022 keep server authority and exclude browser video. |
 | F — local verification | Run cross-component failure, security/privacy, and synthetic local vertical-slice gates. | Packages B–E | P2-023–P2-025 prove all implemented boundaries before real-cloud work. |
-| G — controlled integration and measurement | Assemble and verify controlled AWS, then run iPhone lab integration and the fixed-camera eight-observable-hour exercise. | Package F and controlled account/camera gates | P2-026–P2-029 produce safe aggregate evidence without a pilot claim. |
-| H — closeout | Record results, limitations, Phase 3 handoff, and founder gate. | Package G | P2-030 closes Phase 2 only after founder review. |
+| G — controlled integration and measurement | Assemble and verify controlled AWS, run the iPhone lab integration, and define the fixed-camera qualification. | Package F and controlled account/camera gates | P2-026–P2-028 produced the functional evidence; ED2-002 transferred P2-029 intact to Phase 3 entry. |
+| H — closeout | Record results, limitations, transferred evidence, Phase 3 handoff, and founder gate. | Functional portion of Package G and ED2-002 | P2-030 closes the qualified Phase 2 functional boundary without representing P2-029 as passed. |
 
 ## 10. Required failure behavior
 
@@ -386,7 +386,8 @@ identifier.
 
 ## 12. One-camera acceptance scenario
 
-The final P2-029 fixed-camera measurement gate must prove this ordered scenario:
+The P2-029 fixed-camera measurement gate transferred to Phase 3 entry must
+prove this ordered scenario:
 
 1. Authorize the controlled camera and pair the existing supported host.
 2. Register camera metadata and write its credential through the existing
@@ -429,14 +430,19 @@ The final P2-029 fixed-camera measurement gate must prove this ordered scenario:
 The HD2-001 through HD2-005 founder decision gate and P2-001–P2-028 are
 complete. The controlled iPhone/MPS result proves the development integration
 workflow but does not substitute for P2-029's separately authorized fixed-camera
-measurement. The founder deferred P2-029 on 2026-08-29 and authorized an interim
-P2-030 report. That disposition preserves, rather than passes, the fixed-camera
-gate. Final P2-030 founder review is still required before Phase 2 is closed and
-Phase 3 hardware/pilot decisions begin.
+measurement. Founder decision ED2-002 approved the qualified functional
+closeout on 2026-08-30, completed P2-030, and transferred every P2-029 condition
+unchanged into mandatory Phase 3 entry. The gate is not passed or waived.
 
-Phase 2 is complete only when the approved scope has a traceable implementation
-and test record, all required live-camera safety/fault/security gates pass, the
-one-camera user journey succeeds with no developer script or JSON edit, all
-coverage gaps are explicit, no continuous video transfer is possible, no open
-Critical/High finding remains, measurements are recorded without a premature
-hardware/pilot claim, and the founder approves the Phase 2 closeout report.
+The original definition of done required a traceable implementation and test
+record, all required live-camera safety/fault/security gates, the UI-driven
+one-camera journey, explicit coverage gaps, no continuous video transfer, no
+open Critical/High finding, fixed-camera measurements without a premature
+hardware/pilot claim, and founder approval. ED2-002 amends the phase boundary:
+the functional conditions proven through P2-028 close Phase 2, while the
+unperformed fixed-camera measurement and its dependent rows transfer to Phase 3
+entry. This must never be reported as satisfying the original measurement.
+
+The evidence and founder approval are recorded in
+[`PHASE_02_CLOSEOUT_REPORT.md`](../audits/PHASE_02_CLOSEOUT_REPORT.md). Detailed
+Phase 3 planning may begin; measurement-dependent execution remains gated.

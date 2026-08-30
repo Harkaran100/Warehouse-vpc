@@ -277,4 +277,5 @@ bootstrap, and account budget alert remain intentionally preserved. No real
 private camera/RTSP endpoint, credential, image, footage, private camera detail,
 account identifier, or deployment output is present in automated tests or this
 record. P2-029's authorized fixed-camera eight-hour exercise remains separate
-and was founder-deferred on 2026-08-29; it was not passed or waived.
+and was transferred intact to the mandatory Phase 3 entry qualification on
+2026-08-30; it was not passed or waived.

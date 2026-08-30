@@ -1,9 +1,9 @@
 # Phase 2 Live-Workflow Threat Model
 
 **Ticket:** P2-001 — Define Phase 2 live threat model and verification matrix
-**Version:** 0.1
-**Date:** 2026-08-23
-**Status:** Security design and owned implementation/verification gates complete through P2-028; P2-029 fixed-camera evidence is founder-deferred and P2-030 has an interim disposition only
+**Version:** 0.2
+**Date:** 2026-08-30
+**Status:** Qualified Phase 2 functional closeout approved through P2-028; P2-029 fixed-camera evidence transferred intact and unverified at mandatory Phase 3 entry
 **Scope:** One authorized RTSP-over-TCP/H.264 camera, one paired Apple Silicon/macOS/MPS installation, and the Phase 2 shadow-only workflow
 **Verification matrix:** [PHASE_02_SECURITY_VERIFICATION_MATRIX.md](PHASE_02_SECURITY_VERIFICATION_MATRIX.md)
 **Parent plan:** [PHASE_02_LIVE_VERTICAL_SLICE.md](../build/PHASE_02_LIVE_VERTICAL_SLICE.md)
@@ -47,6 +47,7 @@ risk level and the approved Phase 2 boundaries decide treatment.
 | `PLANNED` | A future owner ticket and required verification are named, but the control is not yet evidenced. |
 | `IMPLEMENTED` | The owner merged the control and focused test. |
 | `VERIFIED` | The applicable P2-023/P2-024/P2-025 and, where required, P2-027/P2-028/P2-029 gate passed against the audited commit. |
+| `TRANSFERRED` | A founder-approved boundary amendment moved an unmet gate intact to the next phase; it is neither verified nor waived. |
 | `ACCEPTED` | The founder approved a bounded Medium/Low residual risk, owner, and review date. |
 | `BLOCKED` | A required control or test is absent or failed. |
 
@@ -251,16 +252,17 @@ that could contain one.
   and privacy controls, and P2-025 composes the synthetic local user journey.
 - P2-026 assembles and locally verifies the bounded AWS deployment; P2-027
   verifies the controlled AWS environment, P2-028 the approved iPhone
-  lab source, and P2-029 the authorized fixed-camera measurement. Those gates
-  produce safe aggregate evidence only.
-- P2-030 records the final threat disposition, residual risks, measured limits,
-  and founder review. It does not convert a Phase 2 measurement into a pilot or
-  production claim.
+  lab source, and P2-029 owns the authorized fixed-camera measurement now
+  transferred to Phase 3 entry. Those gates produce safe aggregate evidence
+  only.
+- P2-030 records the qualified functional threat disposition, residual risks,
+  transferred measurement limits, and founder review. It does not convert an
+  iPhone development result into a fixed-camera, pilot, or production claim.
 
-The 2026-08-29 founder decision to defer P2-029 does not change any threat
-severity, mitigation, evidence requirement, or closure rule in this model.
-Rows whose final evidence depends on the fixed-camera exercise remain open in
-the interim P2-030 report.
+The 2026-08-30 founder-approved closeout amendment does not change any threat
+severity, mitigation, or evidence requirement in this model. Rows whose final
+evidence depends on P2-029 are `TRANSFERRED`, not `VERIFIED`, and must pass
+before measurement-dependent Phase 3 execution.
 
 ## 10. Review triggers and P2-001 completion statement
 
