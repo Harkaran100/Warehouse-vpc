@@ -198,7 +198,7 @@ them with one implementation per preset:
 
 | Decision ID | Decision required | Owner | Current status | Decision point |
 |---|---|---|---|---|
-| D3-001 | Exact ten initial warehouse presets and approved alternates | Founder | `OPEN`; P3-002 longlist/recommendations complete | P3-007 |
+| D3-001 | Exact ten initial warehouse presets and approved alternates | Founder | `OPEN`; P3-002 longlist and P3-003 capability mapping complete | P3-007 |
 | D3-002 | Commercial model/training-stack path | Founder, with legal review where required | `OPEN` | P3-007 |
 | D3-003 | Dataset shortlist, exclusions, and later acquisition authority | Founder, with legal review where required | `OPEN` | P3-007; acquisition remains later |
 | D3-004 | Offline model and recorded-rule evaluation protocol | Founder | `OPEN` | P3-007 |

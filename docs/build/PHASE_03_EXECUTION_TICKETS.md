@@ -482,7 +482,7 @@ difficult research.
 |---|---|---|---|
 | P3-001 | A — entry controls | Complete | Founder approval of plan/backlog |
 | P3-002 | B — preset research | Complete | P3-001 |
-| P3-003 | B — capability mapping | Authorized; not started | P3-002 |
+| P3-003 | B — capability mapping | Complete | P3-002 |
 | P3-004 | B — model-stack research | Authorized; not started | P3-001 |
 | P3-005 | C — dataset rights | Authorized; not started | P3-003, P3-004 |
 | P3-006 | D — evaluation protocol | Authorized; not started | P3-003, P3-004, P3-005 |

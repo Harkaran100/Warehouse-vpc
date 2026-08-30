@@ -26,6 +26,7 @@ This directory records the company and product definition, canonical VPD semanti
 | `architecture/PHASE_02_DECISION_REGISTER.md` | Which founder decisions approve the Phase 2 one-camera live slice and constrain its later execution tickets? |
 | `architecture/PHASE_03_DECISION_REGISTER.md` | What does the current product verifiably support, which Phase 3 decisions remain open, and how must research evidence be recorded? |
 | `product/PHASE_03_PRESET_CANDIDATES.md` | Which warehouse preset candidates are supported by current hazard, competitor-category, observability, reuse, and product-risk evidence before capability mapping? |
+| `product/PHASE_03_CAPABILITY_MATRIX.md` | Which model, VPD, configuration, evidence, reporting, and multi-rule capabilities would the advanced warehouse candidates require, and what exists versus remains new or unsupported? |
 | `architecture/PHASE_02_THREAT_MODEL.md` | Which live-workflow assets, data flows, trust boundaries, and risks must Phase 2 controls address? |
 | `architecture/PHASE_02_SECURITY_VERIFICATION_MATRIX.md` | Which future test, gate, synthetic canary, and safe evidence closes each Phase 2 live-workflow threat? |
 | `architecture/PHASE_02_LIVE_CONTRACT_CORE.md` | Which exact safe, versioned shared facts may later Phase 2 cloud and edge tickets exchange? |
