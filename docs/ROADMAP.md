@@ -224,8 +224,8 @@ contracts.
 
 **Closeout status:** The evidence-backed Phase 1 closeout report is formally
 approved at [`audits/PHASE_01_CLOSEOUT_REPORT.md`](audits/PHASE_01_CLOSEOUT_REPORT.md).
-Detailed Phase 2 planning is authorized; Phase 2 implementation requires its
-own approved build plan.
+The approved Phase 2 plan has progressed through P2-028's controlled iPhone/MPS
+lab integration; the fixed-camera measurement and Phase 2 closeout remain.
 
 ---
 
@@ -237,7 +237,7 @@ own approved build plan.
 **Decision register (approved):**
 [`architecture/PHASE_02_DECISION_REGISTER.md`](architecture/PHASE_02_DECISION_REGISTER.md)
 
-**Execution backlog (drafted):**
+**Execution backlog:**
 [build/PHASE_02_EXECUTION_TICKETS.md](build/PHASE_02_EXECUTION_TICKETS.md)
 
 **Outcome:** Run one real RTSP camera through setup, shadow monitoring, evidence
@@ -268,10 +268,11 @@ upload, review, and reporting from the web UI.
 configured and reviewed through the UI without editing JSON or invoking a
 developer script.
 
-**Planning status:** Discovery and founder decisions are complete. The detailed
-execution backlog now sequences the required AWS-account, local-test, cloud,
-edge, UI, verification, iPhone-lab, and fixed-camera work. Phase 2
-implementation and live-camera connection remain separately unauthorized.
+**Progress status:** P2-001–P2-028 are complete, including the controlled AWS
+verification and authorized iPhone/MPS lab workflow. P2-029 remains a separately
+authorized fixed-camera eight-observable-hour measurement, followed by P2-030's
+evidence-backed closeout and founder decision. No repository status statement
+itself authorizes a camera connection or a production deployment.
 
 ---
 

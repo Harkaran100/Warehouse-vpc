@@ -3,7 +3,7 @@
 **Ticket:** P2-001 — Define Phase 2 live threat model and verification matrix
 **Version:** 0.1
 **Date:** 2026-08-23
-**Status:** Implemented as a security-design gate; future controls and tests remain planned until their owning tickets and gates pass
+**Status:** Security design and owned implementation/verification gates complete through P2-028; P2-029 fixed-camera evidence and P2-030 final disposition remain
 **Scope:** One authorized RTSP-over-TCP/H.264 camera, one paired Apple Silicon/macOS/MPS installation, and the Phase 2 shadow-only workflow
 **Verification matrix:** [PHASE_02_SECURITY_VERIFICATION_MATRIX.md](PHASE_02_SECURITY_VERIFICATION_MATRIX.md)
 **Parent plan:** [PHASE_02_LIVE_VERTICAL_SLICE.md](../build/PHASE_02_LIVE_VERTICAL_SLICE.md)

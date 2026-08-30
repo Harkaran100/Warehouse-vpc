@@ -4,13 +4,13 @@ A computer vision system that monitors warehouse operations through existing fix
 
 > v1 runs on Apple Silicon (MPS backend). See [`docs/build/LAYER_01_DEV_ENVIRONMENT.md`](docs/build/LAYER_01_DEV_ENVIRONMENT.md) for setup.
 
-**Status:** The recorded-video v1 and Phase 0 closeout are complete. Phase 1's
-secure edge/cloud platform foundation (P1-001–P1-042) is implemented and
-verified locally, including failure, security, supported-host, and Phase 0
-regression gates. Its closeout is formally approved; detailed Phase 2 planning,
-founder decisions, and a dependency-aware execution backlog are complete.
-Phase 2 live-RTSP implementation is not yet authorized or implemented. See
-[`docs/audits/PHASE_01_CLOSEOUT_REPORT.md`](docs/audits/PHASE_01_CLOSEOUT_REPORT.md).
+**Status:** The recorded-video v1, Phase 0, and Phase 1 platform foundation are
+complete. Phase 2 tickets P2-001–P2-028 are implemented and verified through
+the controlled AWS and authorized iPhone/MPS lab workflow. P2-029's separately
+authorized fixed-camera eight-observable-hour measurement and P2-030's founder
+closeout remain. This is a shadow-only development result, not a pilot,
+production, capacity, or model-accuracy claim. See the
+[`Phase 2 execution ledger`](docs/build/PHASE_02_EXECUTION_TICKETS.md).
 
 ---
 

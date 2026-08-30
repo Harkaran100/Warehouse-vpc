@@ -3,7 +3,7 @@
 **Ticket:** P2-001 — Define Phase 2 live threat model and verification matrix
 **Version:** 0.1
 **Date:** 2026-08-23
-**Status:** Security-design gate and P2-024 local security/privacy gate complete; live-source and AWS/fixed-camera final gates remain planned
+**Status:** Security design, local security/privacy, controlled AWS, and iPhone/MPS live-source gates complete through P2-028; P2-029 fixed-camera measurement and P2-030 final disposition remain
 **Threat model:** [PHASE_02_THREAT_MODEL.md](PHASE_02_THREAT_MODEL.md)
 **Execution backlog:** [PHASE_02_EXECUTION_TICKETS.md](../build/PHASE_02_EXECUTION_TICKETS.md)
 
@@ -114,6 +114,7 @@ Before P2-001 is complete:
    scope exclusion has a row or Section 4 negative guarantee; and
 5. no row represents a future implementation claim as completed.
 
-Those conditions are met at this design checkpoint. P2-002 and P2-003 may now
-begin their independent work; no live feature lane may start until P2-003 and
-P2-004 are also complete.
+Those design conditions are met. P2-002–P2-028 subsequently implemented and
+verified their owned controls and applicable gates. P2-029 still owns the
+authorized fixed-camera measurement obligations, and P2-030 owns final threat
+disposition and founder review.

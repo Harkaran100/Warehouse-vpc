@@ -1,16 +1,19 @@
 # P2-028 — Protected iPhone lab integration bridge
 
-**Status:** Complete; controlled lab workflow verified and temporary resources
-removed
+**Status:** Complete; controlled lab workflow verified, original resources
+removed, and a later temporary follow-up deployment awaits guarded cleanup
 **Date:** 2026-08-29
 
 ## Purpose and boundary
 
 This implementation supplies the real decoded-frame connector that P2-010 and
 P2-011 intentionally left injectable and composes the paired-cloud and
-foreground-host bridges needed to exercise it. The temporary deployment,
-authorized UI-to-edge physical-source exercise, interruption checks,
-evidence/review workflow, safe aggregate run record, and teardown are complete.
+foreground-host bridges needed to exercise it. The original temporary
+deployment, authorized UI-to-edge physical-source exercise, interruption
+checks, evidence/review workflow, safe aggregate run record, and teardown are
+complete. A later authorized temporary deployment was used for final
+browser/recovery verification and remains subject to the same guarded cleanup
+before P2-029.
 
 The connector receives only P2-010's memory-only URI after current-credential,
 private-LAN, port, DNS-stability, and numeric-address pinning checks. It uses
@@ -242,6 +245,20 @@ edge/contract/shared tests, 274 Phase 0 unit tests, the real MPS host gate,
 Linux/macOS type checks, dependency audits, repository/generated-artifact
 secret scans, CI policy checks, OpenAPI generation, and AWS policy synthesis.
 
+Two final follow-up corrections were then verified. Status-driven browser
+polling now refreshes pairing, setup operations, configuration acknowledgement,
+live state, health/coverage, and review totals without manual page refreshes,
+while hidden tabs suspend requests and explicit security actions remain manual.
+Expired unconfirmed pairing attempts now recover atomically when the same
+installation submits a new valid challenge. The UI derives and displays the
+expired deadline honestly, removes the stale confirmation action, and performs
+a targeted pairing refresh if confirmation loses a race with expiry. Active
+pending, paired, revoked, and rotation-required states remain fail-closed. The
+focused real-PostgreSQL pairing suite passed all 15 scenarios, all 16 browser
+scenarios passed, and the complete repository gate passed. The final
+implementation head is `760358e`; it is pushed and locally verified but was not
+deployed for another manual repetition of the already-covered expiry path.
+
 ## Cleanup and retained inputs
 
 The camera credential and installation were revoked through the normal web
@@ -252,11 +269,13 @@ clips, and temporary operator helpers were then deleted. The guarded AWS
 teardown emptied the three exact application buckets and deleted only the
 temporary application stack.
 
-Post-teardown verification confirmed that the application stack and temporary
-`app`/`agent` DNS records are absent. The registered domain remains active, the
-public hosted zone remains present, the reusable two-name certificate remains
-issued, the deployment bootstrap remains healthy, and the account budget alert
-remains configured. No real private camera/RTSP endpoint, credential, image,
-footage, private camera detail, account identifier, or deployment output is
-present in automated tests or this record. P2-029's authorized fixed-camera
-eight-hour exercise remains separate and pending.
+Post-teardown verification confirmed that the original application stack and
+temporary `app`/`agent` DNS records were absent. A later temporary application
+deployment supported final browser/recovery checks and awaits guarded cleanup;
+its exact provider state must be reverified immediately before that cleanup. The
+registered domain, public hosted zone, reusable two-name certificate, deployment
+bootstrap, and account budget alert remain intentionally preserved. No real
+private camera/RTSP endpoint, credential, image, footage, private camera detail,
+account identifier, or deployment output is present in automated tests or this
+record. P2-029's authorized fixed-camera eight-hour exercise remains separate
+and pending.

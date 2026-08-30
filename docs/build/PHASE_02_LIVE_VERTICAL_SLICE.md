@@ -3,7 +3,7 @@
 **Parent roadmap:** [`../ROADMAP.md`](../ROADMAP.md)
 **Version:** 0.6-draft
 **Date:** 2026-08-23
-**Status:** Founder decisions approved; P2-001 technical security-design gate complete; remaining execution tickets planned and live-camera connection separately gated
+**Status:** Founder decisions approved; P2-001–P2-028 complete through the controlled iPhone/MPS lab workflow; P2-029 fixed-camera measurement and P2-030 closeout remain separately gated
 **Entry gate:** [`PHASE_01_CLOSEOUT_REPORT.md`](../audits/PHASE_01_CLOSEOUT_REPORT.md)
 **Decision register:** [`../architecture/PHASE_02_DECISION_REGISTER.md`](../architecture/PHASE_02_DECISION_REGISTER.md)
 **Governs:** A single fixed-camera, live, shadow-only vertical slice on the existing development host
@@ -426,12 +426,11 @@ The final P2-029 fixed-camera measurement gate must prove this ordered scenario:
 
 ## 14. Decision checkpoints and definition of done
 
-The HD2-001 through HD2-005 founder decision gate is complete. P2-001 of the
-execution backlog is the remaining technical threat-model and verification-matrix
-gate; it does not reopen those decisions. No live source may be opened before
-P2-028, after the local failure/security/E2E gates and P2-027 controlled AWS
-verification have passed. P2-030 founder review is required before Phase 2 is
-closed and Phase 3 hardware/pilot decisions begin.
+The HD2-001 through HD2-005 founder decision gate and P2-001–P2-028 are
+complete. The controlled iPhone/MPS result proves the development integration
+workflow but does not substitute for P2-029's separately authorized fixed-camera
+measurement. P2-030 founder review is required before Phase 2 is closed and
+Phase 3 hardware/pilot decisions begin.
 
 Phase 2 is complete only when the approved scope has a traceable implementation
 and test record, all required live-camera safety/fault/security gates pass, the

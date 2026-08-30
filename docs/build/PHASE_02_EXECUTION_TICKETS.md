@@ -1416,9 +1416,11 @@ hosted zone, issued certificate, and reusable deployment bootstrap. See
 **References:** HD2-001–HD2-005; Phase 2 plan Sections 3, 11, and 12
 **Status:** Complete — the controlled iPhone completed the bounded AWS/UI-to-edge
 workflow on the MPS host, including verified evidence/review and the required
-fault exercises. Discovered defects were corrected and reverified, and the
-ticket-scoped local/cloud resources were removed while the reusable domain,
-hosted zone, certificate, bootstrap, and budget alert were preserved. See
+fault exercises. Discovered defects were corrected and reverified. The original
+ticket-scoped resources were removed; a later temporary follow-up deployment
+used for final browser/recovery checks awaits the same guarded cleanup while the
+reusable domain, hosted zone, certificate, bootstrap, and budget alert remain
+preserved. See
 [P2_028_RTSP_CONNECTOR.md](P2_028_RTSP_CONNECTOR.md).
 
 Run a controlled short-duration integration exercise with the approved mounted,
@@ -1477,6 +1479,19 @@ security and composed regression boundaries passed again. No real private
 camera/RTSP endpoint, credential, frame, or footage remains in the current tree
 or final P2-028 record.
 
+Two post-closeout usability/recovery checks completed the browser workflow.
+Status-driven polling now updates pairing, setup operations, configuration
+acknowledgement, live state, health/coverage, and review totals without a page
+refresh while suspending hidden-tab requests. Expired unconfirmed pairing now
+recovers atomically when the same installation submits a new valid challenge;
+the UI displays the expired state, removes its confirmation action, and refreshes
+after a deadline-race rejection. An unexpired pending attempt and every paired,
+revoked, or rotation-required installation remain fail-closed. The final focused
+gate passed all 15 durable pairing tests and all 16 browser scenarios, followed
+by the complete repository check. The implementation head is `760358e`; that
+final pairing-recovery commit is pushed and locally verified but was not added
+to the temporary AWS deployment.
+
 ### P2-029 — Run the authorized fixed-camera eight-observable-hour shadow exercise
 
 **Depends on:** P2-028
@@ -1505,6 +1520,14 @@ state, and cloud synchronization. Safely exercise bounded reconnect, restart,
 cloud outage, resolution change, credential revocation, and pause/resume.
 Compare results to the stated event-within-60-seconds, disconnect-visible-within-
 five-minutes, and explicit-unobserved-time requirements.
+
+Reuse P2-028's product workflow rather than creating a second live path. P2-029
+may add only the bounded measurement tooling needed to accumulate at least eight
+observable hours and record the required safe cadence, latency, memory, thermal,
+disk, and recovery aggregates. It must not change detector/procedure semantics,
+weaken safety gates, or introduce production/fleet behavior merely to complete
+the measurement. Any product defect found during the exercise is corrected and
+reverified as part of this ticket.
 
 Interpret weak sustained cadence, latency, memory, thermal, disk, or recovery
 headroom as a Phase 3 hardware-selection finding. Do not buy a server, claim
@@ -1574,9 +1597,9 @@ task.
 
 Update the matching row in the same commit that completes a ticket. A ticket is
 Blocked only for a named unmet dependency, external gate, or new founder
-decision—not because implementation is difficult. P2-001 through P2-003 are
-complete; every other ticket remains Planned until its own acceptance evidence
-is merged.
+decision—not because implementation is difficult. P2-001 through P2-028 are
+complete. P2-029 and P2-030 remain Planned until their own acceptance evidence
+is reviewed and merged.
 
 | Ticket | Wave/lane | Status | Depends on |
 |---|---|---|---|
