@@ -3,7 +3,7 @@
 **Baseline date:** 2026-08-06
 **Document version:** 1.0
 **Updated:** 2026-08-30
-**Status:** Founding baseline + approved Phase 3–13 roadmap + Phase 0/1 closeouts + qualified Phase 2 closeout approved 2026-08-30; ED2-003 preserves P2-029 as unpassed/unwaived and reassigns its representative exercise to the Phase 8 pre-pilot gate; Phase 3 P3-001–P3-006 research execution is authorized
+**Status:** Founding baseline + approved Phase 3–13 roadmap + Phase 0/1 closeouts + qualified Phase 2 closeout approved 2026-08-30; ED2-003 preserves P2-029 as unpassed/unwaived and reassigns its representative exercise to the Phase 8 pre-pilot gate; Phase 3 P3-001–P3-006 research is complete and P3-007/P3-008 remain gated
 
 This directory records the company and product definition, canonical VPD semantics, approved high-level architecture, and phased product roadmap. Detailed implementation architecture is created one phase at a time.
 
@@ -29,6 +29,7 @@ This directory records the company and product definition, canonical VPD semanti
 | `product/PHASE_03_CAPABILITY_MATRIX.md` | Which model, VPD, configuration, evidence, reporting, and multi-rule capabilities would the advanced warehouse candidates require, and what exists versus remains new or unsupported? |
 | `research/PHASE_03_MODEL_STACK_ASSESSMENT.md` | Which commercial model/training paths are technically credible, what rights apply separately to code/weights/outputs/deployment, and which bounded shortlist should reach the founder gate? |
 | `research/PHASE_03_DATASET_RIGHTS_INVENTORY.md` | Which warehouse datasets have sufficiently documented media, annotation, metadata, code and weight rights, what coverage/leakage limits apply, and which sources must be excluded or legally reviewed? |
+| `architecture/PHASE_03_OFFLINE_EVALUATION_PROTOCOL.md` | How must Phase 4 model and Phase 5 recorded-rule evidence be split, measured, reproduced, reported, and kept separate from real-site activation evidence? |
 | `architecture/PHASE_02_THREAT_MODEL.md` | Which live-workflow assets, data flows, trust boundaries, and risks must Phase 2 controls address? |
 | `architecture/PHASE_02_SECURITY_VERIFICATION_MATRIX.md` | Which future test, gate, synthetic canary, and safe evidence closes each Phase 2 live-workflow threat? |
 | `architecture/PHASE_02_LIVE_CONTRACT_CORE.md` | Which exact safe, versioned shared facts may later Phase 2 cloud and edge tickets exchange? |
@@ -81,8 +82,9 @@ The approved Phase 3 scope and research controls are in
 [PHASE_03_CAPABILITY_RIGHTS_DEFINITION.md](build/PHASE_03_CAPABILITY_RIGHTS_DEFINITION.md).
 Its eight-ticket execution backlog is
 [PHASE_03_EXECUTION_TICKETS.md](build/PHASE_03_EXECUTION_TICKETS.md). The founder
-authorized P3-001–P3-006 read-only research execution on 2026-08-30. P3-007
-decisions and P3-008 closeout remain gated, and no document authorizes external
+authorized P3-001–P3-006 read-only research execution on 2026-08-30, and those
+six tickets are complete. P3-007 decisions and P3-008 closeout remain gated,
+and no document authorizes external
 action, acquisition, training, implementation, deployment, or spend.
 
 ## Authority order

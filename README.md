@@ -12,12 +12,12 @@ unpassed and unwaived; ED2-003 reassigns its representative exercise to the
 Phase 8 pre-pilot gate. The approved high-level roadmap now separates warehouse
 capability rights, model development, the ten-rule product, portability,
 operations readiness, temporary-hardware qualification, permanent procurement,
-and the controlled pilot. The Phase 3 plan is approved for P3-001–P3-006
-read-only research execution; P3-001's independently reviewed current-capability
-inventory and research controls are complete. P3-007 founder decisions, P3-008 closeout,
-implementation, dataset/training spend, hardware/capacity claims, and an
-external pilot are not authorized. This remains a shadow-only development
-result, not a pilot, production, capacity, or model-accuracy claim. See the
+and the controlled pilot. Phase 3 tickets P3-001–P3-006 completed their
+authorized read-only research on 2026-08-30; P3-001's current-capability
+inventory and controls were independently reviewed. P3-007 founder decisions,
+P3-008 closeout, implementation, dataset/training spend, hardware/capacity
+claims, and an external pilot are not authorized. This remains a shadow-only
+development result, not a pilot, production, capacity, or model-accuracy claim. See the
 [`Phase 2 execution ledger`](docs/build/PHASE_02_EXECUTION_TICKETS.md) and
 [`Phase 2 closeout report`](docs/audits/PHASE_02_CLOSEOUT_REPORT.md), plus the
 [`Phase 3 plan`](docs/build/PHASE_03_CAPABILITY_RIGHTS_DEFINITION.md)

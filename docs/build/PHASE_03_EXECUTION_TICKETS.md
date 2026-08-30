@@ -5,8 +5,8 @@
 **Parent roadmap:** [`../ROADMAP.md`](../ROADMAP.md)
 **Version:** 1.0
 **Date:** 2026-08-30
-**Status:** P3-001–P3-006 founder-authorized for research execution; P3-007
-decisions and P3-008 closeout remain pending
+**Status:** P3-001–P3-006 research complete; P3-007 founder decisions and
+P3-008 closeout remain pending
 **Scope:** Research and approve the warehouse capability, commercial-rights,
 model-path, dataset, and offline-evaluation inputs required before Phase 4
 
@@ -97,6 +97,8 @@ if it updates `docs/INDEX.md` and leaves one clear authority per subject.
 
 ### P3-001 — Establish Phase 3 evidence, inventory, and decision controls
 
+**Status:** Complete on 2026-08-30; later decisions remain open.
+
 **Depends on:** Founder approval of the Phase 3 plan and this backlog
 **Commit:** `docs: establish Phase 3 research controls`
 **Primary output:** Phase 3 decision register and current-capability inventory
@@ -139,6 +141,8 @@ inventory.
 - Documentation links and repository secret/candidate-content checks pass.
 
 ### P3-002 — Assess warehouse preset candidates
+
+**Status:** Complete on 2026-08-30; the exact ten remain open under D3-001.
 
 **Depends on:** P3-001
 **May run in parallel with:** P3-004
@@ -190,6 +194,9 @@ safety-critical machine control.
 
 ### P3-003 — Map candidate presets to reusable capabilities
 
+**Status:** Complete on 2026-08-30; no catalogue or implementation decision
+was made.
+
 **Depends on:** P3-002
 **Commit:** `docs: map Phase 3 warehouse capabilities`
 **Primary output:** Candidate capability matrix
@@ -230,6 +237,8 @@ same output.
   final ten or prescribing implementation tickets.
 
 ### P3-004 — Compare commercial model and training-stack paths
+
+**Status:** Complete on 2026-08-30; D3-002 and legal review remain open.
 
 **Depends on:** P3-001
 **May run in parallel with:** P3-002
@@ -324,6 +333,8 @@ footage and do not include customer footage in the plan.
   model artifact enters the repository or local project data.
 
 ### P3-006 — Define offline model and recorded-rule evaluation
+
+**Status:** Complete on 2026-08-30; D3-004 and all numeric product tolerances remain open.
 
 **Depends on:** P3-003, P3-004, and P3-005
 **Commit:** `docs: define Phase 3 offline evaluation gates`

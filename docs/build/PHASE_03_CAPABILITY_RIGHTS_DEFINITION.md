@@ -3,8 +3,8 @@
 **Parent roadmap:** [`../ROADMAP.md`](../ROADMAP.md)
 **Version:** 1.0
 **Date:** 2026-08-30
-**Status:** Founder-approved for P3-001–P3-006 research execution; P3-007
-decisions and P3-008 closeout remain pending
+**Status:** P3-001–P3-006 research complete; P3-007 founder decisions and
+P3-008 closeout remain pending
 **Execution backlog:**
 [`PHASE_03_EXECUTION_TICKETS.md`](PHASE_03_EXECUTION_TICKETS.md)
 **Entry baseline:** Phase 2 qualified functional closeout at `311ef07`, followed

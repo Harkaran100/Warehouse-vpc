@@ -3,7 +3,7 @@
 **Product:** Warehouse Visual Procedure Compiler
 **Date:** 2026-08-06
 **Updated:** 2026-08-30
-**Status:** Approved high-level sequence through Phase 13; Phase 1 and qualified Phase 2 closeouts formally approved; Phase 3 P3-001–P3-006 research execution authorized and each implementation phase requires its own build plan
+**Status:** Approved high-level sequence through Phase 13; Phase 1 and qualified Phase 2 closeouts formally approved; Phase 3 P3-001–P3-006 research complete, P3-007/P3-008 gated, and each implementation phase requires its own build plan
 
 This roadmap defines the intended order, outcome, dependencies, and exit gate
 for the warehouse product beyond the v1 prototype. It is deliberately not a
@@ -303,17 +303,17 @@ production deployment.
 ## Phase 3 — Warehouse Capability and Rights Definition
 
 **Planning status:** The detailed plan and P3-001–P3-006 read-only research
-execution were founder-approved on 2026-08-30. P3-007 decisions and P3-008
-closeout remain pending. This roadmap does not authorize implementation,
-dataset acquisition, training spend, another AWS deployment, a camera
-connection, or hardware procurement.
+execution were founder-approved and completed on 2026-08-30. P3-007 decisions
+and P3-008 closeout remain pending. This roadmap does not authorize
+implementation, dataset acquisition, training spend, another AWS deployment,
+a camera connection, or hardware procurement.
 
 **Detailed planning:**
 [`build/PHASE_03_CAPABILITY_RIGHTS_DEFINITION.md`](build/PHASE_03_CAPABILITY_RIGHTS_DEFINITION.md)
 defines the approved Phase 3 gate and research controls;
 [`build/PHASE_03_EXECUTION_TICKETS.md`](build/PHASE_03_EXECUTION_TICKETS.md)
-breaks the work into eight tickets. P3-001–P3-006 are authorized in dependency
-order; P3-007 and P3-008 retain their explicit founder gates.
+breaks the work into eight tickets. P3-001–P3-006 are complete; P3-007 and
+P3-008 retain their explicit founder gates.
 
 **Outcome:** Fix the commercially defensible warehouse capability target before
 training a model or committing the product to hardware.

@@ -201,7 +201,7 @@ them with one implementation per preset:
 | D3-001 | Exact ten initial warehouse presets and approved alternates | Founder | `OPEN`; P3-002 longlist and P3-003 capability mapping complete | P3-007 |
 | D3-002 | Commercial model/training-stack path | Founder, with legal review where required | `OPEN`; P3-004 bounded shortlist complete | P3-007 |
 | D3-003 | Dataset shortlist, exclusions, and later acquisition authority | Founder, with legal review where required | `OPEN`; P3-005 rights inventory and bounded shortlist complete | P3-007; acquisition remains later |
-| D3-004 | Offline model and recorded-rule evaluation protocol | Founder | `OPEN` | P3-007 |
+| D3-004 | Offline model and recorded-rule evaluation protocol | Founder | `OPEN`; P3-006 evidence protocol complete, numeric tolerances remain unapproved | P3-007 |
 | D3-005 | Expected Phase 4 cost envelope | Founder | `OPEN` | P3-007; no spend authorized |
 | D3-006 | Phase 4 detailed-planning handoff | Founder | `OPEN` | P3-007/P3-008 |
 
