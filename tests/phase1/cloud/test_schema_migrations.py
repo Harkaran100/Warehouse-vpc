@@ -112,7 +112,7 @@ def test_fresh_migration_creates_only_ratified_foundation_tables(
         revision = connection.scalar(sa.text("SELECT version_num FROM alembic_version"))
 
     assert tables == set(FOUNDATION_TABLE_NAMES) | {"alembic_version"}
-    assert revision == "p2_025_001"
+    assert revision == "p2_028_001"
     assert not tables & {"events", "evidence", "health", "bundles", "acknowledgements"}
 
 
@@ -178,6 +178,7 @@ def test_every_supported_forward_revision_upgrades_cleanly(
         "p2_017_001": {"live_event_evidence_provenance"},
         "p2_018_001": {"live_event_reviews"},
         "p2_025_001": set(),
+        "p2_028_001": set(),
     }
     accumulated = {"alembic_version"}
     for revision, added_tables in expected_by_revision.items():
@@ -189,6 +190,78 @@ def test_every_supported_forward_revision_upgrades_cleanly(
         with _database_connection(isolated_cloud_database_url) as connection:
             assert set(sa.inspect(connection).get_table_names()) == accumulated
             assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == revision
+
+
+def test_p2_028_replaces_exact_p2_008_live_operation_checks(
+    isolated_cloud_database_url: str,
+) -> None:
+    config = CloudDatabaseConfig(database_url=isolated_cloud_database_url)
+    expected_names = {
+        "camera_operation_current": {"ck_camera_operation_current_observed"},
+        "camera_operation_transitions": {
+            "ck_camera_operation_transitions_observed",
+            "ck_camera_operation_transitions_previous",
+        },
+        "camera_coverage_gaps": {"ck_camera_coverage_gaps_reason"},
+    }
+
+    upgrade_database(config, revision="p2_025_001")
+    with _database_connection(isolated_cloud_database_url) as connection, connection.begin():
+        inspector = sa.inspect(connection)
+        for table, names in expected_names.items():
+            actual_names = {
+                constraint["name"] for constraint in inspector.get_check_constraints(table)
+            }
+            assert names <= actual_names
+        _seed_complete_scope(connection)
+        connection.execute(
+            sa.insert(metadata.tables["event_lifecycle_events"]).values(
+                event_id="evt_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                organization_id=ORG_A,
+                facility_id=FAC_A,
+                site_agent_id=AGENT_A,
+                agent_installation_id=INST_A,
+                camera_id=CAM_A,
+                processing_run_id="run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                source_asset_id=f"asset_{'a' * 64}",
+                lifecycle_status="OPEN",
+                transition_version=1,
+                status_at=datetime(2026, 8, 29, tzinfo=UTC),
+                occurred_at=datetime(2026, 8, 29, tzinfo=UTC),
+                evidence_status="FAILED",
+            )
+        )
+
+    upgrade_database(config, revision="p2_028_001")
+    with _database_connection(isolated_cloud_database_url) as connection:
+        inspector = sa.inspect(connection)
+        assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == (
+            "p2_028_001"
+        )
+        checks_by_table: dict[str, dict[str, str]] = {}
+        for table, names in expected_names.items():
+            checks: dict[str, str] = {}
+            for constraint in inspector.get_check_constraints(table):
+                constraint_name = constraint["name"]
+                assert constraint_name is not None
+                checks[constraint_name] = constraint["sqltext"]
+            checks_by_table[table] = checks
+            assert names <= checks_by_table[table].keys()
+        assert "INFERENCE_UNAVAILABLE" in checks_by_table["camera_operation_current"][
+            "ck_camera_operation_current_observed"
+        ]
+        assert "INFERENCE_UNAVAILABLE" in checks_by_table["camera_operation_transitions"][
+            "ck_camera_operation_transitions_previous"
+        ]
+        assert "INFERENCE_UNAVAILABLE" in checks_by_table["camera_coverage_gaps"][
+            "ck_camera_coverage_gaps_reason"
+        ]
+        assert connection.scalar(
+            sa.select(metadata.tables["event_lifecycle_events"].c.evidence_failure_code).where(
+                metadata.tables["event_lifecycle_events"].c.event_id
+                == "evt_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            )
+        ) is None
 
 
 def test_migration_head_matches_canonical_sqlalchemy_metadata(
@@ -258,7 +331,7 @@ def test_concurrent_migration_attempts_are_serialized(
     assert results == [None, None]
     with _database_connection(isolated_cloud_database_url) as connection:
         assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == (
-            "p2_025_001"
+            "p2_028_001"
         )
 
 
@@ -295,7 +368,7 @@ def test_unknown_revision_and_downgrade_fail_without_schema_damage(
 
     with _database_connection(isolated_cloud_database_url) as connection:
         assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == (
-            "p2_025_001"
+            "p2_028_001"
         )
         assert set(FOUNDATION_TABLE_NAMES) <= set(sa.inspect(connection).get_table_names())
 

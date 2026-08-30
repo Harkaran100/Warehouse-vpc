@@ -36,6 +36,7 @@ from warehouse_vpc.cloud.schema import (
 )
 from warehouse_vpc.contracts.identity import IdentityKind, require_identity
 from warehouse_vpc.contracts.scope import FacilityScope
+from warehouse_vpc.contracts.synchronization import LiveEvidenceFailureCode
 from warehouse_vpc.review.model import IncorrectCause, PrimaryLabel
 
 MAX_REVIEW_NOTE_LENGTH = 2_000
@@ -121,6 +122,12 @@ class CoverageGapSummary:
 
 
 @dataclass(frozen=True, slots=True)
+class EvidenceFailureSummary:
+    failure_code: LiveEvidenceFailureCode | None
+    count: int
+
+
+@dataclass(frozen=True, slots=True)
 class LiveReviewReport:
     camera_id: str
     procedure_id: str
@@ -130,6 +137,7 @@ class LiveReviewReport:
     verified_evidence_count: int
     awaiting_evidence_count: int
     failed_evidence_count: int
+    failed_evidence_reasons: tuple[EvidenceFailureSummary, ...]
     coverage_gaps: tuple[CoverageGapSummary, ...]
     interpretation: str
 
@@ -340,6 +348,13 @@ class LiveReviewService:
             verified = sum(row["evidence_state"] == "VERIFIED" for row in rows)
             awaiting = sum(row["evidence_state"] == "AWAITING_EVIDENCE" for row in rows)
             failed = sum(row["evidence_state"] == "FAILED" for row in rows)
+            failure_counts: dict[LiveEvidenceFailureCode | None, int] = {}
+            for row in rows:
+                if row["evidence_state"] != "FAILED":
+                    continue
+                raw_code = row["evidence_failure_code"]
+                code = None if raw_code is None else LiveEvidenceFailureCode(str(raw_code))
+                failure_counts[code] = failure_counts.get(code, 0) + 1
             gaps = transaction._execute(
                 sa.select(camera_coverage_gaps)
                 .where(
@@ -359,6 +374,13 @@ class LiveReviewService:
                 verified_evidence_count=verified,
                 awaiting_evidence_count=awaiting,
                 failed_evidence_count=failed,
+                failed_evidence_reasons=tuple(
+                    EvidenceFailureSummary(failure_code=code, count=count)
+                    for code, count in sorted(
+                        failure_counts.items(),
+                        key=lambda item: "" if item[0] is None else item[0].value,
+                    )
+                ),
                 coverage_gaps=tuple(
                     CoverageGapSummary(
                         gap_operation_id=str(row["gap_operation_id"]),
@@ -390,6 +412,7 @@ class LiveReviewService:
                 event_lifecycle_events.c.event_id,
                 event_lifecycle_events.c.occurred_at,
                 event_lifecycle_events.c.evidence_status.label("evidence_state"),
+                event_lifecycle_events.c.evidence_failure_code,
                 live_event_evidence_provenance.c.evidence_id,
                 live_event_evidence_provenance.c.camera_id,
                 live_event_evidence_provenance.c.agent_installation_id,
@@ -518,6 +541,7 @@ __all__ = [
     "MAX_REVIEW_NOTE_LENGTH",
     "MAX_REVIEW_RESULTS",
     "CoverageGapSummary",
+    "EvidenceFailureSummary",
     "LiveEventReview",
     "LiveReviewCandidate",
     "LiveReviewError",

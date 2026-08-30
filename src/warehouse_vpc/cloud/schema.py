@@ -655,6 +655,7 @@ event_lifecycle_events = sa.Table(
     sa.Column("status_at", sa.DateTime(timezone=True), nullable=False),
     sa.Column("occurred_at", sa.DateTime(timezone=True), nullable=False),
     sa.Column("evidence_status", sa.String(24), nullable=False, server_default="AWAITING_EVIDENCE"),
+    sa.Column("evidence_failure_code", sa.String(32), nullable=True),
     *_record_columns(),
     sa.CheckConstraint(_opaque_id("event_id", "evt_"), name="event_id"),
     sa.CheckConstraint(_opaque_id("camera_id", "cam_"), name="camera_id"),
@@ -685,6 +686,15 @@ event_lifecycle_events = sa.Table(
     sa.CheckConstraint(
         "evidence_status IN ('AWAITING_EVIDENCE', 'VERIFIED', 'FAILED')",
         name="evidence_status",
+    ),
+    sa.CheckConstraint(
+        "(evidence_status = 'FAILED' AND (evidence_failure_code IS NULL OR "
+        "evidence_failure_code IN "
+        "('GAP_BOUNDARY', 'DISK_RESERVE_LOW', "
+        "'INSUFFICIENT_FRAMES', 'ENCODER_FAILED', 'ARTIFACT_INVALID', "
+        "'RECOVERY_FAILED'))) OR "
+        "(evidence_status <> 'FAILED' AND evidence_failure_code IS NULL)",
+        name="evidence_failure_code",
     ),
     sa.CheckConstraint("schema_version > 0", name="schema_version"),
     sa.CheckConstraint("updated_at >= created_at", name="timestamp_order"),
@@ -874,6 +884,7 @@ event_lifecycle_receipts = sa.Table(
     sa.Column("lifecycle_status", sa.String(24), nullable=False),
     sa.Column("payload_digest", sa.String(64), nullable=False),
     sa.Column("evidence_status", sa.String(24), nullable=False, server_default="AWAITING_EVIDENCE"),
+    sa.Column("evidence_failure_code", sa.String(32), nullable=True),
     sa.Column("acknowledgement_status", sa.String(16), nullable=False, server_default="ACCEPTED"),
     sa.Column("acknowledged_at", sa.DateTime(timezone=True), nullable=False),
     *_record_columns(mutable=False),
@@ -889,6 +900,15 @@ event_lifecycle_receipts = sa.Table(
     sa.CheckConstraint(
         "evidence_status IN ('AWAITING_EVIDENCE', 'VERIFIED', 'FAILED')",
         name="evidence_status",
+    ),
+    sa.CheckConstraint(
+        "(evidence_status = 'FAILED' AND (evidence_failure_code IS NULL OR "
+        "evidence_failure_code IN "
+        "('GAP_BOUNDARY', 'DISK_RESERVE_LOW', "
+        "'INSUFFICIENT_FRAMES', 'ENCODER_FAILED', 'ARTIFACT_INVALID', "
+        "'RECOVERY_FAILED'))) OR "
+        "(evidence_status <> 'FAILED' AND evidence_failure_code IS NULL)",
+        name="evidence_failure_code",
     ),
     sa.CheckConstraint("acknowledgement_status = 'ACCEPTED'", name="acknowledgement_status"),
     sa.CheckConstraint("schema_version > 0", name="schema_version"),
@@ -1515,7 +1535,8 @@ camera_operation_current = sa.Table(
     sa.CheckConstraint(
         "observed_state IN ('READY', 'TESTING', 'SETUP_READY', 'SHADOW_STARTING', "
         "'MONITORING', 'PAUSED', 'BLOCKED_CONFIGURATION', 'AGENT_OFFLINE', "
-        "'SOURCE_AUTHENTICATION_FAILED', 'SOURCE_DECODE_FAILED', 'SOURCE_UNAVAILABLE')",
+        "'SOURCE_AUTHENTICATION_FAILED', 'SOURCE_DECODE_FAILED', 'SOURCE_UNAVAILABLE', "
+        "'INFERENCE_UNAVAILABLE', 'EVIDENCE_UNAVAILABLE', 'RUNTIME_UNAVAILABLE')",
         name="observed",
     ),
     sa.CheckConstraint(
@@ -1588,14 +1609,16 @@ camera_operation_transitions = sa.Table(
     sa.CheckConstraint(
         "observed_state IN ('READY', 'TESTING', 'SETUP_READY', 'SHADOW_STARTING', "
         "'MONITORING', 'PAUSED', 'BLOCKED_CONFIGURATION', 'AGENT_OFFLINE', "
-        "'SOURCE_AUTHENTICATION_FAILED', 'SOURCE_DECODE_FAILED', 'SOURCE_UNAVAILABLE')",
+        "'SOURCE_AUTHENTICATION_FAILED', 'SOURCE_DECODE_FAILED', 'SOURCE_UNAVAILABLE', "
+        "'INFERENCE_UNAVAILABLE', 'EVIDENCE_UNAVAILABLE', 'RUNTIME_UNAVAILABLE')",
         name="observed",
     ),
     sa.CheckConstraint(
         "previous_observed_state IS NULL OR previous_observed_state IN "
         "('READY', 'TESTING', 'SETUP_READY', 'SHADOW_STARTING', 'MONITORING', "
         "'PAUSED', 'BLOCKED_CONFIGURATION', 'AGENT_OFFLINE', "
-        "'SOURCE_AUTHENTICATION_FAILED', 'SOURCE_DECODE_FAILED', 'SOURCE_UNAVAILABLE')",
+        "'SOURCE_AUTHENTICATION_FAILED', 'SOURCE_DECODE_FAILED', 'SOURCE_UNAVAILABLE', "
+        "'INFERENCE_UNAVAILABLE', 'EVIDENCE_UNAVAILABLE', 'RUNTIME_UNAVAILABLE')",
         name="previous",
     ),
     sa.CheckConstraint(
@@ -1647,7 +1670,9 @@ camera_coverage_gaps = sa.Table(
     sa.CheckConstraint(
         "reason IN ('AGENT_OFFLINE', 'PAUSED', 'BLOCKED_CONFIGURATION', "
         "'SOURCE_AUTHENTICATION_FAILED', 'SOURCE_DECODE_FAILED', "
-        "'SOURCE_UNAVAILABLE', 'RESOLUTION_CHANGED', 'RECOVERY_RESTART')",
+        "'SOURCE_UNAVAILABLE', 'INFERENCE_UNAVAILABLE', 'EVIDENCE_UNAVAILABLE', "
+        "'RUNTIME_UNAVAILABLE', "
+        "'RESOLUTION_CHANGED', 'RECOVERY_RESTART')",
         name="reason",
     ),
     sa.CheckConstraint("ended_at IS NULL OR ended_at >= started_at", name="time_order"),

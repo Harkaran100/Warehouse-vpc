@@ -95,6 +95,7 @@ from warehouse_vpc.contracts.synchronization import (
     EvidenceObjectKind,
     EvidenceUploadCompletion,
     EvidenceUploadCompletionAcknowledgement,
+    LiveEvidenceFailureCode,
 )
 from warehouse_vpc.contracts.trust import (
     TRUST_CONTRACT_CATALOGUE,
@@ -175,6 +176,7 @@ __all__ = [
     "HeartbeatObservation",
     "IdentityKind",
     "LiveEventEvidenceProvenance",
+    "LiveEvidenceFailureCode",
     "LiveShadowCompatibility",
     "LiveShadowConfigurationBundle",
     "LiveShadowSemanticConfiguration",

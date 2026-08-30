@@ -311,6 +311,7 @@ export class Phase2DeploymentStack extends Stack {
         "secretsmanager:CreateSecret", "secretsmanager:DeleteSecret", "secretsmanager:DescribeSecret",
         "secretsmanager:GetSecretValue", "secretsmanager:ListSecretVersionIds",
         "secretsmanager:PutSecretValue", "secretsmanager:TagResource", "secretsmanager:UpdateSecret",
+        "secretsmanager:UpdateSecretVersionStage",
       ],
       resources: [cameraCredentialSecrets],
     }));

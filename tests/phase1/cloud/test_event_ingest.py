@@ -599,6 +599,7 @@ def test_evidence_delivery_marks_bad_objects_failed_without_completion_acknowled
         service.complete_upload(certificate_principal=PRINCIPAL, request=_completion_request())
     assert failure.value.retryable is False
     assert failure.value.failure_code is not None
+    assert failure.value.safe_code is ErrorCode.INTEGRITY_CONFLICT
     assert _delivery_counts(store) == ("FAILED", "FAILED", 2)
 
 
@@ -611,6 +612,7 @@ def test_evidence_delivery_leaves_partial_or_wrong_key_upload_pending_and_retrya
     with pytest.raises(EvidenceDeliveryError, match="not available") as failure:
         service.complete_upload(certificate_principal=PRINCIPAL, request=_completion_request())
     assert failure.value.retryable is True
+    assert failure.value.safe_code is ErrorCode.SERVICE_UNAVAILABLE
     assert _delivery_counts(store) == ("AWAITING_EVIDENCE", "PENDING", 1)
 
 

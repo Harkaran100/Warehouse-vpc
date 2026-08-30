@@ -13,6 +13,9 @@ from warehouse_vpc.cloud.event_ingest import EventIngestionError
 from warehouse_vpc.cloud.evidence_delivery import EvidenceDeliveryError
 from warehouse_vpc.cloud.repositories import CloudRepositoryStore
 from warehouse_vpc.cloud.schema import (
+    event_lifecycle_events,
+    evidence_delivery_receipts,
+    evidence_manifests,
     live_event_evidence_provenance,
     live_shadow_configuration_bundles,
     live_shadow_configuration_confirmations,
@@ -43,6 +46,7 @@ from warehouse_vpc.contracts.synchronization import (
     EvidenceManifest,
     EvidenceObjectKind,
     LiveEventProvenance,
+    LiveEvidenceFailureCode,
 )
 
 
@@ -275,7 +279,8 @@ def test_live_manifest_persists_one_exact_provenance_join_after_p1_event_ingest(
 ) -> None:
     event = _live_event()
     phase1._service(cloud_store).ingest(certificate_principal=phase1.PRINCIPAL, request=event)
-    delivery = phase1._delivery_service(cloud_store, phase1._EvidenceObjectClient())
+    client = phase1._EvidenceObjectClient()
+    delivery = phase1._delivery_service(cloud_store, client)
 
     first = delivery.authorize_manifest(certificate_principal=phase1.PRINCIPAL, request=_live_manifest())
     second = delivery.authorize_manifest(certificate_principal=phase1.PRINCIPAL, request=_live_manifest())
@@ -290,6 +295,180 @@ def test_live_manifest_persists_one_exact_provenance_join_after_p1_event_ingest(
     assert row["stream_session_id"] == event.payload.stream_session_id
     assert row["configuration_bundle_id"] == _provenance().configuration_bundle_id
     assert row["rule_text"] == _provenance().rule_text
+    assert client.grant_count == 2
+
+
+def test_edge_declared_evidence_failure_cannot_receive_manifest_or_upload_grant(
+    cloud_store: CloudRepositoryStore,
+) -> None:
+    base = _live_event()
+    failed_event = ContractEnvelope[EventLifecycle].create(
+        contract_name=base.contract_name,
+        schema_version=base.schema_version,
+        operation=base.operation,
+        scope=base.scope,
+        payload=base.payload.model_copy(
+            update={
+                "evidence_status": "FAILED",
+                "evidence_failure_code": LiveEvidenceFailureCode.ENCODER_FAILED,
+            }
+        ),
+        produced_at=base.produced_at,
+    )
+    phase1._service(cloud_store).ingest(
+        certificate_principal=phase1.PRINCIPAL, request=failed_event
+    )
+    client = phase1._EvidenceObjectClient()
+
+    with pytest.raises(EvidenceDeliveryError, match="manifest conflicts"):
+        phase1._delivery_service(cloud_store, client).authorize_manifest(
+            certificate_principal=phase1.PRINCIPAL, request=_live_manifest()
+        )
+
+    assert client.grant_count == 0
+    with cloud_store.transaction(
+        FacilityScope(organization_id=phase1.ORG, facility_id=phase1.FAC)
+    ) as transaction:
+        manifest_count = transaction._execute(
+            sa.select(sa.func.count()).select_from(evidence_manifests)
+        ).scalar_one()
+        delivery_receipt_count = transaction._execute(
+            sa.select(sa.func.count()).select_from(evidence_delivery_receipts)
+        ).scalar_one()
+    assert (int(manifest_count), int(delivery_receipt_count)) == (0, 0)
+
+
+def test_exact_manifest_retry_cannot_mint_a_grant_after_terminal_failure(
+    cloud_store: CloudRepositoryStore,
+) -> None:
+    event = _live_event()
+    phase1._service(cloud_store).ingest(
+        certificate_principal=phase1.PRINCIPAL, request=event
+    )
+    client = phase1._EvidenceObjectClient()
+    delivery = phase1._delivery_service(cloud_store, client)
+    manifest = _live_manifest()
+    delivery.authorize_manifest(
+        certificate_principal=phase1.PRINCIPAL, request=manifest
+    )
+    with cloud_store.transaction(
+        FacilityScope(organization_id=phase1.ORG, facility_id=phase1.FAC)
+    ) as transaction:
+        transaction._execute(
+            sa.update(event_lifecycle_events)
+            .where(event_lifecycle_events.c.event_id == event.payload.event_id)
+            .values(
+                evidence_status="FAILED",
+                evidence_failure_code=LiveEvidenceFailureCode.ENCODER_FAILED.value,
+            )
+        )
+
+    with pytest.raises(EvidenceDeliveryError, match="manifest conflicts"):
+        delivery.authorize_manifest(
+            certificate_principal=phase1.PRINCIPAL, request=manifest
+        )
+
+    assert client.grant_count == 1
+    with cloud_store.transaction(
+        FacilityScope(organization_id=phase1.ORG, facility_id=phase1.FAC)
+    ) as transaction:
+        manifest_count = transaction._execute(
+            sa.select(sa.func.count()).select_from(evidence_manifests)
+        ).scalar_one()
+        delivery_receipt_count = transaction._execute(
+            sa.select(sa.func.count()).select_from(evidence_delivery_receipts)
+        ).scalar_one()
+    assert (int(manifest_count), int(delivery_receipt_count)) == (1, 1)
+
+
+def test_legacy_failed_event_without_reason_retains_manifest_retry_compatibility(
+    cloud_store: CloudRepositoryStore,
+) -> None:
+    event = _live_event()
+    phase1._service(cloud_store).ingest(
+        certificate_principal=phase1.PRINCIPAL, request=event
+    )
+    with cloud_store.transaction(
+        FacilityScope(organization_id=phase1.ORG, facility_id=phase1.FAC)
+    ) as transaction:
+        transaction._execute(
+            sa.update(event_lifecycle_events)
+            .where(event_lifecycle_events.c.event_id == event.payload.event_id)
+            .values(evidence_status="FAILED", evidence_failure_code=None)
+        )
+    client = phase1._EvidenceObjectClient()
+
+    authorization = phase1._delivery_service(
+        cloud_store, client
+    ).authorize_manifest(
+        certificate_principal=phase1.PRINCIPAL, request=_live_manifest()
+    )
+
+    assert authorization.acknowledgement.payload.verification_state == "PENDING"
+    assert client.grant_count == 1
+    with cloud_store.transaction(
+        FacilityScope(organization_id=phase1.ORG, facility_id=phase1.FAC)
+    ) as transaction:
+        object_key = transaction._execute(
+            sa.select(evidence_manifests.c.object_key)
+        ).scalar_one()
+    assert object_key.endswith(f"/{_live_manifest().payload.evidence_id}")
+
+
+@pytest.mark.parametrize("valid_object", [True, False])
+def test_completion_cannot_overwrite_a_terminal_edge_failure(
+    cloud_store: CloudRepositoryStore,
+    valid_object: bool,
+) -> None:
+    event = _live_event()
+    phase1._service(cloud_store).ingest(
+        certificate_principal=phase1.PRINCIPAL, request=event
+    )
+    client = phase1._EvidenceObjectClient()
+    delivery = phase1._delivery_service(cloud_store, client)
+    delivery.authorize_manifest(
+        certificate_principal=phase1.PRINCIPAL, request=_live_manifest()
+    )
+    with cloud_store.transaction(
+        FacilityScope(organization_id=phase1.ORG, facility_id=phase1.FAC)
+    ) as transaction:
+        transaction._execute(
+            sa.update(event_lifecycle_events)
+            .where(event_lifecycle_events.c.event_id == event.payload.event_id)
+            .values(
+                evidence_status="FAILED",
+                evidence_failure_code=LiveEvidenceFailureCode.ENCODER_FAILED.value,
+            )
+        )
+    client.head_response = phase1._head_response()
+    if not valid_object:
+        client.head_response["ContentLength"] = len(phase1.EVIDENCE_BYTES) + 1
+
+    with pytest.raises(EvidenceDeliveryError, match="upload conflicts"):
+        delivery.complete_upload(
+            certificate_principal=phase1.PRINCIPAL,
+            request=phase1._completion_request(),
+        )
+
+    with cloud_store.transaction(
+        FacilityScope(organization_id=phase1.ORG, facility_id=phase1.FAC)
+    ) as transaction:
+        manifest_state = transaction._execute(
+            sa.select(evidence_manifests.c.verification_state)
+        ).scalar_one()
+        event_row = transaction._execute(
+            sa.select(
+                event_lifecycle_events.c.evidence_status,
+                event_lifecycle_events.c.evidence_failure_code,
+            )
+        ).mappings().one()
+        delivery_receipt_count = transaction._execute(
+            sa.select(sa.func.count()).select_from(evidence_delivery_receipts)
+        ).scalar_one()
+    assert manifest_state == "PENDING"
+    assert event_row["evidence_status"] == "FAILED"
+    assert event_row["evidence_failure_code"] == LiveEvidenceFailureCode.ENCODER_FAILED.value
+    assert int(delivery_receipt_count) == 1
 
 
 def test_manifest_with_distinct_live_provenance_cannot_merge_into_the_event(

@@ -282,7 +282,10 @@
           "AGENT_OFFLINE",
           "SOURCE_AUTHENTICATION_FAILED",
           "SOURCE_DECODE_FAILED",
-          "SOURCE_UNAVAILABLE"
+          "SOURCE_UNAVAILABLE",
+          "INFERENCE_UNAVAILABLE",
+          "EVIDENCE_UNAVAILABLE",
+          "RUNTIME_UNAVAILABLE"
         ],
         "title": "CameraObservedState",
         "type": "string"
@@ -974,6 +977,9 @@
           "SOURCE_AUTHENTICATION_FAILED",
           "SOURCE_DECODE_FAILED",
           "SOURCE_UNAVAILABLE",
+          "INFERENCE_UNAVAILABLE",
+          "EVIDENCE_UNAVAILABLE",
+          "RUNTIME_UNAVAILABLE",
           "RESOLUTION_CHANGED",
           "RECOVERY_RESTART"
         ],
@@ -1493,6 +1499,19 @@
         "title": "LiveEventReviewResponse",
         "type": "object"
       },
+      "LiveEvidenceFailureCode": {
+        "description": "Bounded, non-sensitive reasons a live candidate has no evidence object.",
+        "enum": [
+          "GAP_BOUNDARY",
+          "DISK_RESERVE_LOW",
+          "INSUFFICIENT_FRAMES",
+          "ENCODER_FAILED",
+          "ARTIFACT_INVALID",
+          "RECOVERY_FAILED"
+        ],
+        "title": "LiveEvidenceFailureCode",
+        "type": "string"
+      },
       "LiveReviewCandidateResponse": {
         "additionalProperties": false,
         "properties": {
@@ -1628,6 +1647,31 @@
         "title": "LiveReviewCoverageGapResponse",
         "type": "object"
       },
+      "LiveReviewEvidenceFailureResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "failure_code": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveEvidenceFailureCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "failure_code",
+          "count"
+        ],
+        "title": "LiveReviewEvidenceFailureResponse",
+        "type": "object"
+      },
       "LiveReviewReportResponse": {
         "additionalProperties": false,
         "properties": {
@@ -1652,6 +1696,13 @@
           "failed_evidence_count": {
             "title": "Failed Evidence Count",
             "type": "integer"
+          },
+          "failed_evidence_reasons": {
+            "items": {
+              "$ref": "#/components/schemas/LiveReviewEvidenceFailureResponse"
+            },
+            "title": "Failed Evidence Reasons",
+            "type": "array"
           },
           "interpretation": {
             "title": "Interpretation",
@@ -1683,6 +1734,7 @@
           "verified_evidence_count",
           "awaiting_evidence_count",
           "failed_evidence_count",
+          "failed_evidence_reasons",
           "coverage_gaps",
           "interpretation"
         ],

@@ -199,6 +199,33 @@ def test_operation_freshness_is_server_derived_and_audited_for_scoped_reads(
     assert "camera-operation.read" in actions
 
 
+def test_processing_failure_observation_is_persisted_as_exact_bounded_state(
+    store: CloudRepositoryStore,
+) -> None:
+    bundle = _started_bundle(store, [NOW])
+    service = CameraOperationProjectionService(store, now=lambda: NOW)
+    failure = _observation(
+        bundle,
+        observed_at=NOW,
+        state=CameraObservedState.EVIDENCE_UNAVAILABLE,
+    ).model_copy(update={"acknowledged_state": None})
+
+    service.record_observation(
+        trusted_scope=_agent_scope(),
+        report_operation_id=REPORT_FAILURE,
+        observation=failure,
+    )
+
+    projection = service.get(
+        session=_session(),
+        scope=_scope(),
+        agent_installation_id=INSTALLATION,
+        camera_id=CAMERA,
+    )
+    assert projection.observation.observed_state is CameraObservedState.EVIDENCE_UNAVAILABLE
+    assert projection.observation.acknowledged_state is None
+
+
 def test_operation_reports_fail_closed_before_any_projection_write(
     store: CloudRepositoryStore,
 ) -> None:

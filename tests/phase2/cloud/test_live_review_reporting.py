@@ -36,7 +36,9 @@ from warehouse_vpc.cloud.schema import (
     organization_memberships,
     users,
 )
+from warehouse_vpc.contracts.envelope import ContractEnvelope
 from warehouse_vpc.contracts.scope import FacilityScope
+from warehouse_vpc.contracts.synchronization import EventLifecycle, LiveEvidenceFailureCode
 from warehouse_vpc.review.model import IncorrectCause, PrimaryLabel
 
 pytest_plugins = ("tests.phase2.cloud.test_live_evidence_delivery",)
@@ -161,6 +163,59 @@ def test_report_has_honest_denominator_and_existing_coverage_gaps(
     assert report.verified_evidence_count == 1
     assert report.coverage_gaps[0].reason == "SOURCE_UNAVAILABLE"
     assert "does not measure model accuracy" in report.interpretation
+
+
+def test_edge_blocked_candidate_is_counted_with_its_bounded_safe_reason(
+    cloud_store: CloudRepositoryStore,
+) -> None:
+    with cloud_store.transaction(_scope()) as transaction:
+        transaction._execute(
+            sa.insert(organization_memberships).values(
+                organization_id=ORG, user_id=phase1.ADMIN
+            )
+        )
+        transaction._execute(
+            sa.insert(facility_role_assignments).values(
+                organization_id=ORG,
+                facility_id=FAC,
+                user_id=phase1.ADMIN,
+                role="SITE_ADMINISTRATOR",
+            )
+        )
+    base = delivery._live_event()
+    failed_payload = base.payload.model_copy(
+        update={
+            "evidence_status": "FAILED",
+            "evidence_failure_code": LiveEvidenceFailureCode.ENCODER_FAILED,
+        }
+    )
+    request = ContractEnvelope[EventLifecycle].create(
+        contract_name=base.contract_name,
+        schema_version=base.schema_version,
+        operation=base.operation,
+        scope=base.scope,
+        payload=failed_payload,
+        produced_at=base.produced_at,
+    )
+
+    acknowledgement = phase1._service(cloud_store).ingest(
+        certificate_principal=phase1.PRINCIPAL,
+        request=request,
+    )
+    report = _service(cloud_store).report(
+        session=_session(),
+        scope=_scope(),
+        camera_id=CAMERA,
+        procedure_id=PROCEDURE_ID,
+    )
+
+    assert acknowledgement.payload.evidence_status == "FAILED"
+    assert acknowledgement.payload.evidence_failure_code is LiveEvidenceFailureCode.ENCODER_FAILED
+    assert (report.candidate_count, report.failed_evidence_count) == (1, 1)
+    assert report.verified_evidence_count == 0
+    assert report.awaiting_evidence_count == 0
+    assert report.failed_evidence_reasons[0].failure_code is LiveEvidenceFailureCode.ENCODER_FAILED
+    assert report.failed_evidence_reasons[0].count == 1
 
 
 def test_api_denies_disabled_scope_substitution_and_exposes_only_exact_playback(

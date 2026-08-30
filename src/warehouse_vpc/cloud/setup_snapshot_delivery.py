@@ -180,6 +180,112 @@ class SetupSnapshotDeliveryService:
             produced_at=require_utc_datetime(self._now()),
         )
 
+    def reconcile(
+        self,
+        *,
+        certificate_principal: str,
+        request: ContractEnvelope[SetupSnapshotManifest],
+        mqtt_topic: str | None = None,
+    ) -> str | None:
+        """Resolve one ambiguous setup-snapshot PUT without issuing a new grant."""
+
+        self._validate(
+            request,
+            SetupSnapshotManifest,
+            "live-shadow.setup-snapshot-manifest",
+        )
+        decision = self._authenticator.authenticate(
+            certificate_principal=certificate_principal,
+            envelope=request,
+            mqtt_topic=mqtt_topic,
+        )
+        self._require_camera_scope(decision.scope, request.payload.camera_id)
+        facility_scope = FacilityScope(
+            organization_id=decision.scope.organization_id,
+            facility_id=decision.scope.facility_id,
+        )
+        with self._store.transaction(facility_scope) as transaction:
+            operation = (
+                transaction._execute(
+                    sa.select(camera_setup_operations).where(
+                        camera_setup_operations.c.operation_id
+                        == request.payload.setup_operation_id,
+                        camera_setup_operations.c.organization_id
+                        == decision.scope.organization_id,
+                        camera_setup_operations.c.facility_id
+                        == decision.scope.facility_id,
+                        camera_setup_operations.c.site_agent_id
+                        == decision.scope.site_agent_id,
+                        camera_setup_operations.c.agent_installation_id
+                        == decision.scope.agent_installation_id,
+                        camera_setup_operations.c.camera_id
+                        == request.payload.camera_id,
+                        camera_setup_operations.c.request_kind == "setup_snapshot",
+                        camera_setup_operations.c.status == "PENDING",
+                    )
+                    .with_for_update()
+                )
+                .mappings()
+                .one_or_none()
+            )
+            if operation is None:
+                raise SetupSnapshotDeliveryError(
+                    "setup snapshot operation is unavailable"
+                )
+            try:
+                operation_request = SetupSnapshotRequest.model_validate(
+                    operation["request_document"]
+                )
+            except (TypeError, ValueError) as exc:
+                raise SetupSnapshotDeliveryError(
+                    "setup snapshot operation is unavailable"
+                ) from exc
+            if operation_request.expected_frame_space != request.payload.frame_space:
+                raise SetupSnapshotDeliveryError(
+                    "setup snapshot frame space conflicts"
+                )
+            manifest_row = (
+                transaction._execute(
+                    sa.select(evidence_manifests).where(
+                        evidence_manifests.c.organization_id
+                        == decision.scope.organization_id,
+                        evidence_manifests.c.facility_id
+                        == decision.scope.facility_id,
+                        evidence_manifests.c.camera_id == request.payload.camera_id,
+                        evidence_manifests.c.setup_operation_id
+                        == request.payload.setup_operation_id,
+                    )
+                    .with_for_update()
+                )
+                .mappings()
+                .one_or_none()
+            )
+            if manifest_row is None:
+                raise SetupSnapshotDeliveryError(
+                    "setup snapshot evidence is unavailable"
+                )
+            manifest = transaction.evidence.get(str(manifest_row["evidence_id"]))
+            if (
+                manifest.object_kind is not EvidenceObjectKind.SETUP_SNAPSHOT
+                or manifest.media_type != request.payload.media_type
+                or manifest.expected_byte_size != request.payload.byte_size
+                or manifest.expected_sha256 != request.payload.sha256
+                or manifest.verification_state is EvidenceVerificationState.FAILED
+            ):
+                raise SetupSnapshotDeliveryError("setup snapshot evidence conflicts")
+        if manifest.verification_state is EvidenceVerificationState.VERIFIED:
+            if manifest.object_version_id is None:
+                raise SetupSnapshotDeliveryError(
+                    "setup snapshot verification is unavailable"
+                )
+            return manifest.object_version_id
+        try:
+            return self._objects.find_matching_version(manifest.object_spec())
+        except RuntimeError as exc:
+            raise SetupSnapshotDeliveryError(
+                "setup snapshot reconciliation is unavailable"
+            ) from exc
+
     def _register_or_reuse(
         self,
         scope: AgentInstallationScope,

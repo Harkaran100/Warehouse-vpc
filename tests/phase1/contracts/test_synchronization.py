@@ -15,6 +15,7 @@ from warehouse_vpc.contracts.synchronization import (
     EvidenceObjectKind,
     EvidenceUploadCompletion,
     EvidenceUploadCompletionAcknowledgement,
+    LiveEvidenceFailureCode,
 )
 from warehouse_vpc.contracts.trust import TRUST_CONTRACT_CATALOGUE
 
@@ -85,3 +86,22 @@ def test_event_rejects_ambiguous_source_session_identity() -> None:
     fixture = _fixture()["event_lifecycle"]
     with pytest.raises(ValidationError, match="exactly one"):
         EventLifecycle.model_validate({**fixture, "stream_session_id": "stream_" + "d" * 32})
+
+
+def test_event_rejects_unproven_or_mismatched_edge_evidence_failure() -> None:
+    fixture = _fixture()["event_lifecycle"]
+    with pytest.raises(ValidationError, match="failed live evidence requires provenance"):
+        EventLifecycle.model_validate(
+            {
+                **fixture,
+                "evidence_status": "FAILED",
+                "evidence_failure_code": LiveEvidenceFailureCode.ENCODER_FAILED,
+            }
+        )
+    with pytest.raises(ValidationError, match="awaiting event cannot carry"):
+        EventLifecycle.model_validate(
+            {
+                **fixture,
+                "evidence_failure_code": LiveEvidenceFailureCode.ENCODER_FAILED,
+            }
+        )

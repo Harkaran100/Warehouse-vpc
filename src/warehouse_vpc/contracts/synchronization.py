@@ -40,6 +40,17 @@ class EvidenceCaptureStatus(StrEnum):
     TRUNCATED = "TRUNCATED"
 
 
+class LiveEvidenceFailureCode(StrEnum):
+    """Bounded, non-sensitive reasons a live candidate has no evidence object."""
+
+    GAP_BOUNDARY = "GAP_BOUNDARY"
+    DISK_RESERVE_LOW = "DISK_RESERVE_LOW"
+    INSUFFICIENT_FRAMES = "INSUFFICIENT_FRAMES"
+    ENCODER_FAILED = "ENCODER_FAILED"
+    ARTIFACT_INVALID = "ARTIFACT_INVALID"
+    RECOVERY_FAILED = "RECOVERY_FAILED"
+
+
 class LiveEventProvenance(ContractModel):
     """Immutable Phase 2 facts attached to one stream-derived event.
 
@@ -89,6 +100,8 @@ class EventLifecycle(AuthenticatedAgentRequest):
     status_at: UtcDateTime
     occurred_at: UtcDateTime
     live_provenance: LiveEventProvenance | None = None
+    evidence_status: Literal["AWAITING_EVIDENCE", "FAILED"] = "AWAITING_EVIDENCE"
+    evidence_failure_code: LiveEvidenceFailureCode | None = None
 
     @model_validator(mode="after")
     def _validate_source_identity(self) -> EventLifecycle:
@@ -98,6 +111,11 @@ class EventLifecycle(AuthenticatedAgentRequest):
             raise ValueError("configuration identity must contain both ID and digest or neither")
         if self.live_provenance is not None and self.stream_session_id is None:
             raise ValueError("live provenance requires a stream session")
+        if self.evidence_status == "FAILED":
+            if self.live_provenance is None or self.evidence_failure_code is None:
+                raise ValueError("failed live evidence requires provenance and a bounded reason")
+        elif self.evidence_failure_code is not None:
+            raise ValueError("an awaiting event cannot carry an evidence failure reason")
         return self
 
 
@@ -110,7 +128,14 @@ class EventLifecycleAcknowledgement(ContractModel):
     transition_version: int = Field(ge=1)
     lifecycle_status: Literal["OPEN", "RESOLVED", "OBSERVATION_LOST"]
     evidence_status: Literal["AWAITING_EVIDENCE", "VERIFIED", "FAILED"] = "AWAITING_EVIDENCE"
+    evidence_failure_code: LiveEvidenceFailureCode | None = None
     status: Literal["ACCEPTED"] = "ACCEPTED"
+
+    @model_validator(mode="after")
+    def _validate_evidence_outcome(self) -> EventLifecycleAcknowledgement:
+        if self.evidence_failure_code is not None and self.evidence_status != "FAILED":
+            raise ValueError("an evidence failure reason requires failed evidence")
+        return self
 
 
 class EvidenceManifest(AuthenticatedAgentRequest):
@@ -203,4 +228,5 @@ __all__ = [
     "EvidenceUploadCompletion",
     "EvidenceUploadCompletionAcknowledgement",
     "LiveEventProvenance",
+    "LiveEvidenceFailureCode",
 ]

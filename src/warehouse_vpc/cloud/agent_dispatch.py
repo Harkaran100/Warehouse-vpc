@@ -22,7 +22,10 @@ from warehouse_vpc.cloud.configuration import (
     ConfigurationPollingService,
 )
 from warehouse_vpc.cloud.event_ingest import EventLifecycleIngestionService
-from warehouse_vpc.cloud.evidence_delivery import EvidenceObjectDeliveryService
+from warehouse_vpc.cloud.evidence_delivery import (
+    EvidenceDeliveryError,
+    EvidenceObjectDeliveryService,
+)
 from warehouse_vpc.cloud.health import AgentHealthService
 from warehouse_vpc.cloud.live_configuration_polling import LiveConfigurationPollingService
 from warehouse_vpc.cloud.live_status_reporting import LiveStatusReportingService
@@ -145,6 +148,15 @@ class AgentFeatureDispatcher:
                 status="FAILED",
                 error=error.error,
             )
+        except EvidenceDeliveryError as error:
+            response = AgentTransportResponse(
+                request_message_id=envelope.message_id,
+                status="FAILED",
+                error=SafeContractError.create(
+                    error.safe_code or ErrorCode.INTERNAL_ERROR,
+                    envelope.payload.correlation_id,
+                ),
+            )
         except Exception:  # noqa: BLE001 - provider/store details never cross the broker.
             response = AgentTransportResponse(
                 request_message_id=envelope.message_id,
@@ -164,16 +176,24 @@ class AgentFeatureDispatcher:
         envelope: ContractEnvelope[AuthenticatedAgentRequest],
     ) -> AgentTransportResponse:
         if action == "RECONCILE_EVIDENCE":
-            if envelope.contract_name != "evidence.manifest":
+            if envelope.contract_name == "evidence.manifest":
+                evidence_request = _typed(envelope, EvidenceManifest)
+                version_id = self._evidence.reconcile_upload(
+                    certificate_principal=principal,
+                    mqtt_topic=request_topic,
+                    request=evidence_request,
+                )
+            elif envelope.contract_name == "live-shadow.setup-snapshot-manifest":
+                snapshot_request = _typed(envelope, SetupSnapshotManifest)
+                version_id = self._setup_snapshots.reconcile(
+                    certificate_principal=principal,
+                    mqtt_topic=request_topic,
+                    request=snapshot_request,
+                )
+            else:
                 raise ValueError("evidence reconciliation requires a manifest")
-            request = _typed(envelope, EvidenceManifest)
-            version_id = self._evidence.reconcile_upload(
-                certificate_principal=principal,
-                mqtt_topic=request_topic,
-                request=request,
-            )
             return AgentTransportResponse(
-                request_message_id=request.message_id,
+                request_message_id=envelope.message_id,
                 status="SUCCEEDED",
                 object_version_id=version_id,
             )

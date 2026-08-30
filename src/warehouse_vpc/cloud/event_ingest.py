@@ -31,6 +31,7 @@ from warehouse_vpc.contracts.scope import AgentInstallationScope, FacilityScope
 from warehouse_vpc.contracts.synchronization import (
     EventLifecycle,
     EventLifecycleAcknowledgement,
+    LiveEvidenceFailureCode,
 )
 from warehouse_vpc.contracts.timestamps import require_utc_datetime
 from warehouse_vpc.contracts.trust import TRUST_CONTRACT_CATALOGUE, validate_envelope_policy
@@ -119,6 +120,10 @@ class EventLifecycleIngestionService:
                     Literal["AWAITING_EVIDENCE", "VERIFIED", "FAILED"],
                     str(receipt["evidence_status"]),
                 ),
+                evidence_failure_code=cast(
+                    LiveEvidenceFailureCode | None,
+                    receipt["evidence_failure_code"],
+                ),
                 status=cast(Literal["ACCEPTED"], str(receipt["acknowledgement_status"])),
             ),
             produced_at=require_utc_datetime(self._now()),
@@ -191,6 +196,8 @@ class EventLifecycleIngestionService:
                     event_id=payload.event_id,
                     transition_version=payload.transition_version,
                     lifecycle_status=payload.lifecycle_status,
+                    evidence_status=current["evidence_status"],
+                    evidence_failure_code=current["evidence_failure_code"],
                     payload_digest=request.payload_digest,
                     acknowledged_at=received_at,
                 )
@@ -343,7 +350,8 @@ class EventLifecycleIngestionService:
                 "event_id": payload.event_id,
                 "transition_version": payload.transition_version,
                 "lifecycle_status": payload.lifecycle_status,
-                "evidence_status": "AWAITING_EVIDENCE",
+                "evidence_status": payload.evidence_status,
+                "evidence_failure_code": payload.evidence_failure_code,
                 "acknowledgement_status": "ACCEPTED",
             }
 
@@ -372,6 +380,7 @@ class EventLifecycleIngestionService:
             "transition_version": payload.transition_version,
             "lifecycle_status": payload.lifecycle_status,
             "evidence_status": str(current["evidence_status"]),
+            "evidence_failure_code": current["evidence_failure_code"],
             "acknowledgement_status": "ACCEPTED",
         }
 
@@ -393,6 +402,8 @@ class EventLifecycleIngestionService:
             "transition_version": payload.transition_version,
             "status_at": payload.status_at,
             "occurred_at": payload.occurred_at,
+            "evidence_status": payload.evidence_status,
+            "evidence_failure_code": payload.evidence_failure_code,
         }
 
     @staticmethod

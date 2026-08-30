@@ -368,7 +368,10 @@ test("P2-026 composes API, device, secret, evidence, identity, and static delive
     PolicyDocument: {
       Statement: Match.arrayWith([
         Match.objectLike({
-          Action: Match.arrayWith(["secretsmanager:CreateSecret"]),
+          Action: Match.arrayWith([
+            "secretsmanager:CreateSecret",
+            "secretsmanager:UpdateSecretVersionStage",
+          ]),
           Resource: {
             "Fn::Join": [
               "",

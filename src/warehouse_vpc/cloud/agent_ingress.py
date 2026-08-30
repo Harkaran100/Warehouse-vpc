@@ -1,4 +1,9 @@
-"""AWS IoT Rule ingress for the authenticated Phase 1 agent transport."""
+"""Legacy Phase 1 AWS IoT Rule adapters retained for compatibility tests.
+
+The deployable Phase 2 rule and request-frame dispatcher live in
+``phase2-deployment-stack.ts`` and :mod:`warehouse_vpc.cloud.agent_dispatch`.
+Nothing in this module is the source of truth for that deployed rule.
+"""
 
 from __future__ import annotations
 
@@ -30,7 +35,11 @@ _HTTPS_ONLY_CONTRACTS = frozenset({"credential.delivery"})
 
 
 def agent_request_rule_sql() -> str:
-    """Return the only AWS IoT Rule SQL allowed to invoke this ingress."""
+    """Return the legacy Phase 1 direct-envelope rule SQL.
+
+    This compatibility helper must not be used to synthesize or validate the
+    Phase 2 base64-framed deployment rule.
+    """
 
     return _RULE_SQL
 
@@ -45,7 +54,7 @@ class AgentIngressResult:
 
 
 class AwsIotRuleAgentIngress:
-    """Accept a broker-enriched AWS IoT Rule event, never an HTTP request.
+    """Accept one legacy Phase 1 broker-enriched direct-envelope event.
 
     The deployment rule itself evaluates ``principal()`` and ``topic()``. This
     adapter rejects any event which does not contain both broker fields and

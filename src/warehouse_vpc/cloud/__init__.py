@@ -116,6 +116,7 @@ from warehouse_vpc.cloud.live_configuration_polling import (
 )
 from warehouse_vpc.cloud.live_review import (
     CoverageGapSummary,
+    EvidenceFailureSummary,
     LiveEventReview,
     LiveReviewCandidate,
     LiveReviewError,
@@ -216,6 +217,7 @@ __all__ = [
     "DeviceShadowStore",
     "EnrollmentPairingService",
     "EvidenceDeletionState",
+    "EvidenceFailureSummary",
     "EvidenceManifestRecord",
     "EvidenceObjectKind",
     "EvidenceObjectService",

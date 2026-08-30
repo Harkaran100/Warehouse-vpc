@@ -184,6 +184,12 @@ def test_operational_states_and_coverage_gaps_distinguish_requested_from_observe
     assert observation.requested_state is DesiredLiveState.SHADOW
     assert gap.ended_at is None
     assert gap.reason is CoverageGapReason.SOURCE_DECODE_FAILED
+    assert CameraObservedState.INFERENCE_UNAVAILABLE.value == "INFERENCE_UNAVAILABLE"
+    assert CameraObservedState.EVIDENCE_UNAVAILABLE.value == "EVIDENCE_UNAVAILABLE"
+    assert CoverageGapReason.INFERENCE_UNAVAILABLE.value == "INFERENCE_UNAVAILABLE"
+    assert CoverageGapReason.EVIDENCE_UNAVAILABLE.value == "EVIDENCE_UNAVAILABLE"
+    assert CameraObservedState.RUNTIME_UNAVAILABLE.value == "RUNTIME_UNAVAILABLE"
+    assert CoverageGapReason.RUNTIME_UNAVAILABLE.value == "RUNTIME_UNAVAILABLE"
     with pytest.raises(ValidationError, match="monitoring requires"):
         CameraOperationalObservation(
             scope=scope,

@@ -231,7 +231,7 @@ class _SetupSnapshotCapture:
     def __init__(self, store: CloudRepositoryStore) -> None:
         self._store = store
 
-    def capture(self, request: SetupSnapshotRequest) -> SetupSnapshotResult:
+    def capture(self, request: SetupSnapshotRequest, _state: LiveEdgeState) -> SetupSnapshotResult:
         with self._store.transaction(_scope()) as transaction:
             manifest = transaction.evidence.create(
                 camera_id=request.scope.camera_id,

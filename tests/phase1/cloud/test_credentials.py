@@ -236,7 +236,7 @@ def test_rejects_sources_the_edge_will_not_admit(rtsp_uri: str) -> None:
 def test_rejects_a_username_hint_that_does_not_match_the_protected_uri() -> None:
     with pytest.raises(CredentialError, match="credential submission is invalid"):
         RtspCredentialSubmission(
-            "rtsp://camera%20user:secret@10.0.0.70:8554/live",
+            "rtsp://camera%20user:secret@192.168.250.250:8554/live",
             "different user",
         )
 

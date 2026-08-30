@@ -41,6 +41,7 @@ from warehouse_vpc.cloud.schema import (
 )
 from warehouse_vpc.contracts.catalogue import ContractDirection
 from warehouse_vpc.contracts.envelope import ContractEnvelope, OperationReference
+from warehouse_vpc.contracts.errors import ErrorCode
 from warehouse_vpc.contracts.identity import IdentityKind, new_identity, require_identity
 from warehouse_vpc.contracts.scope import AgentInstallationScope, FacilityScope
 from warehouse_vpc.contracts.synchronization import (
@@ -57,10 +58,18 @@ from warehouse_vpc.contracts.trust import TRUST_CONTRACT_CATALOGUE, validate_env
 class EvidenceDeliveryError(RuntimeError):
     """A safe evidence delivery failure, classified for the later edge dispatcher."""
 
-    def __init__(self, message: str, *, retryable: bool = False, failure_code: str | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        retryable: bool = False,
+        failure_code: str | None = None,
+        safe_code: ErrorCode | None = None,
+    ) -> None:
         super().__init__(message)
         self.retryable = retryable
         self.failure_code = failure_code
+        self.safe_code = safe_code
 
 
 type ReceiptRow = RowMapping | Mapping[str, Any]
@@ -134,7 +143,9 @@ class EvidenceObjectDeliveryService:
         try:
             manifest, receipt = self._persist_manifest(decision.scope, request)
         except RepositoryConflictError as exc:
-            raise EvidenceDeliveryError("evidence manifest conflicts") from exc
+            raise EvidenceDeliveryError(
+                "evidence manifest conflicts", safe_code=ErrorCode.CONFLICT
+            ) from exc
         response = self._manifest_response(decision.scope, request, receipt)
         # A signed URL is intentionally not persisted in the receipt.  An exact
         # manifest retry obtains a fresh grant for the same immutable object.
@@ -166,32 +177,50 @@ class EvidenceObjectDeliveryService:
             raise EvidenceDeliveryError(
                 "evidence verification failed",
                 failure_code=manifest.verification_failure_code,
+                safe_code=ErrorCode.INTEGRITY_CONFLICT,
             )
         if manifest.verification_state == "VERIFIED":
-            raise EvidenceDeliveryError("evidence upload conflicts")
+            raise EvidenceDeliveryError(
+                "evidence upload conflicts", safe_code=ErrorCode.CONFLICT
+            )
         version_id = self._validate_version_id(request.payload.object_version_id)
         try:
             metadata = self._objects.inspect_version(manifest.object_spec(), version_id)
             self._validate_uploaded_object(manifest, metadata, expected_version=version_id)
         except ObjectStorageNotFoundError as exc:
             # A partial or not-yet-visible upload remains pending and retryable.
-            raise EvidenceDeliveryError("evidence object is not available", retryable=True) from exc
+            raise EvidenceDeliveryError(
+                "evidence object is not available",
+                retryable=True,
+                safe_code=ErrorCode.SERVICE_UNAVAILABLE,
+            ) from exc
         except ObjectStorageUnavailable as exc:
-            raise EvidenceDeliveryError("evidence object storage is unavailable", retryable=True) from exc
+            raise EvidenceDeliveryError(
+                "evidence object storage is unavailable",
+                retryable=True,
+                safe_code=ErrorCode.SERVICE_UNAVAILABLE,
+            ) from exc
         except EvidenceVerificationError as exc:
-            receipt = self._commit_completion_failure(
-                decision.scope,
-                request,
-                camera_id=manifest.camera_id,
-                failure_code=exc.failure.value,
-            )
+            try:
+                receipt = self._commit_completion_failure(
+                    decision.scope,
+                    request,
+                    camera_id=manifest.camera_id,
+                    failure_code=exc.failure.value,
+                )
+            except RepositoryConflictError as conflict:
+                raise EvidenceDeliveryError(
+                    "evidence upload conflicts", safe_code=ErrorCode.CONFLICT
+                ) from conflict
             return self._completion_response_or_raise(decision.scope, request, receipt)
         try:
             receipt = self._commit_completion_success(
                 decision.scope, request, camera_id=manifest.camera_id, version_id=version_id
             )
         except RepositoryConflictError as exc:
-            raise EvidenceDeliveryError("evidence upload conflicts") from exc
+            raise EvidenceDeliveryError(
+                "evidence upload conflicts", safe_code=ErrorCode.CONFLICT
+            ) from exc
         return self._completion_response_or_raise(decision.scope, request, receipt)
 
     def reconcile_upload(
@@ -215,7 +244,9 @@ class EvidenceObjectDeliveryService:
         with self._transaction(decision.scope) as transaction:
             receipt = self._locked_receipt(transaction, outbox_item_id)
             if receipt is None:
-                raise EvidenceDeliveryError("evidence manifest is unavailable")
+                raise EvidenceDeliveryError(
+                    "evidence manifest is unavailable", safe_code=ErrorCode.CONFLICT
+                )
             self._require_matching_receipt(
                 decision.scope,
                 request,
@@ -225,7 +256,9 @@ class EvidenceObjectDeliveryService:
             )
             manifest = self._manifest_by_id(transaction, request.payload.evidence_id)
             if manifest is None or not self._matches_manifest_scope(decision.scope, manifest):
-                raise EvidenceDeliveryError("evidence manifest is unavailable")
+                raise EvidenceDeliveryError(
+                    "evidence manifest is unavailable", safe_code=ErrorCode.CONFLICT
+                )
         if manifest.verification_state == "VERIFIED":
             if manifest.object_version_id is None:
                 raise EvidenceDeliveryError("evidence verification is unavailable")
@@ -234,12 +267,15 @@ class EvidenceObjectDeliveryService:
             raise EvidenceDeliveryError(
                 "evidence verification failed",
                 failure_code=manifest.verification_failure_code,
+                safe_code=ErrorCode.INTEGRITY_CONFLICT,
             )
         try:
             return self._objects.find_matching_version(manifest.object_spec())
         except ObjectStorageUnavailable as exc:
             raise EvidenceDeliveryError(
-                "evidence object storage is unavailable", retryable=True
+                "evidence object storage is unavailable",
+                retryable=True,
+                safe_code=ErrorCode.SERVICE_UNAVAILABLE,
             ) from exc
 
     def _validate_request[PayloadT: EvidenceManifest | EvidenceUploadCompletion](
@@ -292,13 +328,14 @@ class EvidenceObjectDeliveryService:
                     manifest = self._manifest_by_id(transaction, payload.evidence_id)
                     if manifest is None:
                         raise RepositoryConflictError("evidence manifest receipt is unavailable")
+                    self._require_authorizable_event(
+                        transaction,
+                        scope,
+                        payload,
+                    )
                     return manifest, receipt
 
-            event = self._locked_event(transaction, payload.event_id)
-            if event is None or not self._matches_event(scope, payload, event):
-                raise RepositoryConflictError("evidence event scope conflicts")
-            if str(event["evidence_status"]) not in {"AWAITING_EVIDENCE", "FAILED"}:
-                raise RepositoryConflictError("evidence event is already verified")
+            event = self._require_authorizable_event(transaction, scope, payload)
             if self._manifest_by_id(transaction, payload.evidence_id) is not None:
                 raise RepositoryConflictError("evidence identity conflicts")
             transaction._execute(
@@ -362,6 +399,26 @@ class EvidenceObjectDeliveryService:
             if receipt is None:
                 raise RepositoryConflictError("evidence manifest receipt is unavailable")
             return self._manifest(row), receipt
+
+    def _require_authorizable_event(
+        self,
+        transaction: CloudRepositoryTransaction,
+        scope: AgentInstallationScope,
+        payload: EvidenceManifest,
+    ) -> ReceiptRow:
+        event = self._locked_event(transaction, payload.event_id)
+        if event is None or not self._matches_event(scope, payload, event):
+            raise RepositoryConflictError("evidence event scope conflicts")
+        evidence_status = str(event["evidence_status"])
+        if evidence_status not in {"AWAITING_EVIDENCE", "FAILED"}:
+            raise RepositoryConflictError("evidence event is already verified")
+        if evidence_status == "FAILED" and event["evidence_failure_code"] is not None:
+            # An edge-declared failure with a bounded reason is terminal:
+            # issuing a later upload grant would contradict that durable
+            # outcome.  FAILED rows without a reason predate P2-028 and
+            # retain their existing verification-retry compatibility.
+            raise RepositoryConflictError("evidence event has a terminal failure")
+        return event
 
     @staticmethod
     def _persist_live_provenance(
@@ -500,11 +557,20 @@ class EvidenceObjectDeliveryService:
             ).scalar_one_or_none()
             if updated is None:
                 raise RepositoryConflictError("evidence upload conflicts")
-            transaction._execute(
+            event_updated = transaction._execute(
                 sa.update(event_lifecycle_events)
-                .where(event_lifecycle_events.c.event_id == str(updated))
+                .where(
+                    event_lifecycle_events.c.event_id == str(updated),
+                    event_lifecycle_events.c.evidence_failure_code.is_(None),
+                )
                 .values(evidence_status=state, updated_at=sa.func.clock_timestamp())
-            )
+                .returning(event_lifecycle_events.c.event_id)
+            ).scalar_one_or_none()
+            if event_updated is None:
+                # This also protects completion of a manifest created before
+                # the terminal-failure authorization guard was deployed.  The
+                # surrounding transaction rolls back the manifest transition.
+                raise RepositoryConflictError("evidence event has a terminal failure")
             transaction._execute(
                 sa.insert(evidence_delivery_receipts).values(
                     outbox_item_id=outbox_item_id,
@@ -532,7 +598,9 @@ class EvidenceObjectDeliveryService:
         with self._transaction(scope) as transaction:
             manifest = self._manifest_by_id(transaction, evidence_id)
             if manifest is None or not self._matches_manifest_scope(scope, manifest):
-                raise EvidenceDeliveryError("evidence upload conflicts")
+                raise EvidenceDeliveryError(
+                    "evidence upload conflicts", safe_code=ErrorCode.CONFLICT
+                )
             return manifest
 
     def _find_receipt(
@@ -549,7 +617,9 @@ class EvidenceObjectDeliveryService:
                     scope, request, request.payload, receipt, "EVIDENCE_UPLOAD_COMPLETION"
                 )
                 if str(receipt["evidence_id"]) != evidence_id:
-                    raise EvidenceDeliveryError("evidence upload conflicts")
+                    raise EvidenceDeliveryError(
+                        "evidence upload conflicts", safe_code=ErrorCode.CONFLICT
+                    )
             return receipt
 
     def _transaction(self, scope: AgentInstallationScope) -> AbstractContextManager[CloudRepositoryTransaction]:
@@ -787,7 +857,9 @@ class EvidenceObjectDeliveryService:
     ) -> ContractEnvelope[EvidenceUploadCompletionAcknowledgement]:
         if str(receipt["verification_state"]) == "FAILED":
             raise EvidenceDeliveryError(
-                "evidence verification failed", failure_code=str(receipt["failure_code"])
+                "evidence verification failed",
+                failure_code=str(receipt["failure_code"]),
+                safe_code=ErrorCode.INTEGRITY_CONFLICT,
             )
         definition = TRUST_CONTRACT_CATALOGUE.definition("evidence.upload_completion_result")
         if definition is None:

@@ -141,6 +141,7 @@ from warehouse_vpc.contracts.live import (
 )
 from warehouse_vpc.contracts.model import ContractModel
 from warehouse_vpc.contracts.scope import EnrollmentScope, FacilityScope
+from warehouse_vpc.contracts.synchronization import LiveEvidenceFailureCode
 from warehouse_vpc.contracts.timestamps import UtcDateTime
 from warehouse_vpc.contracts.trust import (
     TRUST_CONTRACT_CATALOGUE,
@@ -704,6 +705,11 @@ class LiveReviewCoverageGapResponse(ContractModel):
     reason: str
 
 
+class LiveReviewEvidenceFailureResponse(ContractModel):
+    failure_code: LiveEvidenceFailureCode | None
+    count: int
+
+
 class LiveReviewReportResponse(ContractModel):
     camera_id: CameraId
     procedure_id: str
@@ -713,6 +719,7 @@ class LiveReviewReportResponse(ContractModel):
     verified_evidence_count: int
     awaiting_evidence_count: int
     failed_evidence_count: int
+    failed_evidence_reasons: tuple[LiveReviewEvidenceFailureResponse, ...]
     coverage_gaps: tuple[LiveReviewCoverageGapResponse, ...]
     interpretation: str
 
@@ -725,6 +732,13 @@ class LiveReviewReportResponse(ContractModel):
             verified_evidence_count=report.verified_evidence_count,
             awaiting_evidence_count=report.awaiting_evidence_count,
             failed_evidence_count=report.failed_evidence_count,
+            failed_evidence_reasons=tuple(
+                LiveReviewEvidenceFailureResponse(
+                    failure_code=reason.failure_code,
+                    count=reason.count,
+                )
+                for reason in report.failed_evidence_reasons
+            ),
             coverage_gaps=tuple(
                 LiveReviewCoverageGapResponse(
                     gap_operation_id=gap.gap_operation_id, started_at=gap.started_at,

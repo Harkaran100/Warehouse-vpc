@@ -52,6 +52,10 @@ _CHECKSUM = base64.b64encode(hashlib.sha256(_CONTENT).digest()).decode("ascii")
 class _S3Client:
     head_calls = 0
 
+    def __init__(self) -> None:
+        self.versions: list[str] = []
+        self.list_calls = 0
+
     def generate_presigned_url(self, _method: str, **_kwargs: Any) -> str:
         return (
             "https:"
@@ -73,6 +77,22 @@ class _S3Client:
             },
             "ServerSideEncryption": "aws:kms",
             "SSEKMSKeyId": _KMS,
+        }
+
+    def list_object_versions(self, **_kwargs: Any) -> dict[str, Any]:
+        self.list_calls += 1
+        return {
+            "Versions": [
+                {
+                    "Key": (
+                        f"evidence/v1/{setup.ORG}/{setup.FAC}/"
+                        f"{setup.CAMERA}/{self.evidence_id}"
+                    ),
+                    "VersionId": version_id,
+                }
+                for version_id in self.versions
+            ],
+            "IsTruncated": False,
         }
 
     evidence_id = ""
@@ -297,6 +317,31 @@ def test_setup_snapshot_authorizes_and_verifies_only_the_pending_exact_operation
     )
     client.evidence_id = authorization.acknowledgement.payload.evidence_id
     assert authorization.upload_grant.object_key.endswith(client.evidence_id)
+
+    assert (
+        service.reconcile(
+            certificate_principal=_PRINCIPAL,
+            mqtt_topic=f"warehouse-vpc/v1/{setup.INSTALLATION}/requests",
+            request=manifest,
+        )
+        is None
+    )
+    client.versions = ["synthetic-version-1", "synthetic-version-2"]
+    with pytest.raises(
+        SetupSnapshotDeliveryError,
+        match="reconciliation is unavailable",
+    ):
+        service.reconcile(
+            certificate_principal=_PRINCIPAL,
+            mqtt_topic=f"warehouse-vpc/v1/{setup.INSTALLATION}/requests",
+            request=manifest,
+        )
+    client.versions = ["synthetic-version-1"]
+    assert service.reconcile(
+        certificate_principal=_PRINCIPAL,
+        mqtt_topic=f"warehouse-vpc/v1/{setup.INSTALLATION}/requests",
+        request=manifest,
+    ) == "synthetic-version-1"
     completion = ContractEnvelope[SetupSnapshotUploadCompletion].create(
         contract_name="live-shadow.setup-snapshot-upload-completion",
         schema_version=1,
@@ -322,15 +367,51 @@ def test_setup_snapshot_authorizes_and_verifies_only_the_pending_exact_operation
         mqtt_topic=f"warehouse-vpc/v1/{setup.INSTALLATION}/requests",
         request=completion,
     )
+    repeated = service.complete(
+        certificate_principal=_PRINCIPAL,
+        mqtt_topic=f"warehouse-vpc/v1/{setup.INSTALLATION}/requests",
+        request=completion,
+    )
 
     assert acknowledged.payload.evidence_id == client.evidence_id
     assert acknowledged.payload.object_version_id == "synthetic-version-1"
+    assert repeated.payload.evidence_id == acknowledged.payload.evidence_id
+    assert repeated.payload.object_version_id == acknowledged.payload.object_version_id
+    client.versions = ["synthetic-version-1", "synthetic-version-2"]
+    assert service.reconcile(
+        certificate_principal=_PRINCIPAL,
+        mqtt_topic=f"warehouse-vpc/v1/{setup.INSTALLATION}/requests",
+        request=manifest,
+    ) == "synthetic-version-1"
     with store.transaction(setup._scope()) as transaction:
         persisted = transaction.evidence.get(client.evidence_id)
     assert persisted.object_version_id == "synthetic-version-1"
     assert persisted.verification_state.value == "VERIFIED"
 
     _pair_other_installation(store)
+    substituted_manifest = ContractEnvelope[SetupSnapshotManifest].create(
+        contract_name="live-shadow.setup-snapshot-manifest",
+        schema_version=1,
+        operation=OperationReference(
+            kind="live_shadow_setup_snapshot_manifest",
+            identity="op_" + "6" * 32,
+        ),
+        scope=_other_scope(),
+        payload=manifest.payload.model_copy(
+            update={"correlation_id": "corr_" + "6" * 32}
+        ),
+        produced_at=setup.NOW,
+        message_id="msg_" + "6" * 32,
+    )
+    with pytest.raises(
+        SetupSnapshotDeliveryError,
+        match="operation is unavailable",
+    ):
+        service.reconcile(
+            certificate_principal=_OTHER_PRINCIPAL,
+            mqtt_topic=f"warehouse-vpc/v1/{_OTHER_INSTALLATION}/requests",
+            request=substituted_manifest,
+        )
     substituted = ContractEnvelope[SetupSnapshotUploadCompletion].create(
         contract_name="live-shadow.setup-snapshot-upload-completion",
         schema_version=1,
@@ -360,4 +441,4 @@ def test_setup_snapshot_authorizes_and_verifies_only_the_pending_exact_operation
             mqtt_topic=f"warehouse-vpc/v1/{_OTHER_INSTALLATION}/requests",
             request=substituted,
         )
-    assert client.head_calls == 1
+    assert client.head_calls == 4
