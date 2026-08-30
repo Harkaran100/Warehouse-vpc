@@ -3,7 +3,7 @@
 **Parent roadmap:** [`../ROADMAP.md`](../ROADMAP.md)
 **Version:** 0.6-draft
 **Date:** 2026-08-23
-**Status:** Founder decisions approved; P2-001–P2-028 complete through the controlled iPhone/MPS lab workflow; P2-029 fixed-camera measurement and P2-030 closeout remain separately gated
+**Status:** Founder decisions approved; P2-001–P2-028 complete through the controlled iPhone/MPS lab workflow; P2-029 is founder-deferred and P2-030 has an interim report only, so Phase 2 remains open
 **Entry gate:** [`PHASE_01_CLOSEOUT_REPORT.md`](../audits/PHASE_01_CLOSEOUT_REPORT.md)
 **Decision register:** [`../architecture/PHASE_02_DECISION_REGISTER.md`](../architecture/PHASE_02_DECISION_REGISTER.md)
 **Governs:** A single fixed-camera, live, shadow-only vertical slice on the existing development host
@@ -429,7 +429,9 @@ The final P2-029 fixed-camera measurement gate must prove this ordered scenario:
 The HD2-001 through HD2-005 founder decision gate and P2-001–P2-028 are
 complete. The controlled iPhone/MPS result proves the development integration
 workflow but does not substitute for P2-029's separately authorized fixed-camera
-measurement. P2-030 founder review is required before Phase 2 is closed and
+measurement. The founder deferred P2-029 on 2026-08-29 and authorized an interim
+P2-030 report. That disposition preserves, rather than passes, the fixed-camera
+gate. Final P2-030 founder review is still required before Phase 2 is closed and
 Phase 3 hardware/pilot decisions begin.
 
 Phase 2 is complete only when the approved scope has a traceable implementation

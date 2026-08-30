@@ -269,10 +269,11 @@ configured and reviewed through the UI without editing JSON or invoking a
 developer script.
 
 **Progress status:** P2-001–P2-028 are complete, including the controlled AWS
-verification and authorized iPhone/MPS lab workflow. P2-029 remains a separately
-authorized fixed-camera eight-observable-hour measurement, followed by P2-030's
-evidence-backed closeout and founder decision. No repository status statement
-itself authorizes a camera connection or a production deployment.
+verification and authorized iPhone/MPS lab workflow. On 2026-08-29 the founder
+deferred P2-029's fixed-camera eight-observable-hour measurement and authorized
+an interim P2-030 report. That report does not waive P2-029, close Phase 2, or
+make Phase 3 ready for execution. No repository status statement itself
+authorizes a camera connection or a production deployment.
 
 ---
 

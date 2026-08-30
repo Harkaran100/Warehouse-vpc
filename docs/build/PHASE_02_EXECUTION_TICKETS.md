@@ -4,7 +4,7 @@
 **Decision register:** [PHASE_02_DECISION_REGISTER.md](../architecture/PHASE_02_DECISION_REGISTER.md)
 **Version:** 0.1-draft
 **Date:** 2026-08-29
-**Status:** P2-001 through P2-028 complete; P2-029 and P2-030 planned.
+**Status:** P2-001 through P2-028 complete; P2-029 founder-deferred; P2-030 interim report complete but final closeout remains open.
 Repository text alone does not authorize a live-camera connection.
 **Scope:** One authorized fixed-camera, shadow-only live vertical slice on the approved Apple Silicon/macOS/MPS development host.
 
@@ -1541,12 +1541,17 @@ external footage/credential controls hold; defects are remediated and relevant
 gates re-run; and the result contains no premature capacity, pilot, accuracy,
 or hardware-purchase claim.
 
+**Current disposition:** Founder-deferred 2026-08-29. This preserves the ticket
+and all acceptance conditions for later execution; it is not a successful run,
+waiver, cancellation, or substitute based on the P2-028 iPhone lab result.
+
 ### P2-030 — Produce the Phase 2 closeout report and obtain founder approval
 
 **Depends on:** P2-029
 **Commit:** docs: record Phase 2 live-slice closeout
 **References:** Phase 2 plan Section 14; P2-001–P2-029; Phase 3 roadmap entry
 conditions
+**Interim report:** [PHASE_02_INTERIM_CLOSEOUT_REPORT.md](../audits/PHASE_02_INTERIM_CLOSEOUT_REPORT.md)
 
 Produce the evidence-backed Phase 2 closeout report. It records all ticket
 commits, contracts/migrations, safe test commands and outcomes, threat/security
@@ -1554,6 +1559,12 @@ matrix disposition, AWS integration posture and cost observation, lab and
 fixed-camera safe aggregate measurements, user-journey result, known
 limitations, unresolved non-critical findings, privacy/retention confirmation,
 and the exact Phase 3 owners.
+
+By founder direction on 2026-08-29, P2-030 may first produce an interim report
+covering the evidence available through P2-028. That report must name P2-029 as
+deferred, keep its matrix rows and measurement claims open, and state that
+Phase 2 is not closed and Phase 3 is not ready for execution. It does not
+satisfy the final acceptance criteria below.
 
 Update this backlog's ledger, the parent plan, decision register if a
 non-founder implementation clarification was necessary, roadmap, documentation
@@ -1598,8 +1609,9 @@ task.
 Update the matching row in the same commit that completes a ticket. A ticket is
 Blocked only for a named unmet dependency, external gate, or new founder
 decision—not because implementation is difficult. P2-001 through P2-028 are
-complete. P2-029 and P2-030 remain Planned until their own acceptance evidence
-is reviewed and merged.
+complete. P2-029 is deferred by founder direction. P2-030's interim report is
+complete, but its final acceptance remains open until P2-029 evidence is
+reviewed and the founder makes the final closeout decision.
 
 | Ticket | Wave/lane | Status | Depends on |
 |---|---|---|---|
@@ -1631,8 +1643,8 @@ is reviewed and merged.
 | P2-026 | E — deployable AWS assembly | Complete | P2-002, P2-025 |
 | P2-027 | E — controlled AWS verification | Complete | P2-026 |
 | P2-028 | E — iPhone lab integration | Complete | P2-027 |
-| P2-029 | E — fixed-camera measurement | Planned | P2-028 |
-| P2-030 | E — closeout/approval | Planned | P2-029 |
+| P2-029 | E — fixed-camera measurement | Deferred — founder direction 2026-08-29 | P2-028 |
+| P2-030 | E — closeout/approval | In progress — interim report complete; final closeout open | P2-029 |
 
 ## 13. Phase boundary reminder
 

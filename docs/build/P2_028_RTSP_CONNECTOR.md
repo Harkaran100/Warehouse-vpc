@@ -12,8 +12,7 @@ foreground-host bridges needed to exercise it. The original temporary
 deployment, authorized UI-to-edge physical-source exercise, interruption
 checks, evidence/review workflow, safe aggregate run record, and teardown are
 complete. A later authorized temporary deployment was used for final
-browser/recovery verification and remains subject to the same guarded cleanup
-before P2-029.
+browser/recovery verification and remains subject to the same guarded cleanup.
 
 The connector receives only P2-010's memory-only URI after current-credential,
 private-LAN, port, DNS-stability, and numeric-address pinning checks. It uses
@@ -278,4 +277,4 @@ bootstrap, and account budget alert remain intentionally preserved. No real
 private camera/RTSP endpoint, credential, image, footage, private camera detail,
 account identifier, or deployment output is present in automated tests or this
 record. P2-029's authorized fixed-camera eight-hour exercise remains separate
-and pending.
+and was founder-deferred on 2026-08-29; it was not passed or waived.

@@ -3,7 +3,7 @@
 **Baseline date:** 2026-08-06
 **Document version:** 1.0
 **Updated:** 2026-08-29
-**Status:** Founding baseline + approved roadmap + Phase 0/1 closeouts + Phase 2 founder-approved live-slice plan with P2-001–P2-028 complete through the controlled iPhone lab integration; P2-029's authorized fixed-camera measurement remains separately gated and planned
+**Status:** Founding baseline + approved roadmap + Phase 0/1 closeouts + Phase 2 founder-approved live-slice plan with P2-001–P2-028 complete through the controlled iPhone lab integration; P2-029 is founder-deferred and P2-030 has an interim report only, so Phase 2 remains open
 
 This directory records the company and product definition, canonical VPD semantics, approved high-level architecture, and phased product roadmap. Detailed implementation architecture is created one phase at a time.
 
@@ -57,6 +57,7 @@ This directory records the company and product definition, canonical VPD semanti
 | `architecture/PHASE_02_FAILURE_VERIFICATION.md` | How does the P2-023 gate compose failure and compatibility evidence without skipped P1/P2 durable-cloud coverage? |
 | `architecture/PHASE_02_SECURITY_VERIFICATION.md` | How does the P2-024 gate re-run live security/privacy controls and verify the complete synthetic output inventory? |
 | `architecture/PHASE_02_LOCAL_E2E.md` | How does the P2-025 gate compose the isolated synthetic one-camera workflow without a real source, AWS account, or MPS requirement? |
+| `audits/PHASE_02_INTERIM_CLOSEOUT_REPORT.md` | What has Phase 2 proven through P2-028, what remains deferred under P2-029, and why does the interim P2-030 record not close the phase? |
 | `architecture/PHASE_01_SECURITY_VERIFICATION.md` | How does the P1-041 gate re-run all security controls with fresh dependency and secret scans? |
 | `architecture/PHASE_01_FOUNDATION_E2E.md` | How does P1-042 prove the approved 15-step foundation scenario and complete Phase 0 regressions on the supported host? |
 | `audits/PHASE_01_CLOSEOUT_REPORT.md` | What Phase 1 evidence supports the founder's gate decision before Phase 2? |

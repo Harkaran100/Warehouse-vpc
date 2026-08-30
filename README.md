@@ -6,11 +6,13 @@ A computer vision system that monitors warehouse operations through existing fix
 
 **Status:** The recorded-video v1, Phase 0, and Phase 1 platform foundation are
 complete. Phase 2 tickets P2-001–P2-028 are implemented and verified through
-the controlled AWS and authorized iPhone/MPS lab workflow. P2-029's separately
-authorized fixed-camera eight-observable-hour measurement and P2-030's founder
-closeout remain. This is a shadow-only development result, not a pilot,
-production, capacity, or model-accuracy claim. See the
-[`Phase 2 execution ledger`](docs/build/PHASE_02_EXECUTION_TICKETS.md).
+the controlled AWS and authorized iPhone/MPS lab workflow. By founder direction,
+P2-029's fixed-camera eight-observable-hour measurement is deferred and P2-030
+has an interim report only; Phase 2 remains open. This is a shadow-only
+development result, not a pilot, production, capacity, Phase 3 readiness, or
+model-accuracy claim. See the
+[`Phase 2 execution ledger`](docs/build/PHASE_02_EXECUTION_TICKETS.md) and
+[`interim closeout report`](docs/audits/PHASE_02_INTERIM_CLOSEOUT_REPORT.md).
 
 ---
 

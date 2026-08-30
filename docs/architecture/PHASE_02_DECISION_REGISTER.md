@@ -1,9 +1,9 @@
 # Phase 2 Architecture Decision Register
 
 **Planning checkpoint:** Founder-decision closeout before P2-001 technical security design
-**Version:** 0.6-draft
-**Date:** 2026-08-23
-**Status:** All currently required Phase 2 founder decisions approved; P2-001–P2-028 complete through the controlled iPhone/MPS lab workflow; P2-029 fixed-camera measurement and P2-030 closeout remain separately gated
+**Version:** 0.7-draft
+**Date:** 2026-08-29
+**Status:** All currently required Phase 2 architecture decisions approved; P2-001–P2-028 complete, P2-029 founder-deferred, and P2-030 interim reporting authorized without closing Phase 2
 **Parent plan:** [`../build/PHASE_02_LIVE_VERTICAL_SLICE.md`](../build/PHASE_02_LIVE_VERTICAL_SLICE.md)
 **Phase 1 closeout:** [`../audits/PHASE_01_CLOSEOUT_REPORT.md`](../audits/PHASE_01_CLOSEOUT_REPORT.md)
 **Phase 1 decision register:** [`PHASE_01_DECISION_REGISTER.md`](PHASE_01_DECISION_REGISTER.md)
@@ -200,7 +200,31 @@ hardware selection.
 authorize a server purchase, claim multi-camera capacity or 99.5% availability,
 or establish model accuracy/performance for activation.
 
-## 4. Decision closeout rule
+## 4. Execution disposition after the iPhone lab gate
+
+### ED2-001 — Defer P2-029 and issue an interim P2-030 report
+
+**Decision:** Approved 2026-08-29. The founder directed that P2-029's
+fixed-camera eight-observable-hour exercise be deferred and that P2-030 proceed
+only far enough to produce an evidence-backed interim report.
+
+**Effect:** P2-029 remains an approved, executable ticket and retains every
+fixed-camera, duration, fault, measurement, privacy, and safe-aggregate
+acceptance condition. It is not cancelled, passed, or waived. P2-030 may record
+the work proven through P2-028, current limitations, open security-matrix rows,
+AWS cleanup posture, and exact conditions for resuming the final gate.
+
+**Closure boundary:** The interim report cannot mark Phase 2 complete, record
+final founder acceptance, select or purchase Phase 3 hardware, claim sustained
+fixed-camera behavior or capacity, or authorize Phase 3 implementation. Final
+P2-030 acceptance still depends on successful P2-029 evidence and a separate
+founder closeout decision.
+
+**Why it matters:** This allows the completed work to be summarized now without
+turning missing fixed-camera evidence into an implied success or losing the
+gate needed for later hardware and pilot decisions.
+
+## 5. Decision closeout rule
 
 Every currently required HD2 decision has a recorded founder answer. The
 commit-sized execution backlog is drafted in

@@ -3,7 +3,7 @@
 **Ticket:** P2-001 — Define Phase 2 live threat model and verification matrix
 **Version:** 0.1
 **Date:** 2026-08-23
-**Status:** Security design and owned implementation/verification gates complete through P2-028; P2-029 fixed-camera evidence and P2-030 final disposition remain
+**Status:** Security design and owned implementation/verification gates complete through P2-028; P2-029 fixed-camera evidence is founder-deferred and P2-030 has an interim disposition only
 **Scope:** One authorized RTSP-over-TCP/H.264 camera, one paired Apple Silicon/macOS/MPS installation, and the Phase 2 shadow-only workflow
 **Verification matrix:** [PHASE_02_SECURITY_VERIFICATION_MATRIX.md](PHASE_02_SECURITY_VERIFICATION_MATRIX.md)
 **Parent plan:** [PHASE_02_LIVE_VERTICAL_SLICE.md](../build/PHASE_02_LIVE_VERTICAL_SLICE.md)
@@ -256,6 +256,11 @@ that could contain one.
 - P2-030 records the final threat disposition, residual risks, measured limits,
   and founder review. It does not convert a Phase 2 measurement into a pilot or
   production claim.
+
+The 2026-08-29 founder decision to defer P2-029 does not change any threat
+severity, mitigation, evidence requirement, or closure rule in this model.
+Rows whose final evidence depends on the fixed-camera exercise remain open in
+the interim P2-030 report.
 
 ## 10. Review triggers and P2-001 completion statement
 

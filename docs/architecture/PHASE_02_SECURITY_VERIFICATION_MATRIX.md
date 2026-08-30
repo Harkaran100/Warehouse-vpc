@@ -3,7 +3,7 @@
 **Ticket:** P2-001 — Define Phase 2 live threat model and verification matrix
 **Version:** 0.1
 **Date:** 2026-08-23
-**Status:** Security design, local security/privacy, controlled AWS, and iPhone/MPS live-source gates complete through P2-028; P2-029 fixed-camera measurement and P2-030 final disposition remain
+**Status:** Security design, local security/privacy, controlled AWS, and iPhone/MPS live-source gates complete through P2-028; P2-029 is founder-deferred and P2-030 has an interim disposition only
 **Threat model:** [PHASE_02_THREAT_MODEL.md](PHASE_02_THREAT_MODEL.md)
 **Execution backlog:** [PHASE_02_EXECUTION_TICKETS.md](../build/PHASE_02_EXECUTION_TICKETS.md)
 
@@ -115,6 +115,7 @@ Before P2-001 is complete:
 5. no row represents a future implementation claim as completed.
 
 Those design conditions are met. P2-002–P2-028 subsequently implemented and
-verified their owned controls and applicable gates. P2-029 still owns the
-authorized fixed-camera measurement obligations, and P2-030 owns final threat
-disposition and founder review.
+verified their owned controls and applicable gates. P2-029 remains the owner of
+the founder-deferred fixed-camera measurement obligations; they are not marked
+verified or waived. P2-030's interim report records the current evidence and
+open rows, while final threat disposition and founder review remain pending.
