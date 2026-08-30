@@ -13,11 +13,15 @@ Phase 8 pre-pilot gate. The approved high-level roadmap now separates warehouse
 capability rights, model development, the ten-rule product, portability,
 operations readiness, temporary-hardware qualification, permanent procurement,
 and the controlled pilot. Phase 3 detailed planning is authorized, but
-implementation, dataset/training spend, hardware/capacity claims, and an
-external pilot are not. This remains a shadow-only development result, not a
-pilot, production, capacity, or model-accuracy claim. See the
+its detailed plan and eight-ticket backlog remain draft pending founder
+approval. Research execution, implementation, dataset/training spend,
+hardware/capacity claims, and an external pilot are not authorized. This
+remains a shadow-only development result, not a pilot, production, capacity, or
+model-accuracy claim. See the
 [`Phase 2 execution ledger`](docs/build/PHASE_02_EXECUTION_TICKETS.md) and
-[`Phase 2 closeout report`](docs/audits/PHASE_02_CLOSEOUT_REPORT.md).
+[`Phase 2 closeout report`](docs/audits/PHASE_02_CLOSEOUT_REPORT.md), plus the
+[`Phase 3 planning draft`](docs/build/PHASE_03_CAPABILITY_RIGHTS_DEFINITION.md)
+and [`Phase 3 ticket draft`](docs/build/PHASE_03_EXECUTION_TICKETS.md).
 
 ---
 
@@ -169,6 +173,8 @@ All product and engineering documentation lives in [`docs/`](docs/):
 | [`docs/build/PHASE_01_EXECUTION_TICKETS.md`](docs/build/PHASE_01_EXECUTION_TICKETS.md) | Commit-sized Phase 1 dependency and parallel-work backlog |
 | [`docs/build/PHASE_02_LIVE_VERTICAL_SLICE.md`](docs/build/PHASE_02_LIVE_VERTICAL_SLICE.md) | Founder-approved one-camera live vertical-slice plan |
 | [`docs/build/PHASE_02_EXECUTION_TICKETS.md`](docs/build/PHASE_02_EXECUTION_TICKETS.md) | Commit-sized Phase 2 dependency, verification, and controlled-camera backlog |
+| [`docs/build/PHASE_03_CAPABILITY_RIGHTS_DEFINITION.md`](docs/build/PHASE_03_CAPABILITY_RIGHTS_DEFINITION.md) | Draft Phase 3 research, rights, decision, and claim-boundary plan |
+| [`docs/build/PHASE_03_EXECUTION_TICKETS.md`](docs/build/PHASE_03_EXECUTION_TICKETS.md) | Draft eight-ticket Phase 3 research and founder-decision backlog |
 | [`docs/architecture/PHASE_01_THREAT_MODEL.md`](docs/architecture/PHASE_01_THREAT_MODEL.md) | Phase 1 assets, boundaries, threats, controls, and risk gates |
 | [`docs/architecture/PHASE_01_SECURITY_VERIFICATION_MATRIX.md`](docs/architecture/PHASE_01_SECURITY_VERIFICATION_MATRIX.md) | Threat-to-ticket test ownership, canaries, isolation, scans, and gate evidence |
 | [`docs/architecture/PHASE_02_THREAT_MODEL.md`](docs/architecture/PHASE_02_THREAT_MODEL.md) | One-camera live-workflow assets, boundaries, threats, controls, and risk gates |

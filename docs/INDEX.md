@@ -20,6 +20,8 @@ This directory records the company and product definition, canonical VPD semanti
 | `build/PHASE_01_EXECUTION_TICKETS.md` | In what commit-sized order will Phase 1 be executed, and where may work proceed in parallel? |
 | `build/PHASE_02_LIVE_VERTICAL_SLICE.md` | How will one authorized RTSP camera become a bounded, shadow-only live workflow without bypassing Phase 1 controls? |
 | `build/PHASE_02_EXECUTION_TICKETS.md` | In what commit-sized order will Phase 2 establish its account, contracts, cloud/edge workflow, UI, verification, and controlled camera exercises? |
+| `build/PHASE_03_CAPABILITY_RIGHTS_DEFINITION.md` | What research, evidence, rights, decision, and claim boundaries must Phase 3 satisfy before model development? |
+| `build/PHASE_03_EXECUTION_TICKETS.md` | In what bounded order will Phase 3 research warehouse presets, reusable capabilities, model and dataset rights, and offline evaluation before founder approval? |
 | `architecture/PHASE_01_DECISION_REGISTER.md` | Which P1-001 founder and technical architecture decisions were approved, and why? |
 | `architecture/PHASE_02_DECISION_REGISTER.md` | Which founder decisions approve the Phase 2 one-camera live slice and constrain its later execution tickets? |
 | `architecture/PHASE_02_THREAT_MODEL.md` | Which live-workflow assets, data flows, trust boundaries, and risks must Phase 2 controls address? |
@@ -67,6 +69,15 @@ This directory records the company and product definition, canonical VPD semanti
 
 The detailed Phase 2 dependency, verification, and controlled-camera backlog is
 [PHASE_02_EXECUTION_TICKETS.md](build/PHASE_02_EXECUTION_TICKETS.md).
+
+## Phase 3 planning drafts
+
+The proposed Phase 3 scope and research controls are in
+[PHASE_03_CAPABILITY_RIGHTS_DEFINITION.md](build/PHASE_03_CAPABILITY_RIGHTS_DEFINITION.md).
+Its proposed eight-ticket execution backlog is
+[PHASE_03_EXECUTION_TICKETS.md](build/PHASE_03_EXECUTION_TICKETS.md). Both are
+drafts pending founder approval; neither document authorizes research execution,
+external action, acquisition, training, implementation, deployment, or spend.
 
 ## Authority order
 

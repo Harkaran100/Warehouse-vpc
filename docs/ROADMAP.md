@@ -307,6 +307,13 @@ closeout and the 2026-08-30 roadmap amendment. This high-level roadmap does not
 itself authorize implementation, dataset acquisition, training spend, another
 AWS deployment, a camera connection, or hardware procurement.
 
+**Detailed planning drafts:**
+[`build/PHASE_03_CAPABILITY_RIGHTS_DEFINITION.md`](build/PHASE_03_CAPABILITY_RIGHTS_DEFINITION.md)
+defines the proposed Phase 3 gate and research controls;
+[`build/PHASE_03_EXECUTION_TICKETS.md`](build/PHASE_03_EXECUTION_TICKETS.md)
+breaks the work into eight proposed tickets. Both require founder approval
+before any ticket becomes executable.
+
 **Outcome:** Fix the commercially defensible warehouse capability target before
 training a model or committing the product to hardware.
 
