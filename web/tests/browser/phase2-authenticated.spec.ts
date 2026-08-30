@@ -415,6 +415,106 @@ test("pairing status resumes on a visible tab and updates without a page refresh
   expect(setupReads).toBeGreaterThan(1);
 });
 
+test("an expired pending pairing is shown honestly and cannot be confirmed", async ({ page }) => {
+  const expiredAt = new Date(Date.now() - 60_000).toISOString();
+  await page.route("**/api/v1/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/v1/administration/context") {
+      await route.fulfill({ json: administrationContext() });
+      return;
+    }
+    if (path === `/api/v1/organizations/${organizationId}/facilities`) {
+      await route.fulfill({ json: [facility()] });
+      return;
+    }
+    if (path === `/api/v1/organizations/${organizationId}/facilities/${facilityId}/setup`) {
+      await route.fulfill({
+        json: {
+          cameras: [],
+          installations: [{
+            agent_installation_id: installationId,
+            pairing_state: "PAIRING_PENDING",
+            site_agent_id: siteAgentId,
+          }],
+          pairing_challenges: [{
+            agent_installation_id: installationId,
+            confirmation_expires_at: expiredAt,
+            expires_at: expiredAt,
+            site_agent_id: siteAgentId,
+            status: "PENDING",
+          }],
+          site_agents: [{ display_name: "Synthetic edge", site_agent_id: siteAgentId }],
+        },
+      });
+      return;
+    }
+    await route.fulfill({ json: [] });
+  });
+
+  await mockCognitoAndSignIn(page);
+  await expect(page.getByText("EXPIRED", { exact: true })).toBeVisible();
+  await expect(page.getByText(/ · expired /)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Confirm installation" })).toHaveCount(0);
+});
+
+test("a confirmation rejected at expiry refreshes the recovered pairing state", async ({ page }) => {
+  const expiresAt = new Date(Date.now() + 15 * 60_000).toISOString();
+  let reconciled = false;
+  let setupReads = 0;
+  await page.route("**/api/v1/**", async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === "/api/v1/administration/context") {
+      await route.fulfill({ json: administrationContext() });
+      return;
+    }
+    if (path === `/api/v1/organizations/${organizationId}/facilities`) {
+      await route.fulfill({ json: [facility()] });
+      return;
+    }
+    if (path === `/api/v1/organizations/${organizationId}/facilities/${facilityId}/setup`) {
+      setupReads += 1;
+      await route.fulfill({
+        json: {
+          cameras: [],
+          installations: reconciled ? [] : [{
+            agent_installation_id: installationId,
+            pairing_state: "PAIRING_PENDING",
+            site_agent_id: siteAgentId,
+          }],
+          pairing_challenges: [{
+            agent_installation_id: reconciled ? null : installationId,
+            confirmation_expires_at: reconciled ? null : expiresAt,
+            expires_at: expiresAt,
+            site_agent_id: siteAgentId,
+            status: reconciled ? "EXPIRED" : "PENDING",
+          }],
+          site_agents: [{ display_name: "Synthetic edge", site_agent_id: siteAgentId }],
+        },
+      });
+      return;
+    }
+    if (
+      request.method() === "POST"
+      && path === `/api/v1/organizations/${organizationId}/facilities/${facilityId}/agent-installations/${installationId}/confirm`
+    ) {
+      reconciled = true;
+      await route.fulfill({ status: 422, json: { detail: "The pairing operation could not be completed." } });
+      return;
+    }
+    await route.fulfill({ json: [] });
+  });
+  page.on("dialog", (dialog) => void dialog.accept());
+
+  await mockCognitoAndSignIn(page);
+  await expect(page.getByRole("button", { name: "Confirm installation" })).toBeVisible();
+  await page.getByRole("button", { name: "Confirm installation" }).click();
+
+  await expect(page.getByText("EXPIRED", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Confirm installation" })).toHaveCount(0);
+  expect(setupReads).toBeGreaterThan(1);
+});
+
 test("a pending setup operation reaches its terminal result without manual refresh", async ({ page }) => {
   const requestedAt = new Date().toISOString();
   const request = {

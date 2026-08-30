@@ -387,6 +387,15 @@ function pairingProjectionNeedsRefresh(
   });
 }
 
+function pairingChallengeHasExpired(
+  challenge: FacilitySetupResponse["pairing_challenges"][number],
+  nowMilliseconds: number,
+): boolean {
+  if (challenge.status !== "PENDING" || challenge.confirmation_expires_at === null) return false;
+  const confirmationExpiresAt = Date.parse(challenge.confirmation_expires_at);
+  return Number.isFinite(confirmationExpiresAt) && confirmationExpiresAt <= nowMilliseconds;
+}
+
 function configurationProjectionNeedsRefresh(
   setup: FacilitySetupResponse | undefined,
   configurations: readonly ConfigurationOperationsResponse[],
@@ -2068,7 +2077,13 @@ export default function AdministrationConsole() {
       });
       await refreshAfterAccepted(refreshSetup, "The installation was confirmed.");
     } catch (error) {
-      handleRequestError(error);
+      if (!returnToSignIn(error)) {
+        setStatus(safeMessage(error));
+        await refreshAfterAccepted(
+          refreshFacilitySetupProjection,
+          "The confirmation was not completed.",
+        );
+      }
     } finally {
       setBusy(false);
     }
@@ -2357,7 +2372,9 @@ export default function AdministrationConsole() {
           {oneTimeChallenge !== undefined ? <div className="one-time"><strong>Copy this enrollment challenge now.</strong><code>{oneTimeChallenge.challenge}</code><span>Expires {formatTime(oneTimeChallenge.expires_at)}. It will not be shown again after this page is refreshed.</span><button className="secondary" onClick={() => setOneTimeChallenge(undefined)} type="button">Hide challenge</button></div> : null}
           <h3>Pairing status</h3><ul className="setup-list">{setup.pairing_challenges.map((challenge) => {
             const installationId = challenge.agent_installation_id;
-            return <li key={`${challenge.site_agent_id}-${challenge.expires_at}`}><div><strong>{challenge.status}</strong><span>{challenge.site_agent_id} · expires {formatTime(challenge.confirmation_expires_at ?? challenge.expires_at)}</span>{installationId !== null ? <span>{installationId}</span> : null}</div>{challenge.status === "PENDING" && installationId !== null ? <button disabled={busy} onClick={() => void onConfirmPairing(installationId)} type="button">Confirm installation</button> : null}</li>;
+            const expired = pairingChallengeHasExpired(challenge, setupNowMilliseconds);
+            const displayedStatus = expired ? "EXPIRED" : challenge.status;
+            return <li key={`${challenge.site_agent_id}-${challenge.expires_at}`}><div><strong>{displayedStatus}</strong><span>{challenge.site_agent_id} · {expired ? "expired" : "expires"} {formatTime(challenge.confirmation_expires_at ?? challenge.expires_at)}</span>{installationId !== null ? <span>{installationId}</span> : null}</div>{displayedStatus === "PENDING" && installationId !== null ? <button disabled={busy} onClick={() => void onConfirmPairing(installationId)} type="button">Confirm installation</button> : null}</li>;
           })}</ul>
           <ul className="setup-list">{setup.installations.map((installation) => <li key={installation.agent_installation_id}><div><strong>{installation.pairing_state}</strong><span>{installation.agent_installation_id} · {installation.site_agent_id}</span></div>{installation.pairing_state === "PAIRED" || installation.pairing_state === "ROTATION_REQUIRED" ? <button className="danger" disabled={busy} onClick={() => void onRevokeAgent(installation.agent_installation_id)} type="button">Revoke installation</button> : null}</li>)}</ul>
         </section>

@@ -562,6 +562,16 @@ class PairingChallengeService:
                             rejected = True
                         else:
                             pending_until = now + CONFIRMATION_LIFETIME
+                            prior_pending_rows = connection.execute(
+                                sa.select(pairing_challenges)
+                                .where(
+                                    pairing_challenges.c.agent_installation_id
+                                    == installation_id,
+                                    pairing_challenges.c.status
+                                    == PairingChallengeStatus.PENDING.value,
+                                )
+                                .with_for_update()
+                            ).mappings().all()
                             existing_installation = connection.execute(
                                 sa.select(agent_installations.c.pairing_state)
                                 .where(
@@ -570,6 +580,19 @@ class PairingChallengeService:
                                 )
                                 .with_for_update()
                             ).scalar_one_or_none()
+                            if existing_installation == "PAIRING_PENDING":
+                                if (
+                                    len(prior_pending_rows) == 1
+                                    and prior_pending_rows[0]["confirmation_expires_at"] <= now
+                                ):
+                                    self._expire_pending(
+                                        connection,
+                                        prior_pending_rows[0],
+                                        now,
+                                    )
+                                    existing_installation = "UNPAIRED"
+                                else:
+                                    rejected = True
                             if existing_installation is None:
                                 connection.execute(
                                     sa.insert(agent_installations).values(
@@ -589,7 +612,7 @@ class PairingChallengeService:
                                         updated_at=sa.func.clock_timestamp(),
                                     )
                                 )
-                            else:
+                            elif existing_installation != "UNPAIRED":
                                 rejected = True
                             if not rejected:
                                 connection.execute(

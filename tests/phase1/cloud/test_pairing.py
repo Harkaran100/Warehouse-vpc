@@ -475,6 +475,114 @@ def test_expired_challenge_and_pending_confirmation_are_irrevocable(
         )
 
 
+def test_new_challenge_atomically_replaces_same_installation_expired_pending_attempt(
+    isolated_cloud_database_url: str,
+    valid_csr: str,
+) -> None:
+    clock = [NOW]
+    with _seed(isolated_cloud_database_url) as store:
+        service = PairingChallengeService(store, now=lambda: clock[0])
+        original = service.create(session=_session(), scope=_scope(), site_agent_id=AGENT_A)
+        service.consume(
+            challenge=original.challenge,
+            agent_installation_id=INST_A,
+            certificate_signing_request=valid_csr,
+        )
+
+        # A replacement may be created before the old confirmation expires, but
+        # it must not be accepted until the old attempt is genuinely expired.
+        clock[0] += timedelta(minutes=14)
+        replacement = service.create(session=_session(), scope=_scope(), site_agent_id=AGENT_A)
+        clock[0] += timedelta(minutes=1)
+        recovered = service.consume(
+            challenge=replacement.challenge,
+            agent_installation_id=INST_A,
+            certificate_signing_request=valid_csr,
+        )
+        assert isinstance(recovered, PendingPairing)
+        assert recovered.confirmation_expires_at == clock[0] + timedelta(minutes=15)
+
+        engine = create_cloud_engine(CloudDatabaseConfig(database_url=isolated_cloud_database_url))
+        try:
+            with engine.connect() as connection:
+                rows = connection.execute(
+                    sa.select(
+                        pairing_challenges.c.status,
+                        pairing_challenges.c.agent_installation_id,
+                        pairing_challenges.c.certificate_signing_request,
+                        pairing_challenges.c.confirmation_expires_at,
+                    ).order_by(pairing_challenges.c.expires_at)
+                ).mappings().all()
+                installation_state = connection.execute(
+                    sa.select(agent_installations.c.pairing_state).where(
+                        agent_installations.c.agent_installation_id == INST_A
+                    )
+                ).scalar_one()
+        finally:
+            engine.dispose()
+
+        assert [row["status"] for row in rows] == [
+            PairingChallengeStatus.EXPIRED.value,
+            PairingChallengeStatus.PENDING.value,
+        ]
+        assert rows[0]["agent_installation_id"] is None
+        assert rows[0]["certificate_signing_request"] is None
+        assert rows[0]["confirmation_expires_at"] is None
+        assert rows[1]["agent_installation_id"] == INST_A
+        assert rows[1]["certificate_signing_request"] == valid_csr
+        assert installation_state == "PAIRING_PENDING"
+
+
+def test_new_challenge_cannot_replace_same_installation_unexpired_pending_attempt(
+    isolated_cloud_database_url: str,
+    valid_csr: str,
+) -> None:
+    with _seed(isolated_cloud_database_url) as store:
+        service = PairingChallengeService(store, now=lambda: NOW)
+        original = service.create(session=_session(), scope=_scope(), site_agent_id=AGENT_A)
+        original_pending = service.consume(
+            challenge=original.challenge,
+            agent_installation_id=INST_A,
+            certificate_signing_request=valid_csr,
+        )
+        replacement = service.create(session=_session(), scope=_scope(), site_agent_id=AGENT_A)
+
+        with pytest.raises(PairingError, match="pairing request was rejected"):
+            service.consume(
+                challenge=replacement.challenge,
+                agent_installation_id=INST_A,
+                certificate_signing_request=valid_csr,
+            )
+        assert (
+            service.consume(
+                challenge=original.challenge,
+                agent_installation_id=INST_A,
+                certificate_signing_request=valid_csr,
+            )
+            == original_pending
+        )
+
+        engine = create_cloud_engine(CloudDatabaseConfig(database_url=isolated_cloud_database_url))
+        try:
+            with engine.connect() as connection:
+                statuses = connection.execute(
+                    sa.select(pairing_challenges.c.status)
+                ).scalars().all()
+                installation_state = connection.execute(
+                    sa.select(agent_installations.c.pairing_state).where(
+                        agent_installations.c.agent_installation_id == INST_A
+                    )
+                ).scalar_one()
+        finally:
+            engine.dispose()
+
+        assert sorted(statuses) == [
+            PairingChallengeStatus.ACTIVE.value,
+            PairingChallengeStatus.PENDING.value,
+        ]
+        assert installation_state == "PAIRING_PENDING"
+
+
 def test_interrupted_activation_resumes_the_one_durable_issued_certificate(
     isolated_cloud_database_url: str,
     valid_csr: str,
