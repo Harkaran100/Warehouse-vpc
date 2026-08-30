@@ -273,6 +273,8 @@ without changing code or dependency declarations in this ticket.
 
 ### P3-005 — Qualify candidate dataset and annotation rights
 
+**Status:** Complete on 2026-08-30; D3-003 and every acquisition decision remain open.
+
 **Depends on:** P3-003 and P3-004
 **Commit:** `docs: inventory warehouse dataset rights`
 **Primary output:** Dataset and annotation rights inventory

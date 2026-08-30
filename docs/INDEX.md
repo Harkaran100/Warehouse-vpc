@@ -28,6 +28,7 @@ This directory records the company and product definition, canonical VPD semanti
 | `product/PHASE_03_PRESET_CANDIDATES.md` | Which warehouse preset candidates are supported by current hazard, competitor-category, observability, reuse, and product-risk evidence before capability mapping? |
 | `product/PHASE_03_CAPABILITY_MATRIX.md` | Which model, VPD, configuration, evidence, reporting, and multi-rule capabilities would the advanced warehouse candidates require, and what exists versus remains new or unsupported? |
 | `research/PHASE_03_MODEL_STACK_ASSESSMENT.md` | Which commercial model/training paths are technically credible, what rights apply separately to code/weights/outputs/deployment, and which bounded shortlist should reach the founder gate? |
+| `research/PHASE_03_DATASET_RIGHTS_INVENTORY.md` | Which warehouse datasets have sufficiently documented media, annotation, metadata, code and weight rights, what coverage/leakage limits apply, and which sources must be excluded or legally reviewed? |
 | `architecture/PHASE_02_THREAT_MODEL.md` | Which live-workflow assets, data flows, trust boundaries, and risks must Phase 2 controls address? |
 | `architecture/PHASE_02_SECURITY_VERIFICATION_MATRIX.md` | Which future test, gate, synthetic canary, and safe evidence closes each Phase 2 live-workflow threat? |
 | `architecture/PHASE_02_LIVE_CONTRACT_CORE.md` | Which exact safe, versioned shared facts may later Phase 2 cloud and edge tickets exchange? |
