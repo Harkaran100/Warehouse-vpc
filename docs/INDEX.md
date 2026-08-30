@@ -2,8 +2,8 @@
 
 **Baseline date:** 2026-08-06
 **Document version:** 1.0
-**Updated:** 2026-08-24
-**Status:** Founding baseline + approved roadmap + Phase 0/1 closeouts + Phase 2 founder-approved live-slice plan with P2-001–P2-015 complete through authenticated live-shadow control/recovery; real-camera connection remains separately gated
+**Updated:** 2026-08-29
+**Status:** Founding baseline + approved roadmap + Phase 0/1 closeouts + Phase 2 founder-approved live-slice plan with P2-001–P2-028 complete through the controlled iPhone lab integration; P2-029's authorized fixed-camera measurement remains separately gated and planned
 
 This directory records the company and product definition, canonical VPD semantics, approved high-level architecture, and phased product roadmap. Detailed implementation architecture is created one phase at a time.
 

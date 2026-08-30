@@ -3,10 +3,9 @@
 **Parent plan:** [PHASE_02_LIVE_VERTICAL_SLICE.md](PHASE_02_LIVE_VERTICAL_SLICE.md)
 **Decision register:** [PHASE_02_DECISION_REGISTER.md](../architecture/PHASE_02_DECISION_REGISTER.md)
 **Version:** 0.1-draft
-**Date:** 2026-08-26
-**Status:** P2-001 through P2-027 complete; P2-028 in progress; P2-029 and
-P2-030 planned. Repository text alone does not authorize a live-camera
-connection.
+**Date:** 2026-08-29
+**Status:** P2-001 through P2-028 complete; P2-029 and P2-030 planned.
+Repository text alone does not authorize a live-camera connection.
 **Scope:** One authorized fixed-camera, shadow-only live vertical slice on the approved Apple Silicon/macOS/MPS development host.
 
 ## 1. Purpose
@@ -1415,11 +1414,11 @@ hosted zone, issued certificate, and reusable deployment bootstrap. See
 **Depends on:** P2-027
 **Commit:** test: verify Phase 2 lab camera integration
 **References:** HD2-001–HD2-005; Phase 2 plan Sections 3, 11, and 12
-**Status:** In progress — the protected connector, paired AWS request/reply and
-upload bridge, executable configuration/evaluator, and bounded one-camera MPS
-lab runner are implemented and locally verified. The connector is verified
-with the controlled iPhone; the temporary AWS/UI workflow, fault exercise,
-safe run record, and teardown remain pending. See
+**Status:** Complete — the controlled iPhone completed the bounded AWS/UI-to-edge
+workflow on the MPS host, including verified evidence/review and the required
+fault exercises. Discovered defects were corrected and reverified, and the
+ticket-scoped local/cloud resources were removed while the reusable domain,
+hosted zone, certificate, bootstrap, and budget alert were preserved. See
 [P2_028_RTSP_CONNECTOR.md](P2_028_RTSP_CONNECTOR.md).
 
 Run a controlled short-duration integration exercise with the approved mounted,
@@ -1456,6 +1455,27 @@ the intended gap/session/reset behavior; no continuous video or secret leaves
 the site; any discovered defect is fixed and reverified through the applicable
 local gates; and the safe record explicitly states that fixed-camera acceptance
 remains pending.
+
+**Completion note (2026-08-29):** The authorized private H.264 source completed
+pairing, write-only credential delivery, bounded source/snapshot setup, guided
+zone/profile confirmation, explicit PAUSED publication and SHADOW start, MPS
+monitoring, triggered evidence delivery, verified playback/review, and the
+required interruption/recovery matrix. Safe aggregates, independent review,
+full local gates, exact revocation/cleanup, guarded AWS teardown, and retained
+domain/bootstrap/budget checks are recorded in the ticket build record. This is
+a development integration result only; P2-029 still owns fixed-camera duration,
+latency, thermal, and final measurement evidence.
+
+The closing full-boundary review also made failed candidates durable in the
+review denominator, separated source/inference/evidence/runtime safe-stop
+states, prohibited restart of an exact processing-failed configuration,
+journaled exact setup-snapshot recovery, isolated media uploads from ambient
+proxy settings, and completed browser behavior coverage for temporary-password
+and expired-session paths. A fresh real-PostgreSQL run caught and corrected the
+new migration's exact constraint-name handling before the entire Phase 2
+security and composed regression boundaries passed again. No real private
+camera/RTSP endpoint, credential, frame, or footage remains in the current tree
+or final P2-028 record.
 
 ### P2-029 — Run the authorized fixed-camera eight-observable-hour shadow exercise
 
@@ -1587,7 +1607,7 @@ is merged.
 | P2-025 | E — local vertical-slice E2E | Complete | P2-024 |
 | P2-026 | E — deployable AWS assembly | Complete | P2-002, P2-025 |
 | P2-027 | E — controlled AWS verification | Complete | P2-026 |
-| P2-028 | E — iPhone lab integration | In progress | P2-027 |
+| P2-028 | E — iPhone lab integration | Complete | P2-027 |
 | P2-029 | E — fixed-camera measurement | Planned | P2-028 |
 | P2-030 | E — closeout/approval | Planned | P2-029 |
 

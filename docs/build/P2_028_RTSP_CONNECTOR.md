@@ -1,17 +1,16 @@
 # P2-028 — Protected iPhone lab integration bridge
 
-**Status:** Local implementation and protected connector check complete;
-temporary AWS/UI physical workflow and teardown pending
-**Date:** 2026-08-26
+**Status:** Complete; controlled lab workflow verified and temporary resources
+removed
+**Date:** 2026-08-29
 
 ## Purpose and boundary
 
 This implementation supplies the real decoded-frame connector that P2-010 and
-P2-011 intentionally left injectable and composes the missing paired-cloud and
-foreground-host bridges needed to exercise it. It does not by itself complete
-P2-028: the temporary deployment, authorized UI-to-edge physical-source
-exercise, interruption checks, evidence/review workflow, safe aggregate run
-record, and teardown still remain.
+P2-011 intentionally left injectable and composes the paired-cloud and
+foreground-host bridges needed to exercise it. The temporary deployment,
+authorized UI-to-edge physical-source exercise, interruption checks,
+evidence/review workflow, safe aggregate run record, and teardown are complete.
 
 The connector receives only P2-010's memory-only URI after current-credential,
 private-LAN, port, DNS-stability, and numeric-address pinning checks. It uses
@@ -74,6 +73,12 @@ broker authority. Replies are
 correlated to one request and reject oversized, malformed, conflicting, or
 mixed-shape results.
 
+The MQTT connection deliberately uses a clean session. After a provider
+reconnect it restores the exact response subscription before releasing queued
+work. Each asynchronous subscription completion is bound to the current
+interruption generation, so a delayed acknowledgement from an older network
+flap cannot reopen a newer interrupted channel.
+
 Camera-secret delivery remains separate on HTTPS and never enters MQTT. The
 device certificate authenticates to AWS IoT's credential provider, which
 returns a 15-minute memory-only IAM session restricted to the API path
@@ -106,8 +111,12 @@ synchronization, setup polling/snapshot capture, live configuration, protected
 RTSP, MPS-only tracking/evaluation, triggered evidence finalization, durable
 outbox delivery, status, heartbeat, and cooperative shutdown for one camera.
 It is an operator-controlled foreground process with a maximum duration, not a
-production daemon or fleet scheduler. The local overlay is not constructed and
-CPU fallback is unavailable.
+production daemon or fleet scheduler. The P2-013 local overlay is not
+constructed by default; the existing exact host-local opt-in may construct it
+for controlled development diagnosis, and it remains disabled for final
+acceptance. The foreground macOS loop pumps only that opt-in desktop presenter
+on the main thread while inference continues through the bounded non-blocking
+handoff. CPU fallback is unavailable.
 
 The reviewed operator entry points are `make p2-lab-install`,
 `make p2-lab-pair`, `make p2-lab-run`, and `make p2-lab-clean-revoked`.
@@ -160,20 +169,94 @@ host backend rejects; those parameters were removed while retaining FFmpeg's
 stronger video-only admission, and the successful check was performed after
 that correction.
 
-No real endpoint, credential, image, footage, private camera detail, account
-identifier, or deployment output is present in automated tests or this record.
-The controlled connector check does not complete P2-028.
+## Controlled run result
 
-## Remaining acceptance work
+The authorized AWS/UI-to-edge exercise passed on 2026-08-29. The normal web
+workflow paired one foreground installation, stored one write-only camera
+credential, admitted the private H.264 source with zero audio subscriptions,
+completed a bounded source test and explicit verified snapshot, created and
+confirmed an immutable named-zone profile, published PAUSED, and required a
+separate SHADOW start. The MPS host acknowledged MONITORING without CPU
+fallback. The local-only development overlay was used only for bounded
+diagnosis and was disabled for final acceptance.
 
-1. Create a reviewed local checkpoint, revalidate the signed-in non-root AWS
-   session, and run the deployment preflight.
-2. Deploy the temporary development stack and run its synthetic verification.
-3. Install/pair the foreground lab agent, then use the normal web UI for source
-   test, explicit setup snapshot, zone/profile confirmation, and SHADOW start.
-4. Observe MPS inference and one safe candidate/evidence/review flow, then run
-   the approved source-loss/reconnect, restart, cloud-outage/retry,
-   credential/configuration block, and explicit-pause checks.
-5. Record only safe aggregate results, rerun the applicable local gates, and
-   tear down the ticket-scoped AWS resources while preserving the separately
-   approved reusable domain/bootstrap resources.
+The safe aggregate local record contained nine bounded stream sessions totaling
+about 99 minutes. Fourteen unique triggered event/evidence records finalized
+about 94 seconds of bounded clip media. Cloud verification found fourteen
+unique exact object versions, no missing version, fifty-six acknowledged
+outbox effects, and zero pending effects. The review surface displayed only
+verified retained evidence and accepted immutable human review. These are
+workflow facts, not model-accuracy, precision, capacity, compliance, or pilot
+claims.
+
+Controlled source loss/reconnection, agent restart, configuration blocking,
+explicit pause/restart, and cloud-connection interruption all behaved safely.
+Source and agent interruptions opened explicit gaps and started new stream
+sessions where required. During the cloud-only interruption, local monitoring
+continued, durable effects became retryable, the clean-session MQTT response
+subscription restored automatically, and the same foreground agent drained its
+outbox without a restart, duplicate event, or missing object version.
+
+The first independent review corrected four bounded defects: Secrets Manager
+rollback authority, stale MQTT resubscription completion, adjacent-edge zone
+retracing, and post-revocation operational refreshes. A second full-boundary
+review then corrected the remaining failure-honesty and recovery gaps. A
+candidate whose clip cannot be retained is now delivered as an immutable
+event-only `FAILED` record with one bounded reason and remains in the report
+denominator; it never receives a fake media manifest. Inference, evidence, and
+unexpected runtime failures are separate visible safe-stop states, close their
+session and coverage interval honestly, and prevent the exact failed
+configuration from restarting until a newer audited SHADOW request exists.
+
+Setup-snapshot delivery now journals one exact bounded JPEG before any remote
+effect and reconciles lost upload or completion responses without recapturing
+or creating an ambiguous object version. Media PUT clients ignore ambient
+proxy and CA environment settings, and permanent safe cloud rejections are no
+longer mislabeled as retryable transport loss. The browser now clears
+sensitive drafts and visibly returns to sign-in after session expiry, keeps
+rotation-required installations out of operational reads, displays bounded
+failed-evidence counts, and reserves the loading cursor for work that is
+actually running. Browser tests exercise the temporary-password challenge and
+expired-session behavior. Real private endpoint text was replaced with named
+synthetic documentation addresses, and the RTSP peer test explicitly preserves
+fail-closed behavior when an unrelated connection makes peer attribution
+ambiguous.
+
+The fresh PostgreSQL migration test exposed and corrected one Alembic naming-
+convention error before acceptance: the migration now replaces the exact
+existing live-operation checks and preserves an unknown legacy failure reason
+as unknown instead of inventing one. The final integrity pass also prevents a
+terminal edge-declared evidence failure from later receiving an upload grant,
+keeps completion races from overwriting that result, and maps permanent
+completion failures to a bounded stop instead of an endless retry. It rejects
+replay of a known older live configuration while exact-current redelivery
+preserves the active run/session and newer audited rollback remains possible.
+Replacement and restart close pre-first-frame runs, every already-detected
+candidate receives a durable finalization attempt before a failure blocks the
+configuration, and verified/expired setup JPEG bytes are securely removed from
+the local SQLite store. The complete durable Phase 2 security and composed E2E
+boundaries then passed: 20 contract, 76 cloud, 190 edge, and 28
+shared tests; the full 12-test web unit and 10-test browser suites; and all 28
+infrastructure tests. They also passed 349 Phase 1 cloud tests, 308 Phase 1
+edge/contract/shared tests, 274 Phase 0 unit tests, the real MPS host gate,
+Linux/macOS type checks, dependency audits, repository/generated-artifact
+secret scans, CI policy checks, OpenAPI generation, and AWS policy synthesis.
+
+## Cleanup and retained inputs
+
+The camera credential and installation were revoked through the normal web
+workflow. Read-only provider checks confirmed that the secret was absent and
+the certificate inactive before the exact certificate and per-installation IoT
+policy were removed. The marker-owned local runtime, Keychain slots, event
+clips, and temporary operator helpers were then deleted. The guarded AWS
+teardown emptied the three exact application buckets and deleted only the
+temporary application stack.
+
+Post-teardown verification confirmed that the application stack and temporary
+`app`/`agent` DNS records are absent. The registered domain remains active, the
+public hosted zone remains present, the reusable two-name certificate remains
+issued, the deployment bootstrap remains healthy, and the account budget alert
+remains configured. No real private camera/RTSP endpoint, credential, image,
+footage, private camera detail, account identifier, or deployment output is
+present in automated tests or this record. P2-029's authorized fixed-camera
+eight-hour exercise remains separate and pending.
