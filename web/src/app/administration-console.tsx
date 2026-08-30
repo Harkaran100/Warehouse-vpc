@@ -288,6 +288,155 @@ async function settled<T>(request: PromiseLike<T>): Promise<PromiseSettledResult
   }
 }
 
+type VisiblePollingOptions = {
+  readonly active: boolean;
+  readonly fastIntervalMilliseconds?: number;
+  readonly initialDelayMilliseconds?: number;
+  readonly onError: (error: unknown) => void;
+  readonly poll: () => Promise<void>;
+  readonly pollingKey: string;
+  readonly steadyIntervalMilliseconds?: number;
+};
+
+function useVisiblePolling({
+  active,
+  fastIntervalMilliseconds = 2_000,
+  initialDelayMilliseconds = 1_500,
+  onError,
+  poll,
+  pollingKey,
+  steadyIntervalMilliseconds = 5_000,
+}: VisiblePollingOptions): void {
+  const pollRef = useRef(poll);
+  const onErrorRef = useRef(onError);
+  useEffect(() => { pollRef.current = poll; }, [poll]);
+  useEffect(() => { onErrorRef.current = onError; }, [onError]);
+
+  useEffect(() => {
+    if (!active) return;
+    let cancelled = false;
+    let completedPolls = 0;
+    let consecutiveFailures = 0;
+    let timer: number | undefined;
+
+    const schedule = (delayMilliseconds: number): void => {
+      if (cancelled || document.visibilityState !== "visible") return;
+      timer = window.setTimeout(() => { void run(); }, delayMilliseconds);
+    };
+    const run = async (): Promise<void> => {
+      if (cancelled || document.visibilityState !== "visible") return;
+      try {
+        await pollRef.current();
+        consecutiveFailures = 0;
+        completedPolls += 1;
+      } catch (error) {
+        consecutiveFailures += 1;
+        onErrorRef.current(error);
+      }
+      const normalDelay = completedPolls < 3
+        ? fastIntervalMilliseconds
+        : steadyIntervalMilliseconds;
+      const retryDelay = Math.min(
+        15_000,
+        normalDelay * (2 ** Math.min(consecutiveFailures, 3)),
+      );
+      schedule(consecutiveFailures === 0 ? normalDelay : retryDelay);
+    };
+    const onVisibilityChange = (): void => {
+      if (timer !== undefined) window.clearTimeout(timer);
+      timer = undefined;
+      if (document.visibilityState === "visible") schedule(0);
+    };
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    schedule(initialDelayMilliseconds);
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [
+    active,
+    fastIntervalMilliseconds,
+    initialDelayMilliseconds,
+    pollingKey,
+    steadyIntervalMilliseconds,
+  ]);
+}
+
+function pairingProjectionNeedsRefresh(
+  setup: FacilitySetupResponse | undefined,
+  nowMilliseconds: number,
+): boolean {
+  if (setup === undefined) return false;
+  return setup.pairing_challenges.some((challenge) => {
+    if (challenge.status !== "ACTIVE" && challenge.status !== "PENDING" && challenge.status !== "CONFIRMED") {
+      return false;
+    }
+    if (challenge.status === "CONFIRMED" && challenge.agent_installation_id !== null) {
+      const installation = setup.installations.find(
+        (item) => item.agent_installation_id === challenge.agent_installation_id,
+      );
+      if (
+        installation !== undefined
+        && ["PAIRED", "REVOKED", "ROTATION_REQUIRED", "EXPIRED"].includes(installation.pairing_state)
+      ) return false;
+    }
+    const expiresAt = Date.parse(challenge.confirmation_expires_at ?? challenge.expires_at);
+    return !Number.isFinite(expiresAt) || expiresAt + 60_000 > nowMilliseconds;
+  });
+}
+
+function configurationProjectionNeedsRefresh(
+  setup: FacilitySetupResponse | undefined,
+  configurations: readonly ConfigurationOperationsResponse[],
+): boolean {
+  if (setup === undefined) return false;
+  const pairedInstallationIds = setup.installations
+    .filter((installation) => installation.pairing_state === "PAIRED")
+    .map((installation) => installation.agent_installation_id);
+  return pairedInstallationIds.some((installationId) => {
+    const configuration = configurations.find(
+      (item) => item.agent_installation_id === installationId,
+    );
+    if (configuration === undefined) return true;
+    return configuration.selected_bundle_id !== null
+      && configuration.application_status !== "APPLIED"
+      && configuration.application_status !== "REJECTED";
+  });
+}
+
+function liveConfigurationIsAcknowledged(
+  configuration: LiveShadowConfigurationResponse,
+  operation: LiveOperationView | undefined,
+): boolean {
+  const observation = operation?.operation?.observation;
+  if (
+    operation?.operation?.freshness !== "CURRENT"
+    || observation?.configuration_bundle_id !== configuration.bundle.configuration_bundle_id
+    || observation.requested_state !== configuration.bundle.desired_state
+    || observation.acknowledged_state !== configuration.bundle.desired_state
+  ) return false;
+  return configuration.bundle.desired_state === "SHADOW"
+    ? observation.observed_state === "MONITORING"
+    : observation.observed_state === "PAUSED";
+}
+
+function liveControlNeedsRefresh(
+  control: LiveShadowControlView,
+  configurations: Readonly<Record<string, readonly LiveShadowConfigurationResponse[]>>,
+  operations: readonly LiveOperationView[],
+): boolean {
+  if (control.response === undefined) return false;
+  const configuration = (configurations[control.agentInstallationId] ?? []).find((item) => (
+    item.bundle.configuration_bundle_id === control.response?.bundle.configuration_bundle_id
+  ));
+  const operation = operations.find((item) => (
+    item.agentInstallationId === control.agentInstallationId && item.cameraId === control.cameraId
+  ));
+  return configuration === undefined || !liveConfigurationIsAcknowledged(configuration, operation);
+}
+
 function recoveredSetupOperation(response: CameraSetupOperationResponse): SetupOperationView {
   const request = response.request;
   if ("successful_source_test_operation_id" in request) {
@@ -744,7 +893,10 @@ export default function AdministrationConsole() {
     }
   }
 
-  const refreshSetupOperation = useCallback(async (view: SetupOperationView): Promise<void> => {
+  const refreshSetupOperation = useCallback(async (
+    view: SetupOperationView,
+    propagateError = false,
+  ): Promise<void> => {
     if (state === undefined) return;
     try {
       const response = await DefaultService.getCameraSetupOperation({
@@ -757,8 +909,141 @@ export default function AdministrationConsole() {
       replaceSetupOperation({ ...view, response, error: undefined });
     } catch (error) {
       handleRequestError(error, (message) => replaceSetupOperation({ ...view, error: message }));
+      if (propagateError) throw error;
     }
   }, [handleRequestError, replaceSetupOperation, state]);
+
+  const refreshFacilitySetupProjection = useCallback(async (): Promise<void> => {
+    if (state === undefined) return;
+    const organizationId = state.selectedOrganizationId;
+    const facilityId = state.selectedFacilityId;
+    const setup = await DefaultService.getFacilitySetup({ organizationId, facilityId });
+    setState((current) => (
+      current?.selectedOrganizationId === organizationId
+      && current.selectedFacilityId === facilityId
+        ? { ...current, setup }
+        : current
+    ));
+  }, [state]);
+
+  const refreshConfigurationProjection = useCallback(async (): Promise<void> => {
+    if (state?.setup === undefined) return;
+    const organizationId = state.selectedOrganizationId;
+    const facilityId = state.selectedFacilityId;
+    const pairedInstallations = state.setup.installations.filter(
+      (installation) => installation.pairing_state === "PAIRED",
+    );
+    const requestedInstallationIds = pairedInstallations
+      .map((installation) => installation.agent_installation_id)
+      .sort();
+    const configuration = await Promise.all(pairedInstallations.map((installation) => (
+      DefaultService.getAgentConfigurationOperations({
+        organizationId,
+        facilityId,
+        agentInstallationId: installation.agent_installation_id,
+      })
+    )));
+    setState((current) => {
+      if (
+        current?.selectedOrganizationId !== organizationId
+        || current.selectedFacilityId !== facilityId
+      ) return current;
+      const currentInstallationIds = (current.setup?.installations ?? [])
+        .filter((installation) => installation.pairing_state === "PAIRED")
+        .map((installation) => installation.agent_installation_id)
+        .sort();
+      return currentInstallationIds.join("/") === requestedInstallationIds.join("/")
+        ? { ...current, configuration }
+        : current;
+    });
+  }, [state]);
+
+  const refreshLiveProjection = useCallback(async (): Promise<void> => {
+    if (state?.setup === undefined) return;
+    const organizationId = state.selectedOrganizationId;
+    const facilityId = state.selectedFacilityId;
+    const pairedInstallations = state.setup.installations.filter(
+      (installation) => installation.pairing_state === "PAIRED",
+    );
+    const requestedInstallationIds = pairedInstallations
+      .map((installation) => installation.agent_installation_id)
+      .sort();
+    const [liveShadowEntries, health] = await Promise.all([
+      Promise.all(pairedInstallations.map(async (installation) => [
+        installation.agent_installation_id,
+        await DefaultService.listLiveShadowConfigurations({
+          organizationId,
+          facilityId,
+          agentInstallationId: installation.agent_installation_id,
+          limit: 1,
+        }),
+      ] as const)),
+      DefaultService.listFacilityPlatformHealth({ organizationId, facilityId }),
+    ]);
+    const liveOperations = await Promise.all(liveShadowEntries.flatMap(([
+      agentInstallationId,
+      configurations,
+    ]) => {
+      const selected = configurations[0];
+      return selected === undefined ? [] : [readLiveOperation(
+        organizationId,
+        facilityId,
+        agentInstallationId,
+        selected.bundle.semantic_configuration.scope.camera_id,
+      )];
+    }));
+    const reviewTargets = new Map<string, { cameraId: string; procedureId: string }>();
+    for (const [, configurations] of liveShadowEntries) {
+      for (const configuration of configurations) {
+        const semantic = configuration.bundle.semantic_configuration;
+        const cameraId = semantic.scope.camera_id;
+        const procedureId = semantic.procedure.procedure_id;
+        reviewTargets.set(`${cameraId}-${procedureId}`, { cameraId, procedureId });
+      }
+    }
+    const liveReviews = await Promise.all([...reviewTargets.values()].map((target) => (
+      readLiveReview(organizationId, facilityId, target.cameraId, target.procedureId)
+    )));
+    setState((current) => {
+      if (
+        current?.selectedOrganizationId !== organizationId
+        || current.selectedFacilityId !== facilityId
+      ) return current;
+      const currentInstallationIds = (current.setup?.installations ?? [])
+        .filter((installation) => installation.pairing_state === "PAIRED")
+        .map((installation) => installation.agent_installation_id)
+        .sort();
+      return currentInstallationIds.join("/") === requestedInstallationIds.join("/")
+        ? {
+          ...current,
+          health,
+          liveOperations,
+          liveReviews: [
+            ...liveReviews,
+            ...current.liveReviews.filter((existing) => !liveReviews.some((latest) => (
+              latest.cameraId === existing.cameraId && latest.procedureId === existing.procedureId
+            ))),
+          ],
+          liveShadowConfigurations: Object.fromEntries(liveShadowEntries.map(([
+            installationId,
+            latest,
+          ]) => {
+            const previous = current.liveShadowConfigurations[installationId] ?? [];
+            return [installationId, [
+              ...latest,
+              ...previous.filter((existing) => !latest.some((item) => (
+                item.bundle.configuration_bundle_id === existing.bundle.configuration_bundle_id
+              ))),
+            ]] as const;
+          })),
+        }
+        : current;
+    });
+  }, [state]);
+
+  const handleBackgroundPollingError = useCallback((error: unknown): void => {
+    void returnToSignIn(error);
+  }, [returnToSignIn]);
 
   async function onRequestSourceTest(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -1466,15 +1751,76 @@ export default function AdministrationConsole() {
     }
   }
 
-  useEffect(() => {
-    if (state === undefined) return;
-    const pending = setupOperations.filter(isPendingSetupOperation);
-    if (pending.length === 0) return;
-    const timer = window.setTimeout(() => {
-      void Promise.all(pending.map((view) => refreshSetupOperation(view)));
-    }, 3_000);
-    return () => window.clearTimeout(timer);
-  }, [refreshSetupOperation, setupOperations, state]);
+  const pollingKey = state === undefined
+    ? "signed-out"
+    : `${state.selectedOrganizationId}/${state.selectedFacilityId}`;
+  const pairingPollingActive = pairingProjectionNeedsRefresh(
+    state?.setup,
+    setupNowMilliseconds,
+  );
+  const configurationPollingActive = configurationProjectionNeedsRefresh(
+    state?.setup,
+    state?.configuration ?? [],
+  );
+  const pendingSetupOperations = setupOperations.filter(isPendingSetupOperation);
+  const pollPendingSetupOperations = useCallback(async (): Promise<void> => {
+    await Promise.all(
+      setupOperations.filter(isPendingSetupOperation).map((view) => refreshSetupOperation(view, true)),
+    );
+  }, [refreshSetupOperation, setupOperations]);
+  const latestLiveConfigurations = Object.entries(state?.liveShadowConfigurations ?? {})
+    .flatMap(([, configurations]) => configurations[0] === undefined ? [] : [configurations[0]]);
+  const liveProjectionPollingActive = latestLiveConfigurations.some((configuration) => {
+    if (configuration.bundle.desired_state === "SHADOW") return true;
+    const operation = state?.liveOperations.find((item) => (
+      item.agentInstallationId === configuration.bundle.semantic_configuration.scope.agent_installation_id
+      && item.cameraId === configuration.bundle.semantic_configuration.scope.camera_id
+    ));
+    return !liveConfigurationIsAcknowledged(configuration, operation);
+  }) || liveShadowControls.some((control) => liveControlNeedsRefresh(
+    control,
+    state?.liveShadowConfigurations ?? {},
+    state?.liveOperations ?? [],
+  ))
+    || liveShadowFlows.some((flow) => {
+      if (flow.published === undefined) return false;
+      const configuration = latestLiveConfigurations.find((item) => (
+        item.bundle.configuration_bundle_id === flow.published?.bundle.configuration_bundle_id
+      ));
+      if (configuration === undefined) return true;
+      const operation = state?.liveOperations.find((item) => (
+        item.agentInstallationId === flow.agentInstallationId
+        && item.cameraId === flow.profile.camera_id
+      ));
+      return !liveConfigurationIsAcknowledged(configuration, operation);
+    });
+
+  useVisiblePolling({
+    active: pairingPollingActive,
+    onError: handleBackgroundPollingError,
+    poll: refreshFacilitySetupProjection,
+    pollingKey: `${pollingKey}/pairing`,
+  });
+  useVisiblePolling({
+    active: pendingSetupOperations.length > 0,
+    fastIntervalMilliseconds: 2_000,
+    onError: handleBackgroundPollingError,
+    poll: pollPendingSetupOperations,
+    pollingKey: `${pollingKey}/setup-operations`,
+    steadyIntervalMilliseconds: 3_000,
+  });
+  useVisiblePolling({
+    active: configurationPollingActive,
+    onError: handleBackgroundPollingError,
+    poll: refreshConfigurationProjection,
+    pollingKey: `${pollingKey}/configuration`,
+  });
+  useVisiblePolling({
+    active: liveProjectionPollingActive,
+    onError: handleBackgroundPollingError,
+    poll: refreshLiveProjection,
+    pollingKey: `${pollingKey}/live`,
+  });
 
   useEffect(() => {
     if (snapshotPlaybackGrants.length === 0) return;
@@ -2213,6 +2559,16 @@ export default function AdministrationConsole() {
             const operation = view.operation;
             const startControl = liveShadowControls.find((item) => item.agentInstallationId === view.agentInstallationId && item.cameraId === view.cameraId && item.desiredState === "SHADOW");
             const pauseControl = liveShadowControls.find((item) => item.agentInstallationId === view.agentInstallationId && item.cameraId === view.cameraId && item.desiredState === "PAUSED");
+            const startControlPending = startControl !== undefined && liveControlNeedsRefresh(
+              startControl,
+              state.liveShadowConfigurations,
+              state.liveOperations,
+            );
+            const pauseControlPending = pauseControl !== undefined && liveControlNeedsRefresh(
+              pauseControl,
+              state.liveShadowConfigurations,
+              state.liveOperations,
+            );
             const observedExplanation = operation === undefined ? undefined : observedStateExplanation(operation.observation.observed_state);
             return <div className="profile-card" key={`${view.agentInstallationId}-${view.cameraId}`}>
               <h3>Camera {view.cameraId}</h3>
@@ -2236,8 +2592,8 @@ export default function AdministrationConsole() {
                 <button className="danger" disabled={busy || configuration?.bundle.desired_state === "PAUSED"} onClick={() => void onRequestLiveShadowControl(view.agentInstallationId, view.cameraId, "PAUSED")} type="button">Request PAUSED state</button>
               </div>
               <p>PAUSED is deliberate and never auto-resumes. A separate audited SHADOW start request is required after recovery.</p>
-              {startControl?.response !== undefined ? <p>SHADOW request {startControl.operationId} was accepted as configuration v{startControl.response.bundle.configuration_version}; waiting for edge acknowledgement.</p> : null}
-              {pauseControl?.response !== undefined ? <p>PAUSED request {pauseControl.operationId} was accepted as configuration v{pauseControl.response.bundle.configuration_version}; waiting for edge acknowledgement.</p> : null}
+              {startControl?.response !== undefined && startControlPending ? <p>SHADOW request {startControl.operationId} was accepted as configuration v{startControl.response.bundle.configuration_version}; waiting for edge acknowledgement.</p> : null}
+              {pauseControl?.response !== undefined && pauseControlPending ? <p>PAUSED request {pauseControl.operationId} was accepted as configuration v{pauseControl.response.bundle.configuration_version}; waiting for edge acknowledgement.</p> : null}
               {[startControl, pauseControl].filter((item): item is LiveShadowControlView => item !== undefined && item.error !== undefined).map((control) => <div className="setup-actions" key={control.operationId}><p className="notice" role="status">{control.desiredState} request unavailable: {control.error}</p><button className="secondary" disabled={busy} onClick={() => void onRequestLiveShadowControl(control.agentInstallationId, control.cameraId, control.desiredState, control)} type="button">Retry same {control.desiredState} request</button></div>)}
               <h4>Explicit coverage gaps</h4>
               {view.gaps.length === 0 ? <p>No recorded coverage gaps are available. This does not imply normal coverage without a current acknowledged MONITORING observation.</p> : <ul className="setup-list">{view.gaps.map((gap) => <li key={gap.gap_operation_id}><div><strong>{gap.gap.ended_at === null || gap.gap.ended_at === undefined ? "Open gap" : "Closed gap"} · {gap.gap.reason}</strong><span>Started {formatTime(gap.gap.started_at)} · ended {gap.gap.ended_at === null || gap.gap.ended_at === undefined ? "not yet ended" : formatTime(gap.gap.ended_at)}</span><span>Prior stream session {gap.gap.prior_stream_session_id ?? "none"}</span></div></li>)}</ul>}

@@ -114,7 +114,7 @@ function pairedSetup() {
   };
 }
 
-function liveShadowConfiguration() {
+function liveShadowConfiguration(desiredState: "PAUSED" | "SHADOW" = "PAUSED") {
   const semanticDigest = "3".repeat(64);
   return {
     bundle: {
@@ -126,7 +126,7 @@ function liveShadowConfiguration() {
         semantic_digest: semanticDigest,
       },
       content_digest: "6".repeat(64),
-      desired_state: "PAUSED",
+      desired_state: desiredState,
       location_profile_content: {},
       semantic_configuration: {
         location_profile: {
@@ -356,6 +356,297 @@ test("an authenticated administrator can create and directly select a facility",
   await expect(page.getByLabel("Facility", { exact: true })).toHaveValue(facilityId);
   await expect(page.getByText("No site agents are registered for this facility.")).toBeVisible();
   expect(pageErrors).toEqual([]);
+});
+
+test("pairing status resumes on a visible tab and updates without a page refresh", async ({ page }) => {
+  let setupReads = 0;
+  const expiresAt = new Date(Date.now() + 15 * 60_000).toISOString();
+  await page.route("**/api/v1/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/v1/administration/context") {
+      await route.fulfill({ json: administrationContext() });
+      return;
+    }
+    if (path === `/api/v1/organizations/${organizationId}/facilities`) {
+      await route.fulfill({ json: [facility()] });
+      return;
+    }
+    if (path === `/api/v1/organizations/${organizationId}/facilities/${facilityId}/setup`) {
+      setupReads += 1;
+      const pending = setupReads > 1;
+      await route.fulfill({
+        json: {
+          cameras: [],
+          installations: pending ? [{
+            agent_installation_id: installationId,
+            pairing_state: "PAIRING_PENDING",
+            site_agent_id: siteAgentId,
+          }] : [],
+          pairing_challenges: [{
+            agent_installation_id: pending ? installationId : null,
+            confirmation_expires_at: pending ? expiresAt : null,
+            expires_at: expiresAt,
+            site_agent_id: siteAgentId,
+            status: pending ? "PENDING" : "ACTIVE",
+          }],
+          site_agents: [{ display_name: "Synthetic edge", site_agent_id: siteAgentId }],
+        },
+      });
+      return;
+    }
+    await route.fulfill({ json: [] });
+  });
+
+  await mockCognitoAndSignIn(page);
+  await expect(page.getByText("ACTIVE", { exact: true })).toBeVisible();
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.waitForTimeout(2_300);
+  expect(setupReads).toBe(1);
+
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(page.getByRole("button", { name: "Confirm installation" })).toBeVisible();
+  await expect(page.getByText("PAIRING_PENDING", { exact: true })).toBeVisible();
+  expect(setupReads).toBeGreaterThan(1);
+});
+
+test("a pending setup operation reaches its terminal result without manual refresh", async ({ page }) => {
+  const requestedAt = new Date().toISOString();
+  const request = {
+    credential: { credential_id: credentialId, credential_version: 1 },
+    expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
+    operation_id: sourceOperationId,
+    request_kind: "source_test",
+    requested_at: requestedAt,
+    scope: {
+      agent_installation_id: installationId,
+      camera_id: cameraId,
+      facility_id: facilityId,
+      organization_id: organizationId,
+      site_agent_id: siteAgentId,
+    },
+  };
+  let operationReads = 0;
+  await page.route("**/api/v1/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/v1/administration/context") {
+      await route.fulfill({ json: administrationContext() });
+      return;
+    }
+    if (path === `/api/v1/organizations/${organizationId}/facilities`) {
+      await route.fulfill({ json: [facility()] });
+      return;
+    }
+    if (path === `/api/v1/organizations/${organizationId}/facilities/${facilityId}/setup`) {
+      await route.fulfill({ json: pairedSetup() });
+      return;
+    }
+    if (path.endsWith(`/${installationId}/configuration`)) {
+      await route.fulfill({
+        json: {
+          acknowledgement_received_at: null,
+          agent_installation_id: installationId,
+          application_status: null,
+          bundles: [],
+          delivery_status: null,
+          latest_stale_acknowledgement_received_at: null,
+          selected_bundle_id: null,
+          site_agent_id: siteAgentId,
+          stale_acknowledgement_count: 0,
+        },
+      });
+      return;
+    }
+    if (path.endsWith(`/${installationId}/cameras/${cameraId}/setup-operations`)) {
+      await route.fulfill({
+        json: [{ completed_at: null, request, result: null, status: "PENDING" }],
+      });
+      return;
+    }
+    if (path.endsWith(`/${installationId}/cameras/${cameraId}/setup-operations/${sourceOperationId}`)) {
+      operationReads += 1;
+      await route.fulfill({
+        json: {
+          completed_at: new Date().toISOString(),
+          request,
+          result: {
+            diagnostics: [],
+            error: null,
+            facts: {
+              codec: "H264",
+              frame_space: { height: 1280, width: 720 },
+              sampled_cadence_milliseconds: 33,
+              sampled_frame_count: 12,
+            },
+            fresh_until: new Date(Date.now() + 5 * 60_000).toISOString(),
+            observed_at: new Date().toISOString(),
+            operation_id: sourceOperationId,
+            request_kind: "source_test",
+            scope: request.scope,
+            terminal_state: "SUCCEEDED",
+          },
+          status: "SUCCEEDED",
+        },
+      });
+      return;
+    }
+    await route.fulfill({ json: [] });
+  });
+
+  await mockCognitoAndSignIn(page);
+  await expect(page.getByText("Source test · Pending edge result")).toBeVisible();
+  await expect(page.getByText("Source test · Source test succeeded")).toBeVisible();
+  expect(operationReads).toBeGreaterThan(0);
+});
+
+test("a non-live configuration acknowledgement updates without manual refresh", async ({ page }) => {
+  let configurationReads = 0;
+  await page.route("**/api/v1/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/v1/administration/context") {
+      await route.fulfill({ json: administrationContext() });
+      return;
+    }
+    if (path === `/api/v1/organizations/${organizationId}/facilities`) {
+      await route.fulfill({ json: [facility()] });
+      return;
+    }
+    if (path === `/api/v1/organizations/${organizationId}/facilities/${facilityId}/setup`) {
+      await route.fulfill({ json: pairedSetup() });
+      return;
+    }
+    if (path.endsWith(`/${installationId}/configuration`)) {
+      configurationReads += 1;
+      await route.fulfill({
+        json: {
+          acknowledgement_received_at: configurationReads > 1 ? new Date().toISOString() : null,
+          agent_installation_id: installationId,
+          application_status: configurationReads > 1 ? "APPLIED" : null,
+          bundles: [],
+          delivery_status: configurationReads > 1 ? "DELIVERED" : "AVAILABLE_TO_AGENT",
+          latest_stale_acknowledgement_received_at: null,
+          selected_bundle_id: `cfg_${"8".repeat(32)}`,
+          site_agent_id: siteAgentId,
+          stale_acknowledgement_count: 0,
+        },
+      });
+      return;
+    }
+    await route.fulfill({ json: [] });
+  });
+
+  await mockCognitoAndSignIn(page);
+  await expect(page.getByText(/acknowledgement: pending/)).toBeVisible();
+  await expect(page.getByText(/acknowledgement: APPLIED/)).toBeVisible();
+  expect(configurationReads).toBeGreaterThan(1);
+});
+
+test("live state and review totals update while SHADOW monitoring is active", async ({ page }) => {
+  let operationReads = 0;
+  await page.route("**/api/v1/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/v1/administration/context") {
+      await route.fulfill({ json: administrationContext() });
+      return;
+    }
+    if (path === `/api/v1/organizations/${organizationId}/facilities`) {
+      await route.fulfill({ json: [facility()] });
+      return;
+    }
+    if (path === `/api/v1/organizations/${organizationId}/facilities/${facilityId}/setup`) {
+      await route.fulfill({ json: pairedSetup() });
+      return;
+    }
+    if (path.endsWith(`/${installationId}/configuration`)) {
+      await route.fulfill({
+        json: {
+          acknowledgement_received_at: null,
+          agent_installation_id: installationId,
+          application_status: null,
+          bundles: [],
+          delivery_status: null,
+          latest_stale_acknowledgement_received_at: null,
+          selected_bundle_id: null,
+          site_agent_id: siteAgentId,
+          stale_acknowledgement_count: 0,
+        },
+      });
+      return;
+    }
+    if (path.endsWith(`/${installationId}/live-shadow/configurations`)) {
+      await route.fulfill({ json: [liveShadowConfiguration("SHADOW")] });
+      return;
+    }
+    if (path.endsWith(`/${installationId}/cameras/${cameraId}/operation`)) {
+      operationReads += 1;
+      const monitoring = operationReads > 1;
+      await route.fulfill({
+        json: {
+          clock_safety: "TRUSTED",
+          error_code: null,
+          freshness: "CURRENT",
+          location_profile: {
+            camera_id: cameraId,
+            content_hash: "7".repeat(64),
+            frame_space: { height: 720, width: 1280 },
+            location_profile_id: "synthetic-profile",
+            version: 1,
+          },
+          observation: {
+            acknowledged_state: "SHADOW",
+            configuration_bundle_id: `cfg_${"4".repeat(32)}`,
+            configuration_content_digest: "6".repeat(64),
+            error: null,
+            observed_at: new Date().toISOString(),
+            observed_state: monitoring ? "MONITORING" : "SHADOW_STARTING",
+            requested_state: "SHADOW",
+            scope: {
+              agent_installation_id: installationId,
+              camera_id: cameraId,
+              facility_id: facilityId,
+              organization_id: organizationId,
+              site_agent_id: siteAgentId,
+            },
+            stream_session_id: monitoring ? `stream_${"9".repeat(32)}` : null,
+          },
+          open_gap: null,
+          received_at: new Date().toISOString(),
+        },
+      });
+      return;
+    }
+    if (path.endsWith(`/${cameraId}/live-review-report`)) {
+      const candidateCount = operationReads > 1 ? 1 : 0;
+      await route.fulfill({
+        json: {
+          awaiting_evidence_count: 0,
+          camera_id: cameraId,
+          candidate_count: candidateCount,
+          coverage_gaps: [],
+          failed_evidence_count: 0,
+          failed_evidence_reasons: [],
+          interpretation: "Synthetic report without a performance claim.",
+          procedure_id: "w-saf-004-shadow",
+          reviewed_count: 0,
+          unreviewed_count: candidateCount,
+          verified_evidence_count: candidateCount,
+        },
+      });
+      return;
+    }
+    await route.fulfill({ json: [] });
+  });
+
+  await mockCognitoAndSignIn(page);
+  await expect(page.getByText("The requested state is not yet an acknowledged monitoring state.")).toBeVisible();
+  await expect(page.getByText("Monitoring is acknowledged by the edge.")).toBeVisible();
+  await expect(page.getByText("Review denominator: 1 candidate(s) · 0 reviewed · 1 unreviewed.")).toBeVisible();
+  expect(operationReads).toBeGreaterThan(1);
 });
 
 test("a paired installation can be revoked before it reports platform health", async ({ page }) => {
