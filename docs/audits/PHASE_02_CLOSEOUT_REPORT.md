@@ -1,8 +1,8 @@
 # Phase 2 Live Vertical Slice Closeout Report
 
-**Report version:** 1.0
+**Report version:** 1.1
 **Date:** 2026-08-30
-**Status:** Formally approved 2026-08-30 with the fixed-camera qualification transferred intact to the Phase 3 entry gate
+**Status:** Formally approved 2026-08-30; ED2-003 preserves the unpassed fixed-camera obligations and reassigns their representative exercise to the Phase 8 pre-pilot gate
 **Phase 1 entry baseline:** `416cb292ee95ab26efb57b9ef8deb9e04f3c704d`
 **Audited Phase 2 implementation head:** `760358ef25e155194fabe18596ad924a6761c03f`
 **Interim documentation baseline:** `0c33c1c8c6bc3c436002018d9cf750d14313ff43`
@@ -17,15 +17,17 @@ On 2026-08-29 the founder first deferred P2-029's authorized fixed-camera
 eight-observable-hour exercise and requested an interim record. On 2026-08-30
 the founder approved a qualified Phase 2 closeout: P2-001 through P2-028 satisfy
 the functional live-slice outcome, while every P2-029 measurement and fault
-condition transfers unchanged into the mandatory Phase 3 entry qualification.
-P2-029 is not passed, cancelled, or waived.
+condition was transferred rather than represented as complete. ED2-003 later
+that day preserved those obligations and reassigned their representative
+exercise from Phase 3 entry to the Phase 8 pre-pilot gate. P2-029 is not passed,
+cancelled, or waived.
 
 Phase 2 is therefore **closed under the amended boundary**, and detailed Phase
 3 planning may begin. This approval does not authorize Phase 3 implementation,
-a pilot, hardware selection or purchase, Linux/CUDA qualification, multi-camera
-capacity, production use, active procedures, model-performance claims, or a
-release. Those actions remain behind an approved Phase 3 plan and the
-transferred fixed-camera gate where applicable.
+dataset acquisition or training spend, a pilot, hardware procurement,
+Linux/CUDA qualification, multi-camera capacity, production use, active
+procedures, model-performance claims, or a release. Those actions remain behind
+their approved later-phase plans and gates.
 
 ## 2. Scope proven through P2-028
 
@@ -140,9 +142,9 @@ cleanup. The AWS session was expired at the last attempted read-only check, so
 this report does not invent a current resource or billing result. This is an
 explicit operational carry-forward, not a claim that cleanup already occurred;
 it must be revalidated and cleaned up before another temporary application
-deployment. The Phase 3 entry record must include that provider result and an
-up-to-date safe aggregate cost observation. Credits may offset charges but do
-not change the resource cost model.
+deployment. The next authorized AWS deployment record must include that provider
+result and an up-to-date safe aggregate cost observation. Credits may offset
+charges but do not change the resource cost model.
 
 The final pairing-recovery implementation at `760358e` passed local durable and
 browser verification but was not deployed for another manual repetition of the
@@ -150,10 +152,10 @@ already-covered expiry race. That is recorded as deployment provenance, not an
 open code defect or a claim that the temporary deployment contains the final
 commit.
 
-## 6. Transferred qualification and residual limits
+## 6. Carried qualification and residual limits
 
-The P2-029 qualification transfers intact to the Phase 3 entry gate because the
-iPhone development source does not establish:
+The P2-029 qualification remains open and is assigned by ED2-003 to the Phase 8
+pre-pilot gate because the iPhone development source does not establish:
 
 - eight observable hours on an organization-authorized fixed RTSP/H.264 camera;
 - sustained decode/inference cadence, event/evidence latency, MPS memory and
@@ -161,38 +163,45 @@ iPhone development source does not establish:
 - the complete fixed-camera reconnect, restart, cloud-outage, resolution-change,
   credential-revocation, and pause/resume matrix;
 - comparison of fixed-camera results to NFR-008, NFR-012, and NFR-014; or
-- evidence suitable for Phase 3 host selection or any multi-camera capacity
+- evidence suitable for permanent host selection or any multi-camera capacity
   planning.
 
 The missing evidence is not evidence of a current product failure. Under the
 2026-08-30 founder-approved boundary amendment, it is no longer represented as
 a passed Phase 2 exit condition; the affected threat-matrix and non-functional
-rows are explicitly transferred and remain unverified until the Phase 3 entry
+rows are explicitly transferred and remain unverified until the Phase 8
 qualification passes. Upstream dependency/tooling deprecation notices recorded
 by P2-027 remain non-blocking and did not change the verified runtime boundary.
 
-## 7. Conditions before measurement-dependent Phase 3 execution
+## 7. Conditions before permanent procurement and pilot execution
 
-Detailed Phase 3 planning may begin immediately. Before pilot-server selection
-or purchase, Linux/CUDA qualification on the selected host, multi-camera
-capacity work or claims, or an external pilot, complete the transferred P2-029
-qualification. It requires a private authority intake identifying one approved
-fixed camera and observation area, the supported MPS host and controlled AWS
-environment, and scoped live/deployment authorization.
+Detailed Phase 3 planning may begin immediately. Phases 3–7 may perform only the
+work authorized by their own approved plans; they cannot claim fixed-camera,
+capacity, pilot, or production evidence. Before permanent pilot-server purchase
+or an external pilot, Phase 8 must complete the carried P2-029 qualification. It
+requires a private authority intake identifying one approved fixed camera and
+observation area, temporary candidate hardware, the controlled AWS environment,
+and scoped live/deployment authorization.
 
 Reuse the P2-028 product workflow. Add only bounded safe-aggregate measurement
-tooling if needed; do not build a second live path. When the qualification
-passes, append its measurements, final transferred threat/security-matrix
-disposition, current AWS cost and cleanup evidence, and resulting hardware
-constraints to this report and the Phase 3 planning record.
+tooling if needed; do not build a second live path. Exercise the representative
+Phase 3–7 model, multi-rule, and operational workload rather than the legacy
+single-rule workload. When the qualification passes, append its measurements,
+final carried threat/security-matrix disposition, current AWS cost and cleanup
+evidence, and resulting hardware constraints to this report and the Phase 8
+qualification record.
 
 ## 8. Founder approval record
 
 - Founder decision: **Approve the qualified Phase 2 functional closeout**.
 - Recorded date: **2026-08-30**.
-- P2-029 disposition: **Transferred intact to the mandatory Phase 3 entry
-  qualification; not passed, cancelled, or waived**.
+- Original ED2-002 P2-029 disposition: **Transferred intact to the mandatory
+  Phase 3 entry qualification; not passed, cancelled, or waived**.
 - P2-030 disposition: **Complete under the amended closeout boundary**.
 - Phase 2 decision: **Closed**.
 - Phase 3 decision: **Detailed planning authorized only; implementation,
   hardware/capacity claims, and an external pilot remain gated**.
+- Later roadmap amendment: **ED2-003 preserves P2-029 as unpassed/unwaived,
+  reassigns its representative exercise to Phase 8, prohibits permanent server
+  purchase before Phase 9, and assigns the controlled external pilot to Phase
+  10**.

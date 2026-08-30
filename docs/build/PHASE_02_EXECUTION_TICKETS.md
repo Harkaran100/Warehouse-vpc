@@ -4,7 +4,7 @@
 **Decision register:** [PHASE_02_DECISION_REGISTER.md](../architecture/PHASE_02_DECISION_REGISTER.md)
 **Version:** 0.2
 **Date:** 2026-08-30
-**Status:** Phase 2 closed under the founder-approved 2026-08-30 functional boundary; P2-001 through P2-028 and P2-030 complete; P2-029 transferred intact to mandatory Phase 3 entry.
+**Status:** Phase 2 closed under the founder-approved 2026-08-30 functional boundary; P2-001 through P2-028 and P2-030 complete; ED2-003 preserves P2-029 as unpassed/unwaived and reassigns its representative exercise to the Phase 8 pre-pilot gate.
 Repository text alone does not authorize a live-camera connection.
 **Scope:** One authorized fixed-camera, shadow-only live vertical slice on the approved Apple Silicon/macOS/MPS development host.
 
@@ -57,7 +57,7 @@ Those approvals do not remove the ticket-specific gates below.
 | Controlled AWS integration account | P2-002 | The designated development account, access posture, budget alert, tags, and teardown record meet the existing Phase 1 environment and cost decisions. | Use of real camera credentials or a customer deployment. |
 | Isolated local test environment | P2-003 | A fresh local Docker/emulator/PostgreSQL run can test P2 without sharing persistent state with P1 or a real account. | Any real AWS or camera connection. |
 | Controlled iPhone lab source | P2-028 | The private operator intake record confirms the mounted, powered, private-LAN development source and authority to test it. | Final Phase 2 acceptance or a pilot claim. |
-| Transferred fixed-camera qualification | P2-029 / Phase 3 entry | A separate private intake record confirms the fixed camera, physical view, network boundary, and authority to observe the area. | Hardware purchase, multi-camera capacity, active enforcement, or pilot readiness. |
+| Carried fixed-camera qualification | P2-029 / Phase 8 pre-pilot gate | A separate private intake record confirms the fixed camera, physical view, network boundary, temporary candidate hardware, and authority to observe the area. | Permanent hardware purchase, active enforcement, or pilot readiness. |
 | Qualified Phase closure | P2-030 / ED2-002 | The founder reviews the functional, security, fault, user-journey, limitation, and transfer evidence. | Phase 3 implementation or a production release. |
 
 Account IDs, endpoints, camera IP addresses, serial numbers, credentials,
@@ -164,9 +164,9 @@ or Phase 2 scope does.
    metric, diagnostics output, browser state, documentation example, or commit.
 9. Real AWS verification is P2-027 only. Within the completed Phase 2 boundary,
    a real RTSP connection is P2-028 only. P2-029 remains the fixed-camera
-   acceptance exercise transferred to Phase 3 entry and requires fresh scoped
-   authorization. Earlier tickets test their adapters only through controlled
-   fakes.
+   acceptance exercise reassigned by ED2-003 to Phase 8 and requires fresh
+   scoped authorization. Earlier tickets test their adapters only through
+   controlled fakes.
 10. The integration owner controls shared contracts, root tooling, migrations,
     generated API artifacts, and conflict resolution. A parallel lane may
     propose a shared change but does not merge it ahead of its owner.
@@ -221,7 +221,7 @@ P2-002 + P2-025             → P2-026 deployable AWS assembly
 P2-026                       → P2-027 controlled AWS verification
 P2-027                       → P2-028 iPhone lab-stream integration
 P2-028                       → P2-030 qualified closeout under ED2-002
-P2-028                       → P2-029 transferred mandatory Phase 3 entry
+P2-028                       → P2-029 carried Phase 8 pre-pilot gate (ED2-003)
 ~~~
 
 P2-005, P2-009, and P2-010 may be developed in parallel once P2-004 is merged.
@@ -1467,9 +1467,9 @@ monitoring, triggered evidence delivery, verified playback/review, and the
 required interruption/recovery matrix. Safe aggregates, independent review,
 full local gates, exact revocation/cleanup, guarded AWS teardown, and retained
 domain/bootstrap/budget checks are recorded in the ticket build record. This is
-a development integration result only; P2-029 still owns, at Phase 3 entry,
-fixed-camera duration,
-latency, thermal, and final measurement evidence.
+a development integration result only; P2-029 still owns, at the Phase 8
+pre-pilot gate, fixed-camera duration, latency, thermal, and final measurement
+evidence.
 
 The closing full-boundary review also made failed candidates durable in the
 review denominator, separated source/inference/evidence/runtime safe-stop
@@ -1497,45 +1497,49 @@ to the temporary AWS deployment.
 
 ### P2-029 — Run the authorized fixed-camera eight-observable-hour shadow exercise
 
-**Depends on:** P2-028
+**Depends on:** P2-028, ED2-003, and the approved Phase 3–7 representative release
 **Commit:** test: measure the Phase 2 one-camera live slice
-**References:** HD2-001–HD2-005; NFR-008, NFR-012–NFR-014; Phase 2 plan
-Sections 11–12
+**References:** HD2-001–HD2-005; ED2-003; NFR-008, NFR-012–NFR-014; Phase 2
+plan Sections 11–12; Roadmap Phase 8
 
 Run at least eight observable hours on one organization-authorized fixed
-private-LAN RTSP/H.264 camera using the approved Apple-Silicon/macOS/MPS host
-and the controlled AWS development environment. Complete a separate private
+private-LAN RTSP/H.264 camera using temporary, borrowed, rented, or returnable
+candidate hardware and the controlled AWS development environment. Exercise the
+representative Phase 3–7 model, multi-rule, and operational release rather than
+the legacy MPS-only single-rule workload. Complete a separate private
 camera/footage authority intake before the run. The overlay is disabled. Do not
 store raw footage, endpoint, credential, camera identifier, or personal data in
 the repository.
 
 During the authorized exercise, complete the final user journey on that fixed
-camera: source test, explicit snapshot, frame-aware profile, separate W-SAF-004
-confirmation, acknowledged SHADOW start, one controlled candidate event,
-bounded evidence delivery, audited playback/review, and scoped report. The
-candidate must be produced through the approved procedure flow, not inserted
-directly into storage or an API fixture.
+camera: source test, explicit snapshot, frame-aware profile, applicable
+representative procedure confirmations, acknowledged SHADOW start, controlled
+candidate events, bounded evidence delivery, audited playback/review, and
+scoped report. Each candidate must be produced through the approved procedure
+flow, not inserted directly into storage or an API fixture.
 
 Measure safe aggregate decode receipt and inference cadence, end-to-end
-candidate/evidence latency, MPS memory/thermal observations, local disk/outbox
-growth, coverage-gap duration/reason, reconnects, configuration/credential
-state, and cloud synchronization. Safely exercise bounded reconnect, restart,
-cloud outage, resolution change, credential revocation, and pause/resume.
+candidate/evidence latency, accelerator/host memory and thermal observations,
+local disk/outbox growth, coverage-gap duration/reason, reconnects,
+configuration/credential state, and cloud synchronization. Safely exercise
+bounded reconnect, restart, cloud outage, resolution change, credential
+revocation, and pause/resume.
 Compare results to the stated event-within-60-seconds, disconnect-visible-within-
 five-minutes, and explicit-unobserved-time requirements.
 
 Reuse P2-028's product workflow rather than creating a second live path. P2-029
 may add only the bounded measurement tooling needed to accumulate at least eight
 observable hours and record the required safe cadence, latency, memory, thermal,
-disk, and recovery aggregates. It must not change detector/procedure semantics,
-weaken safety gates, or introduce production/fleet behavior merely to complete
-the measurement. Any product defect found during the exercise is corrected and
-reverified as part of this ticket.
+disk, and recovery aggregates. The representative detector/procedure semantics
+are fixed for the exercise and must not be changed merely to obtain a passing
+result. The ticket must not weaken safety gates or introduce a second live path.
+Any product defect found during the exercise is corrected and reverified as
+part of this ticket.
 
 Interpret weak sustained cadence, latency, memory, thermal, disk, or recovery
-headroom as a Phase 3 hardware-selection finding. Do not buy a server, claim
-six-camera capacity, claim 99.5% availability, declare model accuracy, or start
-fine-tuning in this ticket.
+headroom as a rejected Phase 8 candidate or a Phase 9 selection constraint. Do
+not purchase the permanent server, claim 99.5% availability, declare general
+model accuracy, or start fine-tuning in this ticket.
 
 **Acceptance:** A safe aggregate measurement record shows at least eight
 observable hours, the required fixed-camera user journey, fault matrix,
@@ -1544,17 +1548,19 @@ external footage/credential controls hold; defects are remediated and relevant
 gates re-run; and the result contains no premature capacity, pilot, accuracy,
 or hardware-purchase claim.
 
-**Current disposition:** Transferred intact to the mandatory Phase 3 entry
-qualification by founder decision ED2-002 on 2026-08-30. This preserves the
-ticket and every acceptance condition for later execution; it is not a
-successful run, waiver, cancellation, or substitute based on P2-028.
+**Current disposition:** ED2-002 originally transferred this ticket to Phase 3
+entry. Founder decision ED2-003 on 2026-08-30 preserves the ticket as unpassed
+and unwaived, reassigns it to the Phase 8 pre-pilot gate, and requires the
+representative Phase 3–7 release workload on temporary candidate hardware. Its
+duration, fault, privacy, safe-measurement, and no-premature-claim conditions
+remain acceptance requirements.
 
 ### P2-030 — Produce the Phase 2 closeout report and obtain founder approval
 
-**Depends on:** P2-028 and founder decision ED2-002; P2-029 transferred to Phase 3 entry
+**Depends on:** P2-028 and founder decision ED2-002; P2-029 later reassigned by ED2-003
 **Commit:** docs: record Phase 2 live-slice closeout
-**References:** Phase 2 plan Section 14; P2-001–P2-029; Phase 3 roadmap entry
-conditions
+**References:** Phase 2 plan Section 14; P2-001–P2-029; ED2-002/ED2-003;
+Roadmap amendment and Phase 8 gate
 **Closeout report:** [PHASE_02_CLOSEOUT_REPORT.md](../audits/PHASE_02_CLOSEOUT_REPORT.md)
 
 Produce the evidence-backed Phase 2 closeout report. It records all ticket
@@ -1562,7 +1568,7 @@ commits, contracts/migrations, safe test commands and outcomes, threat/security
 matrix disposition, AWS integration posture and cost observation, lab and
 fixed-camera safe aggregate measurements, user-journey result, known
 limitations, unresolved non-critical findings, privacy/retention confirmation,
-and the exact Phase 3 owners.
+and the exact current later-phase owners.
 
 By founder direction on 2026-08-29, P2-030 may first produce an interim report
 covering the evidence available through P2-028. That report must name P2-029 as
@@ -1571,18 +1577,18 @@ Phase 2 is not closed and Phase 3 is not ready for execution. It does not
 satisfy the final acceptance criteria below.
 
 On 2026-08-30, founder decision ED2-002 superseded that interim disposition.
-P2-030 now records a qualified functional closeout through P2-028 and transfers
-P2-029 unchanged into the mandatory Phase 3 entry qualification. The report
-must keep every transferred row unverified and prohibit measurement-dependent
-Phase 3 execution until that gate passes.
+P2-030 recorded a qualified functional closeout through P2-028 and originally
+transferred P2-029 into the mandatory Phase 3 entry qualification. ED2-003 later
+reassigned the still-unverified obligations to Phase 8 so the representative
+release workload is measured before permanent procurement.
 
 Update this backlog's ledger, the parent plan, decision register if a
 non-founder implementation clarification was necessary, roadmap, documentation
 index, and README only after the evidence is reviewed. Explicitly retain the
-deferred Phase 3 work: pilot-server selection from measurements, Linux/CUDA,
-up to six cameras, procedure role-model reconsideration, additional templates,
-active workflow/SMS, support/backup/update operations, and any model
-fine-tuning decision based on data rights and evaluation.
+later-phase work now assigned by the Roadmap amendment: capability rights and
+model/product development in Phases 3–5, portability in Phase 6, operational
+readiness in Phase 7, candidate qualification in Phase 8, permanent procurement
+in Phase 9, and the controlled pilot in Phase 10.
 
 **Acceptance:** The founder approval/rejection is recorded; every Phase 2
 definition-of-done condition has traceable evidence; no critical/high safety,
@@ -1592,8 +1598,8 @@ production release or a hardware/capacity/model claim.
 
 **Qualified acceptance (2026-08-30):** Complete under ED2-002. P2-001 through
 P2-028 provide the functional evidence; the original P2-029 measurement
-conditions are transferred rather than represented as satisfied. Detailed
-Phase 3 planning is authorized only.
+conditions are carried rather than represented as satisfied. ED2-003 changes
+their current owner to Phase 8. Detailed Phase 3 planning is authorized only.
 
 ## 11. Required quality gates and evidence ownership
 
@@ -1619,16 +1625,17 @@ task.
 | MPS-only one-camera measurement, no capacity claim | P2-011, P2-028, P2-029 | P2-029, P2-030 |
 | P0/P1 non-regression | Every shared ticket | P2-003, P2-023–P2-025 |
 
-After ED2-002, every P2-029 reference in this table denotes transferred Phase 3
-entry evidence. It is not a verified Phase 2 result.
+After ED2-003, every P2-029 reference in this table denotes carried Phase 8
+pre-pilot evidence. It is not a verified Phase 2 result.
 
 ## 12. Progress ledger
 
 Update the matching row in the same commit that completes a ticket. A ticket is
 Blocked only for a named unmet dependency, external gate, or new founder
 decision—not because implementation is difficult. P2-001 through P2-028 are
-complete. P2-029 is transferred intact to mandatory Phase 3 entry under ED2-002.
-P2-030 and the qualified Phase 2 functional closeout are complete.
+complete. P2-029 remains unpassed/unwaived and is assigned to the Phase 8
+pre-pilot gate under ED2-003. P2-030 and the qualified Phase 2 functional
+closeout are complete.
 
 | Ticket | Wave/lane | Status | Depends on |
 |---|---|---|---|
@@ -1660,7 +1667,7 @@ P2-030 and the qualified Phase 2 functional closeout are complete.
 | P2-026 | E — deployable AWS assembly | Complete | P2-002, P2-025 |
 | P2-027 | E — controlled AWS verification | Complete | P2-026 |
 | P2-028 | E — iPhone lab integration | Complete | P2-027 |
-| P2-029 | E — fixed-camera measurement | Transferred — mandatory Phase 3 entry; not passed/waived | P2-028 |
+| P2-029 | E — fixed-camera measurement | Carried — Phase 8 pre-pilot gate; not passed/waived | P2-028, ED2-003 |
 | P2-030 | E — closeout/approval | Complete — qualified founder approval 2026-08-30 | P2-028, ED2-002 |
 
 ## 13. Phase boundary reminder
@@ -1669,19 +1676,17 @@ Phase 2 proves one real, controlled, shadow-only live camera workflow. It does
 not prove a pilot product, a capacity number, a production host, model
 performance, or a general video platform.
 
-Phase 3 first owns the transferred P2-029 fixed-camera qualification. Only after
-that evidence may it select/purchase a measured pilot-server class, qualify
-Linux/CUDA on the selected host, or perform multi-camera capacity work. Phase 3
-also owns the remaining initial templates, separately assignable operational
-responsibilities if warranted, procedure activation, SMS, customer
-retention/deletion choices, backup/restore, update/rollback, and single-site
-operating/support procedures.
+Current phase ownership is governed by the 2026-08-30 Roadmap amendment and
+ED2-003. Phases 3–5 own commercially permitted capability definition, model
+development, and the recorded-video ten-rule product. Phase 6 defines only a
+provisional portable hardware envelope, Phase 7 completes software operations
+readiness, and Phase 8 owns the carried fixed-camera qualification on temporary
+candidate hardware. Permanent pilot-server procurement is Phase 9 and the
+controlled external pilot is Phase 10.
 
-Phase 4 owns warehouse-specific detector/fine-tuning capability only after
-observed need, data rights/consent, labeled data, held-out evaluation,
-versioning, rollback, and per-site qualification. The Phase 2 local overlay and
-measurement exercise are calibration/diagnosis tools, not a training or
-fine-tuning path.
+The Phase 2 local overlay and measurement exercise remain
+calibration/diagnosis tools, not a training or fine-tuning path. No reassignment
+turns Phase 2 evidence into a model, capacity, pilot, or production claim.
 
 ## 14. Independent planning review
 

@@ -375,7 +375,7 @@ A concurrent lifecycle update therefore appears in the next report rather than
 splitting one report across database states. One grouped aggregation produces
 all camera/procedure/profile scopes instead of rescanning the event table per
 scope. Rich time-window, frequency, duration-distribution, trend, and export
-analytics are formally deferred to Roadmap Phase 5; Phase 0 retains the minimal
+analytics are formally deferred to Roadmap Phase 11; Phase 0 retains the minimal
 all-time scoped report needed to validate the recorded-video vertical slice.
 
 **Final verification evidence:** all 25 Layer 8 tests passed, including a WAL

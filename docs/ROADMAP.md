@@ -3,7 +3,7 @@
 **Product:** Warehouse Visual Procedure Compiler
 **Date:** 2026-08-06
 **Updated:** 2026-08-30
-**Status:** Approved high-level sequence; Phase 1 and qualified Phase 2 closeouts formally approved; Phase 3 detailed planning authorized and each implementation phase requires its own build plan
+**Status:** Approved high-level sequence through Phase 13; Phase 1 and qualified Phase 2 closeouts formally approved; Phase 3 detailed planning authorized and each implementation phase requires its own build plan
 
 This roadmap defines the intended order, outcome, dependencies, and exit gate
 for the warehouse product beyond the v1 prototype. It is deliberately not a
@@ -117,10 +117,12 @@ of this roadmap.
 
 ---
 
-## 3. Initial preset catalogue
+## 3. Initial preset catalogue target
 
-The first pilot catalogue contains four templates selected because they reuse
-base detector outputs and a small set of VPD primitives:
+The first pilot catalogue targets ten selectable warehouse presets. Phase 3
+fixes the exact ten only after customer value, observability, commercial rights,
+model outputs, VPD capabilities, evidence, and evaluation are mapped. The four
+founding candidates are:
 
 1. **Person in a configured restricted zone** — optional schedule and minimum
    presence duration; the v1 forklift-aisle setup is one configuration.
@@ -131,11 +133,13 @@ base detector outputs and a small set of VPD primitives:
 4. **Personnel congestion threshold** — person count in a configured zone
    above a configured limit for a configured duration.
 
-The catalogue is not held to an arbitrary template count. A new template is
-easy only when its entities, model outputs, VPD operators, configuration,
-evidence, and reporting semantics already exist. Otherwise the missing shared
-capability is built and validated first. Every promoted template requires
-acceptance criteria and shadow validation at a real camera.
+The remaining six are not invented in this high-level roadmap. Phase 3 must
+select useful, supportable presets rather than fill the target with duplicates.
+A new template is easy only when its entities, model outputs, VPD operators,
+configuration, evidence, and reporting semantics already exist. Otherwise the
+missing shared capability is built and validated first. Every promoted template
+requires acceptance criteria and shadow validation at a real camera before
+customer activation.
 
 ---
 
@@ -148,15 +152,27 @@ Phase 1  production platform foundation
    ↓
 Phase 2  one-camera live vertical slice
    ↓
-Phase 3  pilot-ready single-site product
+Phase 3  warehouse capability and rights definition
    ↓
-Phase 4  VPD, template, and model capability expansion
+Phase 4  warehouse model development
    ↓
-Phase 5  operational intelligence
+Phase 5  ten-rule multi-rule product
    ↓
-Phase 6  guided custom-request compiler
+Phase 6  platform portability and provisional hardware requirements
    ↓
-Phase 7  multi-site commercial hardening
+Phase 7  pilot operations readiness
+   ↓
+Phase 8  pre-pilot release and temporary-hardware qualification
+   ↓
+Phase 9  permanent pilot-server procurement and acceptance
+   ↓
+Phase 10 controlled single-site pilot
+   ↓
+Phase 11 operational intelligence
+   ↓
+Phase 12 multi-site commercial hardening
+   ↓
+Phase 13 guided custom-request compiler
 ```
 
 Reliability, security, data handling, observability, and cost measurement are
@@ -225,9 +241,11 @@ contracts.
 
 **Closeout status:** The evidence-backed Phase 1 closeout report is formally
 approved at [`audits/PHASE_01_CLOSEOUT_REPORT.md`](audits/PHASE_01_CLOSEOUT_REPORT.md).
-The approved Phase 2 plan has progressed through P2-028's controlled iPhone/MPS
-lab integration. The qualified Phase 2 closeout was approved on 2026-08-30;
-the fixed-camera qualification transferred intact to the Phase 3 entry gate.
+The approved Phase 2 plan progressed through P2-028's controlled iPhone/MPS lab
+integration. The qualified Phase 2 closeout was approved on 2026-08-30. Its
+unpassed fixed-camera qualification was first transferred to Phase 3 entry and
+was subsequently reassigned by ED2-003 to the Phase 8 pre-pilot gate so it can
+exercise the representative release before permanent server purchase.
 
 ---
 
@@ -272,83 +290,193 @@ developer script.
 
 **Closeout status:** The founder approved the qualified Phase 2 functional
 closeout on 2026-08-30. P2-001–P2-028 are complete, including the controlled AWS
-verification and authorized iPhone/MPS workflow. P2-029's unchanged fixed-camera
-eight-observable-hour qualification is transferred—not passed or waived—to the
-mandatory Phase 3 entry gate. The evidence and exact boundary are recorded in
+verification and authorized iPhone/MPS workflow. P2-029's fixed-camera
+eight-observable-hour qualification remains unpassed and unwaived; ED2-003
+reassigned it from the original Phase 3 entry position to the Phase 8 pre-pilot
+gate. The evidence and exact boundary are recorded in
 [`audits/PHASE_02_CLOSEOUT_REPORT.md`](audits/PHASE_02_CLOSEOUT_REPORT.md). No
 repository status statement itself authorizes a camera connection or a
 production deployment.
 
 ---
 
-## Phase 3 — Pilot-Ready Single-Site Product
+## Phase 3 — Warehouse Capability and Rights Definition
 
 **Planning status:** Detailed planning is authorized by the qualified Phase 2
-closeout. Before pilot-server selection or purchase, Linux/CUDA qualification
-on the selected host, multi-camera capacity work or claims, or an external
-pilot, complete the transferred P2-029 fixed-camera qualification and record its
-safe aggregate measurements, fault results, AWS cleanup/cost posture, and
-hardware constraints.
+closeout and the 2026-08-30 roadmap amendment. This high-level roadmap does not
+itself authorize implementation, dataset acquisition, training spend, another
+AWS deployment, a camera connection, or hardware procurement.
 
-**Outcome:** A warehouse can operate the product on the standardized site
-server with up to six cameras and the approved initial catalogue.
+**Outcome:** Fix the commercially defensible warehouse capability target before
+training a model or committing the product to hardware.
 
-- Complete the transferred fixed-camera qualification, select and purchase the
-  pilot-server class from its live measurements,
-  then qualify Linux/CUDA packaging and explicit accelerator behavior.
-- Support up to six concurrent fixed cameras with measured capacity and
-  per-camera isolation.
-- Add the remaining initial templates through shared `PRESENT`, `ENTERED`,
-  `COUNT`, schedule, and duration semantics.
-- Complete the procedure lifecycle: draft, configuration, confirmation,
-  shadow, reporting-only where permitted, active, paused, revalidation, and
-  archived.
-- Add sampled normal-period review and per-camera/procedure validation metrics.
-- Require Procedure Owner approval before activation.
-- Send SMS only for active procedures; record attempts and delivery state.
-- Mark event SMS as delayed when delivery occurs more than three minutes after
-  the edge-recorded occurrence time. Do not send heartbeat SMS.
-- Add health and coverage-gap UI, customer-configurable retention/deletion,
-  evidence access audit, backup/restore, update/rollback, and operational
-  diagnostics.
-- Provide installation, camera qualification, onboarding, support, and incident
-  procedures for the pilot.
+- Select the ten initial warehouse presets based on customer value,
+  observability, and reusable capability rather than filling an arbitrary count.
+- Map those presets to required entities, model outputs, VPD primitives,
+  configuration questions, evidence, metrics, and acceptance evidence.
+- Inventory candidate datasets, annotations, pretrained weights, frameworks,
+  and training tools with their commercial rights, restrictions, provenance,
+  and required notices.
+- Choose the model/training licensing path and define independent offline
+  evaluation without claiming real-site performance.
+- Preserve the industry-neutral execution contracts; warehouse vocabulary,
+  model packages, and presets remain separable product layers.
 
-**Gate:** One external warehouse can configure up to six cameras, validate at
-least one camera-procedure pair in shadow mode, approve it, receive correctly
-timed or clearly delayed SMS events, review evidence, and operate without
-routine engineering intervention.
+**Gate:** The ten-preset catalogue, capability matrix, commercially permitted
+data/model path, and evaluation plan are approved. No permanent server is
+purchased and no model training begins before this gate.
 
 ---
 
-## Phase 4 — VPD, Template, and Model Capability Expansion
+## Phase 4 — Warehouse Model Development
 
-**Outcome:** Expand warehouse coverage through reusable capabilities rather
-than template-specific code.
+**Outcome:** Produce a reproducible, versioned warehouse model that supplies the
+approved Phase 3 entity outputs on licensed data.
 
-- Maintain a capability matrix mapping templates to entities, model outputs,
-  VPD operators, configuration questions, evidence, metrics, and tests.
-- Add temporal and spatial primitives in validated increments: occupancy,
-  entry/exit, stationary/moving, proximity, direction, and multi-step state
-  transitions.
-- Promote additional templates only when customer value and observability are
-  established.
-- Build warehouse-specific detector/fine-tuning capabilities for PPE,
-  forklifts, pallets, and other validated needs, with dataset rights,
-  evaluation, versioning, rollback, and per-site qualification.
-- Use reviewed examples first for configuration and threshold calibration;
-  train adapters or shared models only when simpler corrections are exhausted.
-- Keep template definitions independent of model and deployment releases.
+- Prepare only approved datasets and annotation mappings.
+- Train or fine-tune through a reproducible pipeline with separate training,
+  validation, and held-out evaluation data.
+- Record dataset, code, configuration, weight, class-map, metric, limitation,
+  and license provenance for every candidate release.
+- Keep model releases independent of template and deployment releases.
+- Use temporary, usage-based training compute only when separately authorized;
+  do not purchase the permanent site server in this phase.
 
-**Gate:** Each promoted template compiles into the canonical VPD without an
-execution-code fork and passes its shadow-validation criteria on at least one
-qualified real site.
+**Gate:** One approved model artifact reproducibly provides the required entity
+outputs on held-out data with documented limitations. This is offline evidence,
+not an activation, capacity, pilot, or production-accuracy claim.
 
 ---
 
-## Phase 5 — Operational Intelligence
+## Phase 5 — Ten-Rule Multi-Rule Product
 
-**Outcome:** Managers can use the accumulated observations to make and verify
+**Outcome:** Turn the approved model and capability matrix into an intuitive
+recorded-video product with ten selectable warehouse presets.
+
+- Add only the shared temporal and spatial VPD capabilities required by the ten
+  presets; do not create template-specific execution forks.
+- Allow one camera/source pipeline to evaluate several independently versioned
+  procedures without duplicating decode and inference work unnecessarily.
+- Provide plain-language preset selection, configuration, zone, preview,
+  confirmation, evidence, and review flows.
+- Preserve independent procedure lifecycle, state, evidence, audit, and failure
+  isolation when several rules share one source.
+- Validate the complete multi-rule workflow with controlled recorded video.
+
+**Gate:** All ten approved presets compile into the canonical VPD, are
+configurable through the product UI, and pass their recorded-video acceptance
+evidence; one source can run multiple selected presets without an execution-code
+fork. This does not establish real-site reliability.
+
+---
+
+## Phase 6 — Platform Portability and Provisional Hardware Requirements
+
+**Outcome:** Demonstrate that the representative warehouse workload is portable
+beyond the development Mac and define a provisional hardware envelope without
+buying the permanent pilot server.
+
+- Qualify reproducible Linux/CUDA packaging and explicit accelerator behavior
+  on temporary or usage-based compute.
+- Replay representative recorded streams and simultaneous rule mixes to measure
+  relative decode, inference, memory, storage, and recovery demand.
+- Produce a hardware requirement range, shortlist, and cost envelope while
+  avoiding a production capacity claim.
+- Retain portable source, model, persistence, and cloud boundaries rather than
+  introducing candidate-hardware-specific product logic.
+
+**Gate:** The representative workload runs reproducibly on temporary Linux/CUDA
+compute and yields a reviewable candidate-server shortlist. No permanent server
+is purchased and no six-camera production claim is made.
+
+---
+
+## Phase 7 — Pilot Operations Readiness
+
+**Outcome:** Complete the product and operating controls needed before exposing
+an external warehouse to a pilot.
+
+- Complete separately assignable operational responsibilities and the procedure
+  lifecycle through shadow, reporting-only, active, pause, revalidation, and
+  archive.
+- Add sampled normal-period review, per-camera/procedure validation metrics, and
+  owner approval before activation.
+- Implement SMS only for approved active procedures, including delayed-event
+  disclosure and no heartbeat SMS.
+- Complete configurable retention/deletion, evidence-access audit,
+  backup/restore, diagnostics, update/rollback, onboarding, support, and incident
+  procedures.
+- Verify these controls through synthetic and recorded workflows without an
+  external pilot or permanent-server purchase.
+
+**Gate:** The software and operating procedures satisfy the internal pilot
+readiness review, with no unresolved critical/high safety, security, privacy,
+or data-integrity finding. External activation remains unauthorized.
+
+---
+
+## Phase 8 — Pre-Pilot Release and Temporary-Hardware Qualification
+
+**Outcome:** Qualify the complete representative release on temporary,
+borrowed, rented, or returnable candidate hardware before permanent purchase.
+
+- Complete the carried P2-029 eight-observable-hour fixed-camera qualification
+  using the representative Phase 3–7 model, multi-rule, and operational
+  workload while preserving its duration, fault, privacy, safe-measurement, and
+  no-false-coverage conditions.
+- Verify the fixed-camera user journey, reconnect/restart/cloud-outage fault
+  matrix, security/privacy gates, update/rollback, backup/restore, and current
+  AWS cleanup/cost posture.
+- Measure up to six representative concurrent camera workloads with explicit
+  per-camera isolation and honest headroom on candidate hardware.
+- Reject unsuitable hardware without turning provisional measurements into a
+  capacity or availability promise.
+
+**Gate:** A candidate server class and the complete release pass the pre-pilot
+qualification with traceable safe evidence. No permanent server has yet been
+purchased and no customer pilot has begun.
+
+---
+
+## Phase 9 — Permanent Pilot-Server Procurement and Acceptance
+
+**Outcome:** Make the final major pre-pilot infrastructure purchase only after
+the candidate class has passed Phase 8.
+
+- Select and purchase the proven server configuration within an approved budget.
+- Install the exact versioned software/model/configuration delivery path and
+  reproduce the relevant Phase 8 acceptance checks on the purchased unit.
+- Record asset, warranty/return, recovery, update, support, and operating-cost
+  information without embedding one vendor into product contracts.
+
+**Gate:** The permanent pilot server reproduces the approved workload and
+recovery envelope. Purchase does not by itself authorize a customer deployment.
+
+---
+
+## Phase 10 — Controlled Single-Site Pilot
+
+**Outcome:** One qualified warehouse operates the product through the standard
+onboarding, validation, approval, event, evidence, and support workflows.
+
+- Install the accepted site server and configure authorized fixed cameras.
+- Begin every camera-procedure pair in shadow mode and use reviewed candidate
+  events plus sampled normal periods to measure reliability.
+- Calibrate and approve each pair independently; activate only procedures that
+  meet the approved criteria and retain explicit human ownership.
+- Verify correct or clearly delayed SMS behavior, coverage gaps, retention,
+  recovery, support, and incident response in the actual operating context.
+- Record customer workflow, review burden, limitations, and evidence of value.
+
+**Gate:** One external warehouse operates at least one validated procedure
+without routine engineering intervention and without a critical safety,
+security, privacy, or data-integrity finding.
+
+---
+
+## Phase 11 — Operational Intelligence
+
+**Outcome:** Managers can use accumulated observations to make and verify
 warehouse operating decisions.
 
 - Add event-log filtering by facility, camera, procedure, zone, shift, and date.
@@ -366,30 +494,7 @@ configuration versions.
 
 ---
 
-## Phase 6 — Guided Custom-Request Compiler
-
-**Outcome:** A warehouse user can describe a supported visual procedure in
-natural language and produce the same confirmed VPD used by presets.
-
-- Perform observability and objectivity checks before compilation.
-- Ask targeted questions for missing entities, zones, timing, sequence,
-  exceptions, evidence, and actions.
-- Reject or reframe unsupported intent, identity, productivity, causation, and
-  safety-critical control requests.
-- Compile only through a supported primitive and model-capability allowlist.
-- Preserve the original request, clarifications, warnings, and transformations.
-- Show a deterministic plain-language preview and require Procedure Owner
-  confirmation before shadow mode.
-- Test accepted, clarification-required, rejected, adversarial, and
-  semantically equivalent requests.
-
-**Gate:** A user can configure a novel but supported warehouse rule without
-selecting a preset, and the resulting VPD passes the same validation and shadow
-workflow as a preset.
-
----
-
-## Phase 7 — Multi-Site Commercial Hardening
+## Phase 12 — Multi-Site Commercial Hardening
 
 **Outcome:** Operate a secure, supportable warehouse product across multiple
 facilities and customers.
@@ -413,7 +518,56 @@ template-specific execution fork and no critical security finding.
 
 ---
 
-## 5. Explicitly deferred
+## Phase 13 — Guided Custom-Request Compiler
+
+**Outcome:** A warehouse user can describe a supported visual procedure in
+natural language and produce the same confirmed VPD used by presets.
+
+- Perform observability and objectivity checks before compilation.
+- Ask targeted questions for missing entities, zones, timing, sequence,
+  exceptions, evidence, and actions.
+- Reject or reframe unsupported intent, identity, productivity, causation, and
+  safety-critical control requests.
+- Compile only through a supported primitive and model-capability allowlist.
+- Preserve the original request, clarifications, warnings, and transformations.
+- Show a deterministic plain-language preview and require Procedure Owner
+  confirmation before shadow mode.
+- Test accepted, clarification-required, rejected, adversarial, and
+  semantically equivalent requests.
+
+**Gate:** A user can configure a novel but supported warehouse rule without
+selecting a preset, and the resulting VPD passes the same validation and shadow
+workflow as a preset.
+
+---
+
+## 5. 2026-08-30 roadmap amendment and legacy phase references
+
+The founder approved this higher-granularity sequence to finish the licensed
+warehouse model, ten-rule product, and operating controls before permanent
+server purchase. It continues every completed Phase 0–2 contract and does not
+rewrite their implementation history.
+
+Earlier documents may retain historical references to the roadmap in force when
+they were approved. Current ownership is:
+
+- prior Phase 3 pilot capability is divided across current Phases 5–10;
+- prior Phase 4 model/template expansion begins in current Phases 3–5 and
+  continues only through evidence-backed later promotions;
+- prior Phase 5 operational intelligence is current Phase 11;
+- prior Phase 6 guided compilation is current Phase 13; and
+- prior Phase 7 multi-site commercial hardening is current Phase 12.
+
+Under founder decision ED2-003, P2-029 remains unpassed and unwaived but is no
+longer a Phase 3 entry gate. Its preserved fixed-camera, duration, fault,
+privacy, and safe-measurement obligations move to Phase 8, where they must
+exercise the representative release workload before the Phase 9 permanent
+server purchase. Phase 3–7 work may not use this reassignment to claim live
+camera, capacity, pilot, or production evidence.
+
+---
+
+## 6. Explicitly deferred
 
 - Cross-industry product packages
 - Mobile application

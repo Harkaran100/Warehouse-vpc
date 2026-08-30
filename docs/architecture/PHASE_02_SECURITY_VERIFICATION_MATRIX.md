@@ -1,9 +1,9 @@
 # Phase 2 Security Verification Matrix
 
 **Ticket:** P2-001 — Define Phase 2 live threat model and verification matrix
-**Version:** 0.2
+**Version:** 0.3
 **Date:** 2026-08-30
-**Status:** Qualified Phase 2 functional closeout approved through P2-028; P2-029 fixed-camera gates transferred intact and unverified at mandatory Phase 3 entry
+**Status:** Qualified Phase 2 functional closeout approved through P2-028; ED2-003 preserves the P2-029 gates as unverified and reassigns their representative exercise to Phase 8
 **Threat model:** [PHASE_02_THREAT_MODEL.md](PHASE_02_THREAT_MODEL.md)
 **Execution backlog:** [PHASE_02_EXECUTION_TICKETS.md](../build/PHASE_02_EXECUTION_TICKETS.md)
 
@@ -116,8 +116,8 @@ Before P2-001 is complete:
 
 Those design conditions are met. P2-002–P2-028 subsequently implemented and
 verified their owned controls and applicable gates. Under the founder-approved
-2026-08-30 boundary amendment, P2-029 remains the traceable owner of the
-fixed-camera measurement obligations transferred to mandatory Phase 3 entry;
-they are not marked verified or waived. P2-030 records the qualified functional
-closeout. Any row whose final gate includes P2-029 stays unverified until that
-entry qualification passes.
+2026-08-30 boundary amendments, P2-029 remains the traceable owner of the
+fixed-camera measurement obligations now assigned to Phase 8; they are not
+marked verified or waived. P2-030 records the qualified functional closeout.
+Any row whose final gate includes P2-029 stays unverified until that
+qualification passes.

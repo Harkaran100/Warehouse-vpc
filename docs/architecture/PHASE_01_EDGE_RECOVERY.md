@@ -93,5 +93,6 @@ full Phase 0 and Phase 1 suites remain the regression gate.
 - P1-033–P1-035: actual heartbeat payload production, cloud health projection,
   and UI health presentation.
 - Phase 2: camera/RTSP disconnect detection and coverage-gap reporting.
-- Phase 3: measured pilot reserve tuning, host backup/restore, fleet capacity,
-  and automated update/rollback.
+- Phases 7–9: measured pilot reserve tuning, host backup/restore, candidate
+  capacity, permanent-host acceptance, and automated update/rollback; Phase 12
+  owns multi-site fleet hardening.

@@ -1553,6 +1553,7 @@ Phase 1 also does not select or purchase production hardware, qualify
 Linux/CUDA, build production service supervision, automate OTA updates or
 rollback, automate edge backup/restore, enable CPU fallback, or claim
 multi-camera capacity. Phase 2 measures the real one-camera workload on the
-existing macOS/MPS host; Phase 3 owns the resulting pilot-server and fleet
-operations decisions. Future agents must preserve the portability boundaries
+existing macOS/MPS host; current Roadmap Phases 6–9 own portability, temporary
+qualification, permanent pilot-server, and operating decisions, while Phase 12
+owns multi-site fleet hardening. Future agents must preserve the portability boundaries
 now without pulling those deferred implementations back into this phase.

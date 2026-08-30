@@ -18,8 +18,8 @@ deployment foundations.
 The founding product documents remain higher authority for product scope and
 semantics. A confirmed decision here is binding for Phase 1 unless an amended
 ADR records the reason, migration impact, cost, and founder approval. This
-register does not authorize Phase 2 live RTSP processing or Phase 3 pilot-server
-work.
+register does not authorize Phase 2 live RTSP processing or current Roadmap
+Phases 6–10 portability, qualification, procurement, or pilot work.
 
 All P1-001 decisions are resolved. The final cross-document consistency and
 cost review passed, and the founder approved this register for the P1-001
@@ -246,16 +246,17 @@ for six cameras before measuring one. Neither provides sufficient current value.
 **Impact:** Phase 1 keeps video source, inference runtime/device, persistence,
 cloud transport, object storage, and local secret storage behind narrow
 boundaries. MPS remains explicitly required on the current path; no silent CPU
-fallback is enabled. Linux/CUDA qualification and multi-camera capacity belong
-to Phase 3.
+fallback is enabled. Current Roadmap Phase 6 owns portability, Phase 8 owns
+temporary-hardware/multi-camera qualification, and Phase 9 owns permanent
+procurement.
 
 **Reversal:** Expected and low if the boundaries hold: switching to a measured
 Linux/CUDA server changes deployment adapters and configuration, not VPD,
 evidence, domain, or synchronization contracts.
 
 **Validation:** Reproducible macOS packaging and capability checks pass in Phase
-1; Phase 2 records sustained one-camera measurements; Phase 3 owns hardware
-selection and Linux/CUDA qualification.
+1; the carried fixed-camera measurement is now a Phase 8 gate, with portability
+in Phase 6 and permanent hardware selection/procurement in Phase 9.
 
 ## 3. Confirmed technical decisions
 
@@ -544,7 +545,8 @@ deployment capable of breaking an offline or slower-updated site installation.
 **Impact:** API/contract schema version, immutable configuration version, agent
 software version, model version, and AWS Device Shadow state version remain
 separate fields with separate meanings. This decision adds negotiation and
-compatibility tests, not Phase 3 fleet update/OTA functionality.
+compatibility tests, not Phase 7 pilot-update or Phase 12 fleet-update/OTA
+functionality.
 
 **Reversal:** Low for the exact URL or generator and high for removing explicit
 compatibility after agents are deployed. Stable envelopes and generated/golden

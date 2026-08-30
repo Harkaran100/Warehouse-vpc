@@ -1,9 +1,9 @@
 # Phase 2 Architecture Decision Register
 
 **Planning checkpoint:** Founder-decision closeout before P2-001 technical security design
-**Version:** 0.8
+**Version:** 0.9
 **Date:** 2026-08-30
-**Status:** Qualified Phase 2 functional closeout approved 2026-08-30; P2-029 transferred intact to the mandatory Phase 3 entry gate; Phase 3 detailed planning authorized only
+**Status:** Qualified Phase 2 functional closeout approved 2026-08-30; ED2-003 retains P2-029 as unpassed/unwaived and reassigns its representative qualification to the Phase 8 pre-pilot gate; Phase 3 detailed planning authorized only
 **Parent plan:** [`../build/PHASE_02_LIVE_VERTICAL_SLICE.md`](../build/PHASE_02_LIVE_VERTICAL_SLICE.md)
 **Phase 1 closeout:** [`../audits/PHASE_01_CLOSEOUT_REPORT.md`](../audits/PHASE_01_CLOSEOUT_REPORT.md)
 **Phase 1 decision register:** [`PHASE_01_DECISION_REGISTER.md`](PHASE_01_DECISION_REGISTER.md)
@@ -166,7 +166,7 @@ configuration publication, or start request cannot silently stand in for
 procedure confirmation; a review cannot alter the original event.
 
 No Site Administrator may read RTSP plaintext, issue a direct edge command, or
-broaden tenant/facility scope. Phase 3 must revisit whether operational practice
+broaden tenant/facility scope. Phase 7 must revisit whether operational practice
 requires separately assignable Procedure Owner and Event Reviewer roles.
 
 **Why it matters:** The product workflow still requires procedure confirmation
@@ -200,6 +200,10 @@ hardware selection.
 authorize a server purchase, claim multi-camera capacity or 99.5% availability,
 or establish model accuracy/performance for activation.
 
+**Current assignment:** ED2-003 supersedes this workload/host/phase assignment.
+The preserved exercise now qualifies the representative release on temporary
+candidate hardware in Phase 8 before Phase 9 permanent procurement.
+
 ## 4. Execution disposition after the iPhone lab gate
 
 ### ED2-001 — Defer P2-029 and issue an interim P2-030 report
@@ -227,6 +231,9 @@ turning missing fixed-camera evidence into an implied success or losing the
 gate needed for later hardware and pilot decisions.
 
 ### ED2-002 — Close the functional slice and transfer fixed-camera qualification
+
+**Current status:** Historical closeout assignment; its Phase 3 ownership is
+superseded by ED2-003 without changing the qualified Phase 2 closeout.
 
 **Decision:** Approved 2026-08-30. Close Phase 2 as the successfully verified
 functional live slice through P2-028 and complete P2-030 under this amended
@@ -256,15 +263,47 @@ pilot, or a release.
 without pretending the missing longevity and fixed-camera evidence exists. The
 measurement stays attached to the decisions that depend on it.
 
+### ED2-003 — Reassign the carried qualification after roadmap expansion
+
+**Decision:** Approved 2026-08-30. Preserve the qualified Phase 2 closeout and
+every P2-029 fixed-camera, eight-observable-hour, fault, privacy,
+safe-measurement, and no-false-coverage obligation, but reassign that
+qualification from Phase 3 entry to the Phase 8 pre-pilot release gate.
+
+**Reason:** The approved roadmap now defines the licensed warehouse capability,
+develops the representative model, builds the ten-rule multi-rule product, and
+completes software operations readiness before permanent infrastructure
+purchase. Measuring only the legacy MPS/W-SAF-004 workload before those changes
+would not provide sound evidence for the eventual server decision.
+
+**Updated workload and host boundary:** Phase 8 applies the preserved P2-029
+exercise to the representative Phase 3–7 model, multi-rule, and operational
+release on temporary, borrowed, rented, or returnable candidate hardware. This
+supersedes only the legacy workload, host, and phase assignment. It does not
+weaken the original authority intake, duration, fault matrix, privacy,
+safe-aggregate evidence, coverage-gap, or no-premature-claim conditions.
+
+**Procurement boundary:** Phases 3–7 may define a provisional hardware envelope
+and use separately authorized temporary compute, but they do not purchase the
+permanent pilot server or claim real-camera, six-camera, availability, pilot, or
+production performance. Phase 9 may purchase the permanent server only after a
+candidate class passes Phase 8. A customer pilot remains Phase 10 work.
+
+**Historical integrity:** ED2-002 remains the record of how Phase 2 was closed.
+ED2-003 is a later ownership amendment; P2-029 is still not passed, cancelled,
+or waived.
+
 ## 5. Decision closeout rule
 
-Every currently required HD2 decision and the qualified functional-closeout
-amendment have a recorded founder answer. The commit-sized execution backlog is
+Every currently required HD2 decision, the qualified functional-closeout
+amendment, and the later roadmap reassignment have a recorded founder answer.
+The commit-sized execution backlog is
 recorded in
 [PHASE_02_EXECUTION_TICKETS.md](../build/PHASE_02_EXECUTION_TICKETS.md), whose
 work packages retain the recorded footage, local-preview, authority,
 camera-connectivity, recovery, and measurement boundaries. The P2-001 ticket
 there owns the technical threat model and verification matrix; it does not
-reopen a founder decision. The qualified closeout authorizes detailed Phase 3
-planning only; it does not authorize implementation, an RTSP connection, an AWS
-mutation, a camera or server purchase, or a customer deployment.
+reopen a founder decision. The roadmap amendment authorizes detailed Phase 3
+planning only; it does not authorize implementation, dataset acquisition or
+training spend, an RTSP connection, an AWS mutation, temporary compute, a camera
+or server purchase, or a customer deployment.

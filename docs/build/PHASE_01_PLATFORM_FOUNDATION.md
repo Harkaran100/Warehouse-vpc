@@ -125,10 +125,11 @@ an adapter or migration is insufficient.
 - `ACTIVE` procedures, SMS delivery, delayed-event messaging, email, or webhook.
 - Additional templates, VPD primitives, custom language compilation, or model
   fine-tuning.
-- Supporting six concurrent cameras; that is a Phase 3 capacity gate.
-- Selecting or purchasing the production pilot server; Linux/CUDA qualification,
-  production service packaging, automated updates/rollback, backup/restore, and
-  multi-camera capacity testing belong to Phase 3 after one-camera measurement.
+- Supporting six concurrent cameras; that is a Phase 8 candidate-capacity gate.
+- Selecting or purchasing the production pilot server; Linux/CUDA portability
+  belongs to Phase 6, operations/update/backup controls to Phase 7, temporary
+  hardware and multi-camera qualification to Phase 8, and permanent procurement
+  to Phase 9.
 - A degraded CPU execution mode. Hardware fallback remains disabled unless later
   evidence proves it can meet a declared procedure requirement.
 - Cross-industry product features.
@@ -516,7 +517,7 @@ Security is part of every work package and a Phase 1 gate condition.
 - The cloud verifies the authorized opaque object key, size, media type, and
   checksum before committing the object version as verified in PostgreSQL.
 - Phase 1 uses fixed defaults of 30 days for event clips and 12 months for event
-  metadata. Customer-configurable overrides belong to Phase 3.
+  metadata. Customer-configurable overrides belong to Phase 7.
 - Deletion uses explicit states, retry, and final confirmation across metadata
   and object storage. Lifecycle rules cover current versions, noncurrent
   versions, expired delete markers, and incomplete multipart uploads so S3
@@ -942,7 +943,7 @@ pilot server.
 be installed, paired, started, restarted, diagnosed, and revoked through
 documented commands; platform-specific code does not enter domain, VPD,
 evidence, or edge/cloud contracts; and all deferred production-host work has a
-Phase 3 owner.
+current Roadmap owner across Phases 6–9.
 
 ### P1-12 — Security, failure, and foundation gate verification
 
@@ -1082,9 +1083,10 @@ The Phase 1 gate demonstration must complete this sequence:
 | Compatibility | NFR-032–NFR-036 |
 
 Automated agent/model update, rollback, backup/restore, and production-server
-qualification requirements in NFR-049–NFR-054 retain Phase 3 ownership.
+qualification requirements in NFR-049–NFR-054 are divided across Roadmap
+Phases 7–9; multi-site fleet rollout hardening remains Phase 12.
 
-Requirements whose user-facing workflow belongs to Phase 2 or 3 remain
+Requirements whose user-facing workflow belongs to Phase 2 or later phases remain
 partially satisfied; Phase 1 must not report them complete merely because their
 schema exists.
 

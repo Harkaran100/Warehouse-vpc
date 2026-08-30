@@ -7,11 +7,15 @@ A computer vision system that monitors warehouse operations through existing fix
 **Status:** The recorded-video v1, Phase 0, Phase 1 platform foundation, and the
 qualified Phase 2 functional live slice are complete. Phase 2 tickets
 P2-001–P2-028 are implemented and verified through the controlled AWS and
-authorized iPhone/MPS workflow; P2-029's unchanged fixed-camera qualification
-has transferred to the mandatory Phase 3 entry gate. Phase 3 detailed planning
-is authorized, but implementation, hardware/capacity claims, and an external
-pilot are not. This remains a shadow-only development result, not a pilot,
-production, capacity, or model-accuracy claim. See the
+authorized iPhone/MPS workflow. P2-029's fixed-camera qualification remains
+unpassed and unwaived; ED2-003 reassigns its representative exercise to the
+Phase 8 pre-pilot gate. The approved high-level roadmap now separates warehouse
+capability rights, model development, the ten-rule product, portability,
+operations readiness, temporary-hardware qualification, permanent procurement,
+and the controlled pilot. Phase 3 detailed planning is authorized, but
+implementation, dataset/training spend, hardware/capacity claims, and an
+external pilot are not. This remains a shadow-only development result, not a
+pilot, production, capacity, or model-accuracy claim. See the
 [`Phase 2 execution ledger`](docs/build/PHASE_02_EXECUTION_TICKETS.md) and
 [`Phase 2 closeout report`](docs/audits/PHASE_02_CLOSEOUT_REPORT.md).
 

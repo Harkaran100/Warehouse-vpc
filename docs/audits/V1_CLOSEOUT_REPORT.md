@@ -241,15 +241,15 @@ separate auditable results.
 |---|---|---|
 | Recorded uploads only | Trustworthy deterministic baseline; no live-camera claim | Phase 2: one RTSP camera passes reconnect, stale-frame, resolution-change, coverage-gap, and session-reset tests |
 | One hardcoded CLI camera/procedure bundle | Developer-operated fixture only | Phase 1/2: immutable bundle delivery selects camera/profile/procedure without editing code |
-| `SHADOW` only; no SMS/actions | Prevents unsafe premature alerts | Phase 3: approved lifecycle enables ACTIVE and correctly timed/delayed SMS |
-| MPS required; no degraded CPU mode | Clear startup failure is safer than silent missed monitoring | Phase 2 measures one-camera MPS behavior; Phase 3 selects/qualifies pilot hardware and introduces a visible degraded-CPU policy only if evidence supports it |
-| Sequential uploads; no multi-camera scheduler | Adequate for recorded v1 | Phase 3: six concurrent cameras meet measured capacity and isolation gate |
+| `SHADOW` only; no SMS/actions | Prevents unsafe premature alerts | Phase 7 implements the approved lifecycle and correctly timed/delayed SMS; Phase 10 validates any activation in the controlled pilot |
+| MPS required; no degraded CPU mode | Clear startup failure is safer than silent missed monitoring | Phase 6 proves portability, Phase 8 qualifies temporary candidate hardware, and Phase 9 accepts the permanent pilot server; fallback remains evidence-gated |
+| Sequential uploads; no multi-camera scheduler | Adequate for recorded v1 | Phase 8: up to six representative concurrent cameras meet the measured candidate-capacity and isolation gate |
 | Synchronous evidence encoding | Acceptable for offline upload; would block a live loop | Phase 2: bounded asynchronous live evidence path cannot block frame acquisition/inference |
 | Frame-count ring sized from effective upload FPS | Correct for constant-rate files | Phase 2: live buffer is timestamp/time bounded under fluctuating RTSP cadence |
 | Independent reruns create distinct customer-visible events | Auditable and non-destructive; no replay UI | Phase 1 preserves separation; any later replay dedupe requires explicit product semantics/tests |
 | No cloud outbox/evidence ID | All work remains local and durable | Phase 1: at-least-once retry tests converge with digest-verified event/evidence effects |
 | SQLite/local files only | Suitable for one local baseline, not tenant cloud storage | Phase 1: adapters preserve v1 semantics across edge DB, PostgreSQL, and object storage |
-| One base-model restricted-zone rule | No broader warehouse capability claim | Phase 3/4: promoted templates/models pass capability and shadow-validation gates |
+| One base-model restricted-zone rule | No broader warehouse capability claim | Phases 3–5: approved warehouse capabilities, model, and ten-rule product pass their offline gates; Phase 10 retains real-site shadow validation |
 | Sample is parking-lot footage, not warehouse qualification data | Functional pipeline proof only | Phase 2/3: qualified warehouse camera and labelled shadow-validation data |
 | No auth, tenant, UI, retention service, or operational supervision | Developer-only use | Phase 1/3 gates cover secure platform and pilot operations |
 | Formatter would rewrite 35 legacy files | No runtime impact; required lint passes | Maintenance before/alongside Phase 1: intentional format-only commit makes `ruff format --check` pass |

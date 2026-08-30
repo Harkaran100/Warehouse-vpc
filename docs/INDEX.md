@@ -3,7 +3,7 @@
 **Baseline date:** 2026-08-06
 **Document version:** 1.0
 **Updated:** 2026-08-30
-**Status:** Founding baseline + approved roadmap + Phase 0/1 closeouts + qualified Phase 2 closeout approved 2026-08-30; P2-029's fixed-camera qualification transferred intact to the mandatory Phase 3 entry gate and Phase 3 detailed planning is authorized only
+**Status:** Founding baseline + approved Phase 3–13 roadmap + Phase 0/1 closeouts + qualified Phase 2 closeout approved 2026-08-30; ED2-003 preserves P2-029 as unpassed/unwaived and reassigns its representative exercise to the Phase 8 pre-pilot gate; Phase 3 detailed planning is authorized only
 
 This directory records the company and product definition, canonical VPD semantics, approved high-level architecture, and phased product roadmap. Detailed implementation architecture is created one phase at a time.
 
@@ -57,7 +57,7 @@ This directory records the company and product definition, canonical VPD semanti
 | `architecture/PHASE_02_FAILURE_VERIFICATION.md` | How does the P2-023 gate compose failure and compatibility evidence without skipped P1/P2 durable-cloud coverage? |
 | `architecture/PHASE_02_SECURITY_VERIFICATION.md` | How does the P2-024 gate re-run live security/privacy controls and verify the complete synthetic output inventory? |
 | `architecture/PHASE_02_LOCAL_E2E.md` | How does the P2-025 gate compose the isolated synthetic one-camera workflow without a real source, AWS account, or MPS requirement? |
-| `audits/PHASE_02_CLOSEOUT_REPORT.md` | What evidence supports the qualified Phase 2 functional closeout, which P2-029 obligations transfer to Phase 3 entry, and what remains unauthorized? |
+| `audits/PHASE_02_CLOSEOUT_REPORT.md` | What evidence supports the qualified Phase 2 functional closeout, which P2-029 obligations remain carried to Phase 8, and what remains unauthorized? |
 | `architecture/PHASE_01_SECURITY_VERIFICATION.md` | How does the P1-041 gate re-run all security controls with fresh dependency and secret scans? |
 | `architecture/PHASE_01_FOUNDATION_E2E.md` | How does P1-042 prove the approved 15-step foundation scenario and complete Phase 0 regressions on the supported host? |
 | `audits/PHASE_01_CLOSEOUT_REPORT.md` | What Phase 1 evidence supports the founder's gate decision before Phase 2? |
@@ -87,7 +87,9 @@ The following artifacts are intentionally created inside their owning phase rath
   the approved `architecture/PHASE_01_DECISION_REGISTER.md`
 - Database migrations and wire-contract schemas
 - API specification and Phase 1 administration UI flows
-- Phase 3 pilot-server specification based on measured one-camera behavior
+- Phase 6 provisional hardware requirements, Phase 8 candidate qualification,
+  and Phase 9 permanent pilot-server specification based on the representative
+  model and multi-rule workload
 - Full security and compliance program
 - Investor presentation
 - Five-year financial forecast

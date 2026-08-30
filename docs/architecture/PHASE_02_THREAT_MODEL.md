@@ -1,9 +1,9 @@
 # Phase 2 Live-Workflow Threat Model
 
 **Ticket:** P2-001 — Define Phase 2 live threat model and verification matrix
-**Version:** 0.2
+**Version:** 0.3
 **Date:** 2026-08-30
-**Status:** Qualified Phase 2 functional closeout approved through P2-028; P2-029 fixed-camera evidence transferred intact and unverified at mandatory Phase 3 entry
+**Status:** Qualified Phase 2 functional closeout approved through P2-028; ED2-003 preserves P2-029 evidence obligations as unverified and reassigns their representative exercise to Phase 8
 **Scope:** One authorized RTSP-over-TCP/H.264 camera, one paired Apple Silicon/macOS/MPS installation, and the Phase 2 shadow-only workflow
 **Verification matrix:** [PHASE_02_SECURITY_VERIFICATION_MATRIX.md](PHASE_02_SECURITY_VERIFICATION_MATRIX.md)
 **Parent plan:** [PHASE_02_LIVE_VERTICAL_SLICE.md](../build/PHASE_02_LIVE_VERTICAL_SLICE.md)
@@ -68,7 +68,7 @@ safe. The distinction is intentional:
 | Triggered clips and explicit setup snapshots are the only transferable pixels; objects retain for 30 days and metadata for 12 months | P2-012/P2-014/P2-017 prove bounded capture and reuse of the existing evidence/retention paths; P2-024 verifies absence of bypasses. |
 | A process-local developer overlay is optional, disabled by default, and not network accessible | P2-013 proves its isolation and non-blocking behavior; it is never evidence that browser video is allowed. |
 | A Site Administrator explicitly starts/pauses shadow monitoring; bounded recovery may resume only while every safety condition remains valid | P2-007/P2-015/P2-016 prove distinct requested and operational state, acknowledgement, blocking, recovery, and audit. |
-| One eight-observable-hour fixed-camera exercise informs Phase 3 hardware selection | P2-029 supplies safe aggregate measurement only; it cannot establish capacity, model accuracy, activation readiness, or pilot readiness. |
+| One eight-observable-hour fixed-camera exercise qualifies the representative release before permanent procurement | P2-029 supplies safe aggregate measurement only; it cannot by itself establish capacity, model accuracy, activation readiness, or pilot readiness. |
 
 ## 4. System model
 
@@ -253,7 +253,7 @@ that could contain one.
 - P2-026 assembles and locally verifies the bounded AWS deployment; P2-027
   verifies the controlled AWS environment, P2-028 the approved iPhone
   lab source, and P2-029 owns the authorized fixed-camera measurement now
-  transferred to Phase 3 entry. Those gates produce safe aggregate evidence
+  assigned by ED2-003 to Phase 8. Those gates produce safe aggregate evidence
   only.
 - P2-030 records the qualified functional threat disposition, residual risks,
   transferred measurement limits, and founder review. It does not convert an
@@ -261,8 +261,8 @@ that could contain one.
 
 The 2026-08-30 founder-approved closeout amendment does not change any threat
 severity, mitigation, or evidence requirement in this model. Rows whose final
-evidence depends on P2-029 are `TRANSFERRED`, not `VERIFIED`, and must pass
-before measurement-dependent Phase 3 execution.
+evidence depends on P2-029 are `TRANSFERRED`, not `VERIFIED`, and must pass in
+Phase 8 before permanent procurement or pilot execution.
 
 ## 10. Review triggers and P2-001 completion statement
 

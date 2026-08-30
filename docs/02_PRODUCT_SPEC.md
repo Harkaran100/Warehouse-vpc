@@ -1,8 +1,8 @@
 # Product & Procedure Specification
 
 **Product:** Warehouse Visual Procedure Compiler
-**Version:** 0.3
-**Date:** 2026-08-06
+**Version:** 0.4
+**Date:** 2026-08-30
 **Status:** Founding requirements + semantic baseline (consolidated)
 **Initial release:** Warehouse Pilot Release
 
@@ -25,9 +25,15 @@ The first warehouse pilot release must allow a qualified customer to configure, 
 
 ## 4. Launch scope
 
-### 4.1 Initial pilot templates
+### 4.1 Initial pilot catalogue target
 
-The first pilot catalogue intentionally contains a small set whose required entities are available from the base detector and whose execution semantics establish reusable VPD primitives. Detector performance still requires qualification on each pilot camera.
+The first pilot catalogue targets ten selectable warehouse presets. Phase 3
+fixes the exact catalogue only after mapping customer value, observability,
+commercial data/model rights, required entity outputs, reusable VPD primitives,
+configuration, evidence, and evaluation. The founding four candidates below
+remain inputs to that decision; this specification does not invent six filler
+rules merely to reach the target. Detector and end-to-end procedure performance
+still require separate qualification on each pilot camera.
 
 | ID | Template | Category | Minimum monitored result |
 |---|---|---|---|
@@ -36,9 +42,16 @@ The first pilot catalogue intentionally contains a small set whose required enti
 | W-DOC-005 | Vehicle queue threshold | Efficiency | `COUNT(vehicle, queue_zone)` at or above the configured threshold for the configured duration |
 | W-SAF-009 | Personnel congestion threshold | Safety-observable | `COUNT(person, zone)` above the configured threshold for the configured duration |
 
-W-SAF-004 is the stable v1 identifier. The identifiers assigned to the three post-v1 templates are provisional until their detailed Phase 3 build plan fixes their schemas and migration requirements.
+W-SAF-004 is the stable v1 identifier. The identifiers assigned to the three
+post-v1 founding candidates are provisional until the detailed Phase 3 plan
+fixes the ten-preset catalogue, schemas, and migration requirements.
 
-The pilot may begin with W-SAF-004. Before a template is enabled for a customer it must satisfy its acceptance criteria in Section 9 and complete per-camera shadow validation.
+The controlled pilot may begin with a qualified subset of the ten presets; it
+does not need to activate all ten at once. Before any preset is enabled for a
+customer, it must satisfy its acceptance criteria in Section 9 and complete
+per-camera shadow validation. The product must allow one camera to monitor
+several selected procedures while preserving independent definition,
+lifecycle, evidence, review, health, and audit state for each procedure.
 
 ### 4.2 Catalogue expansion (not an arbitrary count)
 
@@ -133,7 +146,7 @@ A single user MAY hold multiple roles.
 - **FR-048:** Every new camera-procedure pair MUST begin in `SHADOW`.
 - **FR-049:** Shadow mode MUST create candidate events without sending alerts or triggering external actions.
 - **FR-050:** MUST present candidate positive events for review.
-- **FR-051:** The v1 review queue contains only fired candidate events. Random normal-period sampling and `MISSED_EVENT` labelling are introduced for the pilot validation workflow in Roadmap Phase 3.
+- **FR-051:** The v1 review queue contains only fired candidate events. Random normal-period sampling and `MISSED_EVENT` labelling are introduced for pilot-operations readiness in Roadmap Phase 7 and exercised in the controlled pilot in Phase 10.
 - **FR-052:** Review items MUST use a two-step label flow. The primary label MUST be `CORRECT` or `INCORRECT`. If `INCORRECT` is selected, the reviewer MUST choose exactly one cause: `WRONG_BOUNDARY`, `VALID_EXCEPTION`, `NOT_OBSERVABLE`, or `MODEL_ERROR`. Cause labels MUST NOT appear in the primary step.
 - **FR-053:** The reviewer MUST be able to add a free-text note when submitting any label. Cause selection (`WRONG_BOUNDARY`, `VALID_EXCEPTION`, `NOT_OBSERVABLE`, `MODEL_ERROR`) takes the place of field-level corrections in v1; per-field correction (start/end time, step, entity, zone) is introduced in the pilot workflow.
 - **FR-054:** MUST report reviewed sample size, precision, estimated recall, false actionable alert rate, boundary error, and unresolved count.

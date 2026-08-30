@@ -7,7 +7,7 @@
 **Spec refs:** FR-090 (distinguish OBSERVED, CALCULATED, ESTIMATED),
 NFR-006 (configuration-scoped metrics), NFR-007 (do not mix unreviewed or
 unjudgeable events with reviewed ground truth). The full FR-088 analytics
-requirement is assigned to Roadmap Phase 5; v1 implements only scoped event
+requirement is assigned to Roadmap Phase 11; v1 implements only scoped event
 counts and review-quality metrics.
 
 ## 1. Purpose and v1 boundary
@@ -117,7 +117,7 @@ long-lived reader lock.
 All camera/procedure/profile scopes are produced by one grouped aggregation
 query. Layer 8 does not issue one event-table aggregation per scope, so query
 count does not grow linearly with the number of configured cameras or versions.
-Indexes for future date-window reporting will be selected against Phase 5 query
+Indexes for future date-window reporting will be selected against Phase 11 query
 shapes and realistic retained datasets rather than added speculatively in v1.
 
 ## 5. CLI behavior
@@ -174,6 +174,6 @@ vertical slice.
 
 Selectable time windows, event-frequency series, duration distributions,
 trends, comparable-period analysis, scheduled reports, and exports are Roadmap
-Phase 5 — Operational Intelligence. Adding those metrics to the local Phase 0
+Phase 11 — Operational Intelligence. Adding those metrics to the local Phase 0
 CLI would prematurely define cloud analytics, retention, coverage-gap, and
 cross-version comparison semantics.

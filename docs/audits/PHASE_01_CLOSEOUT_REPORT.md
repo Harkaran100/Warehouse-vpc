@@ -144,9 +144,9 @@ These are deliberate Phase 1 boundaries, not unrecorded defects:
 | No production RTSP decode, reconnection, stale-frame, resolution-change, or coverage-gap behavior | Phase 2: one real camera proves bounded live acquisition, explicit gaps, session reset, health, and redaction. |
 | No live camera setup snapshot, zone drawing, or end-user live workflow | Phase 2: UI-driven register/test camera, approved snapshot, zone/procedure configuration, publication, and shadow start. |
 | No live review queue/evidence playback or scoped product report | Phase 2: web UI supports event review, playback, labels, and minimal report for the one-camera slice. |
-| MPS-only development host; no Linux/CUDA qualification, pilot server, CPU fallback, OTA, backup/restore, or capacity claim | Phase 2 measures one-camera live workload on the existing host; Phase 3 selects and qualifies pilot hardware and fleet operations. |
-| No ACTIVE procedures, SMS, multi-camera scheduling, or additional template delivery | Phase 3 owns controlled activation/SMS and up-to-six-camera pilot capability; Phase 4 owns reusable VPD/model expansion. |
-| Fixed retention defaults rather than customer configuration | Phase 3 owns customer-configurable retention/deletion after pilot operational evidence. |
+| MPS-only development host; no Linux/CUDA qualification, pilot server, CPU fallback, OTA, backup/restore, or capacity claim | Phase 6 proves portability and defines provisional requirements; Phase 8 qualifies temporary candidates; Phase 9 purchases and accepts the permanent pilot server. |
+| No ACTIVE procedures, SMS, multi-camera scheduling, or additional template delivery | Phases 3–5 own the ten-rule model/product; Phase 7 owns controlled activation/SMS software; Phase 8 owns candidate capacity qualification. |
+| Fixed retention defaults rather than customer configuration | Phase 7 owns customer-configurable retention/deletion before the pilot. |
 
 ## 8. Cost and operations posture
 

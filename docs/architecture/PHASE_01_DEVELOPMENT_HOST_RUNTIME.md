@@ -103,7 +103,7 @@ daemon, OTA updater, rollback mechanism, or backup system.
 ## Deferred Linux/CUDA qualification checklist
 
 Linux/CUDA is deliberately not implemented or claimed here. Before it becomes
-a supported production path, Phase 3 must at least:
+a supported production path, Roadmap Phases 6–9 must at least:
 
 1. select hardware from measured one-camera live decode, inference, encoding,
    latency, memory, thermal, and storage results;
