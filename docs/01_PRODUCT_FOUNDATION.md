@@ -1,10 +1,10 @@
 # Product Foundation
 
 **Working product category:** Warehouse Visual Procedure Compiler
-**Version:** 0.4
+**Version:** 0.5
 **Date:** 2026-08-06
-**Updated:** 2026-08-30
-**Status:** Founding baseline + approved ten-preset target alignment
+**Updated:** 2026-08-31
+**Status:** Founding baseline + P3-007 approved initial ten-preset catalogue
 **Initial industry:** Warehousing
 
 ## 1. Purpose
@@ -61,7 +61,7 @@ This path is a planned next stage; the initial product focuses on the preset/tem
 
 ## 7. Procedure template strategy
 
-The product maintains a catalogue of warehouse procedure templates across safety-observable monitoring, compliance and procedure verification, and efficiency and throughput. The first pilot catalogue targets ten selectable presets after Phase 3 maps customer value, observability, commercial data/model rights, required model outputs, reusable VPD primitives, configuration, evidence, metrics, and acceptance tests. Four founding candidates enter that decision: person in a configured restricted zone, excessive dock vehicle dwell, vehicle queue threshold, and personnel congestion threshold. They are inputs rather than an automatic final selection, and Phase 3 must not invent filler or superficial variations merely to reach ten. A controlled pilot may begin with a qualified subset; every promoted preset still requires explicit capability and per-camera validation. A template is packaging and validated procedure knowledge, not a separate execution-code path.
+The product maintains a catalogue of warehouse procedure templates across safety-observable monitoring, compliance and procedure verification, and efficiency and throughput. P3-007 approved the first ten selectable presets: person in a configured restricted zone; vehicle queue threshold; personnel congestion threshold; person–powered-vehicle proximity exposure; pedestrian/vehicle route-separation breach; powered vehicle in a restricted or pedestrian zone; blocked emergency exit or configured egress zone; required visible PPE missing in a designated zone; pallet/staging-zone dwell beyond target; and powered vehicle stationary in a prohibited zone. Excessive dock vehicle dwell, dock occupancy/turnover, unguarded open dock, and directional pallet/load-unit movement count are alternates. Approval defines the catalogue; it does not mean the new model outputs or rules are implemented. A controlled pilot may begin with a qualified subset, and every promoted preset still requires explicit capability and per-camera validation. A template is packaging and validated procedure knowledge, not a separate execution-code path.
 
 ## 8. Shadow mode, activation, and location adaptation
 
@@ -148,4 +148,4 @@ Each assumption remains unverified until evidence is recorded.
 
 ## 16. Open product questions
 
-To be validated by the founding team, not delegated silently to engineering: which warehouse workflows to prioritize; which template produces the fastest measurable operational result; how much shadow-review work site teams will complete; which camera conditions make a facility unqualified; which alerts should remain reporting-only even after validation; which customer systems require the first integrations; and what evidence-retention period customers require.
+To be validated by the founding team, not delegated silently to engineering: which approved preset or subset should enter the first controlled pilot; which template produces the fastest measurable operational result; how much shadow-review work site teams will complete; which camera conditions make a facility unqualified; which alerts should remain reporting-only even after validation; which customer systems require the first integrations; and what evidence-retention period customers require.

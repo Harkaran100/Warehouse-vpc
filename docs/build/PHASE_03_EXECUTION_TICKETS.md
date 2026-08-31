@@ -3,10 +3,9 @@
 **Parent plan:**
 [`PHASE_03_CAPABILITY_RIGHTS_DEFINITION.md`](PHASE_03_CAPABILITY_RIGHTS_DEFINITION.md)
 **Parent roadmap:** [`../ROADMAP.md`](../ROADMAP.md)
-**Version:** 1.0
-**Date:** 2026-08-30
-**Status:** P3-001–P3-006 research complete; P3-007 founder decisions and
-P3-008 closeout remain pending
+**Version:** 1.1
+**Date:** 2026-08-31
+**Status:** P3-001–P3-007 complete; P3-008 independent closeout pending
 **Scope:** Research and approve the warehouse capability, commercial-rights,
 model-path, dataset, and offline-evaluation inputs required before Phase 4
 
@@ -115,7 +114,7 @@ Create the Phase 3 decision register with stable decision IDs for:
 - commercial model/training-stack path;
 - dataset shortlist and exclusions;
 - offline evaluation protocol;
-- expected Phase 4 cost envelope; and
+- Phase 4 planning/spend boundary; and
 - final Phase 3/Phase 4 handoff.
 
 Create reusable research-record templates for source citations, rights review,
@@ -142,7 +141,8 @@ inventory.
 
 ### P3-002 — Assess warehouse preset candidates
 
-**Status:** Complete on 2026-08-30; the exact ten remain open under D3-001.
+**Status:** Complete on 2026-08-30; this research ticket made no exact-ten
+decision. P3-007 later resolved D3-001.
 
 **Depends on:** P3-001
 **May run in parallel with:** P3-004
@@ -194,8 +194,8 @@ safety-critical machine control.
 
 ### P3-003 — Map candidate presets to reusable capabilities
 
-**Status:** Complete on 2026-08-30; no catalogue or implementation decision
-was made.
+**Status:** Complete on 2026-08-30; this mapping ticket made no catalogue or
+implementation decision. P3-007 later approved the catalogue.
 
 **Depends on:** P3-002
 **Commit:** `docs: map Phase 3 warehouse capabilities`
@@ -238,7 +238,8 @@ same output.
 
 ### P3-004 — Compare commercial model and training-stack paths
 
-**Status:** Complete on 2026-08-30; D3-002 and legal review remain open.
+**Status:** Complete on 2026-08-30; P3-007 later approved Ultralytics YOLO
+Small as the starting path, with Medium conditional on a frozen quality gate.
 
 **Depends on:** P3-001
 **May run in parallel with:** P3-002
@@ -282,7 +283,8 @@ without changing code or dependency declarations in this ticket.
 
 ### P3-005 — Qualify candidate dataset and annotation rights
 
-**Status:** Complete on 2026-08-30; D3-003 and every acquisition decision remain open.
+**Status:** Complete on 2026-08-30; P3-007 later approved Addverb Warehouse,
+LOCO v1, and SH17 as the technical starting stack for Phase 4 planning.
 
 **Depends on:** P3-003 and P3-004
 **Commit:** `docs: inventory warehouse dataset rights`
@@ -334,7 +336,8 @@ footage and do not include customer footage in the plan.
 
 ### P3-006 — Define offline model and recorded-rule evaluation
 
-**Status:** Complete on 2026-08-30; D3-004 and all numeric product tolerances remain open.
+**Status:** Complete on 2026-08-30; P3-007 later approved the protocol while
+deferring numeric gates to Phase 4 data characterization before blind testing.
 
 **Depends on:** P3-003, P3-004, and P3-005
 **Commit:** `docs: define Phase 3 offline evaluation gates`
@@ -380,6 +383,8 @@ procedure thresholds into offline model gates without justification.
 
 ### P3-007 — Produce and obtain approval for the integrated decision package
 
+**Status:** Complete on 2026-08-31; all D3-001–D3-006 dispositions approved.
+
 **Depends on:** P3-002 through P3-006
 **Founder gate:** Required before completion
 **Commit:** `docs: approve Phase 3 warehouse capability decisions`
@@ -395,7 +400,8 @@ the underlying research. Produce a concise founder decision package containing:
 - qualified dataset shortlist, exclusions, legal-review items, and coverage
   gaps;
 - approved-ready offline evaluation protocol;
-- safe cost ranges and decisions that would trigger later spend;
+- local-first/no-spend Phase 4 planning boundary and decisions that would
+  trigger separate later spend approval;
 - Phase 4 prerequisites, risks, and stop conditions; and
 - claims that remain prohibited until Phases 5, 8, and 10.
 
@@ -419,7 +425,8 @@ inside this ticket.
   commercial resolution.
 - Dataset sources are approved only for later acquisition; no acquisition has
   occurred.
-- Evaluation gates and safe cost envelope receive explicit founder disposition.
+- Evaluation gates and the local-first/no-spend boundary receive explicit
+  founder disposition.
 - Decision register, roadmap/product references, capability matrix, and source
   artifacts agree.
 - The commit contains only approved documentation and no external state or
@@ -462,8 +469,8 @@ boundary, and Phase 4 planning prerequisites. Obtain founder closeout approval.
 - Every P3 ticket and decision has traceable evidence and commit provenance.
 - No unresolved Critical/High commercial-rights, privacy, security,
   product-integrity, or false-claim finding remains.
-- The exact ten, model path, dataset shortlist, evaluation protocol, and cost
-  envelope have founder-approved dispositions.
+- The exact ten, model path, dataset shortlist, evaluation protocol, and
+  planning/spend boundary have founder-approved dispositions.
 - No dataset/model content, private agreement, secret, personal data, external
   mutation, spend, training, code, or infrastructure change occurred.
 - Documentation and repository safety checks pass.
@@ -487,9 +494,9 @@ boundary, and Phase 4 planning prerequisites. Obtain founder closeout approval.
 
 ## 7. Progress ledger
 
-The plan and backlog were approved for P3-001–P3-006 on 2026-08-30. `Blocked`
-requires a named external or founder dependency, not merely uncertainty or
-difficult research.
+The plan and backlog were approved for P3-001–P3-006 on 2026-08-30, and the
+founder approved P3-007 on 2026-08-31. `Blocked` requires a named external or
+founder dependency, not merely uncertainty or difficult research.
 
 | Ticket | Wave | Status | Depends on |
 |---|---|---|---|
@@ -497,19 +504,20 @@ difficult research.
 | P3-002 | B — preset research | Complete | P3-001 |
 | P3-003 | B — capability mapping | Complete | P3-002 |
 | P3-004 | B — model-stack research | Complete | P3-001 |
-| P3-005 | C — dataset rights | Authorized; not started | P3-003, P3-004 |
-| P3-006 | D — evaluation protocol | Authorized; not started | P3-003, P3-004, P3-005 |
-| P3-007 | E — founder decisions | Not authorized | P3-002–P3-006 |
-| P3-008 | E — independent closeout | Not authorized | Approved P3-007 decisions |
+| P3-005 | C — dataset rights | Complete | P3-003, P3-004 |
+| P3-006 | D — evaluation protocol | Complete | P3-003, P3-004, P3-005 |
+| P3-007 | E — founder decisions | Complete | P3-002–P3-006 |
+| P3-008 | E — independent closeout | Pending authorization | Approved P3-007 decisions |
 
 ## 8. Approval record
 
 - Founder approval of parent plan: **Approved 2026-08-30 for P3-001–P3-006**
 - Founder approval of this ticket backlog: **Approved 2026-08-30 for
   P3-001–P3-006**
-- Approved executable tickets: **P3-001–P3-006, in dependency order**
+- Completed authorized tickets: **P3-001–P3-007, in dependency order**
 - Research execution authority: **Read-only research, one focused local commit
   per ticket, no push**
-- P3-007 founder decisions and P3-008 closeout authority: **Not granted**
+- P3-007 founder decisions: **Approved 2026-08-31**
+- P3-008 closeout authority: **Not yet granted**
 - External action, spend, acquisition, training, deployment, camera, or hardware
   authority: **Not granted**

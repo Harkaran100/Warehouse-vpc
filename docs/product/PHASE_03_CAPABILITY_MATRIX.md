@@ -11,11 +11,12 @@
 
 **Ticket:** P3-003
 
-**Version:** 1.0
+**Version:** 1.1
 
-**Date:** 2026-08-30
+**Date:** 2026-08-31
 
-**Status:** Capability mapping complete; no catalogue or implementation decision
+**Status:** Capability mapping complete; P3-007 exact-ten catalogue approved;
+no implementation decision
 
 ## 1. Executive finding
 
@@ -29,13 +30,41 @@ absence/state, attributes, multi-rule execution, or warehouse-specific model
 outputs.
 
 This distinction matters: most of the candidate catalogue cannot be created by
-adding labels and form fields. P3-007 should select a portfolio whose required
+adding labels and form fields. P3-007 selected a portfolio whose required
 model tasks and reusable increments are feasible together. Phase 5 should
 execute selected procedures from shared source/model results while preserving
 separate rule state, event identity, evidence, review, and denominators.
 
-No candidate below is approved for the final ten. `ADVANCE` and `HOLD` remain
-research dispositions from P3-002, not product commitments.
+`ADVANCE` and `HOLD` remain the historical research dispositions from P3-002.
+The product decision is the P3-007 portfolio below; approval is not a claim
+that any new model output, reusable increment, preset, or runtime exists.
+
+### 1.1 P3-007 approved portfolio
+
+| Order | Approved preset | Candidate source | Primary reusable pressure |
+|---:|---|---|---|
+| 1 | Person in a configured restricted zone | P-01 | generalized zone/duration and live schedule |
+| 2 | Vehicle queue threshold | P-03 | aggregate count and hysteresis |
+| 3 | Personnel congestion threshold | P-04 | aggregate count and hysteresis |
+| 4 | Person–powered-vehicle proximity exposure | P-05 | two-entity relation, calibration, and uncertainty |
+| 5 | Pedestrian/vehicle route-separation breach | P-06 | paired routes, traffic activity, and composition |
+| 6 | Powered vehicle in a restricted or pedestrian zone | P-07 | warehouse vehicle output and generalized zone/duration |
+| 7 | Blocked emergency exit or configured egress zone | P-08 | bounded visible obstruction/state and abstention |
+| 8 | Required visible PPE missing in a designated zone | P-10 | PPE item/person association, visibility, and absence |
+| 9 | Pallet/staging-zone dwell beyond target | P-19 | pallet/load-unit tracking and dwell interval |
+| 10 | Powered vehicle stationary in a prohibited zone | P-22 | stationary-state and dwell semantics |
+
+Approved alternates are P-02 excessive dock vehicle dwell, P-20 dock
+occupancy/turnover, P-12 unguarded open dock, and P-21 directional
+pallet/load-unit movement count. P-21 was not selected because it is a narrower
+workflow than the approved portfolio, not because it is technically invalid.
+
+P-06's approved name narrows the older “pedestrian outside walkway” shorthand:
+the observable event requires a pedestrian outside a configured pedestrian
+route and active powered-vehicle traffic in its paired traffic area. P-08 is
+only a visible detected obstruction inside a configured egress zone. It may
+abstain and may never assert legal clearance, compliance, usability, or the
+absence of hidden hazards.
 
 ## 2. Classification and non-negotiable boundaries
 
@@ -493,15 +522,15 @@ capacity, safety, or activation claim.
 
 ## 10. Recommendation and acceptance
 
-### 10.1 Recommendation to P3-004/P3-005/P3-006/P3-007
+### 10.1 P3-007 portfolio disposition and later-phase controls
 
 - Treat box detection plus generic tracking as one task family, not the whole
   warehouse model strategy.
 - Prioritize rights/data research for people, powered warehouse vehicles,
   trailers, pallets/load units and PPE association. Treat dock/scene state,
   pose and visible overhang as separate task/data questions.
-- Select an initial portfolio that can plausibly share `I-01` through `I-09`
-  rather than requiring all four model packages at once.
+- The selected portfolio shares `I-01` through `I-09`; implementation must not
+  create one evaluator or inference path per preset.
 - Preserve P-08/P-12 language as visible observations with abstention; never
   optimize selection for the appearance of compliance coverage.
 - Do not approve physical proximity/speed semantics without calibration and
@@ -524,6 +553,7 @@ capacity, safety, or activation claim.
   isolation are explicit.
 - Deferred/rejected interpretations remain visible, including identity,
   productivity, compliance, hidden-state and safety-control prohibitions.
-- No exact-ten selection, implementation design ticket, code/schema/API/UI/
-  dependency change, dataset/model acquisition, training, deployment, spend or
-  product-performance claim occurred.
+- P3-003 itself made no exact-ten selection. P3-007 later approved the §1.1
+  portfolio by documentation only; no implementation design ticket,
+  code/schema/API/UI/dependency change, dataset/model acquisition, training,
+  deployment, spend, or product-performance claim occurred.

@@ -2,8 +2,8 @@
 
 **Baseline date:** 2026-08-06
 **Document version:** 1.0
-**Updated:** 2026-08-30
-**Status:** Founding baseline + approved Phase 3–13 roadmap + Phase 0/1 closeouts + qualified Phase 2 closeout approved 2026-08-30; ED2-003 preserves P2-029 as unpassed/unwaived and reassigns its representative exercise to the Phase 8 pre-pilot gate; Phase 3 P3-001–P3-006 research is complete and P3-007/P3-008 remain gated
+**Updated:** 2026-08-31
+**Status:** Founding baseline + approved Phase 3–13 roadmap + Phase 0/1 closeouts + qualified Phase 2 closeout approved 2026-08-30; ED2-003 preserves P2-029 as unpassed/unwaived and reassigns its representative exercise to the Phase 8 pre-pilot gate; Phase 3 P3-001–P3-007 are complete and P3-008 independent closeout remains pending
 
 This directory records the company and product definition, canonical VPD semantics, approved high-level architecture, and phased product roadmap. Detailed implementation architecture is created one phase at a time.
 
@@ -24,7 +24,7 @@ This directory records the company and product definition, canonical VPD semanti
 | `build/PHASE_03_EXECUTION_TICKETS.md` | In what bounded order will Phase 3 research warehouse presets, reusable capabilities, model and dataset rights, and offline evaluation before founder approval? |
 | `architecture/PHASE_01_DECISION_REGISTER.md` | Which P1-001 founder and technical architecture decisions were approved, and why? |
 | `architecture/PHASE_02_DECISION_REGISTER.md` | Which founder decisions approve the Phase 2 one-camera live slice and constrain its later execution tickets? |
-| `architecture/PHASE_03_DECISION_REGISTER.md` | What does the current product verifiably support, which Phase 3 decisions remain open, and how must research evidence be recorded? |
+| `architecture/PHASE_03_DECISION_REGISTER.md` | What does the current product verifiably support, which P3-007 decisions were approved, and what remains gated before Phase 4 planning? |
 | `product/PHASE_03_PRESET_CANDIDATES.md` | Which warehouse preset candidates are supported by current hazard, competitor-category, observability, reuse, and product-risk evidence before capability mapping? |
 | `product/PHASE_03_CAPABILITY_MATRIX.md` | Which model, VPD, configuration, evidence, reporting, and multi-rule capabilities would the advanced warehouse candidates require, and what exists versus remains new or unsupported? |
 | `research/PHASE_03_MODEL_STACK_ASSESSMENT.md` | Which commercial model/training paths are technically credible, what rights apply separately to code/weights/outputs/deployment, and which bounded shortlist should reach the founder gate? |
@@ -83,8 +83,8 @@ The approved Phase 3 scope and research controls are in
 Its eight-ticket execution backlog is
 [PHASE_03_EXECUTION_TICKETS.md](build/PHASE_03_EXECUTION_TICKETS.md). The founder
 authorized P3-001–P3-006 read-only research execution on 2026-08-30, and those
-six tickets are complete. P3-007 decisions and P3-008 closeout remain gated,
-and no document authorizes external
+six tickets are complete. The founder approved the integrated P3-007 decisions
+on 2026-08-31. P3-008 independent closeout remains pending, and no document authorizes external
 action, acquisition, training, implementation, deployment, or spend.
 
 ## Authority order

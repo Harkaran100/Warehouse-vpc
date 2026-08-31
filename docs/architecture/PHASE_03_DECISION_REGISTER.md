@@ -4,9 +4,9 @@
 [`../build/PHASE_03_CAPABILITY_RIGHTS_DEFINITION.md`](../build/PHASE_03_CAPABILITY_RIGHTS_DEFINITION.md)
 **Execution backlog:**
 [`../build/PHASE_03_EXECUTION_TICKETS.md`](../build/PHASE_03_EXECUTION_TICKETS.md)
-**Version:** 1.0
-**Date:** 2026-08-30
-**Status:** P3-001 complete; independently reviewed
+**Version:** 1.1
+**Date:** 2026-08-31
+**Status:** P3-001–P3-007 complete; P3-008 independent closeout pending
 **Evidence boundary:** Repository state at `431e1f7`; Phase 2 qualified closeout
 at `311ef07`
 
@@ -21,8 +21,10 @@ roadmap intention as implemented capability. It records:
 - how later Phase 3 research records evidence and uncertainty; and
 - which decisions remain reserved for the founder.
 
-P3-001 performs no preset selection, external market research, model-stack
+P3-001 performed no preset selection, external market research, model-stack
 selection, dataset qualification, implementation, deployment, or acquisition.
+P3-007 now records the founder-approved decisions without treating them as
+implemented capability.
 
 ## 2. Authority and approved execution boundary
 
@@ -32,9 +34,10 @@ per ticket and no push. The authorization includes read-only online research
 for competitor capabilities, warehouse pain points, model/training paths, and
 dataset rights.
 
-It does **not** authorize:
+On 2026-08-31 the founder approved the integrated P3-007 decisions recorded in
+§6. That approval authorizes documentation and the Phase 4 planning handoff
+only after P3-008 closes Phase 3. It does **not** authorize:
 
-- P3-007 product, licensing, dataset, evaluation, or budget decisions;
 - P3-008 closeout;
 - accepting third-party terms, creating accounts, contacting vendors, or
   obtaining private quotes;
@@ -42,7 +45,7 @@ It does **not** authorize:
 - purchasing licenses, data, services, compute, cameras, or hardware;
 - training, fine-tuning, benchmarking, implementing, or deploying anything;
 - connecting a camera or changing AWS/external state; or
-- pushing the P3-001–P3-006 commits.
+- pushing the Phase 3 commits.
 
 An affected ticket must stop if it cannot complete within that boundary.
 
@@ -198,15 +201,69 @@ them with one implementation per preset:
 
 | Decision ID | Decision required | Owner | Current status | Decision point |
 |---|---|---|---|---|
-| D3-001 | Exact ten initial warehouse presets and approved alternates | Founder | `OPEN`; P3-002 longlist and P3-003 capability mapping complete | P3-007 |
-| D3-002 | Commercial model/training-stack path | Founder, with legal review where required | `OPEN`; P3-004 bounded shortlist complete | P3-007 |
-| D3-003 | Dataset shortlist, exclusions, and later acquisition authority | Founder, with legal review where required | `OPEN`; P3-005 rights inventory and bounded shortlist complete | P3-007; acquisition remains later |
-| D3-004 | Offline model and recorded-rule evaluation protocol | Founder | `OPEN`; P3-006 evidence protocol complete, numeric tolerances remain unapproved | P3-007 |
-| D3-005 | Expected Phase 4 cost envelope | Founder | `OPEN` | P3-007; no spend authorized |
-| D3-006 | Phase 4 detailed-planning handoff | Founder | `OPEN` | P3-007/P3-008 |
+| D3-001 | Exact ten initial warehouse presets and approved alternates | Founder | `APPROVED` on 2026-08-31; exact portfolio and alternates are in §6.1 | P3-007 complete |
+| D3-002 | Commercial model/training-stack path | Founder | `APPROVED` on 2026-08-31: Ultralytics YOLO Small is the starting path; Medium is conditional; exact generation, artifact digest, tracker, terms, and release evidence remain Phase 4 controls | P3-007 complete; acquisition remains later |
+| D3-003 | Dataset shortlist, exclusions, and later acquisition authority | Founder | `APPROVED` on 2026-08-31 for Phase 4 planning around Addverb Warehouse, LOCO v1, and SH17; exact versions, digests, manifests, acquisition, and untouched final-test data remain later controls | P3-007 complete; acquisition remains later |
+| D3-004 | Offline model and recorded-rule evaluation protocol | Founder | `APPROVED` on 2026-08-31; numeric task/rule gates are deliberately deferred until data characterization and must be frozen before blind final-test access | P3-007 complete |
+| D3-005 | Phase 4 planning/spend boundary | Founder | `APPROVED` on 2026-08-31 as local-first and no-spend; any later paid compute, data, service, or licence requires a separate decision | P3-007 complete; no spend authorized |
+| D3-006 | Phase 4 detailed-planning handoff | Founder | `APPROVED` on 2026-08-31, effective only after P3-008 independently closes Phase 3 | P3-007 complete; P3-008 pending |
 
-P3-001 through P3-006 may recommend answers. They may not change `OPEN` to an
-approved disposition.
+### 6.1 Approved initial preset portfolio
+
+The approved first catalogue contains exactly ten selectable presets:
+
+1. person in a configured restricted zone;
+2. vehicle queue threshold;
+3. personnel congestion threshold;
+4. person–powered-vehicle proximity exposure;
+5. pedestrian/vehicle route-separation breach;
+6. powered vehicle in a restricted or pedestrian zone;
+7. blocked emergency exit or configured egress zone;
+8. required visible PPE missing in a designated zone;
+9. pallet/staging-zone dwell beyond target; and
+10. powered vehicle stationary in a prohibited zone.
+
+The approved alternates are excessive dock vehicle dwell, dock occupancy and
+turnover, unguarded open dock, and directional pallet/load-unit movement count.
+The last item is deliberately an alternate rather than a first-ten preset
+because it is narrower than the approved dwell, congestion, interaction, PPE,
+and egress workflows.
+
+“Route-separation breach” means a pedestrian is outside the configured
+pedestrian route while powered-vehicle traffic is active in the paired traffic
+area. It is distinct from a generic restricted-zone rule because it evaluates
+two configured routes and the presence of active vehicle traffic. “Blocked
+egress” is limited to visible detected obstruction within a configured zone;
+it never claims that an exit is legally clear, compliant, usable, or free of a
+hidden obstruction.
+
+### 6.2 Approved model, data, evaluation, and planning direction
+
+- **Model:** start Phase 4 planning with the Ultralytics YOLO Small family.
+  Consider Medium only if Small fails frozen warehouse-quality requirements.
+  Phase 4 must bind the exact generation, base artifact and digest, tracker,
+  preprocessing, runtime, export, and release provenance before comparing or
+  promoting an artifact.
+- **Data:** plan the initial technical corpus around exact, source-grouped
+  versions of Addverb Warehouse, LOCO v1, and SH17. Normalize ontology, audit
+  labels, quarantine duplicates/derivatives, and preserve an independent real
+  fixed-camera final test. NVIDIA synthetic warehouse data is an optional
+  later gap-analysis source, not an initial dependency.
+- **Evaluation:** use the P3-006 protocol. Per-class, source, error, tracking,
+  calibration, rule, fault, and repeatability evidence remains mandatory.
+  Phase 4 may set numeric gates only after characterizing the exact datasets
+  and error costs, and before accessing the blind final test.
+- **Execution:** plan locally first and spend nothing by default. Any paid
+  compute, data, external service, model agreement, deployment, or hardware is
+  a separate later action requiring explicit authority.
+- **Handoff:** P3-008 must independently review agreement among the decision
+  register, source research, capability matrix, evaluation protocol, roadmap,
+  and product documents. Only a clean P3-008 closeout authorizes detailed
+  Phase 4 planning.
+
+These decisions do not download data or weights, accept terms, train a model,
+implement a preset, prove warehouse performance, authorize customer use, or
+support safety/compliance/capacity claims.
 
 ## 7. Research record templates
 

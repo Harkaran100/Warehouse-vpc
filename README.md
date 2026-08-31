@@ -12,10 +12,11 @@ unpassed and unwaived; ED2-003 reassigns its representative exercise to the
 Phase 8 pre-pilot gate. The approved high-level roadmap now separates warehouse
 capability rights, model development, the ten-rule product, portability,
 operations readiness, temporary-hardware qualification, permanent procurement,
-and the controlled pilot. Phase 3 tickets P3-001–P3-006 completed their
-authorized read-only research on 2026-08-30; P3-001's current-capability
-inventory and controls were independently reviewed. P3-007 founder decisions,
-P3-008 closeout, implementation, dataset/training spend, hardware/capacity
+and the controlled pilot. Phase 3 tickets P3-001–P3-007 are complete: the
+founder approved the exact ten presets, YOLO Small starting path,
+Addverb/LOCO/SH17 technical data stack, offline evaluation protocol, and
+local-first/no-spend planning boundary on 2026-08-31. P3-008 independent
+closeout, implementation, acquisition/training, spend, hardware/capacity
 claims, and an external pilot are not authorized. This remains a shadow-only
 development result, not a pilot, production, capacity, or model-accuracy claim. See the
 [`Phase 2 execution ledger`](docs/build/PHASE_02_EXECUTION_TICKETS.md) and
@@ -174,7 +175,7 @@ All product and engineering documentation lives in [`docs/`](docs/):
 | [`docs/build/PHASE_02_LIVE_VERTICAL_SLICE.md`](docs/build/PHASE_02_LIVE_VERTICAL_SLICE.md) | Founder-approved one-camera live vertical-slice plan |
 | [`docs/build/PHASE_02_EXECUTION_TICKETS.md`](docs/build/PHASE_02_EXECUTION_TICKETS.md) | Commit-sized Phase 2 dependency, verification, and controlled-camera backlog |
 | [`docs/build/PHASE_03_CAPABILITY_RIGHTS_DEFINITION.md`](docs/build/PHASE_03_CAPABILITY_RIGHTS_DEFINITION.md) | Approved Phase 3 research, rights, decision, and claim-boundary plan |
-| [`docs/build/PHASE_03_EXECUTION_TICKETS.md`](docs/build/PHASE_03_EXECUTION_TICKETS.md) | Approved P3-001–P3-006 research backlog with gated P3-007/P3-008 decisions and closeout |
+| [`docs/build/PHASE_03_EXECUTION_TICKETS.md`](docs/build/PHASE_03_EXECUTION_TICKETS.md) | Phase 3 ledger with P3-001–P3-007 complete and P3-008 independent closeout pending |
 | [`docs/architecture/PHASE_01_THREAT_MODEL.md`](docs/architecture/PHASE_01_THREAT_MODEL.md) | Phase 1 assets, boundaries, threats, controls, and risk gates |
 | [`docs/architecture/PHASE_01_SECURITY_VERIFICATION_MATRIX.md`](docs/architecture/PHASE_01_SECURITY_VERIFICATION_MATRIX.md) | Threat-to-ticket test ownership, canaries, isolation, scans, and gate evidence |
 | [`docs/architecture/PHASE_02_THREAT_MODEL.md`](docs/architecture/PHASE_02_THREAT_MODEL.md) | One-camera live-workflow assets, boundaries, threats, controls, and risk gates |

@@ -2,8 +2,8 @@
 
 **Product:** Warehouse Visual Procedure Compiler
 **Date:** 2026-08-06
-**Updated:** 2026-08-30
-**Status:** Approved high-level sequence through Phase 13; Phase 1 and qualified Phase 2 closeouts formally approved; Phase 3 P3-001–P3-006 research complete, P3-007/P3-008 gated, and each implementation phase requires its own build plan
+**Updated:** 2026-08-31
+**Status:** Approved high-level sequence through Phase 13; Phase 1 and qualified Phase 2 closeouts formally approved; Phase 3 P3-001–P3-007 complete, P3-008 independent closeout pending, and each implementation phase requires its own build plan
 
 This roadmap defines the intended order, outcome, dependencies, and exit gate
 for the warehouse product beyond the v1 prototype. It is deliberately not a
@@ -119,22 +119,29 @@ of this roadmap.
 
 ## 3. Initial preset catalogue target
 
-The first pilot catalogue targets ten selectable warehouse presets. Phase 3
-fixes the exact ten only after customer value, observability, commercial rights,
-model outputs, VPD capabilities, evidence, and evaluation are mapped. The four
-founding candidates are:
+The first pilot catalogue targets ten selectable warehouse presets. After
+mapping customer value, observability, model outputs, VPD capabilities,
+evidence, and evaluation, P3-007 approved:
 
 1. **Person in a configured restricted zone** — optional schedule and minimum
    presence duration; the v1 forklift-aisle setup is one configuration.
-2. **Excessive dock vehicle dwell** — truck/car presence in a dock zone beyond
-   a configured target duration.
-3. **Vehicle queue threshold** — truck/car count in a configured approach or
+2. **Vehicle queue threshold** — powered-vehicle count in a configured approach or
    yard zone at or above a configured count for a configured duration.
-4. **Personnel congestion threshold** — person count in a configured zone
+3. **Personnel congestion threshold** — person count in a configured zone
    above a configured limit for a configured duration.
+4. **Person–powered-vehicle proximity exposure** — configured observable
+   proximity with explicit calibration and uncertainty boundaries.
+5. **Pedestrian/vehicle route-separation breach** — a pedestrian outside the
+   configured pedestrian route while vehicle traffic is active nearby.
+6. **Powered vehicle in a restricted or pedestrian zone.**
+7. **Blocked emergency exit or configured egress zone** — visible detected
+   obstruction only, never a clearance or compliance claim.
+8. **Required visible PPE missing in a designated zone.**
+9. **Pallet/staging-zone dwell beyond target.**
+10. **Powered vehicle stationary in a prohibited zone.**
 
-The remaining six are not invented in this high-level roadmap. Phase 3 must
-select useful, supportable presets rather than fill the target with duplicates.
+Excessive dock vehicle dwell, dock occupancy/turnover, unguarded open dock,
+and directional pallet/load-unit movement count are approved alternates.
 A new template is easy only when its entities, model outputs, VPD operators,
 configuration, evidence, and reporting semantics already exist. Otherwise the
 missing shared capability is built and validated first. Every promoted template
@@ -303,8 +310,9 @@ production deployment.
 ## Phase 3 — Warehouse Capability and Rights Definition
 
 **Planning status:** The detailed plan and P3-001–P3-006 read-only research
-execution were founder-approved and completed on 2026-08-30. P3-007 decisions
-and P3-008 closeout remain pending. This roadmap does not authorize
+execution were founder-approved and completed on 2026-08-30. The founder
+approved P3-007 on 2026-08-31; P3-008 independent closeout remains pending.
+This roadmap does not authorize
 implementation, dataset acquisition, training spend, another AWS deployment,
 a camera connection, or hardware procurement.
 
@@ -312,8 +320,8 @@ a camera connection, or hardware procurement.
 [`build/PHASE_03_CAPABILITY_RIGHTS_DEFINITION.md`](build/PHASE_03_CAPABILITY_RIGHTS_DEFINITION.md)
 defines the approved Phase 3 gate and research controls;
 [`build/PHASE_03_EXECUTION_TICKETS.md`](build/PHASE_03_EXECUTION_TICKETS.md)
-breaks the work into eight tickets. P3-001–P3-006 are complete; P3-007 and
-P3-008 retain their explicit founder gates.
+breaks the work into eight tickets. P3-001–P3-007 are complete; P3-008 retains
+its explicit closeout gate.
 
 **Outcome:** Fix the commercially defensible warehouse capability target before
 training a model or committing the product to hardware.
@@ -330,9 +338,10 @@ training a model or committing the product to hardware.
 - Preserve the industry-neutral execution contracts; warehouse vocabulary,
   model packages, and presets remain separable product layers.
 
-**Gate:** The ten-preset catalogue, capability matrix, commercially permitted
-data/model path, and evaluation plan are approved. No permanent server is
-purchased and no model training begins before this gate.
+**Gate:** P3-007 approved the ten-preset catalogue, capability matrix, model and
+technical data direction, evaluation plan, and local-first/no-spend boundary.
+P3-008 must independently close the phase before detailed Phase 4 planning.
+No permanent server is purchased and no model training begins at this gate.
 
 ---
 

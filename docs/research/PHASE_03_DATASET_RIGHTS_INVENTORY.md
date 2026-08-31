@@ -14,11 +14,12 @@
 
 **Ticket:** P3-005
 
-**Version:** 1.0
+**Version:** 1.1
 
-**Date:** 2026-08-30
+**Date:** 2026-08-31
 
-**Status:** Research complete; bounded shortlist; D3-003 and acquisition remain open
+**Status:** P3-005 research complete; P3-007 approved the Addverb Warehouse,
+LOCO v1, and SH17 technical starting stack for Phase 4 planning
 
 ## 1. Executive finding
 
@@ -52,7 +53,7 @@ source or capture-provenance description. Its displayed CC BY 4.0 selector is
 not enough to establish that the uploader can license all media. It therefore
 remains `LEGAL_REVIEW_REQUIRED`, outside the commercial shortlist.
 
-The proposed Phase 4 data strategy is consequently:
+The research recommendation before founder selection was consequently:
 
 - start only with approved, exact-version portions of LOCO and/or the NVIDIA
   synthetic release after a separately authorized acquisition manifest;
@@ -66,8 +67,33 @@ The proposed Phase 4 data strategy is consequently:
 - select the first ten presets partly by what can be evaluated honestly, not by
   forcing unsupported datasets to fit attractive rules.
 
-D3-003 remains `OPEN`. No dataset, media, annotation, model or weight was
-downloaded, copied, transformed, accepted, approved or purchased.
+After reviewing the technical options, the founder approved Addverb Warehouse,
+LOCO v1, and SH17 as the starting sources for the YOLO training path. Section
+1.1 records how that direction affects the plan without changing the
+source-specific research facts above. D3-003 is now `APPROVED` as a technical
+planning direction.
+No dataset, media, annotation, model or weight was downloaded, copied,
+transformed, accepted or purchased.
+
+### 1.1 Founder-approved technical training stack
+
+The initial Phase 4 data plan should evaluate these three sources together:
+
+1. **Addverb Warehouse** is the primary broad warehouse source for `person`,
+   `forklift`, `pallet`, `pallet jack`, `cart`, `AMR`, and `ladder` examples.
+2. **LOCO v1** reinforces logistics-equipment coverage with more extensively
+   documented `forklift`, `pallet truck`, `pallet`, `small load carrier`, and
+   `stillage` boxes across five logistics environments.
+3. **SH17** supplies the initial PPE/body-part source for people, helmets,
+   vests, gloves, shoes, and related visible-item experiments.
+
+This is a technical source selection, not authority to merge every image or
+train immediately. Phase 4 must still bind exact source versions and digests,
+normalize class names, preserve source/sequence groups, identify augmented and
+near-duplicate images, audit label consistency, and keep all three sources out
+of the untouched real fixed-camera final test. NVIDIA synthetic warehouse data
+remains an optional later augmentation/gap-analysis source, not part of this
+initial three-source stack.
 
 ## 2. Boundary and interpretation rules
 
@@ -404,25 +430,26 @@ Customer footage is not the default solution. If a future pilot offers footage,
 that requires a separate customer agreement, privacy/security review and
 purpose limitation; it cannot retroactively fill Phase 4's independent test.
 
-## 8. Recommended D3-003 decision package
+## 8. P3-007 approved D3-003 disposition
 
-P3-007 should ask the founder to decide among these bounded choices:
+Phase 4 planning will start with Addverb Warehouse, LOCO v1, and SH17. Before
+any training run, Phase 4 must:
 
-1. approve LOCO v1 for later exact-version acquisition and approve a bounded
-   NVIDIA synthetic scenario subset only after storage/transfer cost is known;
-2. authorize later written provenance/licence inquiries for the Addverb,
-   6D-ViCuT, TRUDI and Mendeley PPE candidates, without allowing use until each
-   blocker is closed;
-3. approve planning for a rights-warranted external capture/licensing and
-   labelling RFP, with no vendor contact or spend yet; and
-4. accept that PPE, dock state, physical-distance/speed, pose and overhang
-   presets cannot enter the first approved ten unless their missing data/evidence
-   is funded and qualified or the preset is narrowed to observable facts that
-   existing data can support.
+1. bind exact source versions and digests;
+2. record immutable source manifests and preserve source/sequence groups;
+3. normalize class names and annotation formats into one canonical ontology;
+4. detect and quarantine augmented, derivative, and near-duplicate samples;
+5. audit label consistency and document excluded or uncertain annotations; and
+6. keep all three sources out of the untouched real fixed-camera final test.
 
-No dataset should be `APPROVED_FOR_LATER_ACQUISITION` merely because its row is
-recommended. The founder decision, exact acquisition record, legal disposition
-where flagged, and later spend authority remain separate.
+NVIDIA synthetic warehouse data is an optional later augmentation or
+gap-analysis source only when a named uncovered scenario justifies it. Dock
+state, physical-distance/speed, pose, overhang, and an independent real
+fixed-camera final test still require additional evidence; the initial three
+sources must not be stretched to support claims they cannot measure.
+
+The technical selection does not itself acquire, combine, transform, train on,
+or spend money on any dataset.
 
 ## 9. P3-005 acceptance check
 

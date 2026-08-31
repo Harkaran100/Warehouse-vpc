@@ -5,9 +5,9 @@
 **Decision controls:**
 [`../architecture/PHASE_03_DECISION_REGISTER.md`](../architecture/PHASE_03_DECISION_REGISTER.md)
 **Ticket:** P3-002
-**Version:** 1.0
-**Date:** 2026-08-30
-**Status:** Research complete; recommendation only; exact ten remain D3-001
+**Version:** 1.1
+**Date:** 2026-08-31
+**Status:** P3-002 research complete; P3-007 exact-ten decision recorded in §7.1
 
 ## 1. Executive finding
 
@@ -600,8 +600,30 @@ person–vehicle geometry and pallet tracking may require different output tasks
 or model packages. The current unpinned tracking backend and missing actual
 weight-to-model-reference binding from C3-001/C3-002 remain constraints.
 
-P3-002 makes **no exact-ten decision**. D3-001 remains `OPEN` for P3-007 after
-capability, model, data and evaluation evidence exists.
+P3-002 made **no exact-ten decision**. After the capability, model, data, and
+evaluation evidence was completed, P3-007 approved the disposition in §7.1.
+
+### 7.1 Later P3-007 disposition
+
+The founder approved the following exact ten on 2026-08-31:
+
+1. P-01 person in a configured restricted zone;
+2. P-03 vehicle queue threshold;
+3. P-04 personnel congestion threshold;
+4. P-05 person–powered-vehicle proximity exposure;
+5. P-06 pedestrian/vehicle route-separation breach;
+6. P-07 powered vehicle in a restricted or pedestrian zone;
+7. P-08 blocked emergency exit or configured egress zone;
+8. P-10 required visible PPE missing in a designated zone;
+9. P-19 pallet/staging-zone dwell beyond target; and
+10. P-22 powered vehicle stationary in a prohibited zone.
+
+P-02, P-20, P-12, and P-21 are approved alternates. P-06's product name
+replaces the research shorthand “pedestrian outside walkway” and requires
+paired pedestrian/vehicle areas plus active vehicle traffic. P-08 remains a
+narrow visible-obstruction observation and makes no clearance or compliance
+claim. The capability matrix and decision register are the authorities for
+these approved meanings.
 
 ## 8. Ticket acceptance
 
@@ -616,4 +638,5 @@ capability, model, data and evaluation evidence exists.
 - No competitor was contacted; no account, private material, accepted term,
   dataset/model download, purchase, implementation, deployment, or product
   performance claim occurred.
-- The exact ten remain a founder decision at P3-007.
+- The exact ten were not chosen by P3-002; the later P3-007 disposition is
+  recorded in §7.1.

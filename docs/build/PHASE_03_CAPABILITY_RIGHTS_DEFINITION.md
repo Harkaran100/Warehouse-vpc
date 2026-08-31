@@ -1,10 +1,9 @@
 # Phase 3 — Warehouse Capability and Rights Definition
 
 **Parent roadmap:** [`../ROADMAP.md`](../ROADMAP.md)
-**Version:** 1.0
-**Date:** 2026-08-30
-**Status:** P3-001–P3-006 research complete; P3-007 founder decisions and
-P3-008 closeout remain pending
+**Version:** 1.1
+**Date:** 2026-08-31
+**Status:** P3-001–P3-007 complete; P3-008 independent closeout pending
 **Execution backlog:**
 [`PHASE_03_EXECUTION_TICKETS.md`](PHASE_03_EXECUTION_TICKETS.md)
 **Entry baseline:** Phase 2 qualified functional closeout at `311ef07`, followed
@@ -46,10 +45,11 @@ reusable contracts.
   pilot path.
 
 **Gate:** The founder approves the ten-preset catalogue, capability matrix,
-model-stack/licensing path, dataset shortlist and exclusions, evaluation
-protocol, expected cost envelope, and Phase 4 handoff. An independent closeout
-review finds no unresolved Critical or High commercial-rights, privacy,
-security, product-integrity, or false-claim issue.
+model-stack path, dataset shortlist, evaluation protocol, planning/spend
+boundary, and Phase 4 handoff. P3-007 satisfied that decision gate on
+2026-08-31. Phase 3 still requires an independent P3-008 closeout finding no
+unresolved Critical or High commercial-rights, privacy, security,
+product-integrity, or false-claim issue.
 
 Passing Phase 3 authorizes Phase 4 detailed planning only. It does not itself
 authorize dataset acquisition, accepting external terms, paid licensing,
@@ -116,7 +116,7 @@ decisions:
 | Model/training stack | Commercial terms, technical fit, portability, maintenance, export/deployment path, costs, and alternatives | Approve one path or direct more research |
 | Dataset shortlist | Rights record, entity/scene coverage, label quality, provenance, privacy concerns, exclusions, and gaps | Approve sources for later acquisition or exclude them |
 | Offline evaluation protocol | Data-split controls, metrics, baselines, failure analysis, rule/system evaluation, and claim boundaries | Approve Phase 4/5 gates |
-| Expected Phase 4 cost envelope | Model-license range, dataset/label range, temporary compute range, and uncertainty | Approve a budget later; Phase 3 does not spend it |
+| Phase 4 planning/spend boundary | Local feasibility, actions that would incur cost, and later escalation points | Approve local-first/no-spend planning or a later separately bounded budget |
 
 An unresolved decision remains visibly open. Engineering convenience, a free
 download button, popularity, or an existing dependency does not substitute for
@@ -489,7 +489,7 @@ condition or broaden its own scope to fix unrelated implementation.
 ## 18. Artifact and commit policy
 
 Phase 3 repository artifacts contain concise research results, citations,
-decision records, matrices, and safe cost ranges only. They exclude dataset
+decision records, matrices, and the local-first/no-spend boundary only. They exclude dataset
 contents, model weights, private agreements, credentials, personal data, raw
 commercial proposals, and copied third-party documents.
 
@@ -548,6 +548,7 @@ these conditions before their execution evidence and decisions exist.
   P3-001–P3-006**
 - Phase 3 read-only research execution authority: **Granted for P3-001–P3-006,
   ticket-by-ticket, with one local commit per ticket and no push**
-- P3-007 founder decisions and P3-008 closeout authority: **Pending**
+- P3-007 founder decisions: **Approved 2026-08-31**
+- P3-008 closeout authority: **Pending**
 - Dataset acquisition/training/spend authority: **Not granted**
 - Camera/AWS/hardware/customer authority: **Not granted**

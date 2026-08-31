@@ -17,11 +17,12 @@
 
 **Ticket:** P3-006
 
-**Version:** 1.0
+**Version:** 1.1
 
-**Date:** 2026-08-30
+**Date:** 2026-08-31
 
-**Status:** Protocol complete; D3-004 and all numeric product tolerances remain open
+**Status:** Protocol approved by P3-007; numeric gates must be frozen in Phase 4
+after exact-data characterization and before blind final-test access
 
 ## 1. Outcome
 
@@ -44,12 +45,14 @@ The protocol has three deliberately separate evidence layers:
 Passing layer 1 cannot imply layer 2. Passing layers 1 and 2 cannot imply layer
 3, warehouse safety, compliance, alert readiness, capacity or activation.
 
-The current data inventory cannot justify numeric model-quality or false-alert
-tolerances. It has only two decision-qualified sources, neither provides an
-independent real fixed-camera final test, and the exact ten presets remain
-unselected. This protocol therefore recommends **evidence and process gates
-now**, plus formulas and minimum information for later numeric gates. It does
-not manufacture percentages from public benchmarks.
+The approved Addverb Warehouse, LOCO v1, and SH17 technical starting stack
+cannot by itself justify numeric model-quality or false-alert tolerances, and
+none provides the required independent real fixed-camera final test. The exact
+ten are selected, but their datasets, error costs, prevalence, and independent
+denominators have not yet been characterized. This protocol therefore approves
+**evidence and process gates now**, plus formulas and minimum information for
+later numeric gates. It does not manufacture percentages from public
+benchmarks.
 
 ## 2. Evaluation principles and authority
 
@@ -175,10 +178,14 @@ Before splitting, build a graph whose edges join assets sharing any of:
 - exact or perceptual near-duplicate similarity above a predeclared detector
   threshold.
 
-Every connected component belongs to exactly one split. Synchronized NVIDIA
-views from one simulation run stay together. LOCO frames stay grouped by
-source sequence/environment rather than randomized per image. A cropped,
-colour-shifted, resized or relabelled derivative always follows its parent.
+Every connected component belongs to exactly one split. For the provisional
+training stack, LOCO frames stay grouped by source sequence/environment;
+Addverb assets require reconstructed source/scene/camera and derivative groups;
+and SH17 assets stay grouped by original source URL plus every augmentation or
+derivative family. None may be randomized per image. If NVIDIA synthetic data
+is later added, all synchronized views from one simulation run stay together.
+A cropped, colour-shifted, resized, augmented, or relabelled derivative always
+follows its parent.
 
 ### 5.2 Partitions
 
@@ -464,10 +471,10 @@ the current control model.
 ### 9.1 Why numbers are not approved in Phase 3
 
 The exact presets, error costs, expected event prevalence, independent final
-test size and fixed-camera domains are unknown. LOCO and synthetic video cannot
-determine an acceptable missed-person, false-PPE, dock false-clear or
-false-alert rate for a customer facility. Consequently, a 90%, 95% or mAP
-target here would be arbitrary and misleading.
+test size and fixed-camera domains are unknown. Addverb, LOCO, SH17, and any
+optional synthetic video cannot determine an acceptable missed-person,
+false-PPE, dock false-clear, or false-alert rate for a customer facility.
+Consequently, a 90%, 95%, or mAP target here would be arbitrary and misleading.
 
 ### 9.2 Required decision inputs
 
@@ -593,10 +600,11 @@ Neither permits:
 - six-camera/server capacity or Linux/CUDA production readiness; or
 - replacing the Phase 10 per-camera real-site shadow gate.
 
-P3-007 may approve this protocol and its evidence-gate structure. Numeric
-tolerances may be approved only after exact presets, rights-qualified data
-characterization, risk/error budgets and available independent denominators are
-presented. P3-006 itself approves none.
+P3-007 approved this protocol and its evidence-gate structure on 2026-08-31.
+Numeric tolerances may be approved only after the exact data is characterized,
+task/rule error costs and available independent denominators are presented,
+and the values are frozen before blind final-test access. P3-006 itself
+approved no number, and P3-007 did not add an arbitrary 90%, 95%, or mAP gate.
 
 ## 14. P3-006 acceptance check
 

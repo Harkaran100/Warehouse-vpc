@@ -11,11 +11,12 @@
 
 **Ticket:** P3-004
 
-**Version:** 1.0
+**Version:** 1.1
 
-**Date:** 2026-08-30
+**Date:** 2026-08-31
 
-**Status:** Research complete; bounded shortlist; D3-002 and legal review remain open
+**Status:** P3-004 research complete; P3-007 approved Ultralytics YOLO Small as
+the starting path and Medium only as a conditional escalation
 
 ## 1. Executive finding
 
@@ -41,7 +42,7 @@ than the current small YOLO artifact, has no integrated tracker, and still
 needs dependency/weight provenance review and our own same-data evaluation.
 Vendor benchmarks are not product evidence.
 
-The recommendation for P3-007 is a bounded decision package:
+The original research recommendation for P3-007 was a bounded decision package:
 
 1. **Primary permissive candidate:** RF-DETR core Nano/Small plus a separately
    pinned, evaluated, non-ReID tracker such as MIT-licensed ByteTrack.
@@ -54,8 +55,15 @@ The recommendation for P3-007 is a bounded decision package:
    and training-data rights review. This provides a non-vendor-specific
    evaluation baseline, not the preferred production UX.
 
-D3-002 remains `OPEN`. No framework, model, weight or licence is approved or
-acquired by this ticket.
+After reviewing those tradeoffs, the founder approved Ultralytics YOLO as the
+model family and Small as the initial training size. Medium may be evaluated
+only if Small fails frozen warehouse-quality requirements. Nano is not part of
+the selected path. D3-002 is `APPROVED` as a planning direction; Phase 4 must
+still bind the exact YOLO generation, base artifact and digest, separately pin
+the tracker, execute the approved evaluation protocol, and obtain any required
+later commercial authorization before purchase, proprietary training, or
+deployment. No framework, model, weight, or licence was acquired by this
+ticket or by P3-007.
 
 ## 2. Research boundary and legal caveat
 
@@ -277,7 +285,7 @@ No “free” path is cost-free, and no paid licence establishes model quality.
 
 ## 11. Recommendation and decision gates
 
-### 11.1 Recommended shortlist for D3-002
+### 11.1 Historical research shortlist for D3-002
 
 | Rank/type | Path | Why it remains | Gate before Phase 4 execution |
 |---|---|---|---|
@@ -285,9 +293,10 @@ No “free” path is cost-free, and no paid licence establishes model quality.
 | Commercial convenience candidate | Ultralytics Enterprise, exact pinned YOLO model/tracker | Lowest migration cost and broad mature workflow | Founder separately authorizes quote/contact; written terms and cost reviewed by legal; exact current weight provenance replaced/bound |
 | Independent reference | Torchvision detector or PekingU RT-DETR via Transformers | Reduces vendor-specific conclusions and supplies a permissive comparison | exact base-weight/data rights and adapter/export feasibility qualified |
 
-The candidates should not all be permanently supported. Phase 4 should use the
-minimum authorized set needed to make an evidence-based selection, then keep a
-portable evaluation boundary rather than multiple production stacks.
+This table preserves the decision evidence; it is not the selected path. P3-007
+chose Ultralytics YOLO Small. Phase 4 should implement only the approved path,
+keep a portable evaluation boundary, and consider Medium only if Small fails a
+frozen quality gate.
 
 ### 11.2 Rejected/held paths
 
@@ -331,8 +340,10 @@ portable evaluation boundary rather than multiple production stacks.
 - The founder's fine-tuning hypothesis is supported in architecture-neutral
   form and corrected where a YOLO label format would create unnecessary
   lock-in.
-- D3-002 remains open with RF-DETR core, Enterprise Ultralytics and an
-  independent permissive reference as bounded options.
+- D3-002 is approved in favor of Ultralytics YOLO with Small as the starting
+  size and Medium only as a conditional escalation. Exact artifact binding,
+  tracker selection, evaluation, acquisition, and deployment remain later
+  controls rather than open Phase 3 product decisions.
 - No term acceptance, account, contact, quote, purchase, download, training,
   export, benchmark, integration, code/dependency/configuration change,
   deployment, spend or legal conclusion occurred.
