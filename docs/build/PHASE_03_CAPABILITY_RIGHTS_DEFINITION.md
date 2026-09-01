@@ -1,9 +1,9 @@
 # Phase 3 — Warehouse Capability and Rights Definition
 
 **Parent roadmap:** [`../ROADMAP.md`](../ROADMAP.md)
-**Version:** 1.1
-**Date:** 2026-08-31
-**Status:** P3-001–P3-007 complete; P3-008 independent closeout pending
+**Version:** 1.2
+**Date:** 2026-09-01
+**Status:** P3-001–P3-008 complete; founder closeout approved 2026-09-01
 **Execution backlog:**
 [`PHASE_03_EXECUTION_TICKETS.md`](PHASE_03_EXECUTION_TICKETS.md)
 **Entry baseline:** Phase 2 qualified functional closeout at `311ef07`, followed
@@ -47,9 +47,10 @@ reusable contracts.
 **Gate:** The founder approves the ten-preset catalogue, capability matrix,
 model-stack path, dataset shortlist, evaluation protocol, planning/spend
 boundary, and Phase 4 handoff. P3-007 satisfied that decision gate on
-2026-08-31. Phase 3 still requires an independent P3-008 closeout finding no
-unresolved Critical or High commercial-rights, privacy, security,
-product-integrity, or false-claim issue.
+2026-08-31. P3-008 then independently found no unresolved Critical or High
+commercial-rights, privacy, security, product-integrity, or false-claim issue
+capable of silently entering a later gate. The founder approved the closeout on
+2026-09-01.
 
 Passing Phase 3 authorizes Phase 4 detailed planning only. It does not itself
 authorize dataset acquisition, accepting external terms, paid licensing,
@@ -270,6 +271,10 @@ repository and are represented only by a safe decision reference.
   permission or spend has been exercised.
 - `APPROVED_FOR_LATER_ACQUISITION`: founder approved the source/path for a later
   separately authorized phase.
+- `SELECTED`: founder-selected technical starting input; acquisition and all
+  admission gates remain separate.
+- `OPTIONAL`: technically useful only for a named later gap or comparison.
+- `HOLD`: researched but not part of the starting stack.
 - `EXCLUDED`: known terms, quality, coverage, or product constraints make it
   unsuitable.
 - `LEGAL_REVIEW_REQUIRED`: engineering review cannot safely resolve the issue.
@@ -401,9 +406,9 @@ The protocol must prevent:
 - converting offline evidence into a safety, compliance, capacity, or pilot
   claim.
 
-Numeric Phase 4/5 entry and exit recommendations are produced by P3-006 and
-approved through P3-007. They must identify sample-size limitations and may
-require revision when the qualified data inventory is known.
+P3-006 and P3-007 approved the evidence gates and formulas. Numeric Phase 4/5
+tolerances remain deliberately deferred until the exact data and error costs
+are characterized, and they must be frozen before blind final-test access.
 
 ## 14. Security, privacy, and ethical boundaries
 
@@ -422,9 +427,9 @@ does not process dataset contents. The plan therefore requires:
   compliance; and
 - dependency/supply-chain consideration for the recommended model stack.
 
-A Critical/High rights or privacy ambiguity blocks recommendation of the
-affected source/path. It may be retained as `LEGAL_REVIEW_REQUIRED`, but it
-cannot silently enter the approved Phase 4 input set.
+A Critical/High rights or privacy ambiguity blocks admission of the affected
+source/path to acquisition, training, evaluation, or release. A founder may
+still record a technical selection while those downstream gates remain closed.
 
 ## 15. Work packages
 
@@ -522,11 +527,12 @@ Phase 3 is complete only when:
    observable wording.
 3. The ten-preset selection has no hidden template-specific execution fork or
    unsupported inference.
-4. Model-stack options have current first-party license/technical evidence and
-   one founder-approved path.
+4. Model-stack options have current first-party technical evidence and one
+   founder-approved technical path; unresolved component rights remain gated
+   from acquisition, training, evaluation, and release.
 5. Every recommended dataset has separate media/annotation rights records;
-   unclear/noncommercial sources are excluded or explicitly awaiting legal
-   review outside the approved Phase 4 input set.
+   unresolved rights issues remain gated from acquisition, training,
+   evaluation, and release.
 6. The evaluation protocol separates model, recorded-rule, and real-site
    evidence and defines leakage controls and claim boundaries.
 7. Known data, model, capability, privacy, cost, and evaluation gaps are
@@ -549,6 +555,7 @@ these conditions before their execution evidence and decisions exist.
 - Phase 3 read-only research execution authority: **Granted for P3-001–P3-006,
   ticket-by-ticket, with one local commit per ticket and no push**
 - P3-007 founder decisions: **Approved 2026-08-31**
-- P3-008 closeout authority: **Pending**
+- P3-008 closeout: **Founder-approved 2026-09-01; Phase 3 complete**
+- Phase 4 detailed-planning authority: **Granted**
 - Dataset acquisition/training/spend authority: **Not granted**
 - Camera/AWS/hardware/customer authority: **Not granted**

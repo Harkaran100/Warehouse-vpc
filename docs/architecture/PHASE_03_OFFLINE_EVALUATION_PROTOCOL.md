@@ -17,9 +17,9 @@
 
 **Ticket:** P3-006
 
-**Version:** 1.1
+**Version:** 1.2
 
-**Date:** 2026-08-31
+**Date:** 2026-09-01
 
 **Status:** Protocol approved by P3-007; numeric gates must be frozen in Phase 4
 after exact-data characterization and before blind final-test access
@@ -470,8 +470,9 @@ the current control model.
 
 ### 9.1 Why numbers are not approved in Phase 3
 
-The exact presets, error costs, expected event prevalence, independent final
-test size and fixed-camera domains are unknown. Addverb, LOCO, SH17, and any
+The exact ten presets are approved, but their error costs, expected event
+prevalence, independent final-test size and fixed-camera domains are unknown.
+Addverb, LOCO, SH17, and any
 optional synthetic video cannot determine an acceptable missed-person,
 false-PPE, dock false-clear, or false-alert rate for a customer facility.
 Consequently, a 90%, 95%, or mAP target here would be arbitrary and misleading.
@@ -586,7 +587,7 @@ failed runs, coverage gaps or limitations.
 ## 13. Claims and phase handoff
 
 Passing Phase 4 permits only: “this exact model artifact satisfied the approved
-offline entity/task protocol on the named rights-qualified datasets.”
+offline entity/task protocol on the named rights-qualified datasets."
 
 Passing Phase 5 permits only: “this exact recorded-video system configuration
 satisfied the approved model-independent and end-to-end rule protocol on the

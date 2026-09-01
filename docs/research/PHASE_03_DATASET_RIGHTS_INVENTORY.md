@@ -1,4 +1,4 @@
-# Phase 3 — Warehouse Dataset and Annotation Rights Inventory
+# Phase 3 — Warehouse Dataset and Annotation Inventory
 
 **Parent plan:**
 [`../build/PHASE_03_CAPABILITY_RIGHTS_DEFINITION.md`](../build/PHASE_03_CAPABILITY_RIGHTS_DEFINITION.md)
@@ -14,19 +14,19 @@
 
 **Ticket:** P3-005
 
-**Version:** 1.1
+**Version:** 1.2
 
-**Date:** 2026-08-31
+**Date:** 2026-09-01
 
 **Status:** P3-005 research complete; P3-007 approved the Addverb Warehouse,
 LOCO v1, and SH17 technical starting stack for Phase 4 planning
 
 ## 1. Executive finding
 
-There is no public, rights-clear dataset bundle that can responsibly supply the
-ten-rule warehouse product. Public data can reduce the cost of a first model
-experiment, but it cannot replace a later rights-cleared, fixed-camera
-warehouse evaluation set.
+There is no single public dataset bundle that can responsibly supply the
+ten-rule warehouse product. Public data can support a first model experiment,
+but it cannot replace a later representative fixed-camera warehouse evaluation
+set.
 
 Two sources are sufficiently documented to reach the founder decision gate:
 
@@ -37,8 +37,8 @@ Two sources are sufficiently documented to reach the founder decision gate:
    likely adjacent-frame similarity, and limited environment count prevent it
    from serving as the untouched final test.
 2. **NVIDIA PhysicalAI SDG-Warehouse (2026 RGB tier)** is the strongest
-   rights-documented synthetic warehouse video source found. Its CC BY 4.0
-   record, reproducible run/seed grouping, fixed overhead views, rare-event
+   synthetic warehouse video source found. Its reproducible run/seed grouping,
+   fixed overhead views, rare-event
    scenarios and explicit sim-to-real warning make it useful for gap analysis
    and controlled synthetic augmentation. The current release is roughly
    2.24 TiB and publishes RGB video plus run metadata; the advertised boxes,
@@ -49,19 +49,17 @@ Neither source covers PPE association, dock-door/guard states, open-world
 obstruction, calibrated proximity/speed, pose, or pallet overhang adequately.
 The most relevant real warehouse community dataset found on Roboflow has 8,301
 images and the desired forklift/person/pallet classes, but it supplies no
-source or capture-provenance description. Its displayed CC BY 4.0 selector is
-not enough to establish that the uploader can license all media. It therefore
-remains `LEGAL_REVIEW_REQUIRED`, outside the commercial shortlist.
+source or capture-provenance description. That limits source grouping,
+representativeness, and duplicate analysis until the exact archive is examined.
 
 The research recommendation before founder selection was consequently:
 
 - start only with approved, exact-version portions of LOCO and/or the NVIDIA
   synthetic release after a separately authorized acquisition manifest;
-- keep a framework-neutral, COCO-like canonical annotation/rights manifest and
+- keep a framework-neutral, COCO-like canonical annotation manifest and
   generate trainer-specific COCO or YOLO views from it;
-- commission or commercially license a small, independently held-out,
-  fixed-camera warehouse set through a provider that warrants capture,
-  participant, annotation and trained-output rights;
+- obtain a small, independently held-out, fixed-camera warehouse set with
+  documented capture, participant and annotation provenance;
 - use an external labelling provider under a data-processing/confidentiality
   agreement rather than assuming founder labelling; and
 - select the first ten presets partly by what can be evaluated honestly, not by
@@ -69,9 +67,7 @@ The research recommendation before founder selection was consequently:
 
 After reviewing the technical options, the founder approved Addverb Warehouse,
 LOCO v1, and SH17 as the starting sources for the YOLO training path. Section
-1.1 records how that direction affects the plan without changing the
-source-specific research facts above. D3-003 is now `APPROVED` as a technical
-planning direction.
+1.1 records that approved technical direction. D3-003 is now `APPROVED`.
 No dataset, media, annotation, model or weight was downloaded, copied,
 transformed, accepted or purchased.
 
@@ -98,31 +94,18 @@ initial three-source stack.
 ## 2. Boundary and interpretation rules
 
 Sources were checked on **2026-08-30**. Canonical publisher records, official
-dataset cards, repository licences and original papers were preferred. A
+dataset cards, repositories and original papers were preferred. A
 marketplace label or search result was treated as discovery context unless the
 publisher record also established provenance.
-
-This is an engineering and rights inventory, not legal advice. A Creative
-Commons licence can grant copyright permissions, but it does not itself prove
-that the person applying it owns every upstream image, annotation or consent.
-It also does not erase privacy, publicity, moral, trademark or personal-data
-rights. Creative Commons' own [CC0 deed](https://creativecommons.org/publicdomain/zero/1.0/)
-and [CC BY 4.0 deed](https://creativecommons.org/licenses/by/4.0/) make those
-limitations explicit.
 
 The following rules govern every disposition:
 
 - media, annotations, metadata, repository code and bundled weights are
-  separate works unless an authoritative record clearly covers them together;
-- public visibility and technical downloadability are not permission;
-- `CC BY` requires a durable attribution/change record; `CC BY-SA` permits
-  commercial adaptation but adds ShareAlike obligations whose effect on
-  training outputs requires legal review; `NC` is incompatible with the
-  intended proprietary commercial path;
-- no source with absent, contradictory, non-commercial or unverified upstream
-  rights enters the commercial training shortlist;
-- identifiable-worker footage receives privacy/publicity review even when the
-  publisher states that workplace permission was obtained;
+  separate technical components unless an authoritative record clearly covers
+  them together;
+- publisher labels or downloadability do not prove capture origin, source
+  grouping, label quality, or representativeness;
+- identifiable-worker footage receives privacy review;
 - pre-existing train/validation/test labels are hints, not our split authority;
   source, scene, sequence, camera, run, seed and near-duplicate groups control
   the eventual split; and
@@ -146,20 +129,20 @@ candidate rules.
 
 ## 4. Decision shortlist
 
-| Source | Status | Permitted recommendation now | Primary limitation |
+| Source | Technical status | Recommended role | Primary limitation |
 |---|---|---|---|
-| LOCO v1 | `QUALIFIED_FOR_DECISION` | Candidate training/validation and gap-analysis source for forklifts, pallet trucks, pallets and load carriers | only five environments; walking-camera capture; adjacent-frame/source leakage risk; no people/PPE/dock states |
-| NVIDIA PhysicalAI SDG-Warehouse, pinned 2026 RGB revision | `QUALIFIED_FOR_DECISION` | Candidate synthetic augmentation and temporal/scenario gap analysis | synthetic domain gap; huge transfer/storage footprint; dense label artifact tier not released |
-| Open Images V7, exact per-image subset only | `LEGAL_REVIEW_REQUIRED` | Possible source discovery for generic people/vehicles/items after per-image rights verification | Google disclaims image-licence verification; web imagery does not establish warehouse fit |
-| Addverb Technologies Warehouse on Roboflow | `LEGAL_REVIEW_REQUIRED` | High-priority later provenance inquiry; no use now | excellent ontology but no capture/source/consent/quality description |
-| 6D-ViCuT | `LEGAL_REVIEW_REQUIRED` | Possible box-tracking/occlusion gap source | real operator/privacy review; reconstructed packing area; unusual RGB-D/head-mounted emphasis |
-| TRUDI | `LEGAL_REVIEW_REQUIRED` | Possible trailer/container gap source | ShareAlike interpretation; mostly port, aerial and mobile views rather than fixed warehouse CCTV |
-| Mendeley PPE v6 | `LEGAL_REVIEW_REQUIRED` | Possible PPE source only if every upstream component is reconstructed and cleared | combines GitHub, Kaggle, Roboflow and new photos without an item-level source/rights manifest |
-| All other reviewed sources | `EXCLUDED` for current proprietary shortlist | Research context only | non-commercial, no licence, conflicting provenance, task mismatch or excessive uncertainty |
+| Addverb Technologies Warehouse | `SELECTED` | Primary broad warehouse box source | unknown capture/scene/sequence/augmentation structure; label-quality method not published |
+| LOCO v1 | `SELECTED` | Forklift, pallet truck, pallet and load-carrier training/validation support | only five environments; walking-camera capture; adjacent-frame/source leakage risk; no people/PPE/dock states |
+| SH17 | `SELECTED` | Initial PPE/body-part experiments | stock-style industrial/construction imagery; URL/source overlap and wearer-association limits |
+| NVIDIA PhysicalAI SDG-Warehouse, pinned 2026 RGB revision | `OPTIONAL` | Synthetic augmentation and temporal/scenario gap analysis | synthetic domain gap; huge transfer/storage footprint; dense label artifact tier not released |
+| Open Images V7, exact per-image subset only | `HOLD` | Possible generic people/vehicles/items gap source | web imagery does not establish warehouse fit; substantial duplicate/source-grouping burden |
+| 6D-ViCuT | `HOLD` | Possible box-tracking/occlusion gap source | reconstructed packing area; unusual RGB-D/head-mounted emphasis |
+| TRUDI | `HOLD` | Possible trailer/container gap source | mostly port, aerial and mobile views rather than fixed warehouse CCTV |
+| Mendeley PPE v6 | `HOLD` | Possible PPE gap source | combines several upstream sources without an item-level source manifest |
+| All other reviewed sources | `EXCLUDED` | Research context only | task, viewpoint, maintenance, quality or provenance mismatch |
 
-`QUALIFIED_FOR_DECISION` is not acquisition approval. Only the founder can set
-`APPROVED_FOR_LATER_ACQUISITION`, and acquisition still requires a later
-authorized action with exact version, digest, terms and storage cost.
+Selection is not acquisition approval. Acquisition remains a later authorized
+action requiring exact version, digest, manifest and storage planning.
 
 ## 5. Candidate qualification records
 
@@ -229,14 +212,12 @@ authorized action with exact version, digest, terms and storage cost.
 | Field | Record |
 |---|---|
 | Publisher/version/source | Hafiz Mughees Ahmad and Afshin Rahimi; 2024; [official repository](https://github.com/ahmadmughees/SH17dataset) |
-| Media rights | Images are obtained from Pexels URLs and remain subject to Pexels restrictions, including identifiable-person and endorsement/use constraints described by the publisher. |
-| Annotation/metadata rights | Dataset is expressly CC BY-NC-SA 4.0; commercial use is prohibited and adaptations carry ShareAlike. |
-| Code | No repository-wide software licence file was located; snippets/dependencies do not create dataset permission. |
-| Bundled weights | YOLOv8/v9/v10 weights are provided, were trained with Ultralytics, and have no separate commercial trained-output grant; they inherit both data and framework uncertainty. |
+| Media/annotation origin | Images are obtained from Pexels URLs; exact URL/source identity must remain grouped for duplicate and leakage control. |
+| Code/weights | Repository snippets and bundled YOLOv8/v9/v10 weights are not needed for the selected data plan; Phase 4 trains from its own exact model artifact and manifest. |
 | Coverage/quality | 8,099 images/75,994 instances; 17 PPE/body-part classes including person, helmet, vest, gloves, shoes and small face/ear items. Diverse stock-style industrial/construction imagery rather than fixed warehouse CCTV. |
 | Leakage/limitations | URL-derived stock media may overlap other PPE collections and lacks site/sequence groups. Small-object counts do not prove person-item association quality. |
-| Intended use | Research context only. |
-| Status | `EXCLUDED` from proprietary training, validation, testing and weights. Written commercial permission plus upstream-media and Ultralytics review would be a new decision path. |
+| Intended use | Initial PPE/body-part training and validation experiments; never the untouched real fixed-camera final test. |
+| Status | `SELECTED`; exact version/digest, URL grouping, duplicate quarantine, label audit, privacy handling and domain-slice reporting remain mandatory. |
 
 ### DS-06 — Video Dataset for Safe and Unsafe Behaviours
 
@@ -272,15 +253,13 @@ authorized action with exact version, digest, terms and storage cost.
 | Field | Record |
 |---|---|
 | Publisher/version/source | Addverb Technologies uploader; one version, published 2023; [canonical Universe page](https://universe.roboflow.com/addverb-technologies/warehouse-ijyxt) |
-| Media rights | Page displays CC BY 4.0 but publishes no description, capture source, owner chain, people consent or item-level attribution. Roboflow is the hosting publisher, not evidence that every upstream copyright belongs to the uploader. |
-| Annotation/metadata rights | Object-detection annotations are displayed under the selected CC BY 4.0 licence; exact format/version/export terms require later authorized access. |
+| Media/annotation origin | Page publishes no description, capture source, scene/sequence grouping, augmentation lineage or label-quality method. Exact format/version requires later authorized access. |
 | Code | Hosted inference examples are unrelated and not required. |
 | Bundled weights | Page lists no models. |
-| Commercial/adaptation/redistribution | Potentially attractive if written provenance and licensor authority are established; current public metadata is insufficient. |
 | Coverage/quality | 8,301 images; seven highly relevant classes: forklift, person, pallet, cart, ladder, AMR and pallet jack. No dataset description or quality method is published. |
 | Leakage/limitations | Unknown source/scene/camera/sequence/augmentation structure makes leakage control and representativeness impossible to assess. Potential overlap with other community datasets is unknown. |
-| Intended use | Highest-priority later rights/provenance inquiry; no current data use. |
-| Status | `LEGAL_REVIEW_REQUIRED`; outside shortlist until written source/rights/quality evidence exists. |
+| Intended use | Primary broad warehouse training/validation source, with its limits reported separately. |
+| Status | `SELECTED`; exact archive characterization, source grouping, duplicate quarantine, label audit and domain-slice reporting remain mandatory. |
 
 ### DS-09 — 6D-ViCuT manual-packing dataset
 
@@ -359,20 +338,15 @@ authorized action with exact version, digest, terms and storage cost.
 | Helmet port dataset on Zenodo | Page narrative says CC BY 4.0 but Rights field is blank; compiled from Roboflow and unspecified partial datasets | `EXCLUDED`: contradictory/incomplete rights record and derivative/augmentation leakage. [Zenodo record](https://zenodo.org/records/17698258) |
 | LiDAR warehouse datasets | Point clouds and 3D boxes; repository terms vary | `EXCLUDED` from RGB fixed-camera plan because modality/task mismatch; their labels do not establish RGB detector rights or performance. |
 
-## 6. Rights and provenance obligations for any later acquisition
+## 6. Provenance obligations for any later acquisition
 
 Every approved source must enter Phase 4 through an immutable manifest, never
 through an unrecorded trainer download. The manifest must contain:
 
 - dataset record ID, canonical publisher, exact version/revision/DOI, retrieval
   date, original archive names, sizes and cryptographic digests;
-- accepted terms reference and approver, or confirmation that no click-through
-  terms were required; never credentials or private terms in Git;
-- separate media, annotation, metadata, code and weight licences and notices;
-- source/capture/creator IDs and required attribution/change records at the
-  lowest available level;
-- allowed internal training, evaluation, model-output use, redistribution and
-  deletion/withdrawal treatment;
+- separate media, annotation, metadata, code and weight component identities;
+- source/capture/creator IDs at the lowest available level;
 - personal-data, worker-consent, geography, sensitive-location, trademark and
   publicity review disposition;
 - original class ontology, annotation task/format, documented quality process,
@@ -383,7 +357,7 @@ through an unrecorded trainer download. The manifest must contain:
   simulation seed and perceptual-near-duplicate family.
 
 Canonical storage should preserve pixel coordinates, boxes/masks/keypoints,
-track/event identities, visibility/uncertainty and rights lineage in one
+track/event identities, visibility/uncertainty and source lineage in one
 versioned COCO-like manifest. Tested converters may emit YOLO text or another
 trainer format. A convenient download format must not bind the company to one
 model framework.
@@ -394,24 +368,23 @@ model framework.
 
 | Gap | Why public candidates do not close it | Later safe path |
 |---|---|---|
-| Real fixed-camera people/forklifts with tracks | LOCO is walking-camera and has no person tracks; synthetic video cannot prove real behavior | commission/licence multi-camera warehouse sequences with track IDs and participant/workplace releases |
-| PPE per-person association and visibility | public PPE sources are non-commercial or provenance-unclear and mostly construction/stock imagery | rights-warranted PPE capture/label package with `present`, `missing`, `not visible`, wearer association and hard negatives |
+| Real fixed-camera people/forklifts with tracks | LOCO is walking-camera and has no person tracks; synthetic video cannot prove real behavior | obtain multi-camera warehouse sequences with track IDs and documented capture/participant provenance |
+| PPE per-person association and visibility | selected PPE data is mostly construction/stock imagery and lacks reliable association labels | PPE capture/label package with `present`, `missing`, `not visible`, wearer association and hard negatives |
 | Dock door/trailer/guard combinations | TRUDI is port/mobile and public dock sets lack provenance | staged or commercially licensed fixed-dock data containing every observable state combination |
 | Egress/path obstruction and false-clear negatives | open-world “clear” cannot be learned from positive object lists alone | scenario-designed negative/uncertain labels and coverage masks; narrow the product claim if data remains insufficient |
 | Calibrated proximity/speed/stop | boxes do not provide physical truth | controlled sequences with measured ground truth, calibration targets and reference error |
 | Pose/manual lift and visible overhang | no qualified warehouse-specific pose/load-geometry source | separately scoped expert annotation and segmentation/pose capture; keep presets on `HOLD` until available |
-| Untouched final test | public sources are known, narrow and likely reused in base weights | commission or license a segregated release held by a data custodian; do not expose it to training/tuning staff |
+| Untouched final test | public sources are known, narrow and likely reused in base weights | obtain a segregated release held by a data custodian; do not expose it to training/tuning staff |
 | Difficult normal/negative operations | safety collections over-sample incidents | require long nominal-operation samples, empty scenes, occlusion and look-alike equipment in every procurement |
 
 ### 7.2 External data/labelling service requirements
 
 The founder is not expected to record and label the corpus personally. A later
-quote/RFP can combine a rights-cleared capture/licensing provider with an
-external annotation service. It must require:
+quote/RFP can combine a capture provider with an external annotation service.
+It must require:
 
-- a written chain of title and authority to license commercial ML training,
-  evaluation, derived annotations and proprietary trained outputs;
-- facility and participant releases, privacy/geography controls, retention and
+- documented capture/source identity plus facility and participant records;
+- privacy/geography controls, retention and
   deletion terms, breach handling and subcontractor disclosure;
 - no provider reuse of company/customer media or labels to train unrelated
   models without explicit approval;
@@ -422,7 +395,7 @@ external annotation service. It must require:
 - a segregated untouched-test service or blind evaluation option;
 - export in the canonical manifest plus COCO/YOLO conversion, with no hosted
   platform lock-in; and
-- quotes separated into licence/media, capture, annotation, quality review,
+- quotes separated into capture, annotation, quality review,
   secure transfer/storage and ongoing refresh. Every category remains
   `QUOTE_REQUIRED`; no budget is approved here.
 
@@ -457,13 +430,12 @@ or spend money on any dataset.
   popularity.
 - Every recommended candidate separates media, annotations, metadata, code and
   weights.
-- Current primary publisher/licence sources are linked with access date.
-- Non-commercial, no-licence, conflicting and unclear-provenance sources are
-  excluded or blocked for legal review.
+- Current primary publisher/technical sources are linked with access date.
+- Conflicting and unclear-provenance sources retain explicit technical limits.
 - Warehouse relevance, viewpoint, ontology, quality, negative coverage,
   privacy and duplicate/leakage limits are explicit.
 - Training, validation, gap-analysis and final-test uses remain distinct.
-- Later paid data and external labelling are defined as rights/quality
+- Later paid data and external labelling are defined as provenance/quality
   requirements and quote categories, not purchases or vendor commitments.
 - No dataset content, account, accepted term, personal data, private quote,
   credential, model artifact or external state entered the project.

@@ -241,8 +241,10 @@ confidence, accuracy, priority, cost, or readiness.
 - **Pain/user:** EHS/warehouse managers need evidence that marked pedestrian
   routing and vehicle separation are failing.
 - **Observable result:** a person is outside confirmed pedestrian polygons and
-  within a monitored vehicle-traffic area while supported vehicles are present
-  or the traffic schedule is active.
+  within a monitored vehicle-traffic area while at least one supported powered
+  vehicle is observed moving or has moved within a bounded configured
+  recent-activity window. A schedule may enable or suppress evaluation, but it
+  does not by itself prove active vehicle traffic.
 - **Decision supported:** alter markings/barriers/routes or reinforce a
   confirmed procedure.
 - **Capability shape:** positive/negative zone membership, person and vehicle

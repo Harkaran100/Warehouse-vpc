@@ -111,10 +111,10 @@ and no safety-critical machine control.
 | `I-02` tracker contract and lifecycle | inference core, `X` | Explicit pinned tracker, reset/session semantics, class-aware identities, motion samples, duplicate protections and observable discontinuities; track IDs remain non-identity. | P-02–P-07, P-11, P-19–P-22 | Phase 4/5 |
 | `I-03` spatial configuration toolkit | geometry/configuration core, `N` | Positive/negative polygons, interaction regions, directed lines, linked zones, optional ground-plane calibration with version/error bounds, visibility regions and canonical polygon rules. | P-05, P-06, P-09, P-11, P-13, P-18, P-21 | Phase 5; calibration research before metric claims |
 | `I-04` temporal/aggregate predicates | VPD core, `N` | Aggregate distinct count, threshold+hysteresis, stationary dwell, state intervals, transitions, directed crossing, velocity/stop windows, gap/cooldown and explicit state reset. | P-02–P-04, P-11, P-19–P-22 | Phase 5 |
-| `I-05` relation and composition graph | VPD core, `N` | Typed `AND`/`OR`/`NOT` over observable facts, person–object association, two-entity spatial relation, presence/absence under valid visibility, and deterministic precedence. | P-05, P-06, P-10, P-12–P-15 | Phase 5 |
-| `I-06` uncertainty, visibility and exception semantics | VPD/evidence core, `X`/`N` | `OBSERVED`, `NOT_OBSERVED`, `NOT_OBSERVABLE`, `UNCERTAIN`; per-condition visibility; declared temporary exceptions; schedule/entry policy; no inference of hidden state. | P-05–P-18 | Phase 5; evaluated in Phase 4/5 |
+| `I-05` relation and composition graph | VPD core, `N` | Typed `AND`/`OR`/`NOT` over observable facts, person–object association, two-entity spatial relation, presence/absence under valid visibility, and deterministic precedence. | P-05, P-06, P-08, P-10, P-12–P-15 | Phase 5 |
+| `I-06` uncertainty, visibility and exception semantics | VPD/evidence core, `X`/`N` | `OBSERVED`, `NOT_OBSERVED`, `NOT_OBSERVABLE`, `UNCERTAIN`; per-condition visibility; declared temporary exceptions; schedule/entry policy; no inference of hidden state. | P-05–P-20, P-22 | Phase 5; evaluated in Phase 4/5 |
 | `I-07` shared-inference multi-rule runtime | edge/configuration core, `N` | Decode once; execute each required model task once per frame/cadence; route immutable results to independently versioned evaluators; per-rule state/cooldown/event/evidence; resource admission and fail-closed degradation. | Every selected preset | Phase 5 |
-| `I-08` guided preset/configuration contract | warehouse UI/package, `N`/`W` | Preset capability prerequisites, camera-fit questions, zone/line/calibration tools, schedules/durations/counts/exceptions, plain-language preview, conflicts/cost disclosure, immutable confirmation. | Every selected preset | Phase 5 |
+| `I-08` guided preset/configuration contract | core schema/renderer, `N`; warehouse content, `W` | Core owns the guided-configuration schema, renderer and confirmation contract. The warehouse package owns preset metadata, vocabulary, questions, defaults and camera guidance. | Every selected preset | Phase 5 |
 | `I-09` evaluation/evidence/report isolation | evidence/reporting core, `X`/`N` | Candidate and sampled-normal review, cause taxonomy, model/rule/coverage denominators, per-rule and portfolio reports, simultaneous-event evidence deduplication without provenance merging. | Every selected preset | P3-006 protocol; Phase 4/5/7 implementation |
 
 ### 3.1 Warehouse model packages
@@ -122,9 +122,9 @@ and no safety-critical machine control.
 | Package | Required outputs | Supports | Important limitation |
 |---|---|---|---|
 | `M-WH-01` people and powered vehicles | person plus warehouse powered-vehicle/forklift classes, boxes/tracks, motion quality | P-01, P-03–P-07, P-11, P-22 | current `car`/`truck` labels are not proof of forklift or warehouse-view fitness |
-| `M-WH-02` pallets, trailers and material units | pallet/load-unit/trailer boxes or masks, tracks/state | P-02, P-08/P-09 where class-bounded, P-18–P-21 | occlusion/stacking and open-world obstructions require abstention; a generic pallet class is not inventory identity |
+| `M-WH-02` pallets, trailers and material units | pallet/load-unit/trailer boxes or masks, tracks/state | P-02, P-03 where load-unit queues apply, P-08/P-09 where class-bounded, P-18–P-21 | occlusion/stacking and open-world obstructions require abstention; a generic pallet class is not inventory identity |
 | `M-WH-03` PPE attributes | per-item detections plus reliable person association and visibility | P-10 | each PPE item/view needs separate data and metrics; “compliant person” is not one class |
-| `M-WH-04` dock/scene/pose states | door/opening/barrier/trailer state; optional segmentation/pose/geometry outputs | P-08, P-12, P-14, P-18 | may require tasks distinct from box detection and a separate runtime/cadence |
+| `M-WH-04` dock/scene/pose states | door/opening/barrier/trailer state; optional segmentation/pose/geometry outputs | P-08, P-12, P-14, P-18, P-20 | may require tasks distinct from box detection and a separate runtime/cadence |
 
 The package split is conceptual, not a mandate for four models. P3-004 selects
 training/runtime paths and Phase 4 evidence determines whether tasks can share
@@ -242,8 +242,10 @@ human-review and later non-safety-critical workflow actions only.
 
 - **Input/task:** person and powered-vehicle presence/tracks (`M-WH-01`).
 - **VPD/configuration:** positive walkway and monitored traffic polygons,
-  outside-set membership, vehicle-present or approved traffic schedule,
-  duration and declared reroute exceptions (`I-03`, `I-05`, `I-06`).
+  outside-set membership, observed vehicle motion or motion within a bounded
+  configured recent-activity window, duration and declared reroute exceptions
+  (`I-03`, `I-05`, `I-06`). A schedule may gate evaluation but cannot
+  substitute for the observed traffic condition.
 - **Evidence/report/action:** person/zone/traffic-condition provenance and clip;
   route/layout review.
 - **Shared execution/conflict:** share P-01/P-05/P-07 results; zone topology
@@ -508,7 +510,7 @@ screen must state the exact observable result and what it does not conclude.
 | Need | Dataset/evaluation implication | Real-site dependency |
 |---|---|---|
 | Base person/vehicle classes | class AP/precision/recall plus scale, occlusion, viewpoint and difficult negatives; compare current base | per-camera detection/coverage shadow proof |
-| Forklift/trailer/pallet classes | commercial-rights-qualified warehouse labels and ontology reconciliation | facility vehicle/load variants and view geometry |
+| Forklift/trailer/pallet classes | selected warehouse labels and ontology reconciliation | facility vehicle/load variants and view geometry |
 | Counts/tracks/intervals | sequence data, track fragmentation/ID-switch, threshold-event and boundary-time metrics | congestion/occlusion and operating-threshold validation |
 | Proximity/speed/lines | calibrated sequences and independent physical reference where metric | site ground plane, camera stability and error tolerance |
 | PPE association | item-specific and person-associated labels, visibility/absence negatives | PPE appearance, task exceptions and item pixel size |
@@ -526,11 +528,13 @@ capacity, safety, or activation claim.
 
 - Treat box detection plus generic tracking as one task family, not the whole
   warehouse model strategy.
-- Prioritize rights/data research for people, powered warehouse vehicles,
+- Prioritize data research for people, powered warehouse vehicles,
   trailers, pallets/load units and PPE association. Treat dock/scene state,
   pose and visible overhang as separate task/data questions.
 - The selected portfolio shares `I-01` through `I-09`; implementation must not
-  create one evaluator or inference path per preset.
+  create template-specific evaluator implementations or inference paths. Each
+  configured rule still requires an isolated evaluator instance and independent
+  state, cooldown, evidence, review and reporting scope.
 - Preserve P-08/P-12 language as visible observations with abstention; never
   optimize selection for the appearance of compliance coverage.
 - Do not approve physical proximity/speed semantics without calibration and

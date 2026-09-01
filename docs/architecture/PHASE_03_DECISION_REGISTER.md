@@ -4,9 +4,9 @@
 [`../build/PHASE_03_CAPABILITY_RIGHTS_DEFINITION.md`](../build/PHASE_03_CAPABILITY_RIGHTS_DEFINITION.md)
 **Execution backlog:**
 [`../build/PHASE_03_EXECUTION_TICKETS.md`](../build/PHASE_03_EXECUTION_TICKETS.md)
-**Version:** 1.1
-**Date:** 2026-08-31
-**Status:** P3-001–P3-007 complete; P3-008 independent closeout pending
+**Version:** 1.2
+**Date:** 2026-09-01
+**Status:** P3-001–P3-008 complete; founder closeout approved 2026-09-01
 **Evidence boundary:** Repository state at `431e1f7`; Phase 2 qualified closeout
 at `311ef07`
 
@@ -47,6 +47,12 @@ only after P3-008 closes Phase 3. It does **not** authorize:
 - connecting a camera or changing AWS/external state; or
 - pushing the Phase 3 commits.
 
+On 2026-09-01 the founder separately authorized P3-008 execution. That grant
+authorizes the independent documentation review and approved corrections; it
+did not itself approve the final Phase 3 closeout. After the review and
+verification completed, the founder separately approved that closeout on
+2026-09-01. Phase 3 is closed and detailed Phase 4 planning is authorized.
+
 An affected ticket must stop if it cannot complete within that boundary.
 
 ## 3. Status vocabulary
@@ -83,7 +89,7 @@ exists in generic weights” are not implementation evidence.
 | Capability | Status | Current fact and limitation | Repository evidence |
 |---|---|---|---|
 | Framework-neutral detector value/interface seam | `VERIFIED` | VPD/evidence callers consume label, confidence, bounding box, frame index, timestamp, and optional track ID without model-framework types. Runtime composition is still Ultralytics-specific: recorded and lab agents construct `YoloTracker` directly, while live execution adds a separate reset-capable tracker protocol. Replacing the stack requires an adapter and composition change, not a VPD rewrite. | `src/warehouse_vpc/inference/detector.py`; `src/warehouse_vpc/common/types.py`; `src/warehouse_vpc/agent/agent.py`; `src/warehouse_vpc/edge/live_execution.py`; `src/warehouse_vpc/edge/lab_runtime.py`; `tests/test_config.py` |
-| Ultralytics YOLO detection | `VERIFIED` | The current adapter loads configured weights and produces box detections. Historical integration evidence exercised real YOLO/MPS inference; it is functional evidence, not warehouse accuracy evidence. The lock resolves Ultralytics 8.4.114, whose commercial suitability is not established here. | `src/warehouse_vpc/inference/yolo_detector.py`; `pyproject.toml`; `uv.lock`; `tests/test_agent.py`; `docs/audits/V1_CLOSEOUT_REPORT.md` |
+| Ultralytics YOLO detection | `VERIFIED` | The current adapter loads configured weights and produces box detections. Historical integration evidence exercised real YOLO/MPS inference; it is functional evidence, not warehouse accuracy evidence. The lock resolves Ultralytics 8.4.114; Phase 4 must bind its exact training/runtime release. | `src/warehouse_vpc/inference/yolo_detector.py`; `pyproject.toml`; `uv.lock`; `tests/test_agent.py`; `docs/audits/V1_CLOSEOUT_REPORT.md` |
 | Ultralytics process-local tracking | `VERIFIED` | `YoloTracker` requests persistent Ultralytics tracks while one tracker state remains intact. Reset/recovery can reuse IDs even within a persisted stream-session identity, so track IDs are never provenance or people identities. The repository does not pin `tracker=`; locked Ultralytics 8.4.114 currently defaults to `tracktrack.yaml`, not ByteTrack. Tracker-specific behavior must not be assumed until Phase 4/5 pins and evaluates it. | `src/warehouse_vpc/inference/yolo_tracker.py`; `src/warehouse_vpc/edge/live_execution.py`; `uv.lock`; `tests/test_config.py`; `tests/test_agent.py`; `tests/phase2/edge/test_live_execution.py`; finding C3-001 in §8 |
 | Configured device and class filtering | `VERIFIED` | Configuration accepts `mps`, `cpu`, or `cuda` and validates a confidence floor and optional class list against loaded weights. Only MPS is the qualified live host. | `src/warehouse_vpc/common/config.py`; `config/detector.json`; `tests/test_config.py`; `docs/audits/PHASE_02_CLOSEOUT_REPORT.md` |
 | Current enabled labels | `VERIFIED` | The committed detector configuration enables `person`, `truck`, `car`, and `bus`. This is configuration, not evidence of warehouse fitness or class accuracy. | `config/detector.json` |
@@ -96,26 +102,24 @@ exists in generic weights” are not implementation evidence.
 
 #### 4.2.1 Locked inference dependency baseline
 
-This is an installed/locked dependency inventory, not a commercial-rights
-conclusion. Package metadata labels do not resolve weight, trained-output,
-combined-work, export, deployment, or proprietary-product obligations; P3-004
-owns that research.
+This is an installed/locked dependency and artifact inventory. P3-004 owns the
+technical comparison; Phase 4 must bind exact versions and artifacts before
+reproducible training or release.
 
-| Component | Locked version or configured identity | Current role | Locally declared package license | Rights disposition |
-|---|---|---|---|---|
-| Python | `>=3.12` project requirement | Application/runtime language | Not assessed here | `UNKNOWN` pending ordinary distribution review |
-| Ultralytics | `8.4.114` | YOLO adapter, training-capable upstream package, and unpinned tracking backend selection | `AGPL-3.0` in installed metadata | `UNDER_REVIEW` in P3-004 |
-| Configured weights | `data/models/yolo11s.pt` | Current local base-weight path; artifact is ignored and not a repository release asset | No repository provenance/right record | `UNKNOWN`; blocks commercial recommendation until P3-004 |
-| Torch | `2.13.0` | Tensor execution and MPS/CUDA/CPU device layer | Compound SPDX expression in installed metadata | `UNDER_REVIEW` in P3-004 |
-| torchvision | `0.28.0` | Ultralytics/runtime dependency | `BSD` in installed metadata | `UNDER_REVIEW` in P3-004 |
-| OpenCV Python | `5.0.0.93` | Decode, RTSP integration, image/video handling, overlay/encoding | `Apache 2.0` in installed metadata | `UNDER_REVIEW` in P3-004 |
-| lapx | `0.9.4` | Ultralytics assignment/tracking dependency | `MIT` in installed metadata | `UNDER_REVIEW` in P3-004 |
-| NumPy | `2.5.1` | Frame arrays and numerical interchange | Compound SPDX expression in installed metadata | `UNDER_REVIEW` in P3-004 |
+| Component | Locked version or configured identity | Current role | Engineering disposition |
+|---|---|---|---|
+| Python | `>=3.12` project requirement | Application/runtime language | Bind the exact Phase 4 environment. |
+| Ultralytics | `8.4.114` | YOLO adapter, training-capable upstream package, and unpinned tracking backend selection | Current integration baseline; exact Phase 4 version remains to be selected. |
+| Configured weights | `data/models/yolo11s.pt` | Current local base-weight path; artifact is ignored and not a repository release asset | Origin, digest and exact architecture are unrecorded; replace with a verified artifact manifest before training or release. |
+| Torch | `2.13.0` | Tensor execution and MPS/CUDA/CPU device layer | Current locked tensor runtime. |
+| torchvision | `0.28.0` | Ultralytics/runtime dependency | Current locked vision dependency. |
+| OpenCV Python | `5.0.0.93` | Decode, RTSP integration, image/video handling, overlay/encoding | Current locked media dependency. |
+| lapx | `0.9.4` | Ultralytics assignment/tracking dependency | Current assignment dependency; tracker choice is still unpinned. |
+| NumPy | `2.5.1` | Frame arrays and numerical interchange | Current locked numerical dependency. |
 
-Sources: `pyproject.toml`, `uv.lock`, `config/detector.json`, and installed
-`.dist-info/METADATA` generated from the locked environment. P3-004 must verify
-material conclusions against current official sources rather than relying on
-this local metadata alone.
+Sources: `pyproject.toml`, `uv.lock`, `config/detector.json`, and the locked
+environment. P3-004 verifies material technical conclusions against current
+official sources rather than relying on package names alone.
 
 ### 4.3 Zones, schedules, and configuration geometry
 
@@ -202,11 +206,11 @@ them with one implementation per preset:
 | Decision ID | Decision required | Owner | Current status | Decision point |
 |---|---|---|---|---|
 | D3-001 | Exact ten initial warehouse presets and approved alternates | Founder | `APPROVED` on 2026-08-31; exact portfolio and alternates are in §6.1 | P3-007 complete |
-| D3-002 | Commercial model/training-stack path | Founder | `APPROVED` on 2026-08-31: Ultralytics YOLO Small is the starting path; Medium is conditional; exact generation, artifact digest, tracker, terms, and release evidence remain Phase 4 controls | P3-007 complete; acquisition remains later |
+| D3-002 | Model/training-stack path | Founder | `APPROVED` on 2026-08-31: Ultralytics YOLO Small is the starting path; Medium is conditional; exact generation, artifact digest, tracker, and release evidence remain Phase 4 controls | P3-007 complete; acquisition remains later |
 | D3-003 | Dataset shortlist, exclusions, and later acquisition authority | Founder | `APPROVED` on 2026-08-31 for Phase 4 planning around Addverb Warehouse, LOCO v1, and SH17; exact versions, digests, manifests, acquisition, and untouched final-test data remain later controls | P3-007 complete; acquisition remains later |
 | D3-004 | Offline model and recorded-rule evaluation protocol | Founder | `APPROVED` on 2026-08-31; numeric task/rule gates are deliberately deferred until data characterization and must be frozen before blind final-test access | P3-007 complete |
-| D3-005 | Phase 4 planning/spend boundary | Founder | `APPROVED` on 2026-08-31 as local-first and no-spend; any later paid compute, data, service, or licence requires a separate decision | P3-007 complete; no spend authorized |
-| D3-006 | Phase 4 detailed-planning handoff | Founder | `APPROVED` on 2026-08-31, effective only after P3-008 independently closes Phase 3 | P3-007 complete; P3-008 pending |
+| D3-005 | Phase 4 planning/spend boundary | Founder | `APPROVED` on 2026-08-31 as local-first and no-spend; any later paid compute, data, or service requires a separate decision | P3-007 complete; no spend authorized |
+| D3-006 | Phase 4 detailed-planning handoff | Founder | `EFFECTIVE` on 2026-09-01 after founder approval of the completed P3-008 closeout | Phase 3 closed; detailed Phase 4 planning authorized |
 
 ### 6.1 Approved initial preset portfolio
 
@@ -254,14 +258,14 @@ hidden obstruction.
   Phase 4 may set numeric gates only after characterizing the exact datasets
   and error costs, and before accessing the blind final test.
 - **Execution:** plan locally first and spend nothing by default. Any paid
-  compute, data, external service, model agreement, deployment, or hardware is
+  compute, data, external service, deployment, or hardware is
   a separate later action requiring explicit authority.
 - **Handoff:** P3-008 must independently review agreement among the decision
   register, source research, capability matrix, evaluation protocol, roadmap,
   and product documents. Only a clean P3-008 closeout authorizes detailed
   Phase 4 planning.
 
-These decisions do not download data or weights, accept terms, train a model,
+These decisions do not download data or weights, train a model,
 implement a preset, prove warehouse performance, authorize customer use, or
 support safety/compliance/capacity claims.
 

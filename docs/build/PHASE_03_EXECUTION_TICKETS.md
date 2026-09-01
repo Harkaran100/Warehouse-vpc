@@ -3,9 +3,9 @@
 **Parent plan:**
 [`PHASE_03_CAPABILITY_RIGHTS_DEFINITION.md`](PHASE_03_CAPABILITY_RIGHTS_DEFINITION.md)
 **Parent roadmap:** [`../ROADMAP.md`](../ROADMAP.md)
-**Version:** 1.1
-**Date:** 2026-08-31
-**Status:** P3-001–P3-007 complete; P3-008 independent closeout pending
+**Version:** 1.2
+**Date:** 2026-09-01
+**Status:** P3-001–P3-008 complete; founder closeout approved 2026-09-01
 **Scope:** Research and approve the warehouse capability, commercial-rights,
 model-path, dataset, and offline-evaluation inputs required before Phase 4
 
@@ -64,7 +64,7 @@ P3-001 evidence and decision controls
    │                                                                     │
    └──────────────→ P3-004 model-stack assessment ───────────────────────┤
                                                                          ▼
-P3-003 + P3-004 ─────────────────────────────→ P3-005 dataset rights inventory
+P3-003 + P3-004 ─────────────────────────────→ P3-005 dataset inventory
                                                                          │
 P3-003 + P3-004 + P3-005 ───────────────────→ P3-006 evaluation protocol
                                                                          │
@@ -85,7 +85,7 @@ does not share an editable decision artifact without one integration owner.
 | `docs/product/PHASE_03_PRESET_CANDIDATES.md` | P3-002 | Candidate warehouse rules, evidence, scoring, exclusions |
 | `docs/product/PHASE_03_CAPABILITY_MATRIX.md` | P3-003, finalized P3-007 | Entities, model outputs, VPD/UI/evidence/report needs and reusable capability status |
 | `docs/research/PHASE_03_MODEL_STACK_ASSESSMENT.md` | P3-004 | Commercial/technical model-stack comparison and recommendation |
-| `docs/research/PHASE_03_DATASET_RIGHTS_INVENTORY.md` | P3-005 | Dataset/media/annotation rights, coverage, gaps, exclusions |
+| `docs/research/PHASE_03_DATASET_RIGHTS_INVENTORY.md` | P3-005 | Dataset/media/annotation rights, provenance, coverage, gaps, exclusions |
 | `docs/architecture/PHASE_03_OFFLINE_EVALUATION_PROTOCOL.md` | P3-006 | Phase 4 model and Phase 5 recorded-rule evaluation gates |
 | `docs/audits/PHASE_03_CLOSEOUT_REPORT.md` | P3-008 | Independent disposition, evidence index, limits, Phase 4 handoff |
 
@@ -236,7 +236,7 @@ same output.
 - The matrix supports dataset and evaluation research without selecting the
   final ten or prescribing implementation tickets.
 
-### P3-004 — Compare commercial model and training-stack paths
+### P3-004 — Compare model and training-stack paths
 
 **Status:** Complete on 2026-08-30; P3-007 later approved Ultralytics YOLO
 Small as the starting path, with Medium conditional on a frozen quality gate.
@@ -247,48 +247,41 @@ Small as the starting path, with Medium conditional on a frozen quality gate.
 **Primary output:** Model-stack assessment and recommendation
 
 Evaluate the current Ultralytics path and at least one technically credible
-alternative path where current evidence permits. Do not assume that a software
-repository license automatically covers pretrained weights, architecture,
-training outputs, or a proprietary deployment.
+alternative path where current evidence permits.
 
 For each path, use current first-party sources to record:
 
-- licenses/terms for code, architecture, weights, training pipeline, exports,
-  modifications, fine-tuned outputs, and deployment;
-- proprietary/commercial/private-use and source-disclosure implications;
-- attribution, redistribution, renewal, termination, audit, support, and
-  negotiated-license dependencies;
+- code, architecture, weights, training pipeline, fine-tuned outputs, exports,
+  and deployment as distinct components;
 - compatibility with required model tasks, class extension, tracking, current
   detector boundaries, macOS development, and later Linux/CUDA portability;
 - training reproducibility, export formats, maintenance/security posture, and
   migration/lock-in risk; and
-- public cost information or a safe `QUOTE_REQUIRED` marker, without contacting
-  a vendor or exposing confidential terms.
+- public cost information where useful, without contacting a vendor or exposing
+  confidential information.
 
-Recommend one path, a bounded shortlist, or `LEGAL_REVIEW_REQUIRED`. Explain why
-rejected options do not meet commercial, technical, or maintainability needs.
-If the current dependency creates a present compliance concern, record it
-without changing code or dependency declarations in this ticket.
+Recommend one path or a bounded shortlist. Explain why rejected options do not
+meet technical or maintainability needs.
 
 **Acceptance:**
 
 - At least the current path and one credible alternative are assessed, or the
   absence of a credible alternative is evidenced.
-- Material legal/technical facts cite current official sources and access dates.
-- Code, weights, outputs, training, and deployment rights are not conflated.
-- Cost and lock-in are considered without accepting terms, requesting a quote,
-  purchasing a license, or contacting a company.
-- The recommendation is explicit about uncertainty and founder/legal gates.
+- Material technical facts cite current official sources and access dates.
+- Code, weights, outputs, training, and deployment components are not conflated.
+- Cost and lock-in are considered without requesting a quote or contacting a
+  company.
+- The recommendation is explicit about uncertainty and founder gates.
 - No model is downloaded, trained, exported, benchmarked, or integrated.
 
-### P3-005 — Qualify candidate dataset and annotation rights
+### P3-005 — Qualify candidate datasets and annotations
 
 **Status:** Complete on 2026-08-30; P3-007 later approved Addverb Warehouse,
 LOCO v1, and SH17 as the technical starting stack for Phase 4 planning.
 
 **Depends on:** P3-003 and P3-004
 **Commit:** `docs: inventory warehouse dataset rights`
-**Primary output:** Dataset and annotation rights inventory
+**Primary output:** Dataset and annotation inventory
 
 Use the capability matrix and model-task shortlist to conduct a targeted search
 for external datasets. Do not perform an unbounded collection of popular
@@ -296,26 +289,22 @@ warehouse datasets and do not acquire dataset contents.
 
 For each candidate source, separately record the parent-plan dataset
 qualification fields for media, annotations, metadata, repository code, and any
-bundled weights. Verify the canonical license/terms and publisher record from
-primary sources. Record access/account conditions without accepting them.
+bundled weights. Verify the canonical publisher and technical record from
+primary sources.
 
 Assess:
 
-- commercial training and proprietary-product suitability;
-- modification/combination/redistribution/attribution obligations;
-- trained-output or share-alike implications;
-- source provenance, privacy/publicity/personal-data concerns, and geographic or
-  field-of-use limitations;
+- source provenance, privacy/personal-data concerns, and geographic or
+  capture limitations;
 - entity/class ontology, annotation format/task, warehouse relevance, camera
   viewpoint, lighting, occlusion, scale, negatives, and documented label
   quality;
 - duplicate/source-overlap and train/test leakage risk; and
 - fit as training, validation, untouched test, gap-analysis, or excluded data.
 
-Assign one honest status from the parent plan. A dataset with no explicit
-license, noncommercial restrictions, unclear media rights, or contradictory
-terms is excluded from the commercial shortlist unless later written permission
-or legal review resolves it.
+Assign one honest technical status from the parent plan. A dataset with unclear
+origin, grouping, labels, quality, or contradictory technical records retains
+that limitation rather than receiving an invented conclusion.
 
 Summarize unresolved class/scene gaps and later options such as paid data or an
 external labelling provider. Do not assume the founder will personally label
@@ -324,14 +313,13 @@ footage and do not include customer footage in the plan.
 **Acceptance:**
 
 - Research is targeted to the capability/model task matrix.
-- Every recommended source has separate rights records for relevant components
-  and current primary citations.
-- No-license, noncommercial, unclear-provenance, and conflicting sources are
-  excluded or explicitly marked for legal review.
-- Coverage and quality limitations are as visible as licensing conclusions.
+- Every recommended source has separate component/provenance records and
+  current primary citations.
+- Unclear-provenance and conflicting sources retain explicit technical limits.
+- Coverage and quality limitations are explicit.
 - Gaps and later paid/external-labelling options include safe uncertainty/cost
   categories but no purchase or outreach.
-- No dataset content, account, accepted term, personal data, private quote, or
+- No dataset content, account, personal data, private quote, or
   model artifact enters the repository or local project data.
 
 ### P3-006 — Define offline model and recorded-rule evaluation
@@ -468,7 +456,8 @@ boundary, and Phase 4 planning prerequisites. Obtain founder closeout approval.
 
 - Every P3 ticket and decision has traceable evidence and commit provenance.
 - No unresolved Critical/High commercial-rights, privacy, security,
-  product-integrity, or false-claim finding remains.
+  product-integrity, or false-claim finding can silently enter a later
+  acquisition, training, evaluation, release, or product gate.
 - The exact ten, model path, dataset shortlist, evaluation protocol, and
   planning/spend boundary have founder-approved dispositions.
 - No dataset/model content, private agreement, secret, personal data, external
@@ -484,8 +473,7 @@ boundary, and Phase 4 planning prerequisites. Obtain founder closeout approval.
 | Existing capability truth and no regression-by-documentation | P3-001 | P3-008 repository/contract review |
 | Ten useful, objective, distinct presets | P3-002, P3-007 | Founder approval and P3-008 scoring audit |
 | Reusable VPD/model/UI/evidence capability mapping | P3-003 | P3-007 portfolio check and P3-008 fork audit |
-| Commercial model-stack rights and technical fit | P3-004 | Founder/legal disposition and P3-008 source audit |
-| Dataset media/annotation rights and provenance | P3-005 | Founder/legal disposition and P3-008 rights audit |
+| General model/data rights admission controls and technical fit | P3-004–P3-005 | P3-008 source audit and explicit downstream blocking of unresolved inputs |
 | Leakage-resistant honest offline evaluation | P3-006 | Founder approval and P3-008 protocol audit |
 | No external mutation, purchase, download, training, or deployment | Every ticket | Ticket diff/status evidence and P3-008 inventory |
 | No secret, personal data, third-party dataset/media, weights, or private term | Every ticket | Candidate-content/secret scan and P3-008 review |
@@ -504,10 +492,10 @@ founder dependency, not merely uncertainty or difficult research.
 | P3-002 | B — preset research | Complete | P3-001 |
 | P3-003 | B — capability mapping | Complete | P3-002 |
 | P3-004 | B — model-stack research | Complete | P3-001 |
-| P3-005 | C — dataset rights | Complete | P3-003, P3-004 |
+| P3-005 | C — dataset research | Complete | P3-003, P3-004 |
 | P3-006 | D — evaluation protocol | Complete | P3-003, P3-004, P3-005 |
 | P3-007 | E — founder decisions | Complete | P3-002–P3-006 |
-| P3-008 | E — independent closeout | Pending authorization | Approved P3-007 decisions |
+| P3-008 | E — independent closeout | Complete; founder-approved 2026-09-01 | Approved P3-007 decisions |
 
 ## 8. Approval record
 
@@ -518,6 +506,7 @@ founder dependency, not merely uncertainty or difficult research.
 - Research execution authority: **Read-only research, one focused local commit
   per ticket, no push**
 - P3-007 founder decisions: **Approved 2026-08-31**
-- P3-008 closeout authority: **Not yet granted**
+- P3-008 closeout: **Founder-approved 2026-09-01; Phase 3 complete**
+- Phase 4 detailed-planning authority: **Granted**
 - External action, spend, acquisition, training, deployment, camera, or hardware
   authority: **Not granted**

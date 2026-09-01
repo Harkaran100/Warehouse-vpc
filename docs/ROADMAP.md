@@ -2,8 +2,8 @@
 
 **Product:** Warehouse Visual Procedure Compiler
 **Date:** 2026-08-06
-**Updated:** 2026-08-31
-**Status:** Approved high-level sequence through Phase 13; Phase 1 and qualified Phase 2 closeouts formally approved; Phase 3 P3-001–P3-007 complete, P3-008 independent closeout pending, and each implementation phase requires its own build plan
+**Updated:** 2026-09-01
+**Status:** Approved high-level sequence through Phase 13; Phase 1 and qualified Phase 2 closeouts formally approved; Phase 3 P3-001–P3-008 complete and founder-approved; detailed Phase 4 planning is authorized, and each implementation phase requires its own build plan
 
 This roadmap defines the intended order, outcome, dependencies, and exit gate
 for the warehouse product beyond the v1 prototype. It is deliberately not a
@@ -129,8 +129,9 @@ evidence, and evaluation, P3-007 approved:
    yard zone at or above a configured count for a configured duration.
 3. **Personnel congestion threshold** — person count in a configured zone
    above a configured limit for a configured duration.
-4. **Person–powered-vehicle proximity exposure** — configured observable
-   proximity with explicit calibration and uncertainty boundaries.
+4. **Person–powered-vehicle proximity exposure** — calibrated physical-distance
+   or explicitly image-defined interaction geometry, with uncertainty
+   boundaries.
 5. **Pedestrian/vehicle route-separation breach** — a pedestrian outside the
    configured pedestrian route while vehicle traffic is active nearby.
 6. **Powered vehicle in a restricted or pedestrian zone.**
@@ -311,7 +312,8 @@ production deployment.
 
 **Planning status:** The detailed plan and P3-001–P3-006 read-only research
 execution were founder-approved and completed on 2026-08-30. The founder
-approved P3-007 on 2026-08-31; P3-008 independent closeout remains pending.
+approved P3-007 on 2026-08-31 and approved the completed P3-008 closeout on
+2026-09-01. Phase 3 is closed and detailed Phase 4 planning is authorized.
 This roadmap does not authorize
 implementation, dataset acquisition, training spend, another AWS deployment,
 a camera connection, or hardware procurement.
@@ -320,8 +322,8 @@ a camera connection, or hardware procurement.
 [`build/PHASE_03_CAPABILITY_RIGHTS_DEFINITION.md`](build/PHASE_03_CAPABILITY_RIGHTS_DEFINITION.md)
 defines the approved Phase 3 gate and research controls;
 [`build/PHASE_03_EXECUTION_TICKETS.md`](build/PHASE_03_EXECUTION_TICKETS.md)
-breaks the work into eight tickets. P3-001–P3-007 are complete; P3-008 retains
-its explicit closeout gate.
+breaks the work into eight tickets. P3-001–P3-008 are complete and the founder
+approved the Phase 3 closeout on 2026-09-01.
 
 **Outcome:** Fix the commercially defensible warehouse capability target before
 training a model or committing the product to hardware.
@@ -338,37 +340,39 @@ training a model or committing the product to hardware.
 - Preserve the industry-neutral execution contracts; warehouse vocabulary,
   model packages, and presets remain separable product layers.
 
-**Gate:** P3-007 approved the ten-preset catalogue, capability matrix, model and
-technical data direction, evaluation plan, and local-first/no-spend boundary.
-P3-008 must independently close the phase before detailed Phase 4 planning.
-No permanent server is purchased and no model training begins at this gate.
+**Gate:** Passed on 2026-09-01. P3-007 approved the ten-preset catalogue,
+capability matrix, model and technical data direction, evaluation plan, and
+local-first/no-spend boundary; P3-008 independently reviewed and closed the
+phase. Detailed Phase 4 planning is authorized. No permanent server is
+purchased and no model training begins at this gate.
 
 ---
 
 ## Phase 4 — Warehouse Model Development
 
-**Outcome:** Produce a reproducible, versioned warehouse model that supplies the
-approved Phase 3 entity outputs on licensed data.
+**Outcome:** Produce a reproducible, versioned warehouse model-artifact set that
+supplies the approved Phase 3 model-task outputs on approved data.
 
 - Prepare only approved datasets and annotation mappings.
 - Train or fine-tune through a reproducible pipeline with separate training,
   validation, and held-out evaluation data.
 - Record dataset, code, configuration, weight, class-map, metric, limitation,
-  and license provenance for every candidate release.
+  license, and artifact provenance for every candidate release.
 - Keep model releases independent of template and deployment releases.
 - Use temporary, usage-based training compute only when separately authorized;
   do not purchase the permanent site server in this phase.
 
-**Gate:** One approved model artifact reproducibly provides the required entity
-outputs on held-out data with documented limitations. This is offline evidence,
-not an activation, capacity, pilot, or production-accuracy claim.
+**Gate:** One exact, approved model-package release reproducibly identifies the
+independently versioned model artifacts that together provide the required
+model-task outputs on held-out data with documented limitations. This is offline
+evidence, not an activation, capacity, pilot, or production-accuracy claim.
 
 ---
 
 ## Phase 5 — Ten-Rule Multi-Rule Product
 
-**Outcome:** Turn the approved model and capability matrix into an intuitive
-recorded-video product with ten selectable warehouse presets.
+**Outcome:** Turn the approved model-package release and capability matrix into
+an intuitive recorded-video product with ten selectable warehouse presets.
 
 - Add only the shared temporal and spatial VPD capabilities required by the ten
   presets; do not create template-specific execution forks.
