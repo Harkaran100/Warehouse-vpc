@@ -20,11 +20,15 @@
 **Execution backlog:**
 [`PHASE_04_EXECUTION_TICKETS.md`](PHASE_04_EXECUTION_TICKETS.md)
 
+**Decision register:**
+[`../architecture/PHASE_04_DECISION_REGISTER.md`](../architecture/PHASE_04_DECISION_REGISTER.md)
+
 **Version:** 0.1
 
 **Date:** 2026-09-02
 
-**Status:** Founder-approved detailed plan; Phase 4 execution authority pending
+**Status:** Founder-approved detailed plan; P4-001 authorized and later tickets
+remain separately gated
 
 **Entry baseline:** Phase 3 founder-approved closeout at `92e7508`
 
@@ -85,10 +89,10 @@ The following documents govern Phase 4 in descending order when they conflict:
 6. the founder-approved
    [`PHASE_04_EXECUTION_TICKETS.md`](PHASE_04_EXECUTION_TICKETS.md)
 
-The entry baseline is clean and synchronized at `92e7508`. Phase 3 closed the
-planning handoff but granted no Phase 4 implementation or external-action
-authority. Before P4-001 starts, the founder must approve this plan, its
-backlog, the initial executable ticket range and the commit/push policy.
+The Phase 3 handoff baseline is `92e7508`; the approved Phase 4 planning commit
+is `9d21e0a`. On 2026-09-02 the founder approved this plan/backlog and authorized
+P4-001 under a one-reviewed-ticket-at-a-time, no-push-without-approval policy.
+No later Phase 4 or external-action authority is implied.
 
 P2-029 remains an unpassed and unwaived Phase 8 fixed-camera qualification. No
 Phase 4 result may cite the prior iPhone/Mac exercise as fixed-camera,

@@ -3,7 +3,7 @@
 **Baseline date:** 2026-08-06
 **Document version:** 1.0
 **Updated:** 2026-09-02
-**Status:** Founding baseline + approved Phase 3–13 roadmap + Phase 0/1 closeouts + qualified Phase 2 closeout approved 2026-08-30; ED2-003 preserves P2-029 as unpassed/unwaived and reassigns its representative exercise to the Phase 8 pre-pilot gate; Phase 3 P3-001–P3-008 are complete and founder-approved as of 2026-09-01; the detailed Phase 4 plan/backlog were founder-approved 2026-09-02 while implementation remains unauthorized
+**Status:** Founding baseline + approved Phase 3–13 roadmap + Phase 0/1 closeouts + qualified Phase 2 closeout approved 2026-08-30; ED2-003 preserves P2-029 as unpassed/unwaived and reassigns its representative exercise to the Phase 8 pre-pilot gate; Phase 3 P3-001–P3-008 are complete and founder-approved as of 2026-09-01; the detailed Phase 4 plan/backlog and P4-001 entry-control authority were founder-approved 2026-09-02 while later implementation remains unauthorized
 
 This directory records the company and product definition, canonical VPD semantics, approved high-level architecture, and phased product roadmap. Detailed implementation architecture is created one phase at a time.
 
@@ -33,6 +33,7 @@ This directory records the company and product definition, canonical VPD semanti
 | `audits/PHASE_03_CLOSEOUT_REPORT.md` | What did P3-008 independently review, which corrections were applied, and what remains gated before Phase 3 closure and Phase 4 planning? |
 | `build/PHASE_04_WAREHOUSE_MODEL_DEVELOPMENT.md` | How will Phase 4 safely intake data, train, evaluate, reproduce, and promote the warehouse model package without making real-site claims? |
 | `build/PHASE_04_EXECUTION_TICKETS.md` | In what dependency order will Phase 4 build local tooling, admit exact inputs, train YOLO Small, qualify tracking/export, and close the model release? |
+| `architecture/PHASE_04_DECISION_REGISTER.md` | What are Phase 4's current inference facts, decision owners, approval gates, inherited findings, and stop conditions? |
 | `architecture/PHASE_02_THREAT_MODEL.md` | Which live-workflow assets, data flows, trust boundaries, and risks must Phase 2 controls address? |
 | `architecture/PHASE_02_SECURITY_VERIFICATION_MATRIX.md` | Which future test, gate, synthetic canary, and safe evidence closes each Phase 2 live-workflow threat? |
 | `architecture/PHASE_02_LIVE_CONTRACT_CORE.md` | Which exact safe, versioned shared facts may later Phase 2 cloud and edge tickets exchange? |
@@ -89,18 +90,19 @@ authorized P3-001–P3-006 read-only research execution on 2026-08-30, and those
 six tickets are complete. The founder approved the integrated P3-007 decisions
 on 2026-08-31. The P3-008 independent review and approved corrections were
 founder-approved on 2026-09-01, closing Phase 3 and authorizing detailed Phase 4
-planning only. No document authorizes external action, acquisition, training,
-implementation, deployment, or spend.
+planning only. That Phase 3 closeout did not authorize external action,
+acquisition, training, implementation, deployment, or spend.
 
 ## Phase 4 planning
 
-The draft detailed Phase 4 plan is
+The founder-approved detailed Phase 4 plan is
 [PHASE_04_WAREHOUSE_MODEL_DEVELOPMENT.md](build/PHASE_04_WAREHOUSE_MODEL_DEVELOPMENT.md),
-with its proposed twenty-one-ticket dependency backlog in
+with its twenty-one-ticket dependency backlog in
 [PHASE_04_EXECUTION_TICKETS.md](build/PHASE_04_EXECUTION_TICKETS.md). These
 documents were created under the Phase 3 planning handoff and founder-approved
-on 2026-09-02. That approval does not authorize execution, external input
-acquisition, training, spend, deployment, camera use or hardware purchase.
+on 2026-09-02. P4-001 entry-control execution was separately authorized that
+day; P4-002 and later execution, external input acquisition, training, spend,
+deployment, camera use and hardware purchase remain unauthorized.
 
 ## Authority order
 

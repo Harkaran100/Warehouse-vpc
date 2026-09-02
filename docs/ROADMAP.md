@@ -3,7 +3,7 @@
 **Product:** Warehouse Visual Procedure Compiler
 **Date:** 2026-08-06
 **Updated:** 2026-09-02
-**Status:** Approved high-level sequence through Phase 13; Phase 1 and qualified Phase 2 closeouts formally approved; Phase 3 P3-001–P3-008 complete and founder-approved; the detailed Phase 4 plan/backlog were founder-approved 2026-09-02 while implementation remains unauthorized, and each implementation phase requires its own build plan
+**Status:** Approved high-level sequence through Phase 13; Phase 1 and qualified Phase 2 closeouts formally approved; Phase 3 P3-001–P3-008 complete and founder-approved; the detailed Phase 4 plan/backlog were founder-approved and P4-001 entry-control execution was authorized 2026-09-02 while later implementation remains unauthorized, and each implementation phase requires its own build plan
 
 This roadmap defines the intended order, outcome, dependencies, and exit gate
 for the warehouse product beyond the v1 prototype. It is deliberately not a
@@ -350,10 +350,10 @@ purchased and no model training begins at this gate.
 
 ## Phase 4 — Warehouse Model Development
 
-**Planning status:** The detailed model-development plan and twenty-one-ticket
-dependency backlog were founder-approved on 2026-09-02. Phase 4 execution
-authority remains pending; no external input acquisition, training, spend or
-deployment is authorized.
+**Planning status:** The detailed model-development plan, twenty-one-ticket
+dependency backlog and P4-001 entry-control authority were founder-approved on
+2026-09-02. Later Phase 4 execution remains ticket-gated; no external input
+acquisition, training, spend or deployment is authorized.
 
 See
 [`build/PHASE_04_WAREHOUSE_MODEL_DEVELOPMENT.md`](build/PHASE_04_WAREHOUSE_MODEL_DEVELOPMENT.md)
