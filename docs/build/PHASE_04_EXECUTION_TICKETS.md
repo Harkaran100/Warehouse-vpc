@@ -9,7 +9,8 @@
 
 **Date:** 2026-09-02
 
-**Status:** Founder-approved backlog; P4-001 authorized 2026-09-02
+**Status:** Founder-approved backlog; P4-001–P4-002 complete and
+founder-approved as of 2026-09-02
 
 **Scope:** Build and qualify one reproducible offline warehouse model package
 without implementing the ten-rule product or claiming real-site performance
@@ -132,7 +133,7 @@ verified artifact.
 
 ### P4-002 — Define the model-task, ontology and result contract
 
-**Status:** Not authorized
+**Status:** Complete and founder-approved 2026-09-02
 
 **Depends on:** P4-001
 
@@ -626,7 +627,7 @@ phase.
 | Ticket | Package | Status | Blocking gate/dependency |
 |---|---|---|---|
 | P4-001 | A — entry | Complete and approved | `G4-PLAN` granted 2026-09-02 |
-| P4-002 | A — contract | Not authorized | P4-001 |
+| P4-002 | A — contract | Complete and approved | P4-001 |
 | P4-003 | A — manifests | Not authorized | P4-001 |
 | P4-004 | B — intake | Not authorized | P4-002, P4-003 |
 | P4-005 | B — conversion | Not authorized | P4-004 |
@@ -652,7 +653,8 @@ phase.
 - Phase 4 detailed-planning authority: **Granted 2026-09-01**
 - This plan/backlog: **Founder-approved 2026-09-02**
 - P4-001 entry-control implementation: **Authorized 2026-09-02**
-- P4-002 and later implementation tickets: **Not authorized**
+- P4-002 implementation and stage/commit: **Founder-approved 2026-09-02**
+- P4-003 and later implementation tickets: **Not authorized**
 - External research beyond bounded planning: **Not authorized**
 - Dataset/model acquisition: **Not authorized**
 - Training/evaluation on selected external data: **Not authorized**

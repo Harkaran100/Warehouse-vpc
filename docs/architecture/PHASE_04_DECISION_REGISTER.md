@@ -13,7 +13,7 @@
 
 **Date:** 2026-09-02
 
-**Status:** P4-001 complete and founder-approved 2026-09-02
+**Status:** P4-001–P4-002 complete and founder-approved 2026-09-02
 
 **Execution baseline:** `9d21e0a` (`docs: plan Phase 4 model development`)
 
@@ -25,8 +25,9 @@ filename, library default, successful demo or opaque configuration reference
 from being treated as an approved model artifact or model-quality result.
 
 The founder approved the Phase 4 plan and backlog on 2026-09-02 and separately
-authorized P4-001. That authority permits local read-only inspection and this
-documentation only. It does not authorize P4-002 or later implementation,
+authorized P4-001. P4-002 was separately authorized on 2026-09-02 for local
+contracts, synthetic fixtures and tests. It does not authorize P4-003 or later
+implementation,
 external research, downloading or loading a new model or dataset, training,
 paid compute, deployment, camera use, customer data, hardware, push or any
 model-performance claim.
@@ -57,7 +58,8 @@ known.
 |---|---|---|
 | Phase 4 plan and backlog | Founder-approved 2026-09-02 in `9d21e0a` | P4 tickets may be authorized individually; planning approval alone performs no implementation. |
 | P4-001 | Authorized 2026-09-02 | Read-only inventory, entry controls, decision owners and documentation only. |
-| P4-002–P4-008 | Not authorized | No contract, manifest, intake, conversion, split, evaluation or training-harness implementation begins yet. |
+| P4-002 | Complete and founder-approved 2026-09-02 | Framework-neutral contracts, synthetic fixtures and tests only; stage/commit authorized, push remains gated. |
+| P4-003–P4-008 | Not authorized | No manifest, intake, conversion, split, evaluation or training-harness implementation begins yet. |
 | `G4-INPUT` and P4-009 | Not granted | No model or dataset download, admission, extraction or real-model smoke run. |
 | `G4-FINAL-DATA`, `G4-GATES`, `G4-TRAIN`, `G4-COMPUTE`, `G4-MEDIUM`, `G4-PROMOTE`, `G4-CLOSE` | Not granted | Each remains a separate later evidence and founder-decision boundary. |
 | Stage/commit P4-001 | Founder-authorized 2026-09-02 | Create the one focused P4-001 commit; push remains separately gated. |
@@ -193,11 +195,13 @@ download, admission or load.
 
 ### D4-003 — Canonical ontology and result contract
 
-**Status:** `OPEN_GATE`
+**Status:** `VERIFIED_CURRENT`; founder-approved 2026-09-02
 
-P4-002 owns a framework-neutral contract for T4-01 through T4-06, explicit
-unsupported/not-observable outcomes and the boundary between model observation
-and Phase 5 rule facts. It cannot redefine the approved ten presets.
+P4-002 defines the framework-neutral contract for T4-01 through T4-06,
+explicit unsupported/not-observable outcomes and the boundary between model
+observation and Phase 5 rule facts. Its exact approved-preset input map preserves
+the approved ten without implementing them. See
+[`PHASE_04_MODEL_RESULT_CONTRACT.md`](PHASE_04_MODEL_RESULT_CONTRACT.md).
 
 ### D4-004 — Dataset inputs and declared purposes
 
@@ -352,7 +356,10 @@ entry-control ticket from completing.
 **Complete and founder-approved 2026-09-02.**
 
 The ticket satisfies its inventory, decision-owner, authorization, stop,
-evidence and review requirements. P4-002 and P4-003 remain unauthorized until
-the founder selects the next ticket. No current filename, alias, library
+evidence and review requirements. At that approval point, P4-002 and P4-003
+remained unauthorized until the founder selected the next ticket. P4-002 was
+subsequently authorized and is now implemented locally for review; P4-003
+remains unauthorized. No current
+filename, alias, library
 default or earlier demo is accepted as a verified Phase 4 artifact or
 model-quality claim.

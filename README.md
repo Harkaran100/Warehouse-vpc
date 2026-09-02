@@ -17,8 +17,9 @@ founder approved the exact ten presets, YOLO Small starting path,
 Addverb/LOCO/SH17 technical data stack, offline evaluation protocol, and
 local-first/no-spend planning boundary on 2026-08-31 and approved the P3-008
 closeout on 2026-09-01. The detailed Phase 4 model-development plan and ticket
-backlog were founder-approved on 2026-09-02, and P4-001 entry-control work was
-authorized; later implementation,
+backlog were founder-approved on 2026-09-02. P4-001 entry controls and P4-002's
+framework-neutral warehouse model-result contract are complete and
+founder-approved; later implementation,
 acquisition/training, spend, hardware/capacity
 claims, and an external pilot are not authorized. This remains a shadow-only
 development result, not a pilot, production, capacity, or model-accuracy claim. See the
@@ -39,6 +40,7 @@ src/warehouse_vpc/
 ├── common/       # shared types and config models
 ├── ingestion/    # Layer 2 — video frame source (file + RTSP)
 ├── inference/    # Layer 3 — detection engine behind an interface
+├── modeling/     # Phase 4 framework-neutral model-result contracts
 ├── zones/        # Layer 4 — named polygonal zones + membership tests
 ├── vpd/          # Layer 5 — VPD rule execution engine
 ├── evidence/     # Layer 6 — clip + overlay capture
@@ -182,6 +184,7 @@ All product and engineering documentation lives in [`docs/`](docs/):
 | [`docs/build/PHASE_04_WAREHOUSE_MODEL_DEVELOPMENT.md`](docs/build/PHASE_04_WAREHOUSE_MODEL_DEVELOPMENT.md) | Founder-approved detailed Phase 4 model-development, evidence, safety, and authorization plan |
 | [`docs/build/PHASE_04_EXECUTION_TICKETS.md`](docs/build/PHASE_04_EXECUTION_TICKETS.md) | Founder-approved dependency-ordered Phase 4 implementation, input, training, qualification, and closeout backlog |
 | [`docs/architecture/PHASE_04_DECISION_REGISTER.md`](docs/architecture/PHASE_04_DECISION_REGISTER.md) | Phase 4 current inference inventory, stable decision owners, approval gates, inherited findings, and stop conditions |
+| [`docs/architecture/PHASE_04_MODEL_RESULT_CONTRACT.md`](docs/architecture/PHASE_04_MODEL_RESULT_CONTRACT.md) | Versioned framework-neutral warehouse model tasks, ontology, uncertainty, association, tracking, and adapter boundary |
 | [`docs/architecture/PHASE_01_THREAT_MODEL.md`](docs/architecture/PHASE_01_THREAT_MODEL.md) | Phase 1 assets, boundaries, threats, controls, and risk gates |
 | [`docs/architecture/PHASE_01_SECURITY_VERIFICATION_MATRIX.md`](docs/architecture/PHASE_01_SECURITY_VERIFICATION_MATRIX.md) | Threat-to-ticket test ownership, canaries, isolation, scans, and gate evidence |
 | [`docs/architecture/PHASE_02_THREAT_MODEL.md`](docs/architecture/PHASE_02_THREAT_MODEL.md) | One-camera live-workflow assets, boundaries, threats, controls, and risk gates |

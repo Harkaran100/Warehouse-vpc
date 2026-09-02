@@ -1,0 +1,201 @@
+{
+  "schema_version": 1,
+  "artifact": {
+    "artifact_id": "warehouse-small-candidate",
+    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "pipeline_id": "warehouse-detection-pipeline",
+    "pipeline_version": 1,
+    "ontology_id": "warehouse-observation",
+    "ontology_version": 1,
+    "result_schema_version": 1
+  },
+  "frame": {
+    "source_asset_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "sequence_id": "fixture-sequence",
+    "frame_index": 12,
+    "timestamp_ms": 2400,
+    "width": 1280,
+    "height": 720
+  },
+  "task_results": [
+    {
+      "task_id": "T4-01",
+      "status": "PRODUCED",
+      "supported_class_ids": ["person"],
+      "reasons": []
+    },
+    {
+      "task_id": "T4-02",
+      "status": "NO_OBSERVATION",
+      "supported_class_ids": [
+        "forklift",
+        "mobile-industrial-robot",
+        "powered-pallet-truck",
+        "powered-vehicle"
+      ],
+      "reasons": []
+    },
+    {
+      "task_id": "T4-03",
+      "status": "PRODUCED",
+      "supported_class_ids": [
+        "load-unit",
+        "pallet",
+        "small-load-carrier"
+      ],
+      "reasons": []
+    },
+    {
+      "task_id": "T4-04",
+      "status": "PRODUCED",
+      "supported_class_ids": [
+        "eye-protection",
+        "hard-hat",
+        "hearing-protection",
+        "high-visibility-garment",
+        "protective-gloves",
+        "safety-footwear"
+      ],
+      "reasons": []
+    },
+    {
+      "task_id": "T4-05",
+      "status": "PRODUCED",
+      "supported_class_ids": [
+        "cart",
+        "ladder"
+      ],
+      "reasons": []
+    },
+    {
+      "task_id": "T4-06",
+      "status": "PRODUCED",
+      "supported_class_ids": [
+        "cart",
+        "forklift",
+        "ladder",
+        "load-unit",
+        "mobile-industrial-robot",
+        "pallet",
+        "person",
+        "powered-pallet-truck",
+        "powered-vehicle",
+        "small-load-carrier"
+      ],
+      "reasons": []
+    }
+  ],
+  "observations": [
+    {
+      "observation_id": "obs-cart",
+      "label": {
+        "status": "CANONICAL",
+        "canonical_class_id": "cart",
+        "source_label": "Material Cart"
+      },
+      "task_ids": ["T4-05"],
+      "score": 0.79,
+      "box": {"x1": 1010.0, "y1": 360.0, "x2": 1250.0, "y2": 690.0},
+      "visibility": {"status": "VISIBLE", "reasons": []},
+      "uncertainty": {"status": "RESOLVED", "reasons": []}
+    },
+    {
+      "observation_id": "obs-hard-hat",
+      "label": {
+        "status": "CANONICAL",
+        "canonical_class_id": "hard-hat",
+        "source_label": null
+      },
+      "task_ids": ["T4-04"],
+      "score": 0.88,
+      "box": {"x1": 214.0, "y1": 82.0, "x2": 278.0, "y2": 146.0},
+      "visibility": {"status": "VISIBLE", "reasons": []},
+      "uncertainty": {"status": "RESOLVED", "reasons": []}
+    },
+    {
+      "observation_id": "obs-pallet",
+      "label": {
+        "status": "CANONICAL",
+        "canonical_class_id": "pallet",
+        "source_label": null
+      },
+      "task_ids": ["T4-03"],
+      "score": 0.81,
+      "box": {"x1": 640.0, "y1": 410.0, "x2": 980.0, "y2": 682.0},
+      "visibility": {
+        "status": "PARTIALLY_VISIBLE",
+        "reasons": ["OCCLUDED"]
+      },
+      "uncertainty": {
+        "status": "UNCERTAIN",
+        "reasons": ["OCCLUDED"]
+      }
+    },
+    {
+      "observation_id": "obs-person",
+      "label": {
+        "status": "CANONICAL",
+        "canonical_class_id": "person",
+        "source_label": null
+      },
+      "task_ids": ["T4-01"],
+      "score": 0.94,
+      "box": {"x1": 160.0, "y1": 75.0, "x2": 360.0, "y2": 700.0},
+      "visibility": {"status": "VISIBLE", "reasons": []},
+      "uncertainty": {"status": "RESOLVED", "reasons": []}
+    }
+  ],
+  "person_regions": [
+    {
+      "person_observation_id": "obs-person",
+      "region": "HEAD",
+      "visibility": {"status": "VISIBLE", "reasons": []}
+    }
+  ],
+  "ppe_associations": [
+    {
+      "association_id": "assoc-hard-hat-person",
+      "person_observation_id": "obs-person",
+      "item_observation_id": "obs-hard-hat",
+      "relevant_region": "HEAD",
+      "score": 0.86,
+      "uncertainty": {"status": "RESOLVED", "reasons": []}
+    }
+  ],
+  "tracks": [
+    {
+      "track_id": 5,
+      "observation_id": "obs-cart",
+      "age_frames": 2,
+      "motion": null,
+      "uncertainty": {"status": "RESOLVED", "reasons": []}
+    },
+    {
+      "track_id": 7,
+      "observation_id": "obs-person",
+      "age_frames": 11,
+      "motion": {
+        "reference_point": "BOX_BOTTOM_CENTER",
+        "from_frame_index": 11,
+        "to_frame_index": 12,
+        "from_timestamp_ms": 2200,
+        "to_timestamp_ms": 2400,
+        "from_point": {"x": 240.0, "y": 690.0},
+        "to_point": {"x": 260.0, "y": 700.0}
+      },
+      "uncertainty": {"status": "RESOLVED", "reasons": []}
+    },
+    {
+      "track_id": 9,
+      "observation_id": "obs-pallet",
+      "age_frames": 4,
+      "motion": null,
+      "uncertainty": {
+        "status": "UNCERTAIN",
+        "reasons": ["OCCLUDED"]
+      }
+    }
+  ],
+  "tracker_generation": 1,
+  "tracker_reset_reason": "STARTUP"
+}

@@ -23,12 +23,15 @@
 **Decision register:**
 [`../architecture/PHASE_04_DECISION_REGISTER.md`](../architecture/PHASE_04_DECISION_REGISTER.md)
 
+**Model-result contract:**
+[`../architecture/PHASE_04_MODEL_RESULT_CONTRACT.md`](../architecture/PHASE_04_MODEL_RESULT_CONTRACT.md)
+
 **Version:** 0.1
 
 **Date:** 2026-09-02
 
-**Status:** Founder-approved detailed plan; P4-001 authorized and later tickets
-remain separately gated
+**Status:** Founder-approved detailed plan; P4-001–P4-002 complete and
+founder-approved; later tickets remain separately gated
 
 **Entry baseline:** Phase 3 founder-approved closeout at `92e7508`
 
