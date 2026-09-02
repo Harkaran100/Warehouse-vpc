@@ -26,12 +26,16 @@
 **Model-result contract:**
 [`../architecture/PHASE_04_MODEL_RESULT_CONTRACT.md`](../architecture/PHASE_04_MODEL_RESULT_CONTRACT.md)
 
+**Manifest contract:**
+[`../architecture/PHASE_04_MODEL_MANIFESTS.md`](../architecture/PHASE_04_MODEL_MANIFESTS.md)
+
 **Version:** 0.1
 
 **Date:** 2026-09-02
 
 **Status:** Founder-approved detailed plan; P4-001–P4-002 complete and
-founder-approved; later tickets remain separately gated
+founder-approved; P4-003 implemented locally under founder authorization and
+awaiting review; later tickets remain separately gated
 
 **Entry baseline:** Phase 3 founder-approved closeout at `92e7508`
 
@@ -367,7 +371,8 @@ The model-package identity is a digest of references to immutable component
 identities, not a mutable directory name. A runtime admits a package only when
 the actual loaded artifact digest, declared model pipeline, class map,
 preprocessing, tracker and compatible result contract agree. This closes C3-002
-without coupling VPD to Ultralytics objects.
+only at the promoted real-artifact gate without coupling VPD to Ultralytics
+objects: P4-003 defines the seam, while P4-013 and P4-020 exercise and close it.
 
 A promoted release records its predecessor and rollback target. Re-training a
 similarly named model is never rollback.

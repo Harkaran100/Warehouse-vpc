@@ -20,7 +20,7 @@ that a configured warehouse rule occurred.
 
 The executable contract is
 [`../../src/warehouse_vpc/modeling/contracts.py`](../../src/warehouse_vpc/modeling/contracts.py).
-P4-003 will add the complete immutable artifact, run and release manifests; the
+P4-003 defines the complete immutable artifact, run and release manifests; the
 P4-002 artifact reference is the minimum exact subject required in every model
 result.
 
@@ -59,7 +59,7 @@ Every `WarehouseModelResultV1` includes:
 - all six task-result declarations, including unavailable tasks.
 
 The result does not carry a filesystem path, URL, credential, image payload or
-customer identifier. P4-003 must bind the artifact digest and pipeline identity
+customer identifier. P4-003 binds the artifact digest and pipeline identity
 to a complete admitted manifest before any candidate can become a release.
 
 ## 4. Canonical ontology v1
@@ -263,7 +263,8 @@ and limits T4-05 to the additional named `cart` and `ladder` classes.
 The final scope pass found no framework object leakage, free-form attribute
 escape hatch, rule-result class, dependency/configuration/runtime change,
 external input action, generated artifact, secret or Phase 0–3 regression.
-P4-003 artifact/run/release manifests and every real-data/model action remain
+P4-003 artifact/run/release manifests are implemented locally under separate
+founder authorization and await review. Every real-data/model action remains
 separately gated.
 
 **Review disposition:** clean for P4-002 scope; founder-approved 2026-09-02.

@@ -13,7 +13,8 @@
 
 **Date:** 2026-09-02
 
-**Status:** P4-001–P4-002 complete and founder-approved 2026-09-02
+**Status:** P4-001–P4-002 complete and founder-approved; P4-003 implemented
+locally under founder authorization and awaiting review 2026-09-02
 
 **Execution baseline:** `9d21e0a` (`docs: plan Phase 4 model development`)
 
@@ -26,8 +27,9 @@ from being treated as an approved model artifact or model-quality result.
 
 The founder approved the Phase 4 plan and backlog on 2026-09-02 and separately
 authorized P4-001. P4-002 was separately authorized on 2026-09-02 for local
-contracts, synthetic fixtures and tests. It does not authorize P4-003 or later
-implementation,
+contracts, synthetic fixtures and tests. P4-003 was separately authorized on
+2026-09-02 for local manifest contracts, synthetic fixtures and tests. It does
+not authorize P4-004 or later implementation,
 external research, downloading or loading a new model or dataset, training,
 paid compute, deployment, camera use, customer data, hardware, push or any
 model-performance claim.
@@ -59,10 +61,13 @@ known.
 | Phase 4 plan and backlog | Founder-approved 2026-09-02 in `9d21e0a` | P4 tickets may be authorized individually; planning approval alone performs no implementation. |
 | P4-001 | Authorized 2026-09-02 | Read-only inventory, entry controls, decision owners and documentation only. |
 | P4-002 | Complete and founder-approved 2026-09-02 | Framework-neutral contracts, synthetic fixtures and tests only; stage/commit authorized, push remains gated. |
-| P4-003–P4-008 | Not authorized | No manifest, intake, conversion, split, evaluation or training-harness implementation begins yet. |
+| P4-003 | Authorized 2026-09-02; implemented locally, review pending | Immutable manifest contracts and synthetic tests only; no acquisition, load, training or runtime integration. |
+| P4-004–P4-008 | Not authorized | No intake, conversion, split, evaluation or training-harness implementation begins yet. |
 | `G4-INPUT` and P4-009 | Not granted | No model or dataset download, admission, extraction or real-model smoke run. |
 | `G4-FINAL-DATA`, `G4-GATES`, `G4-TRAIN`, `G4-COMPUTE`, `G4-MEDIUM`, `G4-PROMOTE`, `G4-CLOSE` | Not granted | Each remains a separate later evidence and founder-decision boundary. |
-| Stage/commit P4-001 | Founder-authorized 2026-09-02 | Create the one focused P4-001 commit; push remains separately gated. |
+| Stage/commit P4-001 | Founder-authorized 2026-09-02 | Completed locally as `4bfd413`; push remains separately gated. |
+| Stage/commit P4-002 | Founder-authorized 2026-09-02 | Completed locally as `13bde66`; push remains separately gated. |
+| Stage/commit P4-003 | Not authorized | Keep the reviewed P4-003 change unstaged until founder approval. |
 | Push | Not authorized | Local commits remain local until explicitly approved for push. |
 
 ## 4. Current inference and tracking inventory
@@ -275,12 +280,27 @@ only when every required task has an honest terminal outcome, no Critical/High
 finding remains and the exact release evidence is reproducible. Closeout
 authorizes Phase 5 detailed planning only, not implementation or deployment.
 
+### D4-012 — Immutable model-manifest and runtime-admission contract
+
+**Status:** `VERIFIED_CURRENT` locally; founder review pending
+
+P4-003 defines canonical source, conversion, dataset, split, run, artifact,
+tracker, export and release manifests plus a closed-graph validator. Generic
+base weights carry no warehouse qualification. A release must bind clean,
+successful training/evaluation/export lineage, compatible preset tasks and an
+exact promoted rollback. The runtime-admission seam rejects bytes or a declared
+pipeline that differ from the promoted release. See
+[`PHASE_04_MODEL_MANIFESTS.md`](PHASE_04_MODEL_MANIFESTS.md).
+
+This local contract evidence does not close C3-002 by itself. P4-013 must
+exercise actual admitted bytes and P4-020 must bind the real promoted release.
+
 ## 8. Open inherited and entry findings
 
 | Finding | Severity/status | Current impact | Owner and closure |
 |---|---|---|---|
 | C3-001 — tracker is not explicitly pinned while ByteTrack names/comments conflict with the installed Ultralytics default | High / open | Tracker-specific claims and release evidence are prohibited; dependency changes could alter behavior. | P4-017 selects, pins and tests the tracker; Phase 5 consumes only that explicit contract. |
-| C3-002 — opaque model/pipeline names are not bound to the weight bytes actually loaded | High / open | Current event provenance cannot support a model-artifact release claim. | P4-003 defines identities; P4-013 exercises admission; P4-020 closes the real release path. |
+| C3-002 — opaque model/pipeline names are not bound to the weight bytes actually loaded | High / open; synthetic seam implemented in P4-003 | Current legacy loading/event provenance still cannot support a model-artifact release claim. | P4-013 exercises admission with admitted bytes; P4-020 closes the real release path. |
 | F4-001-01 — planned `data/modeling/` storage is not yet explicitly ignored or validated | Medium / open | Real Phase 4 inputs/runs cannot safely enter the proposed workspace. | P4-004 creates and tests the ignored, permission-restricted intake/quarantine boundary. |
 | F4-001-02 — legacy `scripts/smoke_test.py` can auto-download by mutable model alias | Medium / open | The script cannot be used by Phase 4 because it bypasses exact-input authorization and network-denial rules. | P4-008 creates a non-downloading harness; P4-009 performs separately approved admission. |
 
@@ -358,8 +378,62 @@ entry-control ticket from completing.
 The ticket satisfies its inventory, decision-owner, authorization, stop,
 evidence and review requirements. At that approval point, P4-002 and P4-003
 remained unauthorized until the founder selected the next ticket. P4-002 was
-subsequently authorized and is now implemented locally for review; P4-003
-remains unauthorized. No current
-filename, alias, library
-default or earlier demo is accepted as a verified Phase 4 artifact or
-model-quality claim.
+subsequently completed and founder-approved. P4-003 was then separately
+authorized and is implemented locally awaiting review. No current filename,
+alias, library default or earlier demo is accepted as a verified Phase 4
+artifact or model-quality claim.
+
+## 12. P4-003 verification and review
+
+### 12.1 Verification evidence
+
+- The focused P4-003 suite passed **18** synthetic manifest, graph, rollback and
+  runtime-admission tests; the combined Phase 4 contract suite passed **34**.
+- The full non-integration Python regression suite passed **1,109** tests, with
+  **172** intentional environment/integration skips and **3** integration tests
+  deliberately deselected so this ticket did not load model weights.
+- Ruff passed over `src`, `tests` and `scripts`. Strict Mypy passed **229**
+  source files on both Linux and macOS targets after the Phase 4 modeling
+  package and tests were added to the project gate.
+- The web and infrastructure suites passed **56** JavaScript/TypeScript/browser
+  tests. The workspace build, local CDK synthesis, OpenAPI drift check and CI
+  security check passed.
+- Candidate and generated-artifact Gitleaks scans passed. Git diff/whitespace
+  hygiene passed, and approved P4-002 source/test files remain unchanged.
+
+### 12.2 Separate semantic, security and scope review
+
+The review challenged the first implementation against every P4-003 acceptance
+condition and corrected the draft before final verification. In particular, it:
+
+- removed false warehouse qualification from generic base weights;
+- allowed the approved future multi-dataset training shape while requiring
+  exact dataset, conversion, sealed-split and consumed-partition agreement;
+- prevented training from consuming blind-final data and required every
+  promoted component to have blind-final evidence;
+- bound class maps and preprocessing to a unique pipeline ID/version and exact
+  ontology-contract digest;
+- required selected trained bytes, architecture and clean successful
+  training/evaluation/export lineage before release;
+- required compatible preset tasks, tracker classes and exact promoted
+  rollback history;
+- revalidated nested model objects so an unsafe `model_copy` cannot bypass the
+  wire validators; and
+- verified that the manifest module imports no model framework or network
+  client and exposes no filename/path identity escape hatch.
+
+The final scope pass found no dataset/model acquisition, artifact load,
+training, inference, dependency change, network call, deployment, camera use,
+customer data, secret, generated artifact admission, P4-002 rewrite or Phase
+0–3 regression. C3-002 remains honestly open until P4-013 exercises admitted
+real bytes and P4-020 binds the promoted real package.
+
+**Review disposition:** `CLEAN` for P4-003 scope. No known Critical, High,
+Medium or Low implementation defect remains.
+
+## 13. P4-003 acceptance disposition
+
+P4-003 is implemented and separately reviewed locally, with every ticket
+acceptance condition covered. It remains unapproved and unstaged until the
+founder reviews this result and explicitly authorizes stage/commit. P4-004 and
+all external model/data actions remain unauthorized.

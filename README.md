@@ -19,8 +19,9 @@ local-first/no-spend planning boundary on 2026-08-31 and approved the P3-008
 closeout on 2026-09-01. The detailed Phase 4 model-development plan and ticket
 backlog were founder-approved on 2026-09-02. P4-001 entry controls and P4-002's
 framework-neutral warehouse model-result contract are complete and
-founder-approved; later implementation,
-acquisition/training, spend, hardware/capacity
+founder-approved. P4-003's immutable manifest and runtime-admission contracts
+are implemented locally under founder authorization and awaiting review; later
+P4-004+ implementation, acquisition/training, spend, hardware/capacity
 claims, and an external pilot are not authorized. This remains a shadow-only
 development result, not a pilot, production, capacity, or model-accuracy claim. See the
 [`Phase 2 execution ledger`](docs/build/PHASE_02_EXECUTION_TICKETS.md) and
@@ -40,7 +41,7 @@ src/warehouse_vpc/
 ├── common/       # shared types and config models
 ├── ingestion/    # Layer 2 — video frame source (file + RTSP)
 ├── inference/    # Layer 3 — detection engine behind an interface
-├── modeling/     # Phase 4 framework-neutral model-result contracts
+├── modeling/     # Phase 4 model-result, artifact, run and release contracts
 ├── zones/        # Layer 4 — named polygonal zones + membership tests
 ├── vpd/          # Layer 5 — VPD rule execution engine
 ├── evidence/     # Layer 6 — clip + overlay capture

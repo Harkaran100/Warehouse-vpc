@@ -53,10 +53,12 @@ files = [
     "src/warehouse_vpc/cloud",
     "src/warehouse_vpc/contracts",
     "src/warehouse_vpc/edge",
+    "src/warehouse_vpc/modeling",
     "src/warehouse_vpc/observability",
     "src/warehouse_vpc/settings.py",
     "tests/phase1",
     "tests/phase2",
+    "tests/phase4",
 ]
 
 # The Phase 0 computer-vision pipeline predates the strict Phase 1 type gate.

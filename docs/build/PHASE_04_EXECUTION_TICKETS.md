@@ -10,7 +10,8 @@
 **Date:** 2026-09-02
 
 **Status:** Founder-approved backlog; P4-001–P4-002 complete and
-founder-approved as of 2026-09-02
+founder-approved; P4-003 implemented locally under founder authorization and
+awaiting review as of 2026-09-02
 
 **Scope:** Build and qualify one reproducible offline warehouse model package
 without implementing the ten-rule product or claiming real-site performance
@@ -158,7 +159,8 @@ approved preset maps to required model outputs without claiming the rule exists.
 
 ### P4-003 — Define immutable artifact, run and release manifests
 
-**Status:** Not authorized
+**Status:** Implemented locally under founder authorization 2026-09-02;
+awaiting founder review and stage/commit approval
 
 **Depends on:** P4-001
 
@@ -628,7 +630,7 @@ phase.
 |---|---|---|---|
 | P4-001 | A — entry | Complete and approved | `G4-PLAN` granted 2026-09-02 |
 | P4-002 | A — contract | Complete and approved | P4-001 |
-| P4-003 | A — manifests | Not authorized | P4-001 |
+| P4-003 | A — manifests | Implemented locally; review pending | P4-001 |
 | P4-004 | B — intake | Not authorized | P4-002, P4-003 |
 | P4-005 | B — conversion | Not authorized | P4-004 |
 | P4-006 | B — splits | Not authorized | P4-005 |
@@ -654,7 +656,8 @@ phase.
 - This plan/backlog: **Founder-approved 2026-09-02**
 - P4-001 entry-control implementation: **Authorized 2026-09-02**
 - P4-002 implementation and stage/commit: **Founder-approved 2026-09-02**
-- P4-003 and later implementation tickets: **Not authorized**
+- P4-003 implementation: **Authorized 2026-09-02; review and stage/commit pending**
+- P4-004 and later implementation tickets: **Not authorized**
 - External research beyond bounded planning: **Not authorized**
 - Dataset/model acquisition: **Not authorized**
 - Training/evaluation on selected external data: **Not authorized**
