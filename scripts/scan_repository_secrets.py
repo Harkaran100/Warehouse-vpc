@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import stat
 import subprocess
 import sys
 import tempfile
@@ -19,6 +21,10 @@ GITLEAKS_CONFIG = Path(__file__).resolve().parents[1] / ".gitleaks.toml"
 MAX_FILE_BYTES = 64 * 1024 * 1024
 MAX_TOTAL_BYTES = 256 * 1024 * 1024
 MAX_FILES = 20_000
+MODELING_WORKSPACE = Path("data/modeling")
+MODELING_WORKSPACE_DIRECTORIES = frozenset(
+    {"incoming", "quarantine", "admitted", "derived", "splits", "runs", "releases"}
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,8 +64,7 @@ def _missing_gitleaks_report_error(result: subprocess.CompletedProcess[bytes]) -
     if b"failed to write report" in output or b"report path is not writable" in output:
         return RuntimeError("pinned Gitleaks could not write its report")
     return RuntimeError(
-        "pinned Gitleaks exited without producing a report "
-        f"(exit status {result.returncode})"
+        f"pinned Gitleaks exited without producing a report (exit status {result.returncode})"
     )
 
 
@@ -70,6 +75,76 @@ def _git(root: Path, *arguments: str) -> bytes:
     if result.returncode != 0:
         raise RuntimeError("git failed while collecting secret-scan inputs")
     return result.stdout
+
+
+def validate_modeling_workspace_boundary(root: Path) -> None:
+    """Verify Phase 4's protected workspace without scanning private contents."""
+
+    project_marker = root / "src/warehouse_vpc/modeling"
+    if not project_marker.is_dir():
+        return
+    data = root / "data"
+    if data.is_symlink() or data.exists():
+        value = data.lstat()
+        if (
+            data.is_symlink()
+            or not stat.S_ISDIR(value.st_mode)
+            or value.st_uid != os.geteuid()
+            or stat.S_IMODE(value.st_mode) & 0o022
+        ):
+            raise ValueError("protected modeling workspace parent is unsafe")
+    workspace = root / MODELING_WORKSPACE
+    if workspace.is_symlink() or workspace.exists():
+        value = workspace.lstat()
+        if (
+            workspace.is_symlink()
+            or not stat.S_ISDIR(value.st_mode)
+            or value.st_uid != os.geteuid()
+            or stat.S_IMODE(value.st_mode) != 0o700
+        ):
+            raise ValueError("protected modeling workspace boundary is unsafe")
+        observed: set[str] = set()
+        try:
+            with os.scandir(workspace) as entries:
+                for entry in entries:
+                    if entry.name not in MODELING_WORKSPACE_DIRECTORIES:
+                        raise ValueError("protected modeling workspace layout is unsafe")
+                    observed.add(entry.name)
+            if observed != MODELING_WORKSPACE_DIRECTORIES:
+                raise ValueError("protected modeling workspace layout is incomplete")
+            for name in MODELING_WORKSPACE_DIRECTORIES:
+                directory = workspace / name
+                child = directory.lstat()
+                if (
+                    directory.is_symlink()
+                    or not stat.S_ISDIR(child.st_mode)
+                    or child.st_uid != os.geteuid()
+                    or stat.S_IMODE(child.st_mode) != 0o700
+                ):
+                    raise ValueError("protected modeling workspace child is unsafe")
+        except OSError as error:
+            raise ValueError("protected modeling workspace layout is unsafe") from error
+    probes = (
+        MODELING_WORKSPACE / ".security-boundary-check",
+        *(
+            MODELING_WORKSPACE / name / ".security-boundary-check"
+            for name in MODELING_WORKSPACE_DIRECTORIES
+        ),
+    )
+    for probe in probes:
+        _git(root, "check-ignore", "--no-index", "--", probe.as_posix())
+    if _git(root, "ls-files", "-z", "--", MODELING_WORKSPACE.as_posix()):
+        raise ValueError("protected modeling workspace contains tracked content")
+    if _git(
+        root,
+        "ls-files",
+        "-z",
+        "--others",
+        "--exclude-standard",
+        "--",
+        MODELING_WORKSPACE.as_posix(),
+    ):
+        raise ValueError("protected modeling workspace contains unignored content")
 
 
 def _relative_path(raw: bytes) -> Path:
@@ -280,6 +355,7 @@ def run_gitleaks(scan_root: Path) -> int:
 def scan_repository(
     root: Path, *, gitleaks_runner: GitleaksRunner = run_gitleaks
 ) -> GitleaksScanReport:
+    validate_modeling_workspace_boundary(root)
     with tempfile.TemporaryDirectory(prefix="warehouse-vpc-repository-scan-") as raw_scan:
         scan_root = Path(raw_scan)
         scopes, files, byte_count = _materialize_repository(root, scan_root)
@@ -295,6 +371,7 @@ def scan_generated_artifacts(
 ) -> GitleaksScanReport:
     if not groups:
         raise ValueError("at least one generated-output group is required")
+    validate_modeling_workspace_boundary(root)
     with tempfile.TemporaryDirectory(prefix="warehouse-vpc-generated-scan-") as raw_scan:
         scan_root = Path(raw_scan)
         scopes, files, byte_count = _materialize_generated(root, scan_root, groups)

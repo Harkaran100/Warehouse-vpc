@@ -9,9 +9,9 @@
 
 **Date:** 2026-09-02
 
-**Status:** Founder-approved backlog; P4-001–P4-002 complete and
-founder-approved; P4-003 implemented locally under founder authorization and
-awaiting review as of 2026-09-02
+**Status:** Founder-approved backlog; P4-001–P4-003 complete and
+founder-approved; P4-004 implemented and reviewed locally under founder
+authorization and awaiting stage/commit approval as of 2026-09-03
 
 **Scope:** Build and qualify one reproducible offline warehouse model package
 without implementing the ten-rule product or claiming real-site performance
@@ -159,8 +159,8 @@ approved preset maps to required model outputs without claiming the rule exists.
 
 ### P4-003 — Define immutable artifact, run and release manifests
 
-**Status:** Implemented locally under founder authorization 2026-09-02;
-awaiting founder review and stage/commit approval
+**Status:** Complete and founder-approved 2026-09-02; committed locally as
+`2387d15`
 
 **Depends on:** P4-001
 
@@ -186,7 +186,8 @@ are rejected; synthetic C3-002 tests fail closed.
 
 ### P4-004 — Build the safe local input workspace and intake boundary
 
-**Status:** Not authorized
+**Status:** Implemented and reviewed locally under founder authorization
+2026-09-03; awaiting founder stage/commit approval
 
 **Depends on:** P4-002 and P4-003
 
@@ -630,8 +631,8 @@ phase.
 |---|---|---|---|
 | P4-001 | A — entry | Complete and approved | `G4-PLAN` granted 2026-09-02 |
 | P4-002 | A — contract | Complete and approved | P4-001 |
-| P4-003 | A — manifests | Implemented locally; review pending | P4-001 |
-| P4-004 | B — intake | Not authorized | P4-002, P4-003 |
+| P4-003 | A — manifests | Complete and approved | P4-001 |
+| P4-004 | B — intake | Implemented and reviewed locally; stage/commit approval pending | P4-002, P4-003 |
 | P4-005 | B — conversion | Not authorized | P4-004 |
 | P4-006 | B — splits | Not authorized | P4-005 |
 | P4-007 | C — evaluation | Not authorized | P4-002, P4-003 |
@@ -656,8 +657,9 @@ phase.
 - This plan/backlog: **Founder-approved 2026-09-02**
 - P4-001 entry-control implementation: **Authorized 2026-09-02**
 - P4-002 implementation and stage/commit: **Founder-approved 2026-09-02**
-- P4-003 implementation: **Authorized 2026-09-02; review and stage/commit pending**
-- P4-004 and later implementation tickets: **Not authorized**
+- P4-003 implementation and stage/commit: **Founder-approved 2026-09-02; completed as `2387d15`**
+- P4-004 implementation and review: **Complete locally 2026-09-03; stage/commit approval pending**
+- P4-005 and later implementation tickets: **Not authorized**
 - External research beyond bounded planning: **Not authorized**
 - Dataset/model acquisition: **Not authorized**
 - Training/evaluation on selected external data: **Not authorized**

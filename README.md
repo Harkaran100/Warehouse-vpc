@@ -20,8 +20,10 @@ closeout on 2026-09-01. The detailed Phase 4 model-development plan and ticket
 backlog were founder-approved on 2026-09-02. P4-001 entry controls and P4-002's
 framework-neutral warehouse model-result contract are complete and
 founder-approved. P4-003's immutable manifest and runtime-admission contracts
-are implemented locally under founder authorization and awaiting review; later
-P4-004+ implementation, acquisition/training, spend, hardware/capacity
+are complete and founder-approved. P4-004's safe local model-input boundary is
+implemented and reviewed locally under founder authorization and awaits
+approval to stage and commit; later
+P4-005+ implementation, acquisition/training, spend, hardware/capacity
 claims, and an external pilot are not authorized. This remains a shadow-only
 development result, not a pilot, production, capacity, or model-accuracy claim. See the
 [`Phase 2 execution ledger`](docs/build/PHASE_02_EXECUTION_TICKETS.md) and

@@ -2,8 +2,8 @@
 
 **Baseline date:** 2026-08-06
 **Document version:** 1.0
-**Updated:** 2026-09-02
-**Status:** Founding baseline + approved Phase 3–13 roadmap + Phase 0/1 closeouts + qualified Phase 2 closeout approved 2026-08-30; ED2-003 preserves P2-029 as unpassed/unwaived and reassigns its representative exercise to the Phase 8 pre-pilot gate; Phase 3 P3-001–P3-008 are complete and founder-approved as of 2026-09-01; the detailed Phase 4 plan/backlog and P4-001–P4-002 are complete and founder-approved as of 2026-09-02; P4-003 is implemented locally under founder authorization and awaits review while later implementation remains separately gated
+**Updated:** 2026-09-03
+**Status:** Founding baseline + approved Phase 3–13 roadmap + Phase 0/1 closeouts + qualified Phase 2 closeout approved 2026-08-30; ED2-003 preserves P2-029 as unpassed/unwaived and reassigns its representative exercise to the Phase 8 pre-pilot gate; Phase 3 P3-001–P3-008 are complete and founder-approved as of 2026-09-01; the detailed Phase 4 plan/backlog and P4-001–P4-003 are complete and founder-approved as of 2026-09-02; P4-004 is implemented and reviewed locally under founder authorization and awaits stage/commit approval while later implementation remains separately gated
 
 This directory records the company and product definition, canonical VPD semantics, approved high-level architecture, and phased product roadmap. Detailed implementation architecture is created one phase at a time.
 
@@ -36,6 +36,7 @@ This directory records the company and product definition, canonical VPD semanti
 | `architecture/PHASE_04_DECISION_REGISTER.md` | What are Phase 4's current inference facts, decision owners, approval gates, inherited findings, and stop conditions? |
 | `architecture/PHASE_04_MODEL_RESULT_CONTRACT.md` | Which framework-neutral model tasks, warehouse labels, visibility/uncertainty states, associations and tracking facts may Phase 4 adapters emit without claiming a Phase 5 rule? |
 | `architecture/PHASE_04_MODEL_MANIFESTS.md` | How are exact model inputs, transformations, runs, artifacts, releases, rollback and runtime byte/pipeline admission represented and cross-validated? |
+| `architecture/PHASE_04_MODEL_INPUT_ADMISSION.md` | How are future datasets and base-model bytes accepted into an ignored local workspace with exact manifest identity, bounded extraction, deterministic admission and safe quarantine? |
 | `architecture/PHASE_02_THREAT_MODEL.md` | Which live-workflow assets, data flows, trust boundaries, and risks must Phase 2 controls address? |
 | `architecture/PHASE_02_SECURITY_VERIFICATION_MATRIX.md` | Which future test, gate, synthetic canary, and safe evidence closes each Phase 2 live-workflow threat? |
 | `architecture/PHASE_02_LIVE_CONTRACT_CORE.md` | Which exact safe, versioned shared facts may later Phase 2 cloud and edge tickets exchange? |
@@ -102,10 +103,10 @@ The founder-approved detailed Phase 4 plan is
 with its twenty-one-ticket dependency backlog in
 [PHASE_04_EXECUTION_TICKETS.md](build/PHASE_04_EXECUTION_TICKETS.md). These
 documents were created under the Phase 3 planning handoff and founder-approved
-on 2026-09-02. P4-001 entry controls and P4-002's model-result contract are
-complete and founder-approved. P4-003 is implemented locally under founder
-authorization and awaits review. P4-004 and later execution, external input
-acquisition, training, spend, deployment,
+on 2026-09-02. P4-001 through P4-003 are complete and founder-approved. P4-004
+is implemented and reviewed locally under founder authorization and awaits
+stage/commit approval. P4-005
+and later execution, external input acquisition, training, spend, deployment,
 camera use and hardware purchase remain unauthorized.
 
 ## Authority order

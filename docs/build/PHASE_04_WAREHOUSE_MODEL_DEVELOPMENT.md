@@ -29,13 +29,17 @@
 **Manifest contract:**
 [`../architecture/PHASE_04_MODEL_MANIFESTS.md`](../architecture/PHASE_04_MODEL_MANIFESTS.md)
 
+**Model-input admission:**
+[`../architecture/PHASE_04_MODEL_INPUT_ADMISSION.md`](../architecture/PHASE_04_MODEL_INPUT_ADMISSION.md)
+
 **Version:** 0.1
 
 **Date:** 2026-09-02
 
-**Status:** Founder-approved detailed plan; P4-001–P4-002 complete and
-founder-approved; P4-003 implemented locally under founder authorization and
-awaiting review; later tickets remain separately gated
+**Status:** Founder-approved detailed plan; P4-001–P4-003 complete and
+founder-approved; P4-004 implemented and reviewed locally under founder
+authorization and awaiting stage/commit approval; later tickets remain
+separately gated
 
 **Entry baseline:** Phase 3 founder-approved closeout at `92e7508`
 

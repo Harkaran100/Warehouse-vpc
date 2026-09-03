@@ -263,8 +263,7 @@ and limits T4-05 to the additional named `cart` and `ladder` classes.
 The final scope pass found no framework object leakage, free-form attribute
 escape hatch, rule-result class, dependency/configuration/runtime change,
 external input action, generated artifact, secret or Phase 0–3 regression.
-P4-003 artifact/run/release manifests are implemented locally under separate
-founder authorization and await review. Every real-data/model action remains
-separately gated.
+P4-003 artifact/run/release manifests are complete and founder-approved in
+`2387d15`. Every real-data/model action remains separately gated.
 
 **Review disposition:** clean for P4-002 scope; founder-approved 2026-09-02.

@@ -12,7 +12,7 @@
 
 **Date:** 2026-09-02
 
-**Status:** Implemented locally for founder review; not yet approved or committed
+**Status:** Complete and founder-approved; committed locally as `2387d15`
 
 ## 1. Purpose
 

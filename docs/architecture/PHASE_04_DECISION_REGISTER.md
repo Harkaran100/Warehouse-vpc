@@ -11,10 +11,11 @@
 
 **Version:** 0.1
 
-**Date:** 2026-09-02
+**Date:** 2026-09-03
 
-**Status:** P4-001–P4-002 complete and founder-approved; P4-003 implemented
-locally under founder authorization and awaiting review 2026-09-02
+**Status:** P4-001–P4-003 complete and founder-approved; P4-004 implemented
+and reviewed locally under founder authorization and awaiting stage/commit
+approval 2026-09-03
 
 **Execution baseline:** `9d21e0a` (`docs: plan Phase 4 model development`)
 
@@ -26,10 +27,10 @@ filename, library default, successful demo or opaque configuration reference
 from being treated as an approved model artifact or model-quality result.
 
 The founder approved the Phase 4 plan and backlog on 2026-09-02 and separately
-authorized P4-001. P4-002 was separately authorized on 2026-09-02 for local
-contracts, synthetic fixtures and tests. P4-003 was separately authorized on
-2026-09-02 for local manifest contracts, synthetic fixtures and tests. It does
-not authorize P4-004 or later implementation,
+authorized P4-001. P4-002 and P4-003 were separately authorized and completed
+on 2026-09-02. P4-004 was then separately authorized for the ignored local
+workspace, intake code and synthetic/adversarial tests. It does not authorize
+P4-005 or later implementation,
 external research, downloading or loading a new model or dataset, training,
 paid compute, deployment, camera use, customer data, hardware, push or any
 model-performance claim.
@@ -61,13 +62,15 @@ known.
 | Phase 4 plan and backlog | Founder-approved 2026-09-02 in `9d21e0a` | P4 tickets may be authorized individually; planning approval alone performs no implementation. |
 | P4-001 | Authorized 2026-09-02 | Read-only inventory, entry controls, decision owners and documentation only. |
 | P4-002 | Complete and founder-approved 2026-09-02 | Framework-neutral contracts, synthetic fixtures and tests only; stage/commit authorized, push remains gated. |
-| P4-003 | Authorized 2026-09-02; implemented locally, review pending | Immutable manifest contracts and synthetic tests only; no acquisition, load, training or runtime integration. |
-| P4-004–P4-008 | Not authorized | No intake, conversion, split, evaluation or training-harness implementation begins yet. |
+| P4-003 | Complete and founder-approved 2026-09-02 | Immutable manifest contracts and synthetic tests only; completed locally as `2387d15`. |
+| P4-004 | Authorized 2026-09-02; implemented and reviewed locally, stage/commit approval pending | Ignored local workspace, intake code and synthetic/adversarial tests only; no external input. |
+| P4-005–P4-008 | Not authorized | No conversion, split, evaluation or training-harness implementation begins yet. |
 | `G4-INPUT` and P4-009 | Not granted | No model or dataset download, admission, extraction or real-model smoke run. |
 | `G4-FINAL-DATA`, `G4-GATES`, `G4-TRAIN`, `G4-COMPUTE`, `G4-MEDIUM`, `G4-PROMOTE`, `G4-CLOSE` | Not granted | Each remains a separate later evidence and founder-decision boundary. |
 | Stage/commit P4-001 | Founder-authorized 2026-09-02 | Completed locally as `4bfd413`; push remains separately gated. |
 | Stage/commit P4-002 | Founder-authorized 2026-09-02 | Completed locally as `13bde66`; push remains separately gated. |
-| Stage/commit P4-003 | Not authorized | Keep the reviewed P4-003 change unstaged until founder approval. |
+| Stage/commit P4-003 | Founder-authorized 2026-09-02 | Completed locally as `2387d15`; push remains separately gated. |
+| Stage/commit P4-004 | Not authorized | Keep the reviewed P4-004 change unstaged until founder approval. |
 | Push | Not authorized | Local commits remain local until explicitly approved for push. |
 
 ## 4. Current inference and tracking inventory
@@ -165,12 +168,13 @@ The current `.gitignore` protects:
 - global `*.pt` and `*.onnx` files; and
 - generated `build/`, test, virtual-environment and frontend output.
 
-The proposed `data/modeling/` workspace does not yet have an explicit ignore
-rule or validated directory boundary, and the current extension list is not a
-complete model/data artifact policy. No Phase 4 input may be placed there until
-P4-004 creates and tests the safe ignored workspace. Until then, the only
-permitted Phase 4 changes are tracked source, schema, synthetic fixtures and
-safe documentation under an authorized ticket.
+P4-004 adds an explicit `data/modeling/` ignore rule and a fixed, validated
+owner-only workspace. Initialization and both repository/generated-artifact
+security scans fail unless Git confirms that the complete boundary is ignored
+and contains no tracked path. The intake implementation permits only an exact
+P4-003 source-asset manifest and local source under its `incoming/` directory;
+no Phase 4 code may use a filename or the older global extension ignores as
+input authority.
 
 ## 7. Stable Phase 4 decisions and owners
 
@@ -282,7 +286,7 @@ authorizes Phase 5 detailed planning only, not implementation or deployment.
 
 ### D4-012 — Immutable model-manifest and runtime-admission contract
 
-**Status:** `VERIFIED_CURRENT` locally; founder review pending
+**Status:** `VERIFIED_CURRENT`; complete and founder-approved 2026-09-02
 
 P4-003 defines canonical source, conversion, dataset, split, run, artifact,
 tracker, export and release manifests plus a closed-graph validator. Generic
@@ -295,13 +299,32 @@ pipeline that differ from the promoted release. See
 This local contract evidence does not close C3-002 by itself. P4-013 must
 exercise actual admitted bytes and P4-020 must bind the real promoted release.
 
+### D4-013 — Local-only model-input admission boundary
+
+**Status:** `VERIFIED_CURRENT` locally; founder acceptance pending
+
+P4-004 fixes `data/modeling/` as the ignored, owner-only workspace and requires
+every future input to bind a valid P4-003 source-asset manifest before
+content-addressed admission. The implementation performs stable streaming
+hashing, exact size/digest comparison, bounded ZIP preflight and extraction,
+portable path/type checks, disk-reserve enforcement, deterministic inventory
+identity, bounded tamper reverification and profile-separated idempotent
+quarantine. Its repository and
+generated-artifact scan integration verifies the Git boundary without copying
+private input contents. See
+[`PHASE_04_MODEL_INPUT_ADMISSION.md`](PHASE_04_MODEL_INPUT_ADMISSION.md).
+
+This is file-integrity and archive-safety evidence only. It does not acquire,
+load, normalize, train or evaluate a real input, and it does not authorize
+P4-009's `G4-INPUT` action.
+
 ## 8. Open inherited and entry findings
 
 | Finding | Severity/status | Current impact | Owner and closure |
 |---|---|---|---|
 | C3-001 — tracker is not explicitly pinned while ByteTrack names/comments conflict with the installed Ultralytics default | High / open | Tracker-specific claims and release evidence are prohibited; dependency changes could alter behavior. | P4-017 selects, pins and tests the tracker; Phase 5 consumes only that explicit contract. |
 | C3-002 — opaque model/pipeline names are not bound to the weight bytes actually loaded | High / open; synthetic seam implemented in P4-003 | Current legacy loading/event provenance still cannot support a model-artifact release claim. | P4-013 exercises admission with admitted bytes; P4-020 closes the real release path. |
-| F4-001-01 — planned `data/modeling/` storage is not yet explicitly ignored or validated | Medium / open | Real Phase 4 inputs/runs cannot safely enter the proposed workspace. | P4-004 creates and tests the ignored, permission-restricted intake/quarantine boundary. |
+| F4-001-01 — planned `data/modeling/` storage was not explicitly ignored or validated | Medium / resolved locally in P4-004; founder acceptance pending | No remaining implementation gap in the local workspace boundary; real inputs remain separately unauthorized. | P4-004 adds and tests the ignored, permission-restricted intake/quarantine boundary; final acceptance is recorded after founder approval. |
 | F4-001-02 — legacy `scripts/smoke_test.py` can auto-download by mutable model alias | Medium / open | The script cannot be used by Phase 4 because it bypasses exact-input authorization and network-denial rules. | P4-008 creates a non-downloading harness; P4-009 performs separately approved admission. |
 
 These are not P4-001 runtime regressions. P4-001 exposes them and assigns
@@ -379,7 +402,7 @@ The ticket satisfies its inventory, decision-owner, authorization, stop,
 evidence and review requirements. At that approval point, P4-002 and P4-003
 remained unauthorized until the founder selected the next ticket. P4-002 was
 subsequently completed and founder-approved. P4-003 was then separately
-authorized and is implemented locally awaiting review. No current filename,
+authorized, reviewed and founder-approved as `2387d15`. No current filename,
 alias, library default or earlier demo is accepted as a verified Phase 4
 artifact or model-quality claim.
 
@@ -433,7 +456,75 @@ Medium or Low implementation defect remains.
 
 ## 13. P4-003 acceptance disposition
 
-P4-003 is implemented and separately reviewed locally, with every ticket
-acceptance condition covered. It remains unapproved and unstaged until the
-founder reviews this result and explicitly authorizes stage/commit. P4-004 and
-all external model/data actions remain unauthorized.
+P4-003 is complete and founder-approved, with every ticket acceptance condition
+covered. It was committed locally as `2387d15`. P4-004 was subsequently
+authorized, but all external model/data actions remain unauthorized.
+
+## 14. P4-004 verification and review
+
+### 14.1 Verification evidence
+
+- The focused P4-004 suite passed **51** synthetic and adversarial admission
+  tests; the combined Phase 4 suite passed **85** tests.
+- The full Python regression suite passed **1,163** tests, with **172**
+  intentional environment-dependent skips. The two reported warnings are
+  pre-existing dependency deprecations.
+- Ruff passed over `src`, `tests` and `scripts`. Strict Mypy passed **231**
+  source files on both Linux and macOS targets. JavaScript/TypeScript lint and
+  type checking, OpenAPI drift and CI security checks passed.
+- The existing web, browser and infrastructure suites passed **56** tests. The
+  workspace build and local CDK synthesis passed without deployment.
+- The final repository Gitleaks scan passed **3 scopes, 1,899 files and
+  21,014,113 bytes**. Its controlled two-detection self-test passed. The most
+  recent generated-output scan passed **4 scopes, 935 files and 100,717,998
+  bytes**; the focused scanner regression suite passed **25** tests.
+- Markdown target and Git whitespace checks passed after the final ticket
+  evidence update.
+
+### 14.2 Separate semantic, security and scope review
+
+The review challenged the complete implementation against the P4-004 threat
+and acceptance boundary. Before final verification it corrected the draft to:
+
+- bind admission to a fully revalidated P4-003 source-asset manifest rather
+  than caller-provided loose hashes or filenames;
+- impose non-widenable absolute bounds and preflight ZIP central-directory
+  size before constructing the archive member list;
+- preserve a bounded disk reserve before source copy and archive extraction,
+  and retain the effective policy and limits in the admission identity;
+- prove stable source identity around streaming copy and re-hash retained
+  sources and extracted inventories through a bounded traversal before reuse;
+- reject traversal, absolute and platform-ambiguous paths, links, special
+  files, executable permissions/signatures, nested/model content and
+  undeclared or mismatched member types;
+- reject ancestor case aliases and post-admission extra directories, and defer
+  TAR/TAR-gzip/NPZ parsing until an exact approved source requires a separately
+  reviewed profile;
+- verify both advertised and parsed ZIP entry counts, normalize malformed ZIP
+  parser failures to bounded quarantine reasons, and reject null-truncated and
+  extended Windows device names;
+- reject every tracked or actual unignored workspace file before repository
+  materialization, including exact-file `.gitignore` exceptions, and preserve
+  compression-ratio limits in admitted-record validation and reverification;
+- make quarantine content-addressed, profile-separated and idempotent without
+  logging private source or member details; and
+- fail the secret scan when the protected workspace is tracked, unignored,
+  permissive, substituted, has an unsafe first-level child or is even
+  represented by a broken symbolic link.
+
+The final scope pass found no real input, dataset/model acquisition, model
+load, normalization, training, inference, dependency change, network call,
+cloud action, camera use, customer data, secret exposure, generated-artifact
+admission or P4-002/P4-003 contract rewrite. The implementation creates no
+workspace until explicitly called and contains no framework or network import.
+
+**Review disposition:** `CLEAN` for P4-004 scope. No known Critical, High,
+Medium or Low implementation defect remains. This is input-integrity evidence,
+not approval of any real dataset/model or a model-quality claim.
+
+## 15. P4-004 acceptance disposition
+
+Implementation and review are complete locally under the founder's P4-004
+authorization. The change remains unstaged and uncommitted pending explicit
+founder approval. P4-005 and all real-input, training, spend, deployment and
+hardware actions remain unauthorized.
