@@ -9,9 +9,8 @@
 
 **Date:** 2026-09-02
 
-**Status:** Founder-approved backlog; P4-001–P4-004 complete and pushed;
-P4-005 implementation, independent review and focused follow-up fixes complete
-locally pending stage/commit approval as of 2026-09-04
+**Status:** Founder-approved backlog; P4-001–P4-005 complete; P4-006
+implemented, reviewed and founder-approved for stage/commit as of 2026-09-04
 
 **Scope:** Build and qualify one reproducible offline warehouse model package
 without implementing the ten-rule product or claiming real-site performance
@@ -234,7 +233,8 @@ tasks are tested; no real dataset is acquired.
 
 ### P4-006 — Enforce grouping, duplicate quarantine and split isolation
 
-**Status:** Not authorized
+**Status:** Implemented, reviewed and founder-approved for stage/commit
+2026-09-04
 
 **Depends on:** P4-005
 
@@ -633,9 +633,9 @@ phase.
 | P4-002 | A — contract | Complete and approved | P4-001 |
 | P4-003 | A — manifests | Complete and approved | P4-001 |
 | P4-004 | B — intake | Complete and pushed as `9939d76` | P4-002, P4-003 |
-| P4-005 | B — conversion | Implementation, independent review and focused follow-up fixes complete locally; stage/commit approval pending | P4-004 |
-| P4-006 | B — splits | Not authorized | P4-005 |
-| P4-007 | C — evaluation | Not authorized | P4-002, P4-003 |
+| P4-005 | B — conversion | Complete as `8fe3e2a` | P4-004 |
+| P4-006 | B — splits | Implemented, reviewed and stage/commit authorized | P4-005 |
+| P4-007 | C — evaluation | Implementation/review authorized; stage/commit not authorized | P4-002, P4-003 |
 | P4-008 | C — training harness | Not authorized | P4-002, P4-003 |
 | P4-009 | D — admitted inputs | Blocked | `G4-INPUT`, P4-004–P4-008 |
 | P4-010 | D — characterization | Blocked | P4-009 |
@@ -659,8 +659,10 @@ phase.
 - P4-002 implementation and stage/commit: **Founder-approved 2026-09-02**
 - P4-003 implementation and stage/commit: **Founder-approved 2026-09-02; completed as `2387d15`**
 - P4-004 implementation, review and push: **Complete as `9939d76` on 2026-09-03**
-- P4-005 implementation/review: **Complete locally 2026-09-04; stage/commit approval pending**
-- P4-006 and later implementation tickets: **Not authorized**
+- P4-005 implementation/review: **Complete as `8fe3e2a` on 2026-09-04**
+- P4-006 implementation/review and stage/commit: **Authorized and complete locally 2026-09-04**
+- P4-007 implementation/review: **Authorized 2026-09-04; stage/commit not authorized**
+- P4-008 and later implementation tickets: **Not authorized**
 - External research beyond bounded planning: **Not authorized**
 - Dataset/model acquisition: **Not authorized**
 - Training/evaluation on selected external data: **Not authorized**

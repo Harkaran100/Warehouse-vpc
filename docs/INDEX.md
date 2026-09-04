@@ -3,7 +3,7 @@
 **Baseline date:** 2026-08-06
 **Document version:** 1.0
 **Updated:** 2026-09-04
-**Status:** Founding baseline + approved Phase 3–13 roadmap + Phase 0/1 closeouts + qualified Phase 2 closeout approved 2026-08-30; ED2-003 preserves P2-029 as unpassed/unwaived and reassigns its representative exercise to the Phase 8 pre-pilot gate; Phase 3 P3-001–P3-008 are complete and founder-approved as of 2026-09-01; P4-001–P4-004 are complete and pushed; P4-005 implementation, independent review and focused follow-up fixes are complete locally pending stage/commit approval while later implementation remains separately gated
+**Status:** Founding baseline + approved Phase 3–13 roadmap + Phase 0/1 closeouts + qualified Phase 2 closeout approved 2026-08-30; ED2-003 preserves P2-029 as unpassed/unwaived and reassigns its representative exercise to the Phase 8 pre-pilot gate; Phase 3 P3-001–P3-008 are complete and founder-approved as of 2026-09-01; P4-001–P4-004 are complete and pushed; P4-005 is complete locally as `8fe3e2a`; P4-006 is implemented, reviewed and stage/commit authorized; P4-007 local implementation/review is authorized while later implementation remains separately gated
 
 This directory records the company and product definition, canonical VPD semantics, approved high-level architecture, and phased product roadmap. Detailed implementation architecture is created one phase at a time.
 
@@ -38,6 +38,7 @@ This directory records the company and product definition, canonical VPD semanti
 | `architecture/PHASE_04_MODEL_MANIFESTS.md` | How are exact model inputs, transformations, runs, artifacts, releases, rollback and runtime byte/pipeline admission represented and cross-validated? |
 | `architecture/PHASE_04_MODEL_INPUT_ADMISSION.md` | How are future datasets and base-model bytes accepted into an ignored local workspace with exact manifest identity, bounded extraction, deterministic admission and safe quarantine? |
 | `architecture/PHASE_04_ANNOTATION_NORMALIZATION.md` | How are source labels, boxes, visibility and lineage converted into the canonical warehouse ontology and deterministic YOLO views without manufacturing negative labels? |
+| `architecture/PHASE_04_SPLIT_ISOLATION.md` | How are related samples grouped transitively, incomplete authority quarantined, deterministic partitions sealed and blind-final membership kept behind a separate custodian interface? |
 | `architecture/PHASE_02_THREAT_MODEL.md` | Which live-workflow assets, data flows, trust boundaries, and risks must Phase 2 controls address? |
 | `architecture/PHASE_02_SECURITY_VERIFICATION_MATRIX.md` | Which future test, gate, synthetic canary, and safe evidence closes each Phase 2 live-workflow threat? |
 | `architecture/PHASE_02_LIVE_CONTRACT_CORE.md` | Which exact safe, versioned shared facts may later Phase 2 cloud and edge tickets exchange? |
@@ -105,11 +106,11 @@ with its twenty-one-ticket dependency backlog in
 [PHASE_04_EXECUTION_TICKETS.md](build/PHASE_04_EXECUTION_TICKETS.md). These
 documents were created under the Phase 3 planning handoff and founder-approved
 on 2026-09-02. P4-001 through P4-004 are complete and pushed through
-`9939d76`. P4-005 implementation, independent review and focused follow-up
-fixes are complete locally with synthetic records and await stage/commit
-approval. P4-006 and later
-execution, external input acquisition, training, spend, deployment, camera use
-and hardware purchase remain unauthorized.
+`9939d76`. P4-005 is complete locally as `8fe3e2a`. P4-006 is implemented,
+reviewed and founder-approved for its ticket commit. P4-007 local
+implementation/review is authorized, while its stage/commit and P4-008 onward
+remain gated. External input acquisition, training, spend, deployment, camera
+use and hardware purchase remain unauthorized.
 
 ## Authority order
 

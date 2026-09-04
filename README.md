@@ -21,10 +21,11 @@ backlog were founder-approved on 2026-09-02. P4-001 entry controls and P4-002's
 framework-neutral warehouse model-result contract are complete and
 founder-approved. P4-003's immutable manifest and runtime-admission contracts
 and P4-004's safe local model-input boundary are complete and pushed through
-`9939d76`. P4-005's minimal canonical annotation and deterministic YOLO-view
-boundary is implemented; its independent review and focused follow-up review
-fixes are complete locally under founder authorization, pending approval to
-stage and commit; later P4-006+ implementation,
+`9939d76`. P4-005's canonical annotation boundary is complete locally as
+`8fe3e2a`; P4-006's connected-group, duplicate-quarantine and deterministic
+split-isolation boundary is implemented, reviewed and founder-approved for its
+ticket commit. P4-007 local implementation/review is authorized; later P4-008+
+implementation,
 acquisition/training, spend, hardware/capacity claims, and an external pilot
 are not authorized. This remains a shadow-only
 development result, not a pilot, production, capacity, or model-accuracy claim. See the

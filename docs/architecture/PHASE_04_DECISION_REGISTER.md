@@ -13,9 +13,8 @@
 
 **Date:** 2026-09-04
 
-**Status:** P4-001–P4-004 complete and pushed; P4-005 implementation,
-independent review and focused follow-up fixes complete locally pending
-stage/commit approval
+**Status:** P4-001–P4-005 complete; P4-006 implemented, reviewed and
+founder-approved for stage/commit 2026-09-04
 
 **Execution baseline:** `9d21e0a` (`docs: plan Phase 4 model development`)
 
@@ -29,11 +28,13 @@ from being treated as an approved model artifact or model-quality result.
 The founder approved the Phase 4 plan and backlog on 2026-09-02 and separately
 authorized P4-001. P4-002 and P4-003 were separately authorized and completed
 on 2026-09-02. P4-004 was separately authorized, completed and pushed as
-`9939d76`. P4-005 was then separately authorized for a canonical annotation
-boundary and synthetic tests. That authorization does not extend to P4-006 or
-later implementation, external research, downloading or loading a new model or
-dataset, training, paid compute, deployment, camera use, customer data,
-hardware, push or any model-performance claim.
+`9939d76`. P4-005 was separately authorized and completed as `8fe3e2a`, followed
+by authorization for P4-006's connected grouping and split-isolation boundary.
+Those authorizations do not extend to P4-008 or later implementation, external
+research, downloading or loading a new model or dataset, training, paid
+compute, deployment, camera use, customer data, hardware, push or any
+model-performance claim. P4-007 local implementation and review are separately
+authorized; its stage/commit remains gated.
 
 One ticket receives one focused commit only after its implementation and review
 are presented for founder approval. No Phase 4 commit is pushed without
@@ -64,15 +65,19 @@ known.
 | P4-002 | Complete and founder-approved 2026-09-02 | Framework-neutral contracts, synthetic fixtures and tests only; stage/commit authorized, push remains gated. |
 | P4-003 | Complete and founder-approved 2026-09-02 | Immutable manifest contracts and synthetic tests only; completed locally as `2387d15`. |
 | P4-004 | Complete and pushed as `9939d76` on 2026-09-03 | Ignored local workspace, intake code and synthetic/adversarial tests only; no external input. |
-| P4-005 | Implementation, independent review and focused follow-up fixes complete locally; stage/commit approval pending 2026-09-04 | Canonical annotation conversion, deterministic YOLO view and synthetic tests only; no source-specific adapter or external input. |
-| P4-006–P4-008 | Not authorized | No split, evaluation or training-harness implementation begins yet. |
+| P4-005 | Complete as `8fe3e2a` on 2026-09-04 | Canonical annotation conversion, deterministic YOLO view and synthetic tests only; no source-specific adapter or external input. |
+| P4-006 | Implemented, reviewed and stage/commit authorized 2026-09-04 | Connected grouping, duplicate quarantine, deterministic split isolation and synthetic tests only; no real input or blind data. |
+| P4-007 | Implementation/review authorized 2026-09-04; stage/commit not authorized | Offline evaluation/report code and synthetic predictions only. |
+| P4-008 | Not authorized | No training-harness implementation begins yet. |
 | `G4-INPUT` and P4-009 | Not granted | No model or dataset download, admission, extraction or real-model smoke run. |
 | `G4-FINAL-DATA`, `G4-GATES`, `G4-TRAIN`, `G4-COMPUTE`, `G4-MEDIUM`, `G4-PROMOTE`, `G4-CLOSE` | Not granted | Each remains a separate later evidence and founder-decision boundary. |
 | Stage/commit P4-001 | Founder-authorized 2026-09-02 | Completed locally as `4bfd413`; push remains separately gated. |
 | Stage/commit P4-002 | Founder-authorized 2026-09-02 | Completed locally as `13bde66`; push remains separately gated. |
 | Stage/commit P4-003 | Founder-authorized 2026-09-02 | Completed locally as `2387d15`; push remains separately gated. |
 | Stage/commit P4-004 | Founder-authorized 2026-09-03 | Completed and pushed as `9939d76`. |
-| Stage/commit P4-005 | Not authorized | Keep the reviewed P4-005 change unstaged until founder approval. |
+| Stage/commit P4-005 | Founder-authorized 2026-09-04 | Completed locally as `8fe3e2a`. |
+| Stage/commit P4-006 | Founder-authorized 2026-09-04 | Complete in the P4-006 ticket commit. |
+| Stage/commit P4-007 | Not authorized | Keep P4-007 unstaged until founder approval. |
 | Push | Not authorized | Local commits remain local until explicitly approved for push. |
 
 ## 4. Current inference and tracking inventory
@@ -585,5 +590,64 @@ P4-009 must verify that each real source conversion exhaustively represents
 the admitted source label schema before its adapter may declare complete
 coverage. Downstream consumers must also resolve the exact referenced
 conversion manifest to independently replay class mappings. Those deferred
-real-input trust checks do not block this synthetic boundary ticket. Stage,
-commit and push remain separately gated.
+real-input trust checks do not block this synthetic boundary ticket. P4-005 was
+founder-approved and committed locally as `8fe3e2a`; push remains separately
+gated.
+
+## 17. P4-006 grouping and split-isolation boundary
+
+P4-006 implements a framework-neutral connected-group engine over exact source
+manifests, canonical annotation identity, hashed source/facility/camera/
+sequence/run/origin keys, permitted pseudonymous participant/object keys,
+derivative lineage, exact media digests and thresholded near-duplicate
+observations. Any incomplete grouping authority quarantines the complete
+connected component rather than allowing a random image-level placement.
+
+Eligible connected groups are assigned whole to deterministic TRAIN,
+VALIDATION, DEVELOPMENT_TEST, BLIND_FINAL_TEST and GAP_ANALYSIS partitions.
+Canonical grouping, duplicate, policy and partition artifacts bind their exact
+inputs by digest and byte size. A developer call cannot generate a blind-final
+partition; the custodian call seals that membership through a separate
+interface and omits its identifiers from developer-visible output.
+
+The detailed contract, trust boundaries and deferred real-data responsibilities
+are recorded in
+[`PHASE_04_SPLIT_ISOLATION.md`](PHASE_04_SPLIT_ISOLATION.md).
+
+### 17.1 Verification and review
+
+- The focused P4-006 suite passed **15** synthetic and property tests; the
+  complete Phase 4 suite passed **144** tests.
+- The full Python regression passed **1,222** tests with **172** intentional
+  environment-dependent skips and two pre-existing dependency warnings.
+- Ruff passed across `src`, `tests` and `scripts`. Strict Mypy passed **235**
+  source files for both Linux and macOS.
+- The existing web/browser/infrastructure boundary passed **56** tests. Node
+  lint and type checking, the workspace build, local CDK synthesis, OpenAPI
+  drift and CI security checks passed. Synthesis did not deploy anything.
+- The repository Gitleaks scan passed **3 scopes, 1,917 files and 21,616,930
+  bytes**. Its controlled two-detection self-test passed. The generated-output
+  scan passed **4 scopes, 896 files and 101,214,461 bytes**.
+- Git whitespace validation passed after the documentation update.
+
+The implementation review found and corrected four integrity issues before the
+final gates: the grouping request did not initially bind the exact canonical
+annotation bytes; an empty duplicate report was reusable without binding its
+grouping record; a malformed split identity could reach the blind custodian
+before complete validation; and constructed artifact wrappers did not
+recursively prove immutable bytes and a valid nested identity. The final code
+now binds those authorities, validates complete split inputs before custodian
+side effects, rejects coercible schema versions and revalidates artifact
+identity against the exact payload.
+
+The final scope pass found no source-specific adapter, external input, download,
+model/framework load, trainer, inference, network call, filesystem workspace
+mutation, cloud action, camera use, customer data, dependency change or model
+claim. The remaining real-data detector-completeness proof belongs to P4-009;
+real authentication/storage and one-access blind custody belong to P4-011 and
+P4-019.
+
+**Review disposition:** `CLEAN` for the authorized P4-006 synthetic boundary.
+No known Critical, High, Medium or Low implementation defect remains. P4-006
+stage/commit was founder-authorized on 2026-09-04. Push and P4-008+ remain
+separately gated; P4-007 local implementation/review is separately authorized.
