@@ -11,11 +11,11 @@
 
 **Version:** 0.1
 
-**Date:** 2026-09-03
+**Date:** 2026-09-04
 
-**Status:** P4-001–P4-003 complete and founder-approved; P4-004 implemented
-and reviewed locally under founder authorization and awaiting stage/commit
-approval 2026-09-03
+**Status:** P4-001–P4-004 complete and pushed; P4-005 implementation,
+independent review and focused follow-up fixes complete locally pending
+stage/commit approval
 
 **Execution baseline:** `9d21e0a` (`docs: plan Phase 4 model development`)
 
@@ -28,12 +28,12 @@ from being treated as an approved model artifact or model-quality result.
 
 The founder approved the Phase 4 plan and backlog on 2026-09-02 and separately
 authorized P4-001. P4-002 and P4-003 were separately authorized and completed
-on 2026-09-02. P4-004 was then separately authorized for the ignored local
-workspace, intake code and synthetic/adversarial tests. It does not authorize
-P4-005 or later implementation,
-external research, downloading or loading a new model or dataset, training,
-paid compute, deployment, camera use, customer data, hardware, push or any
-model-performance claim.
+on 2026-09-02. P4-004 was separately authorized, completed and pushed as
+`9939d76`. P4-005 was then separately authorized for a canonical annotation
+boundary and synthetic tests. That authorization does not extend to P4-006 or
+later implementation, external research, downloading or loading a new model or
+dataset, training, paid compute, deployment, camera use, customer data,
+hardware, push or any model-performance claim.
 
 One ticket receives one focused commit only after its implementation and review
 are presented for founder approval. No Phase 4 commit is pushed without
@@ -63,14 +63,16 @@ known.
 | P4-001 | Authorized 2026-09-02 | Read-only inventory, entry controls, decision owners and documentation only. |
 | P4-002 | Complete and founder-approved 2026-09-02 | Framework-neutral contracts, synthetic fixtures and tests only; stage/commit authorized, push remains gated. |
 | P4-003 | Complete and founder-approved 2026-09-02 | Immutable manifest contracts and synthetic tests only; completed locally as `2387d15`. |
-| P4-004 | Authorized 2026-09-02; implemented and reviewed locally, stage/commit approval pending | Ignored local workspace, intake code and synthetic/adversarial tests only; no external input. |
-| P4-005–P4-008 | Not authorized | No conversion, split, evaluation or training-harness implementation begins yet. |
+| P4-004 | Complete and pushed as `9939d76` on 2026-09-03 | Ignored local workspace, intake code and synthetic/adversarial tests only; no external input. |
+| P4-005 | Implementation, independent review and focused follow-up fixes complete locally; stage/commit approval pending 2026-09-04 | Canonical annotation conversion, deterministic YOLO view and synthetic tests only; no source-specific adapter or external input. |
+| P4-006–P4-008 | Not authorized | No split, evaluation or training-harness implementation begins yet. |
 | `G4-INPUT` and P4-009 | Not granted | No model or dataset download, admission, extraction or real-model smoke run. |
 | `G4-FINAL-DATA`, `G4-GATES`, `G4-TRAIN`, `G4-COMPUTE`, `G4-MEDIUM`, `G4-PROMOTE`, `G4-CLOSE` | Not granted | Each remains a separate later evidence and founder-decision boundary. |
 | Stage/commit P4-001 | Founder-authorized 2026-09-02 | Completed locally as `4bfd413`; push remains separately gated. |
 | Stage/commit P4-002 | Founder-authorized 2026-09-02 | Completed locally as `13bde66`; push remains separately gated. |
 | Stage/commit P4-003 | Founder-authorized 2026-09-02 | Completed locally as `2387d15`; push remains separately gated. |
-| Stage/commit P4-004 | Not authorized | Keep the reviewed P4-004 change unstaged until founder approval. |
+| Stage/commit P4-004 | Founder-authorized 2026-09-03 | Completed and pushed as `9939d76`. |
+| Stage/commit P4-005 | Not authorized | Keep the reviewed P4-005 change unstaged until founder approval. |
 | Push | Not authorized | Local commits remain local until explicitly approved for push. |
 
 ## 4. Current inference and tracking inventory
@@ -524,7 +526,64 @@ not approval of any real dataset/model or a model-quality claim.
 
 ## 15. P4-004 acceptance disposition
 
-Implementation and review are complete locally under the founder's P4-004
-authorization. The change remains unstaged and uncommitted pending explicit
-founder approval. P4-005 and all real-input, training, spend, deployment and
+Implementation and review are complete under the founder's P4-004
+authorization. The change was founder-approved, committed and pushed as
+`9939d76` on 2026-09-03. All real-input, training, spend, deployment and
 hardware actions remain unauthorized.
+
+## 16. P4-005 implementation boundary
+
+P4-005 implements one framework-neutral canonical source record, exact
+P4-003-manifest references, explicit mapping/loss outcomes and a deterministic
+YOLO label view. Unknown, ambiguous, hidden, dropped, incomplete or otherwise
+unsupported annotations block the whole sample from becoming a misleading
+negative label.
+
+The minimal adapter protocol is exercised only with synthetic records. Exact
+Addverb, LOCO and SH17 archive adapters remain deferred to P4-009, after their
+separately authorized bytes have passed P4-004 admission and their actual
+layouts can be inspected. P4-005 performs no acquisition, extraction, split,
+training, inference, deployment or workspace mutation.
+
+### 16.1 Verification and review
+
+- The focused suite passed **44** tests and the complete Phase 4 suite passed
+  **129** tests.
+- The final full Python regression passed **1,207** tests with **172**
+  intentional environment-dependent skips and two pre-existing dependency
+  warnings. Ruff and strict Linux/macOS Mypy passed, as did the existing 56
+  web/infrastructure tests, OpenAPI drift, build, local synthesis, dependency
+  audits, CI security checks and repository/generated-artifact secret scans.
+- Self-review first found that canonical geometry did not replay the declared
+  source conversion. The independent pass then found four required integrity
+  issues: constructed YOLO text could be empty or malformed while claiming
+  positive labels, JSON versions were coercible, identity/rename effects could
+  be altered, and a maximum-size source record could exceed the canonical
+  serialization limit after conversion.
+- Fixes now validate exact geometry, strict integer versions, locally provable
+  identity/rename effects, record size at construction, and YOLO row grammar,
+  canonical numbers, class indices, counts, ordering, normalized bounds and
+  required loss accounting.
+- The re-review caught and corrected a valid floating-point boundary case. Its
+  final stress pass accepted one million randomized valid boxes and continued
+  to reject meaningfully out-of-frame labels.
+- A later focused adversarial review found three additional required issues:
+  a globally complete PPE-only source could create false forklift negatives;
+  valid source YOLO boxes could drift a final binary place past the right or
+  bottom frame edge; and Pydantic `model_copy` could defer validation of a
+  tampered nested record until a later parse.
+- Those findings are fixed with explicit per-class completeness, bounded
+  frame-edge reconstruction tolerance, recursive nested revalidation and
+  self-revalidation before canonical serialization. The new tests prove that
+  disjoint class sets block export, meaningful overflow still fails and
+  tampered in-memory records cannot produce canonical bytes.
+- The resulting focused review found no known Critical, High, Medium or Low
+  P4-005 defect, and no real adapter, I/O, training, framework/model load,
+  network path or workspace mutation was introduced.
+
+P4-009 must verify that each real source conversion exhaustively represents
+the admitted source label schema before its adapter may declare complete
+coverage. Downstream consumers must also resolve the exact referenced
+conversion manifest to independently replay class mappings. Those deferred
+real-input trust checks do not block this synthetic boundary ticket. Stage,
+commit and push remain separately gated.

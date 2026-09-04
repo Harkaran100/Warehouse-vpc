@@ -9,9 +9,9 @@
 
 **Date:** 2026-09-02
 
-**Status:** Founder-approved backlog; P4-001–P4-003 complete and
-founder-approved; P4-004 implemented and reviewed locally under founder
-authorization and awaiting stage/commit approval as of 2026-09-03
+**Status:** Founder-approved backlog; P4-001–P4-004 complete and pushed;
+P4-005 implementation, independent review and focused follow-up fixes complete
+locally pending stage/commit approval as of 2026-09-04
 
 **Scope:** Build and qualify one reproducible offline warehouse model package
 without implementing the ten-rule product or claiming real-site performance
@@ -83,7 +83,7 @@ are serial approvals.
 | model-task/ontology contract and fixtures | P4-002 | Framework-neutral output meanings and compatibility |
 | source/model/run/release manifest schemas | P4-003 | Immutable identities and C3-002 closure boundary |
 | local modeling workspace and intake code | P4-004 | Safe ignored storage, verification and quarantine |
-| canonical annotation converter | P4-005 | Source-specific input to framework-neutral manifest |
+| canonical annotation converter | P4-005 | Source-neutral records and deterministic trainer views |
 | group/split/duplicate engine | P4-006 | Leakage-resistant partitions and quarantine |
 | evaluation/report package | P4-007 | Phase 3 model-layer metrics and honest outcomes |
 | training/run package | P4-008 | Reproducible bounded experiments and attempted-run ledger |
@@ -186,8 +186,7 @@ are rejected; synthetic C3-002 tests fail closed.
 
 ### P4-004 — Build the safe local input workspace and intake boundary
 
-**Status:** Implemented and reviewed locally under founder authorization
-2026-09-03; awaiting founder stage/commit approval
+**Status:** Complete, founder-approved and pushed as `9939d76` on 2026-09-03
 
 **Depends on:** P4-002 and P4-003
 
@@ -210,7 +209,8 @@ boundary.
 
 ### P4-005 — Normalize annotations into the canonical ontology
 
-**Status:** Not authorized
+**Status:** Implementation, independent review and focused follow-up fixes
+complete locally; stage/commit approval pending 2026-09-04
 
 **Depends on:** P4-004
 
@@ -218,15 +218,15 @@ boundary.
 
 **Commit:** `feat: normalize warehouse model annotations`
 
-Implement source-adapter interfaces and canonical conversion for boxes,
-attributes, visibility, source coordinates and lineage. Generate deterministic
-trainer-specific views from the canonical manifest rather than making YOLO text
-the source of truth.
+Implement the minimal source-adapter interface and canonical conversion for
+boxes, bounded source flags, visibility, source coordinates and lineage.
+Generate deterministic trainer-specific views from the canonical record rather
+than making YOLO text the source of truth.
 
 Every mapping records renamed, merged, dropped, unsupported and lossy fields.
-Unknown, ambiguous and hidden labels must not become negative labels. Source
-adapters for selected datasets may be structurally scaffolded against synthetic
-fixtures but may not assume unseen archive layouts are verified.
+Unknown, ambiguous and hidden labels must not become negative labels. Do not
+implement selected-dataset adapters until P4-009 admits and inspects their exact
+archive layouts.
 
 **Acceptance:** conversion is deterministic and reversible where declared;
 coordinate bounds, class collisions, ambiguity, loss accounting and unsupported
@@ -632,8 +632,8 @@ phase.
 | P4-001 | A — entry | Complete and approved | `G4-PLAN` granted 2026-09-02 |
 | P4-002 | A — contract | Complete and approved | P4-001 |
 | P4-003 | A — manifests | Complete and approved | P4-001 |
-| P4-004 | B — intake | Implemented and reviewed locally; stage/commit approval pending | P4-002, P4-003 |
-| P4-005 | B — conversion | Not authorized | P4-004 |
+| P4-004 | B — intake | Complete and pushed as `9939d76` | P4-002, P4-003 |
+| P4-005 | B — conversion | Implementation, independent review and focused follow-up fixes complete locally; stage/commit approval pending | P4-004 |
 | P4-006 | B — splits | Not authorized | P4-005 |
 | P4-007 | C — evaluation | Not authorized | P4-002, P4-003 |
 | P4-008 | C — training harness | Not authorized | P4-002, P4-003 |
@@ -658,8 +658,9 @@ phase.
 - P4-001 entry-control implementation: **Authorized 2026-09-02**
 - P4-002 implementation and stage/commit: **Founder-approved 2026-09-02**
 - P4-003 implementation and stage/commit: **Founder-approved 2026-09-02; completed as `2387d15`**
-- P4-004 implementation and review: **Complete locally 2026-09-03; stage/commit approval pending**
-- P4-005 and later implementation tickets: **Not authorized**
+- P4-004 implementation, review and push: **Complete as `9939d76` on 2026-09-03**
+- P4-005 implementation/review: **Complete locally 2026-09-04; stage/commit approval pending**
+- P4-006 and later implementation tickets: **Not authorized**
 - External research beyond bounded planning: **Not authorized**
 - Dataset/model acquisition: **Not authorized**
 - Training/evaluation on selected external data: **Not authorized**
