@@ -9,8 +9,8 @@
 
 **Date:** 2026-09-02
 
-**Status:** Founder-approved backlog; P4-001–P4-005 complete; P4-006
-implemented, reviewed and founder-approved for stage/commit as of 2026-09-04
+**Status:** Founder-approved backlog; P4-001–P4-006 complete locally; P4-007
+complete locally with a clean independent review as of 2026-09-05
 
 **Scope:** Build and qualify one reproducible offline warehouse model package
 without implementing the ten-rule product or claiming real-site performance
@@ -208,8 +208,7 @@ boundary.
 
 ### P4-005 — Normalize annotations into the canonical ontology
 
-**Status:** Implementation, independent review and focused follow-up fixes
-complete locally; stage/commit approval pending 2026-09-04
+**Status:** Complete locally as `8fe3e2a` on 2026-09-04
 
 **Depends on:** P4-004
 
@@ -233,8 +232,7 @@ tasks are tested; no real dataset is acquired.
 
 ### P4-006 — Enforce grouping, duplicate quarantine and split isolation
 
-**Status:** Implemented, reviewed and founder-approved for stage/commit
-2026-09-04
+**Status:** Complete locally as `b9db620` on 2026-09-04
 
 **Depends on:** P4-005
 
@@ -256,7 +254,8 @@ re-running produces the same split digest; early blind access is denied.
 
 ### P4-007 — Implement the offline model evaluation and report harness
 
-**Status:** Not authorized
+**Status:** Complete locally; independent review clean; stage/commit
+founder-authorized 2026-09-05
 
 **Depends on:** P4-002 and P4-003
 
@@ -268,7 +267,7 @@ re-running produces the same split digest; early blind access is denied.
 
 Implement the Phase 3 model-layer protocol: box/class/localization, critical
 slices, PPE visibility/association inputs, class-bounded obstruction,
-calibration/abstention, tracking hooks, source robustness, repeatability,
+calibration/abstention, non-overlapping tracking units, source robustness, repeatability,
 baseline regression and confidence intervals. Reports retain raw denominators,
 attempted runs, exclusions and `PASS`/`FAIL`/`INSUFFICIENT_EVIDENCE`.
 
@@ -391,6 +390,9 @@ Use exact independent denominators and product error costs to propose per-task,
 critical-slice, abstention, regression, repeatability, tracker and export
 tolerances. Declare confidence methods, minimum evidence, threshold-selection
 boundary, run/seed/checkpoint matrix, resource ceiling and blind-test custodian.
+Select and digest-bind the official COCO/per-area evaluator if any approved
+gate or external claim will use official COCO metric semantics; the P4-007
+diagnostic interpolated box AP is not a substitute.
 
 No arbitrary percentage, vendor benchmark or model confidence becomes a gate.
 The founder approves, rejects or requests a bounded revision before P4-013.
@@ -634,8 +636,8 @@ phase.
 | P4-003 | A — manifests | Complete and approved | P4-001 |
 | P4-004 | B — intake | Complete and pushed as `9939d76` | P4-002, P4-003 |
 | P4-005 | B — conversion | Complete as `8fe3e2a` | P4-004 |
-| P4-006 | B — splits | Implemented, reviewed and stage/commit authorized | P4-005 |
-| P4-007 | C — evaluation | Implementation/review authorized; stage/commit not authorized | P4-002, P4-003 |
+| P4-006 | B — splits | Complete locally as `b9db620` | P4-005 |
+| P4-007 | C — evaluation | Complete locally; independent review clean; stage/commit founder-authorized 2026-09-05 | P4-002, P4-003 |
 | P4-008 | C — training harness | Not authorized | P4-002, P4-003 |
 | P4-009 | D — admitted inputs | Blocked | `G4-INPUT`, P4-004–P4-008 |
 | P4-010 | D — characterization | Blocked | P4-009 |
@@ -660,8 +662,8 @@ phase.
 - P4-003 implementation and stage/commit: **Founder-approved 2026-09-02; completed as `2387d15`**
 - P4-004 implementation, review and push: **Complete as `9939d76` on 2026-09-03**
 - P4-005 implementation/review: **Complete as `8fe3e2a` on 2026-09-04**
-- P4-006 implementation/review and stage/commit: **Authorized and complete locally 2026-09-04**
-- P4-007 implementation/review: **Authorized 2026-09-04; stage/commit not authorized**
+- P4-006 implementation/review and stage/commit: **Complete locally as `b9db620` on 2026-09-04**
+- P4-007 implementation/review and stage/commit: **Complete locally; independent review clean and stage/commit founder-authorized 2026-09-05**
 - P4-008 and later implementation tickets: **Not authorized**
 - External research beyond bounded planning: **Not authorized**
 - Dataset/model acquisition: **Not authorized**

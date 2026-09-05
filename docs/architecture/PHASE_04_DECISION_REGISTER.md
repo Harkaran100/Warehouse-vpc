@@ -13,8 +13,8 @@
 
 **Date:** 2026-09-04
 
-**Status:** P4-001–P4-005 complete; P4-006 implemented, reviewed and
-founder-approved for stage/commit 2026-09-04
+**Status:** P4-001–P4-006 complete locally; P4-007 complete locally with a
+clean independent review and founder-authorized stage/commit 2026-09-05
 
 **Execution baseline:** `9d21e0a` (`docs: plan Phase 4 model development`)
 
@@ -28,13 +28,14 @@ from being treated as an approved model artifact or model-quality result.
 The founder approved the Phase 4 plan and backlog on 2026-09-02 and separately
 authorized P4-001. P4-002 and P4-003 were separately authorized and completed
 on 2026-09-02. P4-004 was separately authorized, completed and pushed as
-`9939d76`. P4-005 was separately authorized and completed as `8fe3e2a`, followed
-by authorization for P4-006's connected grouping and split-isolation boundary.
+`9939d76`. P4-005 was separately authorized and completed as `8fe3e2a`;
+P4-006 was completed as `b9db620` after its connected grouping and
+split-isolation review.
 Those authorizations do not extend to P4-008 or later implementation, external
 research, downloading or loading a new model or dataset, training, paid
 compute, deployment, camera use, customer data, hardware, push or any
 model-performance claim. P4-007 local implementation and review are separately
-authorized; its stage/commit remains gated.
+authorized; its stage/commit was founder-authorized on 2026-09-05.
 
 One ticket receives one focused commit only after its implementation and review
 are presented for founder approval. No Phase 4 commit is pushed without
@@ -66,8 +67,8 @@ known.
 | P4-003 | Complete and founder-approved 2026-09-02 | Immutable manifest contracts and synthetic tests only; completed locally as `2387d15`. |
 | P4-004 | Complete and pushed as `9939d76` on 2026-09-03 | Ignored local workspace, intake code and synthetic/adversarial tests only; no external input. |
 | P4-005 | Complete as `8fe3e2a` on 2026-09-04 | Canonical annotation conversion, deterministic YOLO view and synthetic tests only; no source-specific adapter or external input. |
-| P4-006 | Implemented, reviewed and stage/commit authorized 2026-09-04 | Connected grouping, duplicate quarantine, deterministic split isolation and synthetic tests only; no real input or blind data. |
-| P4-007 | Implementation/review authorized 2026-09-04; stage/commit not authorized | Offline evaluation/report code and synthetic predictions only. |
+| P4-006 | Complete locally as `b9db620` on 2026-09-04 | Connected grouping, duplicate quarantine, deterministic split isolation and synthetic tests only; no real input or blind data. |
+| P4-007 | Complete locally; independent review clean; stage/commit founder-authorized 2026-09-05 | Offline evaluation/report code and synthetic predictions only. |
 | P4-008 | Not authorized | No training-harness implementation begins yet. |
 | `G4-INPUT` and P4-009 | Not granted | No model or dataset download, admission, extraction or real-model smoke run. |
 | `G4-FINAL-DATA`, `G4-GATES`, `G4-TRAIN`, `G4-COMPUTE`, `G4-MEDIUM`, `G4-PROMOTE`, `G4-CLOSE` | Not granted | Each remains a separate later evidence and founder-decision boundary. |
@@ -76,8 +77,8 @@ known.
 | Stage/commit P4-003 | Founder-authorized 2026-09-02 | Completed locally as `2387d15`; push remains separately gated. |
 | Stage/commit P4-004 | Founder-authorized 2026-09-03 | Completed and pushed as `9939d76`. |
 | Stage/commit P4-005 | Founder-authorized 2026-09-04 | Completed locally as `8fe3e2a`. |
-| Stage/commit P4-006 | Founder-authorized 2026-09-04 | Complete in the P4-006 ticket commit. |
-| Stage/commit P4-007 | Not authorized | Keep P4-007 unstaged until founder approval. |
+| Stage/commit P4-006 | Founder-authorized 2026-09-04 | Complete as `b9db620`. |
+| Stage/commit P4-007 | Founder-authorized 2026-09-05 | Complete the reviewed P4-007 work as one focused local commit; push remains gated. |
 | Push | Not authorized | Local commits remain local until explicitly approved for push. |
 
 ## 4. Current inference and tracking inventory
@@ -651,3 +652,42 @@ P4-019.
 No known Critical, High, Medium or Low implementation defect remains. P4-006
 stage/commit was founder-authorized on 2026-09-04. Push and P4-008+ remain
 separately gated; P4-007 local implementation/review is separately authorized.
+
+## 18. P4-007 offline model-evaluation boundary
+
+P4-007 implements a framework-neutral evaluator over the exact P4-002 result
+and P4-003 identity contracts. It emits deterministic ground-truth, policy,
+prediction, error-detail and report artifacts; measures boxes, classes,
+localization, source/slice behavior, PPE associations and region visibility,
+object/task abstention, and non-overlapping temporal tracking units; and
+applies only explicitly supplied metric, confidence, repeatability and
+qualified-baseline regression gates.
+
+The evaluator never treats confidence as accuracy, `NO_OBSERVATION` as a
+negative scene fact, a missing scope as a passing result, or aggregate success
+as authority to override a critical gate. Integrity findings force failure;
+missing evidence returns `INSUFFICIENT_EVIDENCE`. Model metrics remain separate
+from Phase 5 event/rule correctness and Phase 10 real-camera performance.
+
+The exact definitions, artifact boundary and deliberate limitations are in
+[`PHASE_04_MODEL_EVALUATION.md`](PHASE_04_MODEL_EVALUATION.md).
+
+### 18.1 Current verification state
+
+- The focused P4-007 synthetic suite covers every ticket golden case plus PPE,
+  tracking, metric-specific independent groups, confidence bounds, exclusions,
+  repeatability, qualified baseline comparison, adversarial strict parsing,
+  blind access and exact P4-003 run/manifest binding.
+- The 33-test focused suite and all 177 Phase 4 tests pass; Ruff and strict
+  Mypy pass for the new modeling surface and focused test.
+- The final repository suite passes with 1,255 passed and 172 expected skips;
+  `make check` also passes its full lint, typing, application, infrastructure,
+  dependency, secret and CI-security boundary.
+- No external dataset, model weight, network access, media, trainer, inference,
+  filesystem workspace mutation, cloud action, deployment, camera, customer
+  data, spend or model-performance claim was introduced.
+
+**Review disposition:** `CLEAN`. No known Critical, High, Medium or Low P4-007
+defect remains after three independent review/remediation passes. P4-007
+stage/commit was founder-authorized on 2026-09-05; push remains separately
+gated.

@@ -23,8 +23,9 @@ founder-approved. P4-003's immutable manifest and runtime-admission contracts
 and P4-004's safe local model-input boundary are complete and pushed through
 `9939d76`. P4-005's canonical annotation boundary is complete locally as
 `8fe3e2a`; P4-006's connected-group, duplicate-quarantine and deterministic
-split-isolation boundary is implemented, reviewed and founder-approved for its
-ticket commit. P4-007 local implementation/review is authorized; later P4-008+
+split-isolation boundary is complete locally as `b9db620`. P4-007's offline
+model evaluation/report harness is complete locally with a clean independent
+review and its stage/commit was founder-authorized on 2026-09-05. Later P4-008+
 implementation,
 acquisition/training, spend, hardware/capacity claims, and an external pilot
 are not authorized. This remains a shadow-only

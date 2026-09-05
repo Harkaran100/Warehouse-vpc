@@ -38,14 +38,17 @@
 **Dataset grouping and split isolation:**
 [`../architecture/PHASE_04_SPLIT_ISOLATION.md`](../architecture/PHASE_04_SPLIT_ISOLATION.md)
 
+**Offline model evaluation:**
+[`../architecture/PHASE_04_MODEL_EVALUATION.md`](../architecture/PHASE_04_MODEL_EVALUATION.md)
+
 **Version:** 0.1
 
 **Date:** 2026-09-02
 
 **Status:** Founder-approved detailed plan; P4-001–P4-004 complete and pushed;
-P4-005 complete locally as `8fe3e2a`; P4-006 implemented, reviewed and
-stage/commit authorized; P4-007 local implementation/review authorized; later
-tickets remain separately gated
+P4-005 complete locally as `8fe3e2a`; P4-006 complete locally as `b9db620`;
+P4-007 complete locally with a clean independent review and founder-authorized
+stage/commit 2026-09-05; later tickets remain separately gated
 
 **Entry baseline:** Phase 3 founder-approved closeout at `92e7508`
 
