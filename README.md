@@ -25,9 +25,12 @@ and P4-004's safe local model-input boundary are complete and pushed through
 `8fe3e2a`; P4-006's connected-group, duplicate-quarantine and deterministic
 split-isolation boundary is complete locally as `b9db620`. P4-007's offline
 model evaluation/report harness is complete locally with a clean independent
-review and its stage/commit was founder-authorized on 2026-09-05. Later P4-008+
-implementation,
-acquisition/training, spend, hardware/capacity claims, and an external pilot
+review and is committed locally as `81cc63b` on 2026-09-05.
+P4-008's synthetic reproducible training/smoke harness is complete locally;
+final independent rereview is clean after remediation. Stage/commit remains
+unapproved. Later P4-009+
+input acquisition, real training,
+spend, hardware/capacity claims, and an external pilot
 are not authorized. This remains a shadow-only
 development result, not a pilot, production, capacity, or model-accuracy claim. See the
 [`Phase 2 execution ledger`](docs/build/PHASE_02_EXECUTION_TICKETS.md) and

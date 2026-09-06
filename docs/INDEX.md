@@ -2,8 +2,8 @@
 
 **Baseline date:** 2026-08-06
 **Document version:** 1.0
-**Updated:** 2026-09-05
-**Status:** Founding baseline + approved Phase 3–13 roadmap + Phase 0/1 closeouts + qualified Phase 2 closeout approved 2026-08-30; ED2-003 preserves P2-029 as unpassed/unwaived and reassigns its representative exercise to the Phase 8 pre-pilot gate; Phase 3 P3-001–P3-008 are complete and founder-approved as of 2026-09-01; P4-001–P4-004 are complete and pushed; P4-005 is complete locally as `8fe3e2a`; P4-006 is complete locally as `b9db620`; P4-007 is complete locally with a clean independent review and founder-authorized stage/commit; later implementation remains separately gated
+**Updated:** 2026-09-06
+**Status:** Founding baseline + approved Phase 3–13 roadmap + Phase 0/1 closeouts + qualified Phase 2 closeout approved 2026-08-30; ED2-003 preserves P2-029 as unpassed/unwaived and reassigns its representative exercise to the Phase 8 pre-pilot gate; Phase 3 P3-001–P3-008 are complete and founder-approved as of 2026-09-01; P4-001–P4-004 are complete and pushed; P4-005 is complete locally as `8fe3e2a`; P4-006 is complete locally as `b9db620`; P4-007 is complete locally as `81cc63b`; P4-008 is complete locally with a clean final independent rereview after remediation and awaits stage/commit approval; later external-input and real-training work remains separately gated
 
 This directory records the company and product definition, canonical VPD semantics, approved high-level architecture, and phased product roadmap. Detailed implementation architecture is created one phase at a time.
 
@@ -40,6 +40,7 @@ This directory records the company and product definition, canonical VPD semanti
 | `architecture/PHASE_04_ANNOTATION_NORMALIZATION.md` | How are source labels, boxes, visibility and lineage converted into the canonical warehouse ontology and deterministic YOLO views without manufacturing negative labels? |
 | `architecture/PHASE_04_SPLIT_ISOLATION.md` | How are related samples grouped transitively, incomplete authority quarantined, deterministic partitions sealed and blind-final membership kept behind a separate custodian interface? |
 | `architecture/PHASE_04_MODEL_EVALUATION.md` | How are exact offline model predictions measured, sliced, gated, compared, reported and kept separate from warehouse-rule or real-camera claims? |
+| `architecture/PHASE_04_TRAINING_HARNESS.md` | How are bounded training plans, attempts, retries, checkpoints, resources and the later gated Mac/MPS smoke represented without downloading or training yet? |
 | `architecture/PHASE_02_THREAT_MODEL.md` | Which live-workflow assets, data flows, trust boundaries, and risks must Phase 2 controls address? |
 | `architecture/PHASE_02_SECURITY_VERIFICATION_MATRIX.md` | Which future test, gate, synthetic canary, and safe evidence closes each Phase 2 live-workflow threat? |
 | `architecture/PHASE_02_LIVE_CONTRACT_CORE.md` | Which exact safe, versioned shared facts may later Phase 2 cloud and edge tickets exchange? |
@@ -108,9 +109,10 @@ with its twenty-one-ticket dependency backlog in
 documents were created under the Phase 3 planning handoff and founder-approved
 on 2026-09-02. P4-001 through P4-004 are complete and pushed through
 `9939d76`. P4-005 is complete locally as `8fe3e2a`, and P4-006 is complete
-locally as `b9db620`. P4-007 is complete locally with its clean independent
-review, and its stage/commit was founder-authorized on 2026-09-05. P4-008
-onward remain gated. External input acquisition, training, spend, deployment, camera
+locally as `b9db620`. P4-007 is complete locally as `81cc63b` after its clean
+independent review. P4-008's synthetic-only implementation is complete locally;
+final independent rereview is clean after remediation, and it remains unstaged.
+P4-009 onward remain gated. External input acquisition, real training, spend, deployment, camera
 use and hardware purchase remain unauthorized.
 
 ## Authority order

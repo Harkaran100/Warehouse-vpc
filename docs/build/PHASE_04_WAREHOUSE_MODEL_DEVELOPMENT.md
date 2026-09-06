@@ -41,14 +41,18 @@
 **Offline model evaluation:**
 [`../architecture/PHASE_04_MODEL_EVALUATION.md`](../architecture/PHASE_04_MODEL_EVALUATION.md)
 
+**Training and smoke harness:**
+[`../architecture/PHASE_04_TRAINING_HARNESS.md`](../architecture/PHASE_04_TRAINING_HARNESS.md)
+
 **Version:** 0.1
 
 **Date:** 2026-09-02
 
 **Status:** Founder-approved detailed plan; P4-001–P4-004 complete and pushed;
 P4-005 complete locally as `8fe3e2a`; P4-006 complete locally as `b9db620`;
-P4-007 complete locally with a clean independent review and founder-authorized
-stage/commit 2026-09-05; later tickets remain separately gated
+P4-007 complete locally as `81cc63b` with a clean independent review; P4-008
+complete locally with a clean final independent rereview after remediation;
+stage/commit is not authorized and later tickets remain separately gated
 
 **Entry baseline:** Phase 3 founder-approved closeout at `92e7508`
 

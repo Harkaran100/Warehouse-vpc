@@ -11,10 +11,10 @@
 
 **Version:** 0.1
 
-**Date:** 2026-09-04
+**Date:** 2026-09-06
 
-**Status:** P4-001–P4-006 complete locally; P4-007 complete locally with a
-clean independent review and founder-authorized stage/commit 2026-09-05
+**Status:** P4-001–P4-008 complete locally; P4-008 final independent rereview is
+clean after remediation and stage/commit is not authorized as of 2026-09-06
 
 **Execution baseline:** `9d21e0a` (`docs: plan Phase 4 model development`)
 
@@ -31,11 +31,12 @@ on 2026-09-02. P4-004 was separately authorized, completed and pushed as
 `9939d76`. P4-005 was separately authorized and completed as `8fe3e2a`;
 P4-006 was completed as `b9db620` after its connected grouping and
 split-isolation review.
-Those authorizations do not extend to P4-008 or later implementation, external
+Those authorizations do not extend to P4-009 or later implementation, external
 research, downloading or loading a new model or dataset, training, paid
 compute, deployment, camera use, customer data, hardware, push or any
-model-performance claim. P4-007 local implementation and review are separately
-authorized; its stage/commit was founder-authorized on 2026-09-05.
+model-performance claim. P4-007 was completed locally as `81cc63b`. P4-008
+synthetic implementation and independent review were authorized on 2026-09-05;
+its stage/commit and every P4-009+ action remain separately gated.
 
 One ticket receives one focused commit only after its implementation and review
 are presented for founder approval. No Phase 4 commit is pushed without
@@ -68,8 +69,8 @@ known.
 | P4-004 | Complete and pushed as `9939d76` on 2026-09-03 | Ignored local workspace, intake code and synthetic/adversarial tests only; no external input. |
 | P4-005 | Complete as `8fe3e2a` on 2026-09-04 | Canonical annotation conversion, deterministic YOLO view and synthetic tests only; no source-specific adapter or external input. |
 | P4-006 | Complete locally as `b9db620` on 2026-09-04 | Connected grouping, duplicate quarantine, deterministic split isolation and synthetic tests only; no real input or blind data. |
-| P4-007 | Complete locally; independent review clean; stage/commit founder-authorized 2026-09-05 | Offline evaluation/report code and synthetic predictions only. |
-| P4-008 | Not authorized | No training-harness implementation begins yet. |
+| P4-007 | Complete locally as `81cc63b`; independent review clean | Offline evaluation/report code and synthetic predictions only. |
+| P4-008 | Complete locally; final independent rereview clean after remediation | Generated fixtures and trainer doubles only; no model framework, real artifact, data, network or training. |
 | `G4-INPUT` and P4-009 | Not granted | No model or dataset download, admission, extraction or real-model smoke run. |
 | `G4-FINAL-DATA`, `G4-GATES`, `G4-TRAIN`, `G4-COMPUTE`, `G4-MEDIUM`, `G4-PROMOTE`, `G4-CLOSE` | Not granted | Each remains a separate later evidence and founder-decision boundary. |
 | Stage/commit P4-001 | Founder-authorized 2026-09-02 | Completed locally as `4bfd413`; push remains separately gated. |
@@ -78,7 +79,8 @@ known.
 | Stage/commit P4-004 | Founder-authorized 2026-09-03 | Completed and pushed as `9939d76`. |
 | Stage/commit P4-005 | Founder-authorized 2026-09-04 | Completed locally as `8fe3e2a`. |
 | Stage/commit P4-006 | Founder-authorized 2026-09-04 | Complete as `b9db620`. |
-| Stage/commit P4-007 | Founder-authorized 2026-09-05 | Complete the reviewed P4-007 work as one focused local commit; push remains gated. |
+| Stage/commit P4-007 | Founder-authorized 2026-09-05 | Completed locally as `81cc63b`; push remains gated. |
+| Stage/commit P4-008 | Not authorized | Independent review is complete; keep P4-008 unstaged until founder approval is granted. |
 | Push | Not authorized | Local commits remain local until explicitly approved for push. |
 
 ## 4. Current inference and tracking inventory
@@ -650,8 +652,9 @@ P4-019.
 
 **Review disposition:** `CLEAN` for the authorized P4-006 synthetic boundary.
 No known Critical, High, Medium or Low implementation defect remains. P4-006
-stage/commit was founder-authorized on 2026-09-04. Push and P4-008+ remain
-separately gated; P4-007 local implementation/review is separately authorized.
+stage/commit was founder-authorized on 2026-09-04. P4-007 was later completed
+as `81cc63b`; P4-008 local synthetic implementation/review is separately
+authorized. Push and P4-009+ remain gated.
 
 ## 18. P4-007 offline model-evaluation boundary
 
@@ -691,3 +694,50 @@ The exact definitions, artifact boundary and deliberate limitations are in
 defect remains after three independent review/remediation passes. P4-007
 stage/commit was founder-authorized on 2026-09-05; push remains separately
 gated.
+
+## 19. P4-008 reproducible training and smoke boundary
+
+P4-008 implements a framework-neutral, deterministic orchestration contract
+around P4-003's manifest identities. It freezes exact bounded plans, preserves
+every attempt and failure, requires explicit restart/resume semantics, selects
+checkpoints only from the predeclared validation rule, records resource
+observations and reports all planned seeds without a best-run-only escape.
+Every run manifest binds the exact attempt request, strict content-addressed
+loaders replay ledgers and ledger-bound reports, and plan admission proves the
+declared maximum P4-003 manifest and complete history fit their immutable
+artifact limits before execution. An unexpected capacity exception is retained
+as a small terminal failed attempt rather than escaping after trainer work.
+
+Synthetic trainer doubles receive an in-process deny guard. A real model smoke
+or candidate plan instead requires an operating-system-enforced deny-all
+runner. P4-008 does not implement or execute the real Ultralytics adapter; that
+requires exact P4-009 admission and `G4-INPUT` authority.
+
+The exact definitions and P4-009 handoff are in
+[`PHASE_04_TRAINING_HARNESS.md`](PHASE_04_TRAINING_HARNESS.md).
+
+### 19.1 Current verification state
+
+- The focused synthetic suite covers canonical plan freezing, manifest graph
+  closure, fixed seeds and parameters, checkpoint selection, idempotent replay,
+  interruption, restart/resume, resource limits, network/download rejection,
+  malformed adapters, strict process-style reload, forged-record rejection,
+  canonical receipt classification, exact report/ledger replay, maximum
+  output/ledger bounds and all-run completeness.
+- The orchestration source has no model-framework, network, filesystem or
+  process dependency and cannot load or download an artifact.
+- No real model weight, dataset, media, trainer, cloud service, camera,
+  deployment, paid compute or performance/capacity claim is used.
+
+**Review disposition:** `CLEAN`. Three Medium findings from the second
+independent adversarial review were remediated locally: simultaneous receipt
+deviations now produce a representable sanitized terminal record, trainer
+failure codes have a closed frozen-plan namespace, and wall time is
+independently checked from immutable timestamps. The final independent review
+found one further Medium replay-integrity asymmetry and one Low stale status;
+both were corrected, then independently rereviewed clean. Verification passed
+70 combined P4-008/P4-003 tests, 229 Phase 4 tests and 1,307 repository tests
+with 172 expected skips; lint, type checks and supporting local gates were
+clean. No known Critical, High, Medium or Low P4-008 defect remains. P4-008
+remains unstaged and uncommitted until the founder separately approves its
+commit.

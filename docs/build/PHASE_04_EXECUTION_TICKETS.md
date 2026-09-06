@@ -9,8 +9,9 @@
 
 **Date:** 2026-09-02
 
-**Status:** Founder-approved backlog; P4-001–P4-006 complete locally; P4-007
-complete locally with a clean independent review as of 2026-09-05
+**Status:** Founder-approved backlog; P4-001–P4-008 complete locally; P4-008
+final independent rereview clean after remediation and stage/commit not
+authorized as of 2026-09-06
 
 **Scope:** Build and qualify one reproducible offline warehouse model package
 without implementing the ten-rule product or claiming real-site performance
@@ -280,7 +281,8 @@ metric versions/digests and deterministic reports are tested.
 
 ### P4-008 — Implement the reproducible training and smoke harness
 
-**Status:** Not authorized
+**Status:** Implementation complete locally; final independent rereview clean
+after remediation; stage/commit not authorized
 
 **Depends on:** P4-002 and P4-003
 
@@ -637,8 +639,8 @@ phase.
 | P4-004 | B — intake | Complete and pushed as `9939d76` | P4-002, P4-003 |
 | P4-005 | B — conversion | Complete as `8fe3e2a` | P4-004 |
 | P4-006 | B — splits | Complete locally as `b9db620` | P4-005 |
-| P4-007 | C — evaluation | Complete locally; independent review clean; stage/commit founder-authorized 2026-09-05 | P4-002, P4-003 |
-| P4-008 | C — training harness | Not authorized | P4-002, P4-003 |
+| P4-007 | C — evaluation | Complete locally as `81cc63b`; independent review clean | P4-002, P4-003 |
+| P4-008 | C — training harness | Complete locally; final independent rereview clean after remediation; stage/commit not authorized | P4-002, P4-003 |
 | P4-009 | D — admitted inputs | Blocked | `G4-INPUT`, P4-004–P4-008 |
 | P4-010 | D — characterization | Blocked | P4-009 |
 | P4-011 | D — final/temporal inputs | Blocked | P4-010, possibly `G4-FINAL-DATA` |
@@ -663,8 +665,9 @@ phase.
 - P4-004 implementation, review and push: **Complete as `9939d76` on 2026-09-03**
 - P4-005 implementation/review: **Complete as `8fe3e2a` on 2026-09-04**
 - P4-006 implementation/review and stage/commit: **Complete locally as `b9db620` on 2026-09-04**
-- P4-007 implementation/review and stage/commit: **Complete locally; independent review clean and stage/commit founder-authorized 2026-09-05**
-- P4-008 and later implementation tickets: **Not authorized**
+- P4-007 implementation/review and stage/commit: **Complete locally as `81cc63b`; independent review clean 2026-09-05**
+- P4-008 implementation/review: **Complete locally; final independent rereview clean after remediation 2026-09-06; stage/commit not authorized**
+- P4-009 and later implementation tickets: **Not authorized**
 - External research beyond bounded planning: **Not authorized**
 - Dataset/model acquisition: **Not authorized**
 - Training/evaluation on selected external data: **Not authorized**
