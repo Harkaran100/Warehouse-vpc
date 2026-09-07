@@ -13,6 +13,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import NamedTuple
 
+import psutil
 import pytest
 
 from scripts.scan_repository_secrets import (
@@ -31,6 +32,7 @@ from warehouse_vpc.modeling.intake import (
     ModelInputAdmissionError,
     admit_local_input,
     initialize_modeling_workspace,
+    open_modeling_workspace,
     verify_admitted_input,
     verify_modeling_repository_boundary,
 )
@@ -47,6 +49,13 @@ class _SyntheticDiskUsage(NamedTuple):
     total: int
     used: int
     free: int
+
+
+class _SyntheticPartition(NamedTuple):
+    device: str
+    mountpoint: str
+    fstype: str
+    opts: str
 
 
 def _repository(root: Path, *, ignored: bool = True) -> Path:
@@ -133,6 +142,223 @@ def test_workspace_is_fixed_ignored_untracked_and_owner_only(tmp_path: Path) -> 
         assert directory.is_dir()
         assert stat.S_IMODE(directory.stat().st_mode) == 0o700
     verify_modeling_repository_boundary(tmp_path)
+
+
+def _mock_external_mount(
+    monkeypatch: pytest.MonkeyPatch,
+    volume: Path,
+    *,
+    device: str = "/dev/synthetic-external",
+    fstype: str = "apfs",
+    options: str = "rw,local",
+    block_device: bool = True,
+) -> None:
+    monkeypatch.setattr(
+        "warehouse_vpc.modeling.intake.os.path.ismount",
+        lambda candidate: Path(candidate) == volume,
+    )
+    monkeypatch.setattr(intake, "_storage_devices_differ", lambda _left, _right: True)
+    monkeypatch.setattr(intake, "_external_device_is_block", lambda _device: block_device)
+    monkeypatch.setattr("warehouse_vpc.modeling.intake.sys.platform", "darwin")
+    monkeypatch.setattr(
+        "warehouse_vpc.modeling.intake.psutil.disk_partitions",
+        lambda **_kwargs: [
+            _SyntheticPartition(
+                device=device,
+                mountpoint=str(volume),
+                fstype=fstype,
+                opts=options,
+            )
+        ],
+    )
+
+
+def _external_workspace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[Path, Path, intake.ModelingWorkspace]:
+    repository = tmp_path / "repository"
+    volume = tmp_path / "external-volume"
+    volume.mkdir(mode=0o700)
+    _repository(repository)
+    _mock_external_mount(monkeypatch, volume)
+    workspace = initialize_modeling_workspace(repository, storage_volume=volume)
+    return repository, volume, workspace
+
+
+def test_external_workspace_is_explicit_mounted_distinct_and_owner_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository, volume, workspace = _external_workspace(tmp_path, monkeypatch)
+
+    assert workspace.root == volume / intake.EXTERNAL_MODELING_WORKSPACE_NAME
+    assert workspace.storage_volume == volume
+    assert workspace.storage_device_id == volume.stat().st_dev
+    for name in intake.MODELING_WORKSPACE_DIRECTORIES:
+        directory = getattr(workspace, name)
+        assert directory.is_dir()
+        assert stat.S_IMODE(directory.stat().st_mode) == 0o700
+
+    assert open_modeling_workspace(repository, storage_volume=volume) == workspace
+
+
+def test_external_workspace_admits_and_reverifies_one_declared_input(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _repository_root, _volume, workspace = _external_workspace(tmp_path, monkeypatch)
+    source = workspace.incoming / "external-source.zip"
+    _zip(source, [("images/sample.jpg", b"\xff\xd8\xffexternal")])
+
+    admitted = admit_local_input(workspace, source, _zip_declaration(source))
+
+    assert admitted.record.blob.sha256
+    assert verify_admitted_input(workspace, admitted.record.blob.sha256) == admitted
+
+
+def test_external_workspace_rejects_relative_symlink_and_unmounted_volumes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository = tmp_path / "repository"
+    _repository(repository)
+    volume = tmp_path / "external-volume"
+    volume.mkdir(mode=0o700)
+
+    for candidate in (Path("relative-volume"), volume):
+        with pytest.raises(ModelInputAdmissionError) as error:
+            initialize_modeling_workspace(repository, storage_volume=candidate)
+        _assert_code(error, AdmissionErrorCode.WORKSPACE_UNSAFE)
+
+    monkeypatch.setattr(
+        "warehouse_vpc.modeling.intake.os.path.ismount",
+        lambda candidate: Path(candidate) == volume,
+    )
+    with pytest.raises(ModelInputAdmissionError) as error:
+        initialize_modeling_workspace(repository, storage_volume=volume)
+    _assert_code(error, AdmissionErrorCode.WORKSPACE_UNSAFE)
+
+    alias = tmp_path / "volume-alias"
+    alias.symlink_to(volume, target_is_directory=True)
+    _mock_external_mount(monkeypatch, alias)
+    with pytest.raises(ModelInputAdmissionError) as error:
+        initialize_modeling_workspace(repository, storage_volume=alias)
+    _assert_code(error, AdmissionErrorCode.WORKSPACE_UNSAFE)
+
+
+@pytest.mark.parametrize(
+    ("options", "device", "fstype", "block_device"),
+    [
+        ("rw,local,noowners", "/dev/synthetic-external", "apfs", True),
+        ("rw", "/dev/synthetic-external", "apfs", True),
+        ("ro,local", "/dev/synthetic-external", "apfs", True),
+        ("rw,local", "server:/warehouse", "nfs", True),
+        ("rw,local", "/dev/fuse", "fuse.unknown", False),
+    ],
+)
+def test_external_workspace_rejects_ownership_disabled_read_only_and_non_local_mounts(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    options: str,
+    device: str,
+    fstype: str,
+    block_device: bool,
+) -> None:
+    repository = _repository(tmp_path / "repository")
+    volume = tmp_path / "external-volume"
+    volume.mkdir(mode=0o700)
+    _mock_external_mount(
+        monkeypatch,
+        volume,
+        device=device,
+        fstype=fstype,
+        options=options,
+        block_device=block_device,
+    )
+
+    with pytest.raises(ModelInputAdmissionError) as error:
+        initialize_modeling_workspace(repository, storage_volume=volume)
+    _assert_code(error, AdmissionErrorCode.WORKSPACE_UNSAFE)
+
+
+def test_external_workspace_normalizes_mount_inventory_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository = _repository(tmp_path / "repository")
+    volume = tmp_path / "external-volume"
+    volume.mkdir(mode=0o700)
+    monkeypatch.setattr(
+        "warehouse_vpc.modeling.intake.os.path.ismount",
+        lambda candidate: Path(candidate) == volume,
+    )
+    monkeypatch.setattr(intake, "_storage_devices_differ", lambda _left, _right: True)
+
+    def unavailable_mount_inventory(**_kwargs: object) -> list[_SyntheticPartition]:
+        raise psutil.AccessDenied(pid=1)
+
+    monkeypatch.setattr(
+        "warehouse_vpc.modeling.intake.psutil.disk_partitions",
+        unavailable_mount_inventory,
+    )
+
+    with pytest.raises(ModelInputAdmissionError) as error:
+        initialize_modeling_workspace(repository, storage_volume=volume)
+    _assert_code(error, AdmissionErrorCode.WORKSPACE_UNSAFE)
+
+
+def test_external_workspace_rejects_world_writable_and_repository_related_mounts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository = _repository(tmp_path / "repository")
+    world_writable = tmp_path / "world-writable"
+    world_writable.mkdir(mode=0o707)
+    world_writable.chmod(0o707)
+    _mock_external_mount(monkeypatch, world_writable)
+    with pytest.raises(ModelInputAdmissionError) as error:
+        initialize_modeling_workspace(repository, storage_volume=world_writable)
+    _assert_code(error, AdmissionErrorCode.WORKSPACE_UNSAFE)
+
+    for candidate in (repository, repository / "nested-mount", tmp_path):
+        candidate.mkdir(mode=0o700, exist_ok=True)
+        _mock_external_mount(monkeypatch, candidate)
+        with pytest.raises(ModelInputAdmissionError) as error:
+            initialize_modeling_workspace(repository, storage_volume=candidate)
+        _assert_code(error, AdmissionErrorCode.WORKSPACE_UNSAFE)
+
+
+def test_external_workspace_open_fails_closed_for_missing_or_replaced_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository, volume, workspace = _external_workspace(tmp_path, monkeypatch)
+
+    shutil.rmtree(workspace.root)
+    with pytest.raises(ModelInputAdmissionError) as error:
+        open_modeling_workspace(repository, storage_volume=volume)
+    _assert_code(error, AdmissionErrorCode.WORKSPACE_UNSAFE)
+
+    recreated = initialize_modeling_workspace(repository, storage_volume=volume)
+    assert recreated.storage_device_id is not None
+    replaced = replace(recreated, storage_device_id=recreated.storage_device_id + 1)
+    with pytest.raises(ModelInputAdmissionError) as error:
+        verify_admitted_input(replaced, "0" * 64)
+    _assert_code(error, AdmissionErrorCode.WORKSPACE_UNSAFE)
+
+    monkeypatch.setattr(
+        "warehouse_vpc.modeling.intake.os.path.ismount",
+        lambda _candidate: False,
+    )
+    with pytest.raises(ModelInputAdmissionError) as error:
+        verify_admitted_input(recreated, "0" * 64)
+    _assert_code(error, AdmissionErrorCode.WORKSPACE_UNSAFE)
+
+
+def test_external_workspace_does_not_require_writable_volume_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository, volume, workspace = _external_workspace(tmp_path, monkeypatch)
+
+    volume.chmod(0o500)
+    try:
+        assert open_modeling_workspace(repository, storage_volume=volume) == workspace
+    finally:
+        volume.chmod(0o700)
 
 
 def test_workspace_rejects_missing_ignore_tracked_content_and_unsafe_mode(tmp_path: Path) -> None:

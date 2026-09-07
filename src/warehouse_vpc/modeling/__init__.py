@@ -125,6 +125,7 @@ from warehouse_vpc.modeling.evaluation import (
     evaluate_model_predictions,
 )
 from warehouse_vpc.modeling.intake import (
+    EXTERNAL_MODELING_WORKSPACE_NAME,
     MODEL_INPUT_ADMISSION_SCHEMA_VERSION,
     MODELING_WORKSPACE_DIRECTORIES,
     MODELING_WORKSPACE_RELATIVE,
@@ -140,6 +141,7 @@ from warehouse_vpc.modeling.intake import (
     QuarantineRecord,
     admit_local_input,
     initialize_modeling_workspace,
+    open_modeling_workspace,
     verify_admitted_input,
     verify_modeling_repository_boundary,
 )
@@ -282,6 +284,7 @@ __all__ = [
     "CANONICAL_CLASS_PARENTS",
     "EVALUATION_METRIC_SUITE_VERSION",
     "EVALUATION_SCHEMA_VERSION",
+    "EXTERNAL_MODELING_WORKSPACE_NAME",
     "GROUPING_SCHEMA_VERSION",
     "MAX_CANONICAL_SAMPLE_BYTES",
     "MAX_EVALUATION_ARTIFACT_BYTES",
@@ -532,6 +535,7 @@ __all__ = [
     "load_training_ledger",
     "load_training_plan_report",
     "mac_mps_smoke_definition",
+    "open_modeling_workspace",
     "plan_training_attempt",
     "read_partition_sample_ids",
     "reconstruct_source_sample",

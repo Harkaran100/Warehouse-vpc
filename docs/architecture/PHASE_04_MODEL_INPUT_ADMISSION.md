@@ -8,11 +8,12 @@
 **Manifest contract:**
 [`PHASE_04_MODEL_MANIFESTS.md`](PHASE_04_MODEL_MANIFESTS.md)
 
-**Version:** 1.0
+**Version:** 1.1
 
-**Date:** 2026-09-03
+**Date:** 2026-09-07
 
-**Status:** Implementation and review complete locally; unstaged and uncommitted
+**Status:** P4-004 committed; the separately authorized external-volume extension
+is implemented locally and awaits stage/commit approval
 
 ## 1. Purpose
 
@@ -27,13 +28,15 @@ It has no URL, network, model-loading, training or inference path. P4-004 used
 only temporary synthetic archives and opaque synthetic model bytes. No real
 dataset or model artifact was downloaded, admitted, extracted or loaded.
 
-## 2. Fixed protected workspace
+## 2. Protected workspace
 
-The only supported workspace is `data/modeling/` under the current Git
-worktree:
+The default workspace remains `data/modeling/` under the current Git worktree.
+P4-009 may instead select one separately mounted external volume, where the
+fixed workspace root is named `warehouse-vpc-modeling`. Both locations use the
+same layout:
 
 ```text
-data/modeling/
+<workspace-root>/
 ├── incoming/
 ├── quarantine/
 ├── admitted/
@@ -43,19 +46,31 @@ data/modeling/
 └── releases/
 ```
 
-The root `.gitignore` excludes the complete tree. Initialization fails unless
-Git confirms that the root and every fixed child remain ignored and that the
-tree contains neither tracked nor actual unignored files. This rejects both
-broad subtree exceptions and exact-file exceptions before private content can
-enter a repository scan. The workspace root and each first-level directory
-must be a real directory owned by the current user with mode `0700`; a link,
-substituted path or permissive mode fails closed. Admitted files and local
-records use `0600`.
+For the default workspace, the root `.gitignore` excludes the complete tree.
+Initialization fails unless Git confirms that the root and every fixed child
+remain ignored and that the tree contains neither tracked nor actual unignored
+files. This rejects both broad subtree exceptions and exact-file exceptions
+before private content can enter a repository scan.
 
-The repository and generated-artifact secret scans verify this ignored and
-untracked boundary without copying or inspecting private workspace contents.
-This protects raw media from scanner output while still failing if the
-repository boundary is weakened.
+An external volume must be an absolute, canonical, non-symlinked, writable
+local block-device mount outside the repository and on a different storage
+device. On macOS it must report the `local` mount option and must not report
+`noowners`; Finder's **Ignore ownership on this volume** setting therefore has
+to remain off. Read-only, network, ownership-disabled, world-writable,
+unmounted, repository-contained and repository-containing volume paths fail
+closed.
+
+In both layouts, the workspace root and each first-level directory must be a
+real directory owned by the current user with mode `0700`; a link, substituted
+path or permissive mode fails closed. Admitted files and local records use
+`0600`. The external volume root itself does not need to be user-writable once
+the protected workspace root exists.
+
+The repository and generated-artifact secret scans verify the ignored internal
+boundary without copying or inspecting private workspace contents. External
+workspace content is outside the Git worktree entirely. These rules protect
+raw media from scanner output while failing if the selected boundary is
+weakened.
 
 ## 3. Exact declaration
 
@@ -74,7 +89,7 @@ Pydantic copies are fully revalidated at the admission boundary.
 
 Admission performs these steps in order:
 
-1. reverify the fixed Git and permission boundary;
+1. reverify the selected Git-or-mounted-volume boundary and its permissions;
 2. require an owned, regular, non-link source directly under `incoming/`;
 3. preserve a bounded free-space reserve, then stream-copy and hash it to a
    private staging directory;
@@ -212,7 +227,23 @@ malformed-input exception leakage, missing recorded compression-ratio
 validation and ambiguous ZIP path identities. No known implementation finding
 remains.
 
-No real modeling workspace, external input, model load, network call,
-dependency change, cloud resource, camera action, training run or evaluation
-was introduced. P4-004 is ready for founder acceptance and stage/commit
-approval; P4-005 and every external-input gate remain unauthorized.
+At P4-004 closeout, no real modeling workspace, external input, model load,
+network call, dependency change, cloud resource, camera action, training run or
+evaluation had been introduced. P4-004 through P4-008 are now committed. The
+later external-volume extension has provisioned one empty protected workspace;
+it has not downloaded, admitted, extracted or loaded a model or dataset, and it
+does not authorize any remaining external-input gate.
+
+## External modeling volume runtime behavior
+
+Normal operation reopens existing state and never recreates a missing external
+workspace. An unplugged volume, a reused mount path without the workspace, a
+changed device identity during a process, unsafe permissions or an internal
+path fails closed. The original ignored `data/modeling/` behavior remains the
+default, and no external dataset path or media enters Git.
+
+The recorded device number is a mount-instance check, not a permanent physical
+drive identity. A deliberate unplug and remount may therefore require the
+caller to reopen the workspace. A fresh open explicitly validates the new
+mount and protected tree; exact source manifests and content digests, rather
+than the device number, remain the authority for admitted input identity.

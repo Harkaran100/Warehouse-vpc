@@ -11,6 +11,7 @@ import shutil
 import stat
 import struct
 import subprocess
+import sys
 import tempfile
 import unicodedata
 import zipfile
@@ -21,6 +22,7 @@ from enum import StrEnum
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import IO, Annotated, Literal, cast
 
+import psutil
 from pydantic import Field, Strict, StrictBool, StringConstraints, model_validator
 
 from warehouse_vpc.contracts.canonical import JsonValue, canonical_bytes, parse_json_strict
@@ -36,6 +38,7 @@ from warehouse_vpc.modeling.manifests import (
 
 MODEL_INPUT_ADMISSION_SCHEMA_VERSION = 1
 MODELING_WORKSPACE_RELATIVE = Path("data/modeling")
+EXTERNAL_MODELING_WORKSPACE_NAME = "warehouse-vpc-modeling"
 MODELING_WORKSPACE_DIRECTORIES = (
     "incoming",
     "quarantine",
@@ -52,6 +55,9 @@ _MAX_ZIP_CENTRAL_DIRECTORY_BYTES = 128 * 1024 * 1024
 _MINIMUM_STORAGE_RESERVE_BYTES = 512 * 1024 * 1024
 _MAXIMUM_STORAGE_RESERVE_BYTES = 8 * 1024 * 1024 * 1024
 _LOGGER = logging.getLogger(__name__)
+_NON_LOCAL_FILE_SYSTEM_TYPES = frozenset(
+    {"9p", "afpfs", "cifs", "davfs", "davfs2", "fuse.sshfs", "nfs", "nfs4", "smbfs"}
+)
 _ABSOLUTE_LIMITS = {
     "max_input_bytes": 64 * 1024 * 1024 * 1024,
     "max_archive_members": 500_000,
@@ -343,6 +349,8 @@ class ModelingWorkspace:
     splits: Path
     runs: Path
     releases: Path
+    storage_volume: Path | None = None
+    storage_device_id: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -523,35 +531,151 @@ def _require_workspace_parent(repository_root: Path, *, create: bool) -> Path:
     return data
 
 
-def initialize_modeling_workspace(repository_root: Path) -> ModelingWorkspace:
-    """Create the fixed local-only workspace with owner-only permissions."""
+def _storage_devices_differ(repository: os.stat_result, volume: os.stat_result) -> bool:
+    return repository.st_dev != volume.st_dev
+
+
+def _external_device_is_block(device: str) -> bool:
+    return stat.S_ISBLK(os.stat(device).st_mode)
+
+
+def _require_supported_external_mount(volume: Path) -> None:
+    """Require one writable local block-device mount with enforced ownership."""
+
+    try:
+        matches = [
+            partition
+            for partition in psutil.disk_partitions(all=True)
+            if Path(partition.mountpoint) == volume
+        ]
+    except (OSError, RuntimeError, psutil.Error) as error:
+        raise ModelInputAdmissionError(AdmissionErrorCode.WORKSPACE_UNSAFE) from error
+    if len(matches) != 1:
+        raise ModelInputAdmissionError(AdmissionErrorCode.WORKSPACE_UNSAFE)
+    partition = matches[0]
+    options = {option.casefold() for option in partition.opts.split(",") if option}
+    try:
+        block_device = _external_device_is_block(partition.device)
+    except OSError as error:
+        raise ModelInputAdmissionError(AdmissionErrorCode.WORKSPACE_UNSAFE) from error
+    if (
+        not block_device
+        or not partition.fstype
+        or partition.fstype.casefold() in _NON_LOCAL_FILE_SYSTEM_TYPES
+        or "rw" not in options
+        or "ro" in options
+        or "noowners" in options
+        or (sys.platform == "darwin" and "local" not in options)
+    ):
+        raise ModelInputAdmissionError(AdmissionErrorCode.WORKSPACE_UNSAFE)
+
+
+def _require_external_storage_volume(
+    repository_root: Path, storage_volume: Path
+) -> tuple[Path, int]:
+    """Validate one explicit, mounted storage volume outside the repository."""
+
+    requested = Path(storage_volume)
+    if not requested.is_absolute():
+        raise ModelInputAdmissionError(AdmissionErrorCode.WORKSPACE_UNSAFE)
+    try:
+        value = requested.lstat()
+        volume = requested.resolve(strict=True)
+        repository_value = repository_root.lstat()
+    except OSError as error:
+        raise ModelInputAdmissionError(AdmissionErrorCode.WORKSPACE_UNSAFE) from error
+    if (
+        requested != volume
+        or not stat.S_ISDIR(value.st_mode)
+        or requested.is_symlink()
+        or not os.path.ismount(volume)
+        or not _storage_devices_differ(repository_value, value)
+        or volume == repository_root
+        or repository_root in volume.parents
+        or volume in repository_root.parents
+        or stat.S_IMODE(value.st_mode) & stat.S_IWOTH
+    ):
+        raise ModelInputAdmissionError(AdmissionErrorCode.WORKSPACE_UNSAFE)
+    if not os.access(volume, os.R_OK | os.X_OK):
+        raise ModelInputAdmissionError(AdmissionErrorCode.WORKSPACE_UNSAFE)
+    _require_supported_external_mount(volume)
+    return volume, value.st_dev
+
+
+def _modeling_workspace(
+    repository_root: Path,
+    *,
+    storage_volume: Path | None,
+    create: bool,
+) -> ModelingWorkspace:
+    """Build or reopen one validated internal or external modeling workspace."""
 
     try:
         root = repository_root.resolve(strict=True)
     except OSError as error:
         raise ModelInputAdmissionError(AdmissionErrorCode.REPOSITORY_BOUNDARY) from error
-    data = root / "data"
-    if data.is_symlink() or data.exists():
-        _require_workspace_parent(root, create=False)
-    verify_modeling_repository_boundary(root)
-    _require_workspace_parent(root, create=True)
+    volume: Path | None = None
+    device_id: int | None = None
+    if storage_volume is None:
+        data = root / "data"
+        if data.is_symlink() or data.exists():
+            _require_workspace_parent(root, create=False)
+        verify_modeling_repository_boundary(root)
+        _require_workspace_parent(root, create=create)
+        workspace_root = root / MODELING_WORKSPACE_RELATIVE
+    else:
+        verify_modeling_repository_boundary(root)
+        volume, device_id = _require_external_storage_volume(root, storage_volume)
+        workspace_root = volume / EXTERNAL_MODELING_WORKSPACE_NAME
 
-    workspace_root = root / MODELING_WORKSPACE_RELATIVE
-    _require_secure_directory(workspace_root, create=True)
+    _require_secure_directory(workspace_root, create=create)
     directories: dict[str, Path] = {}
     for name in MODELING_WORKSPACE_DIRECTORIES:
         directory = workspace_root / name
-        _require_secure_directory(directory, create=True)
+        _require_secure_directory(directory, create=create)
         directories[name] = directory
-    return ModelingWorkspace(repository_root=root, root=workspace_root, **directories)
+    return ModelingWorkspace(
+        repository_root=root,
+        root=workspace_root,
+        storage_volume=volume,
+        storage_device_id=device_id,
+        **directories,
+    )
+
+
+def initialize_modeling_workspace(
+    repository_root: Path, *, storage_volume: Path | None = None
+) -> ModelingWorkspace:
+    """Create an owner-only workspace internally or on one explicit mounted volume."""
+
+    return _modeling_workspace(repository_root, storage_volume=storage_volume, create=True)
+
+
+def open_modeling_workspace(
+    repository_root: Path, *, storage_volume: Path | None = None
+) -> ModelingWorkspace:
+    """Open an existing workspace without recreating missing external state."""
+
+    return _modeling_workspace(repository_root, storage_volume=storage_volume, create=False)
 
 
 def _validate_workspace(workspace: ModelingWorkspace) -> None:
-    expected_root = workspace.repository_root / MODELING_WORKSPACE_RELATIVE
+    if workspace.storage_volume is None:
+        if workspace.storage_device_id is not None:
+            raise ModelInputAdmissionError(AdmissionErrorCode.WORKSPACE_UNSAFE)
+        expected_root = workspace.repository_root / MODELING_WORKSPACE_RELATIVE
+        _require_workspace_parent(workspace.repository_root, create=False)
+        verify_modeling_repository_boundary(workspace.repository_root)
+    else:
+        volume, device_id = _require_external_storage_volume(
+            workspace.repository_root,
+            workspace.storage_volume,
+        )
+        if workspace.storage_device_id != device_id:
+            raise ModelInputAdmissionError(AdmissionErrorCode.WORKSPACE_UNSAFE)
+        expected_root = volume / EXTERNAL_MODELING_WORKSPACE_NAME
     if workspace.root != expected_root:
         raise ModelInputAdmissionError(AdmissionErrorCode.WORKSPACE_UNSAFE)
-    _require_workspace_parent(workspace.repository_root, create=False)
-    verify_modeling_repository_boundary(workspace.repository_root)
     _require_secure_directory(workspace.root, create=False)
     for name in MODELING_WORKSPACE_DIRECTORIES:
         expected = workspace.root / name
