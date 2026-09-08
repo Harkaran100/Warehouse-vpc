@@ -140,8 +140,8 @@ size, sample count and group count. This module never receives or returns
 labels, so blind labels and media must be held with the same custodian rather
 than placed in the ordinary developer workspace.
 
-This typed interface is not an authentication service. The later P4-011 and
-P4-019 custody workflow must supply the real access-controlled identity,
+This typed interface is not an authentication service. The later P4-013 and
+P4-021 custody workflow must supply the real access-controlled identity,
 storage and one-access audit boundary. A caller-controlled enum in a local
 Python process is not evidence of production authorization.
 
@@ -165,8 +165,8 @@ The following are intentionally outside P4-006:
   and
 - any model-accuracy, warehouse-readiness, capacity or production claim.
 
-P4-009 must bind admitted real layouts and detector outputs. P4-011 defines real
-blind custody, and P4-019 performs the one controlled blind-final evaluation.
+P4-009 must bind admitted real layouts and detector outputs. P4-013 defines real
+blind custody, and P4-021 performs the one controlled blind-final evaluation.
 
 ## 9. Verification
 

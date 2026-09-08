@@ -28,8 +28,8 @@ report and detail artifacts, and returns only `PASS`, `FAIL`, or
 
 This is an offline model-layer tool. It does not load YOLO, read media, download
 data, train a model, implement a warehouse rule, measure a real camera, deploy
-anything, or prove model quality. P4-012 still owns numeric release gates;
-P4-013 and later tickets own real model results.
+anything, or prove model quality. P4-014 still owns numeric release gates;
+P4-015 and later tickets own real model results.
 
 ## 2. Exact evaluation boundary
 
@@ -105,8 +105,9 @@ prediction error and the unmet ground-truth obligation independently visible.
 interpolated, all-area box AP average over the exact 0.50:0.05:0.95 IoU family
 for the supplied scorable corpus. It is deliberately named diagnostic, not
 official COCO mAP: the current ground-truth contract does not yet carry
-individual crowd/ignore or area-range authority. P4-009/P4-010 must
-characterize those source fields. P4-012 must select and bind an official
+individual crowd/ignore or area-range authority. P4-009 and P4-010–P4-012 must
+admit, measure and audit those source fields. P4-014 must select and bind an
+official
 COCO/per-area implementation before any release gate or external claim that
 requires official COCO semantics.
 
@@ -130,7 +131,7 @@ sequence, cross an admitted independent-group boundary, or collapse to one
 frame, preventing the same or non-temporal evidence from being misattributed.
 Fragmentations per track is an unbounded point count rate—one track can
 fragment more than once—so it never receives a binomial Wilson interval.
-P4-007 does not manufacture HOTA from per-frame snapshots. P4-017 must bind the
+P4-007 does not manufacture HOTA from per-frame snapshots. P4-019 must bind the
 selected tracker and temporal ground truth and may supply the approved HOTA
 implementation alongside these units.
 
@@ -155,7 +156,7 @@ Every metric carries its own eligible independent-group count; unrelated
 groups cannot satisfy a gate. A Wilson interval is emitted only when each
 eligible independent group contributes exactly one Bernoulli trial. Correlated
 frames or multiple objects per group still receive an honest point estimate,
-but no interval until P4-012 binds an approved cluster-aware method. Bounds are
+but no interval until P4-014 binds an approved cluster-aware method. Bounds are
 used conservatively: lower for success metrics and upper for error metrics.
 Point estimates without a justified bound cannot satisfy a gate that requires
 one.
@@ -206,7 +207,7 @@ Filenames and mutable paths are never identity.
 
 The developer interface rejects a blind-final corpus. Only the typed
 `BLIND_FINAL_CUSTODIAN` path may evaluate it. This type boundary is defense in
-depth, not authorization by itself; P4-019 must supply the protected storage,
+depth, not authorization by itself; P4-021 must supply the protected storage,
 one-access execution and disclosure controls.
 
 A P4-007 report carries the literal claim `offline-model-evaluation-only`. It

@@ -3,7 +3,7 @@
 **Baseline date:** 2026-08-06
 **Document version:** 1.0
 **Updated:** 2026-09-08
-**Status:** Founding baseline + approved Phase 3–13 roadmap + Phase 0/1 closeouts + qualified Phase 2 closeout approved 2026-08-30; ED2-003 preserves P2-029 as unpassed/unwaived and reassigns its representative exercise to the Phase 8 pre-pilot gate; Phase 3 P3-001–P3-008 are complete and founder-approved as of 2026-09-01; P4-001–P4-008 are committed; P4-009 exact inputs and bounded Mac/MPS smoke are complete locally under `G4-INPUT`, with stage/commit unapproved; later characterization, training, deployment and release gates remain closed
+**Status:** Founding baseline + approved Phase 3–13 roadmap + Phase 0/1 closeouts + qualified Phase 2 closeout approved 2026-08-30; ED2-003 preserves P2-029 as unpassed/unwaived and reassigns its representative exercise to the Phase 8 pre-pilot gate; Phase 3 P3-001–P3-008 are complete and founder-approved as of 2026-09-01; P4-001–P4-009 are committed through `b6e51e5`; P4-010–P4-012 separately cover objective characterization, dependency grouping and structured semantic audit; later characterization implementation, training, deployment and release gates remain closed
 
 This directory records the company and product definition, canonical VPD semantics, approved high-level architecture, and phased product roadmap. Detailed implementation architecture is created one phase at a time.
 
@@ -104,7 +104,7 @@ acquisition, training, implementation, deployment, or spend.
 
 The founder-approved detailed Phase 4 plan is
 [PHASE_04_WAREHOUSE_MODEL_DEVELOPMENT.md](build/PHASE_04_WAREHOUSE_MODEL_DEVELOPMENT.md),
-with its twenty-one-ticket dependency backlog in
+with its twenty-three-ticket dependency backlog in
 [PHASE_04_EXECUTION_TICKETS.md](build/PHASE_04_EXECUTION_TICKETS.md). These
 documents were created under the Phase 3 planning handoff and founder-approved
 on 2026-09-02. P4-001 through P4-004 are complete and pushed through
@@ -113,9 +113,11 @@ on 2026-09-02. P4-001 through P4-004 are complete and pushed through
 independent review. P4-008's synthetic-only implementation and clean final
 independent rereview are complete as `8b27a1c`.
 P4-009 exact input acquisition and bounded, network-denied Mac/MPS smoke are
-complete locally under the recorded `G4-INPUT` boundary; stage/commit remains
-unapproved. P4-010 onward, real release training, spend, deployment, camera use
-and hardware purchase remain unauthorized.
+complete as `b6e51e5` under the recorded `G4-INPUT` boundary. The former
+combined characterization ticket is now split into P4-010 objective facts,
+P4-011 dependency/similarity grouping and P4-012 structured semantic audit.
+Their implementation, real release training, spend, deployment, camera use and
+hardware purchase remain unauthorized.
 
 ## Authority order
 

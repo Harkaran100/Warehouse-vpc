@@ -44,13 +44,14 @@
 **Training and smoke harness:**
 [`../architecture/PHASE_04_TRAINING_HARNESS.md`](../architecture/PHASE_04_TRAINING_HARNESS.md)
 
-**Version:** 0.2
+**Version:** 0.3
 
 **Date:** 2026-09-08
 
-**Status:** Founder-approved detailed plan; P4-001–P4-008 committed; P4-009
-exact inputs and bounded real Mac/MPS smoke complete locally under `G4-INPUT`;
-P4-009 stage/commit and all later tickets remain separately gated
+**Status:** Founder-approved detailed plan; P4-001–P4-009 committed; P4-009
+exact inputs and bounded real Mac/MPS smoke complete under `G4-INPUT`;
+P4-010–P4-012 now separate objective, dependency and semantic-audit tickets,
+and all later implementation remains separately gated
 
 **Entry baseline:** Phase 3 founder-approved closeout at `92e7508`
 
@@ -296,9 +297,11 @@ random per-image split.
 | LOCO v1 | logistics-equipment reinforcement and source-separated evaluation slices | sequence/environment grouping, label mapping, adjacent/near-duplicate control, explicit missing-task limits |
 | SH17 | visible PPE/body-part experiments | exact source/digest, URL/derivative grouping, person-item/visibility audit, construction-versus-warehouse domain slices |
 
-These sources cannot be the untouched final test. P4-010 must expose any
-missing task, temporal sequence, hard-negative or fixed-view evidence. P4-011
-then qualifies a separate blind final-test source or returns
+These sources cannot be the untouched final test. P4-010 measures objective
+corpus facts, P4-011 establishes dependency/similarity groups, and P4-012
+performs the structured semantic audit and exposes any missing task, temporal
+sequence, hard-negative or fixed-view evidence. P4-013 then qualifies a
+separate blind final-test source or returns
 `INSUFFICIENT_EVIDENCE`. It does not default to founder-recorded or customer
 footage.
 
@@ -336,10 +339,14 @@ layer without weakening it.
 
 ### 11.1 Before numeric gates are frozen
 
-P4-010 reports exact independent counts/exposure, source slices, class balance,
-label disagreement, visibility, occlusion, size, viewpoint, domain, duplicate
-and temporal coverage. P4-012 then proposes task-specific tolerances and minimum
-denominators based on the evidence and product error costs.
+P4-010 reports exact machine-verifiable corpus and annotation facts. P4-011
+reports proven duplicates, source groups, conservative similarity clusters and
+unknown dependency relationships without inferring capture timing. P4-012 keeps
+those objective facts separate from its predeclared stratified visual audit and
+reports label meaning, disagreement, visibility, occlusion, viewpoint, domain,
+negative-example fitness, model-task coverage and residual uncertainty. P4-014
+then proposes task-specific tolerances and minimum denominators based on that
+evidence and the product error costs.
 
 The founder must approve the tolerance packet before blind final-test access.
 No default “90%,” “95%,” mAP or confidence threshold is silently treated as a
@@ -388,7 +395,7 @@ identities, not a mutable directory name. A runtime admits a package only when
 the actual loaded artifact digest, declared model pipeline, class map,
 preprocessing, tracker and compatible result contract agree. This closes C3-002
 only at the promoted real-artifact gate without coupling VPD to Ultralytics
-objects: P4-003 defines the seam, while P4-013 and P4-020 exercise and close it.
+objects: P4-003 defines the seam, while P4-015 and P4-022 exercise and close it.
 
 A promoted release records its predecessor and rollback target. Re-training a
 similarly named model is never rollback.
@@ -422,10 +429,10 @@ similarly named model is never rollback.
 | A — entry and contracts | Freeze decisions, ontology, model-result and artifact identities. | P4-001–P4-003 | Approved decision register and tested schemas |
 | B — safe data foundation | Safely intake, normalize, group, split and quarantine inputs. | P4-004–P4-006 | Synthetic-fixture pipeline and leakage tests |
 | C — reproducible tooling | Implement evaluation, reporting, training and smoke boundaries. | P4-007–P4-008 | Deterministic synthetic runs and safe reports |
-| D — admitted evidence | Acquire only authorized exact inputs, characterize them and close final-test/tracking gaps. | P4-009–P4-011 | Immutable input manifests, audits and gap disposition |
-| E — frozen experiment | Approve numeric gates, run baseline and train YOLO26s. | P4-012–P4-014 | Signed gate packet, baseline and candidate runs |
-| F — qualification | Evaluate/refine, qualify tracking and conditionally consider Medium. | P4-015–P4-017 | Complete error, repeatability and tracker evidence |
-| G — release | Verify export equivalence, run one blind final evaluation, promote one package and independently close the phase. | P4-018–P4-021 | Immutable final evidence, package, regression/security evidence and closeout |
+| D — admitted evidence | Acquire only authorized exact inputs, measure objective facts, group dependencies, audit semantics and close final-test/tracking gaps. | P4-009–P4-013 | Immutable input manifests, deterministic aggregates, reviewed samples and gap disposition |
+| E — frozen experiment | Approve numeric gates, run baseline and train YOLO26s. | P4-014–P4-016 | Signed gate packet, baseline and candidate runs |
+| F — qualification | Evaluate/refine, qualify tracking and conditionally consider Medium. | P4-017–P4-019 | Complete error, repeatability and tracker evidence |
+| G — release | Verify export equivalence, run one blind final evaluation, promote one package and independently close the phase. | P4-020–P4-023 | Immutable final evidence, package, regression/security evidence and closeout |
 
 ## 15. Authorization gates
 
@@ -433,13 +440,13 @@ similarly named model is never rollback.
 |---|---|---|
 | `G4-PLAN` | any P4 execution ticket | founder approves this plan, backlog, initial ticket range and commit/push policy |
 | `G4-INPUT` | P4-009 download/intake | founder authorizes each exact source/model artifact and its declared use; expected identity/storage boundary is recorded first |
-| `G4-FINAL-DATA` | acquiring an additional blind-test or temporal source | founder approves the exact proposed source/action after P4-010 gap analysis |
-| `G4-GATES` | P4-013 baseline used for release comparison or any blind final-test access | founder approves the P4-012 numeric tolerances, minimum evidence and frozen experiment matrix |
-| `G4-TRAIN` | P4-014 training on selected data | founder authorizes the exact local training experiment; any paid compute remains separate |
+| `G4-FINAL-DATA` | acquiring an additional blind-test or temporal source | founder approves the exact proposed source/action after the P4-012 gap analysis |
+| `G4-GATES` | P4-015 baseline used for release comparison or any blind final-test access | founder approves the P4-014 numeric tolerances, minimum evidence and frozen experiment matrix |
+| `G4-TRAIN` | P4-016 training on selected data | founder authorizes the exact local training experiment; any paid compute remains separate |
 | `G4-COMPUTE` | temporary paid compute or external service | founder approves provider, scope, budget ceiling, storage/cleanup and teardown evidence |
-| `G4-MEDIUM` | P4-016 conditional Medium work | YOLO26s has a capacity-specific failure and founder approves one bounded comparison |
-| `G4-PROMOTE` | P4-020 model-package promotion | blind final evidence packet is complete and founder approves the exact package |
-| `G4-CLOSE` | P4-021 closeout commit | independent review is clean and founder approves Phase 4 closeout/Phase 5 planning handoff |
+| `G4-MEDIUM` | P4-018 conditional Medium work | YOLO26s has a capacity-specific failure and founder approves one bounded comparison |
+| `G4-PROMOTE` | P4-022 model-package promotion | blind final evidence packet is complete and founder approves the exact package |
+| `G4-CLOSE` | P4-023 closeout commit | independent review is clean and founder approves Phase 4 closeout/Phase 5 planning handoff |
 
 An authorization applies only to its named action and exact inputs. It does not
 implicitly authorize a later gate, push, cloud deployment or hardware purchase.
@@ -458,19 +465,22 @@ P4-002 + P4-003 ──→ P4-007 evaluation harness
 P4-002 + P4-003 ──→ P4-008 training harness and local smoke
 
 P4-004 through P4-008 + G4-INPUT ──→ P4-009 admitted inputs
-P4-009 ──→ P4-010 characterization/gap analysis ──→ P4-011 final/temporal data
+P4-009 ──→ P4-010 objective corpus facts
+P4-010 ──→ P4-011 dependency/similarity groups
+P4-010 + P4-011 ──→ P4-012 semantic audit/gap matrix
+P4-012 ──→ P4-013 final/temporal data
 
-P4-010 + P4-011 ──→ P4-012 frozen gate proposal ──→ G4-GATES
-G4-GATES ──→ P4-013 baseline ──→ P4-014 YOLO26s training
+P4-012 + P4-013 ──→ P4-014 frozen gate proposal ──→ G4-GATES
+G4-GATES ──→ P4-015 baseline ──→ P4-016 YOLO26s training
 
-P4-014 ──→ P4-015 evaluation/refinement ──→ selected YOLO26s candidate
-P4-015 capacity-specific failure + G4-MEDIUM ──→ P4-016 conditional Medium
+P4-016 ──→ P4-017 evaluation/refinement ──→ selected YOLO26s candidate
+P4-017 capacity-specific failure + G4-MEDIUM ──→ P4-018 conditional Medium
 
-selected P4-015/P4-016 candidate ──→ P4-017 tracker qualification
-selected candidate + P4-017 ──→ P4-018 export equivalence
-P4-018 ──→ P4-019 one-access blind final evaluation
-P4-019 + G4-PROMOTE ──→ P4-020 model-package promotion
-P4-020 ──→ P4-021 independent closeout
+selected P4-017/P4-018 candidate ──→ P4-019 tracker qualification
+selected candidate + P4-019 ──→ P4-020 export equivalence
+P4-020 ──→ P4-021 one-access blind final evaluation
+P4-021 + G4-PROMOTE ──→ P4-022 model-package promotion
+P4-022 ──→ P4-023 independent closeout
 ```
 
 P4-002 and P4-003 may run in parallel after P4-001. P4-007 and P4-008 may
@@ -536,7 +546,7 @@ The final gate includes:
 
 Phase 4 is complete only when:
 
-1. P4-001 through P4-021 are complete or a conditional ticket is explicitly
+1. P4-001 through P4-023 are complete or a conditional ticket is explicitly
    marked not applicable with evidence.
 2. Every required model task in §8 has an immutable output contract and honest
    `PASS`; no aggregate score hides a critical failure.

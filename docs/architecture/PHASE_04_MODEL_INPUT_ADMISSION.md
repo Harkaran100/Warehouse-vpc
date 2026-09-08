@@ -8,11 +8,11 @@
 **Manifest contract:**
 [`PHASE_04_MODEL_MANIFESTS.md`](PHASE_04_MODEL_MANIFESTS.md)
 
-**Version:** 1.3
+**Version:** 1.4
 
 **Date:** 2026-09-08
 
-**Status:** P4-004 committed; P4-009 exact-input extensions implemented locally
+**Status:** P4-004 and P4-009 exact-input extensions committed
 
 ## 1. Purpose
 
@@ -207,9 +207,9 @@ P4-004 does not:
 P4-005 owns canonical annotation conversion. P4-006 owns grouping, duplicate
 and split isolation. P4-008 provides the training/smoke orchestration boundary.
 P4-009 was separately authorized and admitted the exact inputs recorded in the
-decision register. P4-010 still owns source-wide label, coverage, grouping and
-fitness characterization; admission and a one-sample parse do not answer those
-questions.
+decision register. P4-010–P4-012 separately own source-wide objective facts,
+dependency grouping and semantic fitness; admission and a one-sample parse do
+not answer those questions.
 
 ## 8. Verification and review
 

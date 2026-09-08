@@ -149,8 +149,8 @@ Admission returns a bounded immutable receipt; mismatch returns no fallback
 artifact. A file with the expected name but different bytes is rejected.
 
 P4-003 defines and synthetically tests this fail-closed seam. It does not wire
-the seam into the legacy YOLO loader or claim C3-002 fully closed. P4-013 must
-exercise it with an admitted baseline, and P4-020 must bind the promoted real
+the seam into the legacy YOLO loader or claim C3-002 fully closed. P4-015 must
+exercise it with an admitted baseline, and P4-022 must bind the promoted real
 release before C3-002 can close.
 
 ## 7. Verification boundary

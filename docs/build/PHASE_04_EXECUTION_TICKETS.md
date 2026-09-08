@@ -5,12 +5,13 @@
 
 **Parent roadmap:** [`../ROADMAP.md`](../ROADMAP.md)
 
-**Version:** 0.2
+**Version:** 0.3
 
 **Date:** 2026-09-08
 
-**Status:** Founder-approved backlog; P4-001–P4-008 committed; P4-009
-implemented and verified locally under `G4-INPUT`, with stage/commit unapproved
+**Status:** Founder-approved backlog; P4-001–P4-009 committed; P4-010–P4-012
+split into separately reviewable characterization tickets, with implementation
+unapproved
 
 **Scope:** Build and qualify one reproducible offline warehouse model package
 without implementing the ten-rule product or claiming real-site performance
@@ -54,23 +55,25 @@ P4-001 entry controls
 P4-004 ──→ P4-005 canonical conversion ──→ P4-006 split/leakage controls
 
 P4-004 through P4-008 + G4-INPUT ──→ P4-009 exact admitted inputs
-P4-009 ──→ P4-010 characterization/gap report
-P4-010 ──→ P4-011 blind-final/temporal evidence disposition
-P4-010 + P4-011 ──→ P4-012 frozen gate proposal ──→ G4-GATES
+P4-009 ──→ P4-010 deterministic corpus facts
+P4-010 ──→ P4-011 dependency/similarity analysis
+P4-010 + P4-011 ──→ P4-012 semantic audit and gap matrix
+P4-012 ──→ P4-013 blind-final/temporal evidence disposition
+P4-012 + P4-013 ──→ P4-014 frozen gate proposal ──→ G4-GATES
 
-G4-GATES ──→ P4-013 baseline ──→ P4-014 YOLO26s training
-P4-014 ──→ P4-015 evaluation/refinement ──→ selected YOLO26s candidate
-P4-015 capacity-specific failure + G4-MEDIUM ──→ P4-016 conditional Medium
+G4-GATES ──→ P4-015 baseline ──→ P4-016 YOLO26s training
+P4-016 ──→ P4-017 evaluation/refinement ──→ selected YOLO26s candidate
+P4-017 capacity-specific failure + G4-MEDIUM ──→ P4-018 conditional Medium
 
-selected P4-015/P4-016 candidate ──→ P4-017 tracker qualification
-selected candidate + P4-017 ──→ P4-018 export equivalence
-P4-018 ──→ P4-019 one-access blind final evaluation
-P4-019 ──→ P4-020 model-package promotion ──→ P4-021 closeout
+selected P4-017/P4-018 candidate ──→ P4-019 tracker qualification
+selected candidate + P4-019 ──→ P4-020 export equivalence
+P4-020 ──→ P4-021 one-access blind final evaluation
+P4-021 ──→ P4-022 model-package promotion ──→ P4-023 closeout
 ```
 
 P4-002 and P4-003 may run in parallel after P4-001. P4-007 and P4-008 may run
-in parallel after both contracts exist. P4-004–P4-006 are serial. P4-015 and
-P4-017 are serial because tracking evidence must bind the final selected
+in parallel after both contracts exist. P4-004–P4-006 are serial. P4-017 and
+P4-019 are serial because tracking evidence must bind the final selected
 detector. All external input, gate, training, promotion and closeout boundaries
 are serial approvals.
 
@@ -87,11 +90,11 @@ are serial approvals.
 | evaluation/report package | P4-007 | Phase 3 model-layer metrics and honest outcomes |
 | training/run package | P4-008 | Reproducible bounded experiments and attempted-run ledger |
 | protected local input/run manifests | P4-009 onward | Exact local evidence; ignored and never committed |
-| `docs/research/PHASE_04_DATA_CHARACTERIZATION.md` | P4-010–P4-011 | Safe aggregate facts, gaps and final/temporal disposition |
-| `docs/architecture/PHASE_04_EVALUATION_GATES.md` | P4-012 | Frozen tolerances, denominators and experiment matrix |
-| `docs/audits/PHASE_04_MODEL_EVALUATION.md` | P4-013–P4-019 | Safe baseline/candidate/tracker/export/final results |
-| safe model-package release manifest | P4-020 | Exact promoted component references and rollback identity |
-| `docs/audits/PHASE_04_CLOSEOUT_REPORT.md` | P4-021 | Independent review and Phase 5 handoff |
+| `docs/research/PHASE_04_DATA_CHARACTERIZATION.md` | P4-010–P4-013 | Objective facts, dependency groups, semantic audit, gaps and final/temporal disposition |
+| `docs/architecture/PHASE_04_EVALUATION_GATES.md` | P4-014 | Frozen tolerances, denominators and experiment matrix |
+| `docs/audits/PHASE_04_MODEL_EVALUATION.md` | P4-015–P4-021 | Safe baseline/candidate/tracker/export/final results |
+| safe model-package release manifest | P4-022 | Exact promoted component references and rollback identity |
+| `docs/audits/PHASE_04_CLOSEOUT_REPORT.md` | P4-023 | Independent review and Phase 5 handoff |
 
 Paths other than named documentation authorities are provisional. The owning
 ticket may refine them if it updates the plan/index and preserves one clear
@@ -304,8 +307,8 @@ best-run-only selection fail; generated smoke evidence is reproducible.
 
 ### P4-009 — Admit exact model and dataset inputs
 
-**Status:** Implemented and verified locally; `G4-INPUT` founder-granted
-2026-09-07; stage/commit unapproved
+**Status:** Complete and committed as `b6e51e5`; `G4-INPUT` founder-granted
+2026-09-07
 
 **Depends on:** P4-004 through P4-008
 
@@ -341,7 +344,7 @@ verified YOLO26s weight and one verified Addverb image. The safe report binds
 the exact runner, sandbox policy, framework versions, model, dataset and source
 image. This is an input/runtime result only, not a training or quality claim.
 
-### P4-010 — Characterize labels, coverage and source groups
+### P4-010 — Measure deterministic corpus and annotation facts
 
 **Status:** Not authorized; requires admitted P4-009 inputs
 
@@ -349,34 +352,94 @@ image. This is an input/runtime result only, not a training or quality claim.
 
 **Authority class:** Local protected-data analysis
 
-**Commit:** `docs: characterize Phase 4 warehouse data`
+**Commit:** `feat: measure Phase 4 dataset facts`
 
-Run deterministic safe aggregation and sampled label audit for each exact
-source. Report class counts, independent group counts, image/box sizes,
-occlusion/visibility, viewpoint/domain, negative coverage, source/derivative
-structure, annotation disagreement, duplicates and model-task coverage.
+Run the exact source adapters across every admitted annotation record and
+produce deterministic, manifest-bound aggregate facts. Report literal source
+labels, image and annotation counts, image/box dimensions, empty annotation
+records, invalid or unsupported fields, exact file duplicates, publisher split
+structure and source-provided grouping facts.
 
-Freeze source-specific canonical mappings only where the exact archive supports
-them. Quarantine ambiguous labels rather than inventing semantics. Produce an
-explicit gap matrix for PPE association, temporal tracking, hard negatives,
-class-bounded egress obstruction and independent fixed-camera final evidence.
+This ticket measures only objective machine-verifiable facts. It does not infer
+that similar images are consecutive frames, freeze semantic label mappings,
+judge warehouse relevance, declare unlabeled objects to be negatives or make a
+model-task coverage claim.
 
-**Acceptance:** all published numbers trace to immutable manifest/query digests;
-no images or sensitive source details enter the safe report; gaps cannot be
-hidden by total image counts.
+**Acceptance:** the complete-corpus scan is deterministic and bounded; every
+published number traces to exact source, adapter, query and manifest digests;
+unsafe or unreadable records remain visible; no image, local path or sensitive
+source detail enters the safe report.
 
-### P4-011 — Close or formally disposition blind-final and temporal gaps
+### P4-011 — Analyze dependency, duplication and split-risk groups
+
+**Status:** Not authorized
+
+**Depends on:** P4-010
+
+**Authority class:** Local protected-data analysis
+
+**Commit:** `feat: group Phase 4 dataset dependencies`
+
+Use exact hashes, publisher metadata, archive paths, filenames and bounded
+perceptual-similarity candidates to identify repeated or potentially dependent
+images. Distinguish proven duplicates, source-provided groups, conservative
+similarity clusters and unknown relationships. Never claim capture timing,
+camera identity or a genuine temporal sequence from visual similarity alone.
+
+Bind confirmed or conservatively related groups so no group can cross the
+training, validation, development-test or later final-test boundary. Surface
+ambiguous candidates for P4-012 visual review rather than silently merging or
+separating them.
+
+**Acceptance:** each group decision has reproducible evidence and an explicit
+confidence/unknown state; exact duplicates and cross-split leakage are visible;
+similarity limitations are reported; no candidate image enters Git or a safe
+aggregate report.
+
+### P4-012 — Audit semantic fitness and publish the gap matrix
+
+**Status:** Not authorized
+
+**Depends on:** P4-010 and P4-011
+
+**Authority class:** Local protected-data analysis with structured visual review
+
+**Commit:** `docs: audit Phase 4 warehouse data fitness`
+
+Predeclare a stratified sample and review ceiling across every source, literal
+class, size band and dependency group, then visually review that sample plus
+each anomaly and ambiguous candidate surfaced by P4-010/P4-011 within the
+ceiling. Expand a stratum when findings show that the original sample is
+insufficient. If required review exceeds the ceiling, record
+`INSUFFICIENT_EVIDENCE` instead of sampling the problem away. Record the method,
+denominator, reviewed count, findings and residual uncertainty; do not imply
+that sampling proves every annotation correct.
+
+Freeze source-specific canonical mappings only where source evidence and visual
+review support the same meaning. Quarantine ambiguous labels rather than
+inventing semantics. Assess observable annotation disagreement, viewpoint and
+domain relevance, occlusion/visibility, negative-example fitness and model-task
+coverage. Produce an explicit gap matrix for PPE association, temporal
+tracking, hard negatives, class-bounded egress obstruction and independent
+fixed-camera final evidence.
+
+**Acceptance:** objective totals remain separate from sampled judgments; all
+published numbers and findings trace to immutable manifest/query/sample-policy
+digests; no raw image or sensitive path enters Git; gaps and uncertainty cannot
+be hidden by aggregate image counts.
+
+### P4-013 — Close or formally disposition blind-final and temporal gaps
 
 **Status:** Not authorized; may require `G4-FINAL-DATA`
 
-**Depends on:** P4-010
+**Depends on:** P4-012
 
 **Authority class:** Read-only research first; exact acquisition only after
 separate approval
 
 **Commit:** `docs: qualify Phase 4 evaluation inputs`
 
-Using the P4-010 gap report, determine whether existing admitted data supplies
+Using the P4-012 gap report, determine whether existing admitted data supplies
 independent tracking sequences, required hard negatives and an untouched final
 test. If not, research the smallest suitable external source or custodial
 evaluation arrangement without contacting a vendor or downloading content.
@@ -390,11 +453,11 @@ training source merely to complete the ticket.
 coverage are explicit; any acquired source passes P4-004–P4-006; unresolved
 gaps are blocking rather than buried.
 
-### P4-012 — Freeze numeric gates and the experiment matrix
+### P4-014 — Freeze numeric gates and the experiment matrix
 
 **Status:** Not authorized; proposal requires founder `G4-GATES` approval
 
-**Depends on:** P4-010 and P4-011
+**Depends on:** P4-012 and P4-013
 
 **Authority class:** Local analysis and founder decision
 
@@ -409,17 +472,17 @@ gate or external claim will use official COCO metric semantics; the P4-007
 diagnostic interpolated box AP is not a substitute.
 
 No arbitrary percentage, vendor benchmark or model confidence becomes a gate.
-The founder approves, rejects or requests a bounded revision before P4-013.
+The founder approves, rejects or requests a bounded revision before P4-015.
 
 **Acceptance:** one signed/digest-bound gate packet exists; achievable intervals
 and insufficiency behavior are shown; the blind test remains unopened; no
 training has begun.
 
-### P4-013 — Run the immutable baseline evaluation
+### P4-015 — Run the immutable baseline evaluation
 
-**Status:** Blocked on approved P4-012 / `G4-GATES`
+**Status:** Blocked on approved P4-014 / `G4-GATES`
 
-**Depends on:** P4-012 approval
+**Depends on:** P4-014 approval
 
 **Authority class:** Local admitted-data inference/evaluation
 
@@ -437,11 +500,11 @@ vehicle class as a forklift/powered-vehicle result.
 source slices are visible; rerun behavior is within tolerance; the baseline is
 either qualified or explicitly `NOT_COMPARABLE`.
 
-### P4-014 — Fine-tune the bounded YOLO26s candidate set
+### P4-016 — Fine-tune the bounded YOLO26s candidate set
 
 **Status:** Blocked on `G4-TRAIN`; paid compute separately blocked
 
-**Depends on:** P4-013
+**Depends on:** P4-015
 
 **Authority class:** Exact approved training run
 
@@ -460,11 +523,11 @@ silently reduce evidence or rent infrastructure.
 checkpoint candidates are validation-chosen; outputs remain ignored and
 digest-bound; no best-run cherry-picking occurred.
 
-### P4-015 — Evaluate YOLO26s and perform bounded pre-final correction
+### P4-017 — Evaluate YOLO26s and perform bounded pre-final correction
 
 **Status:** Not authorized
 
-**Depends on:** P4-014
+**Depends on:** P4-016
 
 **Authority class:** Local evaluation; no new source or model-size authority
 
@@ -477,17 +540,17 @@ frozen and with a new generation identity. Open-ended tuning is prohibited.
 
 If Small cannot meet a gate, determine whether the evidence identifies data,
 ontology, implementation, threshold, tracker or model-capacity limitation. Only
-a capacity-specific finding can propose P4-016.
+a capacity-specific finding can propose P4-018.
 
 **Acceptance:** all run results and negative evidence are retained; one Small
 candidate is frozen for final evaluation or the task records `FAIL`/
 `INSUFFICIENT_EVIDENCE`; blind data remains unopened until the frozen access.
 
-### P4-016 — Conditionally evaluate YOLO Medium
+### P4-018 — Conditionally evaluate YOLO Medium
 
 **Status:** Conditional; blocked on `G4-MEDIUM`
 
-**Depends on:** P4-015 capacity-specific Small failure
+**Depends on:** P4-017 capacity-specific Small failure
 
 **Authority class:** One separately approved bounded comparison
 
@@ -504,11 +567,11 @@ implementation defect. If no `G4-MEDIUM` decision is needed, mark this ticket
 **Acceptance:** same-boundary comparison and incremental resource/evidence value
 are explicit; one candidate is selected without hidden runs.
 
-### P4-017 — Select and qualify the tracker contract
+### P4-019 — Select and qualify the tracker contract
 
 **Status:** Not authorized
 
-**Depends on:** Selected P4-015 or P4-016 candidate and admitted temporal
+**Depends on:** Selected P4-017 or P4-018 candidate and admitted temporal
 evidence
 
 **Authority class:** Local recorded-sequence evaluation
@@ -527,11 +590,11 @@ IDs remain non-identity and never cross a stream-session boundary.
 and reproducibility gates pass; C3-001 is closed; runtime cannot fall back to an
 unpinned framework default.
 
-### P4-018 — Verify native and export-runtime equivalence
+### P4-020 — Verify native and export-runtime equivalence
 
 **Status:** Not authorized
 
-**Depends on:** Selected model candidate and P4-017
+**Depends on:** Selected model candidate and P4-019
 
 **Authority class:** Local export and evaluation; temporary compute separately
 gated
@@ -548,11 +611,11 @@ claims.
 the approved evaluation boundary; unsupported operators, numerical drift or
 fallback are explicit; no automatic download or network runtime is required.
 
-### P4-019 — Run the one-access blind final evaluation
+### P4-021 — Run the one-access blind final evaluation
 
 **Status:** Blocked on a frozen candidate and approved `G4-GATES`
 
-**Depends on:** P4-018
+**Depends on:** P4-020
 
 **Authority class:** One controlled blind-final access
 
@@ -567,17 +630,17 @@ unfavorable results.
 No threshold, mapping, preprocessing, artifact or gate changes are permitted
 after access. A failed or insufficient final result keeps Phase 4 open and
 requires a new model generation plus a new independently protected final test;
-it cannot return to P4-015 with the same final set.
+it cannot return to P4-017 with the same final set.
 
 **Acceptance:** exactly one authorized access is logged; all task/slice gates
 have honest terminal outcomes; no final asset or label leaks into the developer
-workspace or Git; the report binds the evaluated P4-018 package exactly.
+workspace or Git; the report binds the evaluated P4-020 package exactly.
 
-### P4-020 — Promote one immutable model-package release
+### P4-022 — Promote one immutable model-package release
 
 **Status:** Blocked on complete evidence and `G4-PROMOTE`
 
-**Depends on:** Passing P4-019
+**Depends on:** Passing P4-021
 
 **Authority class:** Local release metadata and founder decision
 
@@ -596,11 +659,11 @@ or authorize Phase 5 implementation.
 every component/digest resolves locally; rollback is exact; C3-002 is closed in
 the real runtime-admission path; no mutable alias is release authority.
 
-### P4-021 — Independently review and close Phase 4
+### P4-023 — Independently review and close Phase 4
 
 **Status:** Not authorized
 
-**Depends on:** P4-020
+**Depends on:** P4-022
 
 **Authority class:** Independent review, documentation and founder decision
 
@@ -625,21 +688,21 @@ phase.
 
 | Requirement | Primary tickets | Final proof |
 |---|---|---|
-| Framework-neutral observable output boundary | P4-002 | P4-021 contract and regression audit |
-| Exact loaded artifact/pipeline identity | P4-003, P4-013, P4-020 | C3-002 closed by real admission test |
+| Framework-neutral observable output boundary | P4-002 | P4-023 contract and regression audit |
+| Exact loaded artifact/pipeline identity | P4-003, P4-015, P4-022 | C3-002 closed by real admission test |
 | Safe untrusted input handling | P4-004 | adversarial archive/model fixtures and security review |
 | Canonical loss-visible conversion | P4-005 | source-adapter golden fixtures and P4-010 audit |
-| Leakage-resistant immutable splits | P4-006 | property tests and P4-021 manifest audit |
-| Honest model metrics and insufficiency | P4-007, P4-012 | synthetic golden reports plus frozen gate packet |
-| Reproducible bounded training | P4-008, P4-014 | attempted-run ledger and multi-seed evidence |
-| Exact source/data characterization | P4-009–P4-011 | admitted manifests and safe aggregate report |
-| No final-test tuning | P4-006, P4-011–P4-020 | custody/access ledger and closeout audit |
-| Small-first/conditional Medium | P4-014–P4-016 | capacity-specific decision or not-applicable record |
-| Explicit non-ReID tracker | P4-017 | C3-001 closure tests |
-| Native/export equivalence | P4-018 | frozen comparison report |
-| One-access blind final evidence | P4-019 | custody log and exact-package final report |
-| Immutable release and rollback | P4-020 | founder-approved canonical package manifest |
-| No code/data/claim regression | Every ticket | full repository and independent P4-021 review |
+| Leakage-resistant immutable splits | P4-006 | property tests and P4-023 manifest audit |
+| Honest model metrics and insufficiency | P4-007, P4-014 | synthetic golden reports plus frozen gate packet |
+| Reproducible bounded training | P4-008, P4-016 | attempted-run ledger and multi-seed evidence |
+| Exact source/data characterization | P4-009–P4-013 | admitted manifests and safe aggregate report |
+| No final-test tuning | P4-006, P4-013–P4-022 | custody/access ledger and closeout audit |
+| Small-first/conditional Medium | P4-016–P4-018 | capacity-specific decision or not-applicable record |
+| Explicit non-ReID tracker | P4-019 | C3-001 closure tests |
+| Native/export equivalence | P4-020 | frozen comparison report |
+| One-access blind final evidence | P4-021 | custody log and exact-package final report |
+| Immutable release and rollback | P4-022 | founder-approved canonical package manifest |
+| No code/data/claim regression | Every ticket | full repository and independent P4-023 review |
 
 ## 6. Progress ledger
 
@@ -653,19 +716,21 @@ phase.
 | P4-006 | B — splits | Complete and pushed as `b9db620` | P4-005 |
 | P4-007 | C — evaluation | Complete and pushed as `81cc63b`; independent review clean | P4-002, P4-003 |
 | P4-008 | C — training harness | Complete and pushed as `8b27a1c`; final independent rereview clean after remediation | P4-002, P4-003 |
-| P4-009 | D — admitted inputs | Complete locally; stage/commit unapproved | `G4-INPUT` granted 2026-09-07; P4-004–P4-008 complete |
-| P4-010 | D — characterization | Blocked | P4-009 |
-| P4-011 | D — final/temporal inputs | Blocked | P4-010, possibly `G4-FINAL-DATA` |
-| P4-012 | E — gates | Blocked | P4-010, P4-011, founder approval |
-| P4-013 | E — baseline | Blocked | `G4-GATES` |
-| P4-014 | E — Small training | Blocked | P4-013, `G4-TRAIN` |
-| P4-015 | F — Small evaluation | Blocked | P4-014 |
-| P4-016 | F — Medium | Conditional | capacity-specific failure, `G4-MEDIUM` |
-| P4-017 | F — tracking | Blocked | frozen candidate, temporal data |
-| P4-018 | G — export | Blocked | candidate, P4-017 |
-| P4-019 | G — blind final | Blocked | P4-018, approved `G4-GATES` |
-| P4-020 | G — promotion | Blocked | passing P4-019, `G4-PROMOTE` |
-| P4-021 | G — closeout | Blocked | P4-020, `G4-CLOSE` |
+| P4-009 | D — admitted inputs | Complete as `b6e51e5` | `G4-INPUT` granted 2026-09-07; P4-004–P4-008 complete |
+| P4-010 | D — objective facts | Blocked | P4-009; implementation authorization required |
+| P4-011 | D — dependency groups | Blocked | P4-010 |
+| P4-012 | D — semantic audit/gaps | Blocked | P4-010, P4-011 |
+| P4-013 | D — final/temporal inputs | Blocked | P4-012, possibly `G4-FINAL-DATA` |
+| P4-014 | E — gates | Blocked | P4-012, P4-013, founder approval |
+| P4-015 | E — baseline | Blocked | `G4-GATES` |
+| P4-016 | E — Small training | Blocked | P4-015, `G4-TRAIN` |
+| P4-017 | F — Small evaluation | Blocked | P4-016 |
+| P4-018 | F — Medium | Conditional | capacity-specific failure, `G4-MEDIUM` |
+| P4-019 | F — tracking | Blocked | frozen candidate, temporal data |
+| P4-020 | G — export | Blocked | candidate, P4-019 |
+| P4-021 | G — blind final | Blocked | P4-020, approved `G4-GATES` |
+| P4-022 | G — promotion | Blocked | passing P4-021, `G4-PROMOTE` |
+| P4-023 | G — closeout | Blocked | P4-022, `G4-CLOSE` |
 
 ## 7. Current authorization record
 
@@ -679,7 +744,7 @@ phase.
 - P4-006 implementation/review and stage/commit: **Complete and pushed as `b9db620` on 2026-09-04**
 - P4-007 implementation/review and stage/commit: **Complete as `81cc63b`; independent review clean 2026-09-05**
 - P4-008 implementation/review: **Complete as `8b27a1c`; final independent rereview clean after remediation 2026-09-06**
-- P4-009 implementation and `G4-INPUT`: **Founder-authorized 2026-09-07; exact inputs and real Mac/MPS smoke complete locally; stage/commit unapproved**
+- P4-009 implementation and `G4-INPUT`: **Founder-authorized 2026-09-07; exact inputs and real Mac/MPS smoke complete as `b6e51e5`**
 - P4-010 and later implementation tickets: **Not authorized**
 - Dataset/model acquisition: **Authorized only for P4-009's exact model and three dataset sources in the protected external workspace**
 - Training/evaluation on selected external data: **Not authorized**

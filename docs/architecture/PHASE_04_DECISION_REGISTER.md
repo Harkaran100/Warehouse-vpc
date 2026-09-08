@@ -9,12 +9,13 @@
 **Phase 3 closeout:**
 [`../audits/PHASE_03_CLOSEOUT_REPORT.md`](../audits/PHASE_03_CLOSEOUT_REPORT.md)
 
-**Version:** 0.3
+**Version:** 0.4
 
 **Date:** 2026-09-08
 
-**Status:** P4-001–P4-008 complete; P4-009 exact-input acquisition authorized
-and implemented locally under `G4-INPUT`; stage/commit remains unapproved
+**Status:** P4-001–P4-009 complete; P4-009 exact-input acquisition and bounded
+Mac/MPS smoke committed as `b6e51e5`; P4-010–P4-012 are separately scoped
+objective, dependency and semantic-audit tickets with implementation unapproved
 
 **Execution baseline:** `9d21e0a` (`docs: plan Phase 4 model development`)
 
@@ -70,7 +71,7 @@ known.
 | P4-006 | Complete and pushed as `b9db620` | Connected grouping, duplicate quarantine, deterministic split isolation and synthetic tests only; no real input or blind data. |
 | P4-007 | Complete and pushed as `81cc63b`; independent review clean | Offline evaluation/report code and synthetic predictions only. |
 | P4-008 | Complete and pushed as `8b27a1c`; final independent rereview clean after remediation | Generated fixtures and trainer doubles only; no model framework, real artifact, data, network or training. |
-| `G4-INPUT` and P4-009 | Founder-granted 2026-09-07 for the exact boundary in D4-002/D4-004 | Acquire and admit only YOLO26s v8.4.0, LOCO v1 annotated data, SH17 v1 and Addverb Warehouse v1 on the protected external workspace; run only the bounded real smoke owned by P4-009. |
+| `G4-INPUT` and P4-009 | Founder-granted 2026-09-07; complete as `b6e51e5` | Acquired and admitted only YOLO26s v8.4.0, LOCO v1 annotated data, SH17 v1 and Addverb Warehouse v1 on the protected external workspace; ran only the bounded real smoke owned by P4-009. |
 | `G4-FINAL-DATA`, `G4-GATES`, `G4-TRAIN`, `G4-COMPUTE`, `G4-MEDIUM`, `G4-PROMOTE`, `G4-CLOSE` | Not granted | Each remains a separate later evidence and founder-decision boundary. |
 | Stage/commit P4-001 | Founder-authorized 2026-09-02 | Completed and pushed as `4bfd413`. |
 | Stage/commit P4-002 | Founder-authorized 2026-09-02 | Completed and pushed as `13bde66`. |
@@ -79,8 +80,8 @@ known.
 | Stage/commit P4-005 | Founder-authorized 2026-09-04 | Completed and pushed as `8fe3e2a`. |
 | Stage/commit P4-006 | Founder-authorized 2026-09-04 | Completed and pushed as `b9db620`. |
 | Stage/commit P4-007 | Founder-authorized 2026-09-05 | Completed and pushed as `81cc63b`. |
-| Stage/commit P4-008 | Founder-authorized | Completed and pushed as `8b27a1c`; P4-009 remains a separate commit. |
-| Stage/commit P4-009 | Not authorized | Keep the completed implementation and documentation unstaged until founder review. |
+| Stage/commit P4-008 | Founder-authorized | Completed and pushed as `8b27a1c`; P4-009 remained a separate commit. |
+| Stage/commit P4-009 | Founder-authorized 2026-09-08 | Completed locally as `b6e51e5`; push remains separately gated. |
 | Push | Not authorized | Local commits remain local until explicitly approved for push. |
 
 ## 4. Current inference and tracking inventory
@@ -245,15 +246,16 @@ P4-009 admitted only these inputs into the protected external workspace:
 
 The five admitted inputs total 15,891,879,692 source bytes. Every completed
 source was hashed before extraction or use, and each real adapter currently
-reports annotation coverage as `UNKNOWN`; P4-010, not P4-009, owns source-wide
-coverage and label-quality characterization. None of these inputs is blind-final
-evidence.
+reports annotation coverage as `UNKNOWN`; P4-010 owns objective source-wide
+facts, P4-011 owns dependency grouping, and P4-012 owns sampled semantic and
+label-quality conclusions. None of these inputs is blind-final evidence.
 
 The external APFS workspace remains owner-only with ownership enforcement. On
-2026-09-08 it had 161 GiB free, satisfying the 150 GiB reserve. Incoming
-originals and admitted copies remain untouched. Two visible, failed archive
-attempts consume about 28 GiB in quarantine; removing them requires a separate
-explicit cleanup action and is not part of P4-009.
+2026-09-08 the founder separately authorized deletion of the five redundant
+incoming copies and two rejected quarantine attempts after P4-009 verification.
+All five canonical admitted inputs passed complete post-cleanup rehash and
+inventory verification. The volume then had 203 GiB free with about 30 GiB in
+use; admitted source blobs, extracted payloads, manifests and reports remain.
 
 LOCO's publisher image ZIP marks all 5,593 JPEG members as mode `0755`. The
 default archive policy quarantined it before extraction. P4-009 permits an
@@ -274,8 +276,10 @@ unmatched duplicates or silent annotation rewriting.
 
 **Status:** `OPEN_GATE`
 
-P4-010 must characterize actual admitted evidence. P4-011 then proves adequate
-independent temporal/tracking and blind-final coverage or records
+P4-010 measures objective corpus facts, P4-011 establishes evidence-backed
+dependency groups, and P4-012 performs the structured semantic audit and gap
+matrix. P4-013 then proves adequate independent temporal/tracking and
+blind-final coverage or records
 `INSUFFICIENT_EVIDENCE`. Any additional acquisition requires
 `G4-FINAL-DATA`; prior phone footage and training sources cannot silently become
 the final test.
@@ -284,7 +288,7 @@ the final test.
 
 **Status:** `OPEN_GATE`
 
-P4-012 owns task-specific tolerances, denominators, confidence methods,
+P4-014 owns task-specific tolerances, denominators, confidence methods,
 critical slices, seed/run matrix and resource ceiling after data
 characterization. `G4-GATES` is required before the release baseline or blind
 final access. No arbitrary accuracy percentage, mAP or current confidence floor
@@ -294,7 +298,7 @@ is a product gate.
 
 **Status:** `OPEN_GATE`
 
-P4-017 must select, explicitly pin and evaluate the tracker against the final
+P4-019 must select, explicitly pin and evaluate the tracker against the final
 selected detector and temporal evidence. Re-identification is prohibited and
 track IDs remain session-local. Until then, code/comments may refer only to
 generic process-local tracking, and current default behavior is diagnostic.
@@ -303,7 +307,7 @@ generic process-local tracking, and current default behavior is diagnostic.
 
 **Status:** `INHERITED_DECISION` with a `CONDITIONAL` branch
 
-P4-015 evaluates Small first. P4-016 may evaluate Medium only when evidence
+P4-017 evaluates Small first. P4-018 may evaluate Medium only when evidence
 isolates a model-capacity limitation and the founder grants `G4-MEDIUM`. Data,
 label, ontology, split, threshold, tracker or implementation defects cannot be
 bypassed by selecting a larger model.
@@ -312,7 +316,7 @@ bypassed by selecting a larger model.
 
 **Status:** `OPEN_GATE`
 
-P4-018 selects the minimum Phase 5 recorded-video runtime representation after
+P4-020 selects the minimum Phase 5 recorded-video runtime representation after
 the detector and tracker are frozen, then proves native/export equivalence. It
 does not establish Linux/CUDA, server or multi-camera capacity.
 
@@ -320,15 +324,15 @@ does not establish Linux/CUDA, server or multi-camera capacity.
 
 **Status:** `OPEN_GATE`
 
-P4-020 may promote exactly one digest-bound model package only after the
-one-access P4-019 blind evaluation passes and the founder grants `G4-PROMOTE`.
+P4-022 may promote exactly one digest-bound model package only after the
+one-access P4-021 blind evaluation passes and the founder grants `G4-PROMOTE`.
 Promotion is metadata/release authority, not deployment authority.
 
 ### D4-011 — Phase closeout and Phase 5 handoff
 
 **Status:** `OPEN_GATE`
 
-P4-021 performs the independent full-interval review. `G4-CLOSE` may be granted
+P4-023 performs the independent full-interval review. `G4-CLOSE` may be granted
 only when every required task has an honest terminal outcome, no Critical/High
 finding remains and the exact release evidence is reproducible. Closeout
 authorizes Phase 5 detailed planning only, not implementation or deployment.
@@ -345,8 +349,8 @@ exact promoted rollback. The runtime-admission seam rejects bytes or a declared
 pipeline that differ from the promoted release. See
 [`PHASE_04_MODEL_MANIFESTS.md`](PHASE_04_MODEL_MANIFESTS.md).
 
-This local contract evidence does not close C3-002 by itself. P4-013 must
-exercise actual admitted bytes and P4-020 must bind the real promoted release.
+This local contract evidence does not close C3-002 by itself. P4-015 must
+exercise actual admitted bytes and P4-022 must bind the real promoted release.
 
 ### D4-013 — Local-only model-input admission boundary
 
@@ -367,12 +371,31 @@ This is file-integrity and archive-safety evidence only. It does not acquire,
 load, normalize, train or evaluate a real input, and it does not authorize
 P4-009's `G4-INPUT` action.
 
+### D4-014 — Three-stage exact-data characterization boundary
+
+**Status:** `OPEN_GATE`; ticket split documented 2026-09-08, implementation
+unapproved
+
+The former combined P4-010 scope is separated so objective measurements cannot
+be confused with inferred dependencies or sampled visual judgments:
+
+1. P4-010 measures deterministic complete-corpus and annotation facts only.
+2. P4-011 analyzes exact duplicates, evidence-backed source groups and bounded
+   similarity candidates without inventing timing, camera or sequence facts.
+3. P4-012 performs a predeclared stratified visual audit, resolves only
+   supported semantic mappings and publishes the model-task gap matrix with
+   residual uncertainty.
+
+Each ticket receives its own implementation review and commit. P4-012 cannot
+claim exhaustive label correctness from a sample, and P4-013 cannot close
+blind-final or temporal gaps until all three characterization records agree.
+
 ## 8. Open inherited and entry findings
 
 | Finding | Severity/status | Current impact | Owner and closure |
 |---|---|---|---|
-| C3-001 — tracker is not explicitly pinned while ByteTrack names/comments conflict with the installed Ultralytics default | High / open | Tracker-specific claims and release evidence are prohibited; dependency changes could alter behavior. | P4-017 selects, pins and tests the tracker; Phase 5 consumes only that explicit contract. |
-| C3-002 — opaque model/pipeline names are not bound to the weight bytes actually loaded | High / open; synthetic seam implemented in P4-003 | Current legacy loading/event provenance still cannot support a model-artifact release claim. | P4-013 exercises admission with admitted bytes; P4-020 closes the real release path. |
+| C3-001 — tracker is not explicitly pinned while ByteTrack names/comments conflict with the installed Ultralytics default | High / open | Tracker-specific claims and release evidence are prohibited; dependency changes could alter behavior. | P4-019 selects, pins and tests the tracker; Phase 5 consumes only that explicit contract. |
+| C3-002 — opaque model/pipeline names are not bound to the weight bytes actually loaded | High / open; synthetic seam implemented in P4-003 | Current legacy loading/event provenance still cannot support a model-artifact release claim. | P4-015 exercises admission with admitted bytes; P4-022 closes the real release path. |
 | F4-001-01 — planned `data/modeling/` storage was not explicitly ignored or validated | Medium / resolved locally in P4-004; founder acceptance pending | No remaining implementation gap in the local workspace boundary; real inputs remain separately unauthorized. | P4-004 adds and tests the ignored, permission-restricted intake/quarantine boundary; final acceptance is recorded after founder approval. |
 | F4-001-02 — legacy `scripts/smoke_test.py` can auto-download by mutable model alias | Medium / open | The script cannot be used by Phase 4 because it bypasses exact-input authorization and network-denial rules. | P4-008 creates a non-downloading harness; P4-009 performs separately approved admission. |
 
@@ -497,8 +520,8 @@ condition and corrected the draft before final verification. In particular, it:
 The final scope pass found no dataset/model acquisition, artifact load,
 training, inference, dependency change, network call, deployment, camera use,
 customer data, secret, generated artifact admission, P4-002 rewrite or Phase
-0–3 regression. C3-002 remains honestly open until P4-013 exercises admitted
-real bytes and P4-020 binds the promoted real package.
+0–3 regression. C3-002 remains honestly open until P4-015 exercises admitted
+real bytes and P4-022 binds the promoted real package.
 
 **Review disposition:** `CLEAN` for P4-003 scope. No known Critical, High,
 Medium or Low implementation defect remains.
@@ -686,8 +709,8 @@ The final scope pass found no source-specific adapter, external input, download,
 model/framework load, trainer, inference, network call, filesystem workspace
 mutation, cloud action, camera use, customer data, dependency change or model
 claim. The remaining real-data detector-completeness proof belongs to P4-009;
-real authentication/storage and one-access blind custody belong to P4-011 and
-P4-019.
+real authentication/storage and one-access blind custody belong to P4-013 and
+P4-021.
 
 **Review disposition:** `CLEAN` for the authorized P4-006 synthetic boundary.
 No known Critical, High, Medium or Low implementation defect remains. P4-006
@@ -814,8 +837,8 @@ successful report also remains visible. The final, code-bound 2026-09-08 run
 succeeded on `arm64`/MPS with PyTorch 2.13.0 and Ultralytics 8.4.114, processed
 one `640×640` admitted image in 28,412 ms, and observed zero detections. Zero is
 valid for this plumbing smoke and makes no accuracy, capacity, warehouse-
-fitness or release claim. Real training is deliberately deferred until P4-010
-characterizes the sources and P4-012 freezes evaluation gates.
+fitness or release claim. Real training is deliberately deferred until
+P4-010–P4-012 characterize the sources and P4-014 freezes evaluation gates.
 
 No raw media, weight, report or protected manifest enters Git. No AWS resource,
 camera, deployment, customer data or paid compute is used by P4-009.
