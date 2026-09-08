@@ -8,12 +8,11 @@
 **Manifest contract:**
 [`PHASE_04_MODEL_MANIFESTS.md`](PHASE_04_MODEL_MANIFESTS.md)
 
-**Version:** 1.1
+**Version:** 1.3
 
-**Date:** 2026-09-07
+**Date:** 2026-09-08
 
-**Status:** P4-004 committed; the separately authorized external-volume extension
-is implemented locally and awaits stage/commit approval
+**Status:** P4-004 committed; P4-009 exact-input extensions implemented locally
 
 ## 1. Purpose
 
@@ -76,14 +75,35 @@ weakened.
 
 Every input declaration embeds a valid P4-003 source-asset manifest. That
 manifest supplies the exact source/version, declared purpose, approval
-reference, media type, SHA-256 digest and byte count. Dataset containers must
-use the source role `ARCHIVE`; opaque `.pt` and `.onnx` inputs must use the role
-and sole purpose `BASE_MODEL`.
+reference, media type, SHA-256 digest and byte count. Dataset containers use
+the source role `ARCHIVE`; a standalone JSON annotation source uses
+`ANNOTATIONS`; opaque `.pt` and `.onnx` inputs use the role and sole purpose
+`BASE_MODEL`.
 
 The declaration separately selects one supported media profile and, for an
 archive, the exact permitted member extensions. Executable, nested-archive and
-model-artifact extensions cannot be declared as dataset members. Unsafe
-Pydantic copies are fully revalidated at the admission boundary.
+model-artifact extensions cannot be declared as dataset members. A declaration
+may explicitly normalize executable permission metadata only on a
+signature-validated image type; the extracted image is always written
+owner-only and non-executable. Text, extensionless and every other member
+retain fail-closed executable-bit rejection. Unsafe Pydantic copies are fully
+revalidated at the admission boundary.
+
+Two other source-specific normalizations are also explicit and default off. A
+JPEG-signature image carrying a `.png` name may be stored under its same stem
+with `.jpg` only when both extensions were declared and the destination does
+not collide. Duplicate archive paths may be collapsed only when every repeated
+entry has identical bytes and the same safe path/type identity. The effective
+choices are retained in
+`record.json`, so later verification cannot silently weaken or reinterpret the
+admission.
+
+The standalone JSON annotation profile is retained as opaque, non-executable
+source content. Admission streams a UTF-8 and null-byte check and requires a
+JSON-object envelope without loading the full document or treating its fields
+as trusted. Its source-specific adapter remains responsible for bounded syntax,
+schema and semantic validation before any annotation can enter a canonical
+dataset.
 
 ## 4. Admission sequence
 
@@ -132,8 +152,9 @@ extraction.
 Declared text members must be valid UTF-8 and contain no null byte. Common
 image, array, document and video extensions receive bounded signature checks.
 All members are rejected when their suffix was not declared, is executable or
-nested/model content, carries an executable permission, or begins with a known
-script/native/WebAssembly executable signature.
+nested/model content, or begins with a known script/native/WebAssembly
+executable signature. Executable permission metadata is rejected except for
+the explicit signature-validated image normalization described above.
 
 These checks establish safe file intake. They do not claim that annotations
 are semantically correct or that media is useful; P4-005 and later tickets own
@@ -184,9 +205,11 @@ P4-004 does not:
 - train, evaluate, deploy or make a model-performance claim.
 
 P4-005 owns canonical annotation conversion. P4-006 owns grouping, duplicate
-and split isolation. P4-008 provides a non-downloading training smoke boundary.
-Only a later separately authorized P4-009 action may place an exact real input
-through this admission path.
+and split isolation. P4-008 provides the training/smoke orchestration boundary.
+P4-009 was separately authorized and admitted the exact inputs recorded in the
+decision register. P4-010 still owns source-wide label, coverage, grouping and
+fitness characterization; admission and a one-sample parse do not answer those
+questions.
 
 ## 8. Verification and review
 
@@ -229,10 +252,15 @@ remains.
 
 At P4-004 closeout, no real modeling workspace, external input, model load,
 network call, dependency change, cloud resource, camera action, training run or
-evaluation had been introduced. P4-004 through P4-008 are now committed. The
-later external-volume extension has provisioned one empty protected workspace;
-it has not downloaded, admitted, extracted or loaded a model or dataset, and it
-does not authorize any remaining external-input gate.
+evaluation had been introduced. P4-004 through P4-008 are now committed.
+
+P4-009 later exercised this boundary against five exact input records on the
+protected external APFS workspace: YOLO26s, LOCO images, LOCO annotations,
+SH17 and Addverb Warehouse. Reverification after unplug/replug rehashed all
+retained source bytes and extracted inventories successfully. The P4-009
+focused intake, adapter and smoke suite passes 105 tests. Exact input
+identities and the bounded Mac/MPS smoke result are recorded in the Phase 4
+decision register; no raw input or generated report enters Git.
 
 ## External modeling volume runtime behavior
 

@@ -9,12 +9,12 @@
 **Phase 3 closeout:**
 [`../audits/PHASE_03_CLOSEOUT_REPORT.md`](../audits/PHASE_03_CLOSEOUT_REPORT.md)
 
-**Version:** 0.1
+**Version:** 0.3
 
-**Date:** 2026-09-06
+**Date:** 2026-09-08
 
-**Status:** P4-001–P4-008 complete locally; P4-008 final independent rereview is
-clean after remediation and stage/commit is not authorized as of 2026-09-06
+**Status:** P4-001–P4-008 complete; P4-009 exact-input acquisition authorized
+and implemented locally under `G4-INPUT`; stage/commit remains unapproved
 
 **Execution baseline:** `9d21e0a` (`docs: plan Phase 4 model development`)
 
@@ -31,12 +31,11 @@ on 2026-09-02. P4-004 was separately authorized, completed and pushed as
 `9939d76`. P4-005 was separately authorized and completed as `8fe3e2a`;
 P4-006 was completed as `b9db620` after its connected grouping and
 split-isolation review.
-Those authorizations do not extend to P4-009 or later implementation, external
-research, downloading or loading a new model or dataset, training, paid
-compute, deployment, camera use, customer data, hardware, push or any
-model-performance claim. P4-007 was completed locally as `81cc63b`. P4-008
-synthetic implementation and independent review were authorized on 2026-09-05;
-its stage/commit and every P4-009+ action remain separately gated.
+Those authorizations did not extend to P4-009 until the founder granted
+`G4-INPUT` on 2026-09-07 for the exact inputs and storage boundary recorded
+below. The gate does not authorize P4-010+, release training, paid compute,
+deployment, camera use, customer data, hardware, push or a model-performance
+claim. P4-007 was completed as `81cc63b`; P4-008 was completed as `8b27a1c`.
 
 One ticket receives one focused commit only after its implementation and review
 are presented for founder approval. No Phase 4 commit is pushed without
@@ -64,23 +63,24 @@ known.
 |---|---|---|
 | Phase 4 plan and backlog | Founder-approved 2026-09-02 in `9d21e0a` | P4 tickets may be authorized individually; planning approval alone performs no implementation. |
 | P4-001 | Authorized 2026-09-02 | Read-only inventory, entry controls, decision owners and documentation only. |
-| P4-002 | Complete and founder-approved 2026-09-02 | Framework-neutral contracts, synthetic fixtures and tests only; stage/commit authorized, push remains gated. |
-| P4-003 | Complete and founder-approved 2026-09-02 | Immutable manifest contracts and synthetic tests only; completed locally as `2387d15`. |
+| P4-002 | Complete and pushed as `13bde66` | Framework-neutral contracts, synthetic fixtures and tests only. |
+| P4-003 | Complete and pushed as `2387d15` | Immutable manifest contracts and synthetic tests only. |
 | P4-004 | Complete and pushed as `9939d76` on 2026-09-03 | Ignored local workspace, intake code and synthetic/adversarial tests only; no external input. |
-| P4-005 | Complete as `8fe3e2a` on 2026-09-04 | Canonical annotation conversion, deterministic YOLO view and synthetic tests only; no source-specific adapter or external input. |
-| P4-006 | Complete locally as `b9db620` on 2026-09-04 | Connected grouping, duplicate quarantine, deterministic split isolation and synthetic tests only; no real input or blind data. |
-| P4-007 | Complete locally as `81cc63b`; independent review clean | Offline evaluation/report code and synthetic predictions only. |
-| P4-008 | Complete locally; final independent rereview clean after remediation | Generated fixtures and trainer doubles only; no model framework, real artifact, data, network or training. |
-| `G4-INPUT` and P4-009 | Not granted | No model or dataset download, admission, extraction or real-model smoke run. |
+| P4-005 | Complete and pushed as `8fe3e2a` | Canonical annotation conversion, deterministic YOLO view and synthetic tests only; no source-specific adapter or external input. |
+| P4-006 | Complete and pushed as `b9db620` | Connected grouping, duplicate quarantine, deterministic split isolation and synthetic tests only; no real input or blind data. |
+| P4-007 | Complete and pushed as `81cc63b`; independent review clean | Offline evaluation/report code and synthetic predictions only. |
+| P4-008 | Complete and pushed as `8b27a1c`; final independent rereview clean after remediation | Generated fixtures and trainer doubles only; no model framework, real artifact, data, network or training. |
+| `G4-INPUT` and P4-009 | Founder-granted 2026-09-07 for the exact boundary in D4-002/D4-004 | Acquire and admit only YOLO26s v8.4.0, LOCO v1 annotated data, SH17 v1 and Addverb Warehouse v1 on the protected external workspace; run only the bounded real smoke owned by P4-009. |
 | `G4-FINAL-DATA`, `G4-GATES`, `G4-TRAIN`, `G4-COMPUTE`, `G4-MEDIUM`, `G4-PROMOTE`, `G4-CLOSE` | Not granted | Each remains a separate later evidence and founder-decision boundary. |
-| Stage/commit P4-001 | Founder-authorized 2026-09-02 | Completed locally as `4bfd413`; push remains separately gated. |
-| Stage/commit P4-002 | Founder-authorized 2026-09-02 | Completed locally as `13bde66`; push remains separately gated. |
-| Stage/commit P4-003 | Founder-authorized 2026-09-02 | Completed locally as `2387d15`; push remains separately gated. |
+| Stage/commit P4-001 | Founder-authorized 2026-09-02 | Completed and pushed as `4bfd413`. |
+| Stage/commit P4-002 | Founder-authorized 2026-09-02 | Completed and pushed as `13bde66`. |
+| Stage/commit P4-003 | Founder-authorized 2026-09-02 | Completed and pushed as `2387d15`. |
 | Stage/commit P4-004 | Founder-authorized 2026-09-03 | Completed and pushed as `9939d76`. |
-| Stage/commit P4-005 | Founder-authorized 2026-09-04 | Completed locally as `8fe3e2a`. |
-| Stage/commit P4-006 | Founder-authorized 2026-09-04 | Complete as `b9db620`. |
-| Stage/commit P4-007 | Founder-authorized 2026-09-05 | Completed locally as `81cc63b`; push remains gated. |
-| Stage/commit P4-008 | Not authorized | Independent review is complete; keep P4-008 unstaged until founder approval is granted. |
+| Stage/commit P4-005 | Founder-authorized 2026-09-04 | Completed and pushed as `8fe3e2a`. |
+| Stage/commit P4-006 | Founder-authorized 2026-09-04 | Completed and pushed as `b9db620`. |
+| Stage/commit P4-007 | Founder-authorized 2026-09-05 | Completed and pushed as `81cc63b`. |
+| Stage/commit P4-008 | Founder-authorized | Completed and pushed as `8b27a1c`; P4-009 remains a separate commit. |
+| Stage/commit P4-009 | Not authorized | Keep the completed implementation and documentation unstaged until founder review. |
 | Push | Not authorized | Local commits remain local until explicitly approved for push. |
 
 ## 4. Current inference and tracking inventory
@@ -204,13 +204,20 @@ ticket.
 
 ### D4-002 — Exact YOLO generation, runtime and base artifact
 
-**Status:** `OPEN_GATE`
+**Status:** `VERIFIED_CURRENT`; founder-approved 2026-09-07 under `G4-INPUT`
 
-YOLO Small is the inherited starting direction. The current `yolo11s.pt` name,
-local bytes and Ultralytics 8.4.114 lock are inventory facts, not the Phase 4
-choice. P4-009 must present the exact model generation, base artifact identity,
-expected digest, trainer/runtime lock and purpose for `G4-INPUT` approval before
-download, admission or load.
+The selected primary training base is Ultralytics YOLO26s release `v8.4.0`,
+official artifact `yolo26s.pt`, 20,422,725 bytes, SHA-256
+`646f8bc3fe0a656803d95c294f7852321748cb29d13466a1af8862e2db384a1b`,
+from the immutable release URL
+`https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo26s.pt`.
+Its only declared source-asset purpose is `BASE_MODEL`. The exact runtime lock
+for P4-009 is the repository's Ultralytics 8.4.114/PyTorch 2.13.0 environment.
+
+The existing local YOLO11s bytes remain the proven Phase 2 comparison and
+rollback baseline. They are not the Phase 4 primary base and do not become
+admitted merely because their digest matches an upstream artifact. YOLO26m is
+only a later conditional capacity comparison under `G4-MEDIUM`.
 
 ### D4-003 — Canonical ontology and result contract
 
@@ -224,12 +231,44 @@ the approved ten without implementing them. See
 
 ### D4-004 — Dataset inputs and declared purposes
 
-**Status:** `OPEN_GATE`
+**Status:** `VERIFIED_CURRENT`; founder-approved 2026-09-07 under `G4-INPUT`
 
-Addverb Warehouse, LOCO v1 and SH17 remain the inherited technical starting
-stack. P4-009 owns exact source/version/digest/purpose admission under
-`G4-INPUT`. Selection by source name does not authorize acquisition or prove
-task coverage.
+P4-009 admitted only these inputs into the protected external workspace:
+
+| Input | Exact admitted identity | Safe admission facts | Declared P4-009 role |
+|---|---|---|---|
+| YOLO26s | Ultralytics `v8.4.0`; 20,422,725 bytes; SHA-256 `646f8bc3fe0a656803d95c294f7852321748cb29d13466a1af8862e2db384a1b`; source manifest `21c7184997a189207c35df8f7546cf455c5752bb0a8ac5118bf785aaec944e30` | Opaque owner-only base artifact; never deserialized by intake | Runtime smoke and later bounded training base |
+| LOCO images | v1; 769,055,500 archive bytes; SHA-256 `f3629d989071b824edc63e000f45ccc5826cfbb201a338f16ed87ab3e10bcdcf`; source manifest `3becf1e563fbd4c75eeae9c8ba7073f8001fa6c23d86841355889c48befb14ca` | 5,593 JPEG members; 770,288,692 extracted bytes; inventory `80133ae58c402139604a3438fa787192a9b7d09a50448293ad01481ad61940dc` | Forklift, pallet, pallet-truck and load-carrier training/validation/development-test characterization |
+| LOCO annotations | v1 at commit `b460ab8c37f09162f0613c7546948c496e1b1628`; 103,523,578 bytes; SHA-256 `5a794d2e61f308150039e3e1953bc57e8fad208bb3e2b9117245230ec1c22054`; source manifest `685e304fc772eac9112db464ebc58b7f5b5ebcc7d945b64232a07962adce3815` | Opaque bounded JSON source; 5,097 image records and 151,428 annotations are parsed only by the source adapter | Exact annotations for the admitted LOCO images |
+| SH17 | Kaggle version 1; 14,096,291,832 archive bytes; SHA-256 `4747f51cac891a59a55c354a7b0f3c3addb4478ab214e74c16f26a6a205abf73`; source manifest `9258424eafa0bb6c201082cca645157c8cf29eafbaa7e4045be259f7ce8a1938` | 32,398 members; 14,237,350,242 extracted bytes; inventory `2cb9959364fe29787b0c9fa38e6c7882088859aaff4636b30b7f3f0a092a4ad7`; 18 JPEG-signature images with `.png` names were explicitly normalized to `.jpg` | PPE/body-part training/validation characterization |
+| Addverb Warehouse | Roboflow dataset version 1 YOLO26 export; 902,586,057 archive bytes; SHA-256 `f7bed14c48a8dc30f2ae3c9ca7f0e5b83fd498da3c334ae48674a4c3c3b8e901`; source manifest `899bad6aac4fe81a19ad46473a335d74cb92b62ff3f214e26f64b762f11e33cb` | 42,787 unique members after collapsing three byte-identical YAML paths; 892,130,276 extracted bytes; 21,392 image/label pairs; inventory `cd4efbe4a10e912719506e706f245290f73c6f2ab83290ec852cacab45948451` | Broad warehouse-object training/validation characterization |
+
+The five admitted inputs total 15,891,879,692 source bytes. Every completed
+source was hashed before extraction or use, and each real adapter currently
+reports annotation coverage as `UNKNOWN`; P4-010, not P4-009, owns source-wide
+coverage and label-quality characterization. None of these inputs is blind-final
+evidence.
+
+The external APFS workspace remains owner-only with ownership enforcement. On
+2026-09-08 it had 161 GiB free, satisfying the 150 GiB reserve. Incoming
+originals and admitted copies remain untouched. Two visible, failed archive
+attempts consume about 28 GiB in quarantine; removing them requires a separate
+explicit cleanup action and is not part of P4-009.
+
+LOCO's publisher image ZIP marks all 5,593 JPEG members as mode `0755`. The
+default archive policy quarantined it before extraction. P4-009 permits an
+explicit, manifest-bound exception only for signature-validated image members;
+intake rewrites every extracted image as owner-only mode `0600` and continues
+to reject executable permission metadata on text or any other content. The
+admitted COCO document contains 5,097 image records and 151,428 annotations;
+the 496-image archive difference remains visible for source-adapter
+characterization and cannot be silently treated as labeled training data.
+
+SH17 admission likewise required an exact, default-off normalization because
+18 members used `.png` names while carrying valid JPEG signatures. Addverb
+required a separate default-off rule that collapses only byte-identical
+duplicate archive paths. Neither exception permits scripts, executable content,
+unmatched duplicates or silent annotation rewriting.
 
 ### D4-005 — Blind-final and temporal evidence
 
@@ -654,7 +693,8 @@ P4-019.
 No known Critical, High, Medium or Low implementation defect remains. P4-006
 stage/commit was founder-authorized on 2026-09-04. P4-007 was later completed
 as `81cc63b`; P4-008 local synthetic implementation/review is separately
-authorized. Push and P4-009+ remain gated.
+authorized. At that review point, push and P4-009+ remained gated; the current
+authorization record in section 3 supersedes that historical boundary.
 
 ## 18. P4-007 offline model-evaluation boundary
 
@@ -738,6 +778,53 @@ found one further Medium replay-integrity asymmetry and one Low stale status;
 both were corrected, then independently rereviewed clean. Verification passed
 70 combined P4-008/P4-003 tests, 229 Phase 4 tests and 1,307 repository tests
 with 172 expected skips; lint, type checks and supporting local gates were
-clean. No known Critical, High, Medium or Low P4-008 defect remains. P4-008
-remains unstaged and uncommitted until the founder separately approves its
-commit.
+clean. No known Critical, High, Medium or Low P4-008 defect remains. P4-008 was
+later founder-approved and committed as `8b27a1c`.
+
+## 20. P4-009 exact-input and real-runtime boundary
+
+P4-009 extends P4-004 only where the exact admitted sources required an
+explicit fail-closed intake rule. It adds bounded standalone JSON admission,
+image execute-bit normalization, JPEG-signature/`.png` name normalization and
+byte-identical duplicate-path collapse. Every exception is opt-in per source,
+recorded in the admitted policy and covered by rejection tests; none permits
+execution or trusts an extension without checking content.
+
+The exact Addverb YOLO, SH17 VOC and LOCO COCO source adapters validate stable
+regular files, bounded syntax and media size, safe Unicode, source schemas, actual image dimensions,
+bounding-box geometry and annotation counts. Unsupported source semantics are
+retained explicitly. A one-sample replay against each admitted source passed:
+Addverb `640×640` with 2 annotations, SH17 `4896×3264` with 15 annotations and
+LOCO `1280×720` with 33 annotations. All three correctly retain coverage as
+`UNKNOWN`; these are parser/integrity checks, not quality samples.
+
+The P4-009 real-runtime branch re-verifies the exact model and dataset records,
+copies one verified Addverb image and the base weight into an owner-only
+temporary directory, and executes YOLO26s on Apple MPS through macOS
+`sandbox-exec` with all network access denied. Its immutable safe report binds
+the model, dataset, source manifests, source image, framework versions, sandbox
+profile and exact runner-source bundle. Temporary model/image copies are
+removed before the result returns.
+
+The first real invocation failed safely because resolving the virtual-
+environment Python symlink selected the dependency-free system interpreter.
+That attempt remains visible as a failed report. The launcher now preserves the
+virtual-environment entry path and has a regression test. A pre-hardening
+successful report also remains visible. The final, code-bound 2026-09-08 run
+succeeded on `arm64`/MPS with PyTorch 2.13.0 and Ultralytics 8.4.114, processed
+one `640×640` admitted image in 28,412 ms, and observed zero detections. Zero is
+valid for this plumbing smoke and makes no accuracy, capacity, warehouse-
+fitness or release claim. Real training is deliberately deferred until P4-010
+characterizes the sources and P4-012 freezes evaluation gates.
+
+No raw media, weight, report or protected manifest enters Git. No AWS resource,
+camera, deployment, customer data or paid compute is used by P4-009.
+
+The final P4-009-focused suite passes 105 tests, the complete Phase 4 suite
+passes 283 tests, and the repository-wide suite passes 1,361 tests with 172
+intentional environment-dependent skips. The full project check also passes
+lint, Linux/macOS typing, OpenAPI drift, web/browser and infrastructure tests,
+build/synthesis, dependency audits, secret scans and CI-security validation.
+
+**Review disposition:** `CLEAN`. No known Critical, High, Medium or Low P4-009
+defect remains. Stage/commit remains founder-gated.

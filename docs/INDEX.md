@@ -2,8 +2,8 @@
 
 **Baseline date:** 2026-08-06
 **Document version:** 1.0
-**Updated:** 2026-09-06
-**Status:** Founding baseline + approved Phase 3–13 roadmap + Phase 0/1 closeouts + qualified Phase 2 closeout approved 2026-08-30; ED2-003 preserves P2-029 as unpassed/unwaived and reassigns its representative exercise to the Phase 8 pre-pilot gate; Phase 3 P3-001–P3-008 are complete and founder-approved as of 2026-09-01; P4-001–P4-004 are complete and pushed; P4-005 is complete locally as `8fe3e2a`; P4-006 is complete locally as `b9db620`; P4-007 is complete locally as `81cc63b`; P4-008 is complete locally with a clean final independent rereview after remediation and awaits stage/commit approval; later external-input and real-training work remains separately gated
+**Updated:** 2026-09-08
+**Status:** Founding baseline + approved Phase 3–13 roadmap + Phase 0/1 closeouts + qualified Phase 2 closeout approved 2026-08-30; ED2-003 preserves P2-029 as unpassed/unwaived and reassigns its representative exercise to the Phase 8 pre-pilot gate; Phase 3 P3-001–P3-008 are complete and founder-approved as of 2026-09-01; P4-001–P4-008 are committed; P4-009 exact inputs and bounded Mac/MPS smoke are complete locally under `G4-INPUT`, with stage/commit unapproved; later characterization, training, deployment and release gates remain closed
 
 This directory records the company and product definition, canonical VPD semantics, approved high-level architecture, and phased product roadmap. Detailed implementation architecture is created one phase at a time.
 
@@ -32,7 +32,7 @@ This directory records the company and product definition, canonical VPD semanti
 | `architecture/PHASE_03_OFFLINE_EVALUATION_PROTOCOL.md` | How must Phase 4 model and Phase 5 recorded-rule evidence be split, measured, reproduced, reported, and kept separate from real-site activation evidence? |
 | `audits/PHASE_03_CLOSEOUT_REPORT.md` | What did P3-008 independently review, which corrections were applied, and what remains gated before Phase 3 closure and Phase 4 planning? |
 | `build/PHASE_04_WAREHOUSE_MODEL_DEVELOPMENT.md` | How will Phase 4 safely intake data, train, evaluate, reproduce, and promote the warehouse model package without making real-site claims? |
-| `build/PHASE_04_EXECUTION_TICKETS.md` | In what dependency order will Phase 4 build local tooling, admit exact inputs, train YOLO Small, qualify tracking/export, and close the model release? |
+| `build/PHASE_04_EXECUTION_TICKETS.md` | In what dependency order will Phase 4 build local tooling, admit exact inputs, train YOLO26s, qualify tracking/export, and close the model release? |
 | `architecture/PHASE_04_DECISION_REGISTER.md` | What are Phase 4's current inference facts, decision owners, approval gates, inherited findings, and stop conditions? |
 | `architecture/PHASE_04_MODEL_RESULT_CONTRACT.md` | Which framework-neutral model tasks, warehouse labels, visibility/uncertainty states, associations and tracking facts may Phase 4 adapters emit without claiming a Phase 5 rule? |
 | `architecture/PHASE_04_MODEL_MANIFESTS.md` | How are exact model inputs, transformations, runs, artifacts, releases, rollback and runtime byte/pipeline admission represented and cross-validated? |
@@ -108,12 +108,14 @@ with its twenty-one-ticket dependency backlog in
 [PHASE_04_EXECUTION_TICKETS.md](build/PHASE_04_EXECUTION_TICKETS.md). These
 documents were created under the Phase 3 planning handoff and founder-approved
 on 2026-09-02. P4-001 through P4-004 are complete and pushed through
-`9939d76`. P4-005 is complete locally as `8fe3e2a`, and P4-006 is complete
-locally as `b9db620`. P4-007 is complete locally as `81cc63b` after its clean
-independent review. P4-008's synthetic-only implementation is complete locally;
-final independent rereview is clean after remediation, and it remains unstaged.
-P4-009 onward remain gated. External input acquisition, real training, spend, deployment, camera
-use and hardware purchase remain unauthorized.
+`9939d76`. P4-005 is complete as `8fe3e2a`, and P4-006 is complete as
+`b9db620`. P4-007 is complete as `81cc63b` after its clean
+independent review. P4-008's synthetic-only implementation and clean final
+independent rereview are complete as `8b27a1c`.
+P4-009 exact input acquisition and bounded, network-denied Mac/MPS smoke are
+complete locally under the recorded `G4-INPUT` boundary; stage/commit remains
+unapproved. P4-010 onward, real release training, spend, deployment, camera use
+and hardware purchase remain unauthorized.
 
 ## Authority order
 

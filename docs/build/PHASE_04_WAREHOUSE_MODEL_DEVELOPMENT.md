@@ -44,15 +44,13 @@
 **Training and smoke harness:**
 [`../architecture/PHASE_04_TRAINING_HARNESS.md`](../architecture/PHASE_04_TRAINING_HARNESS.md)
 
-**Version:** 0.1
+**Version:** 0.2
 
-**Date:** 2026-09-02
+**Date:** 2026-09-08
 
-**Status:** Founder-approved detailed plan; P4-001–P4-004 complete and pushed;
-P4-005 complete locally as `8fe3e2a`; P4-006 complete locally as `b9db620`;
-P4-007 complete locally as `81cc63b` with a clean independent review; P4-008
-complete locally with a clean final independent rereview after remediation;
-stage/commit is not authorized and later tickets remain separately gated
+**Status:** Founder-approved detailed plan; P4-001–P4-008 committed; P4-009
+exact inputs and bounded real Mac/MPS smoke complete locally under `G4-INPUT`;
+P4-009 stage/commit and all later tickets remain separately gated
 
 **Entry baseline:** Phase 3 founder-approved closeout at `92e7508`
 
@@ -127,8 +125,9 @@ production, multi-camera or capacity evidence.
 This plan retains the following Phase 3 decisions:
 
 - the exact ten warehouse presets and their prohibited claims;
-- Ultralytics YOLO Small as the starting training path;
-- Medium only as a conditional escalation after Small is evaluated against
+- Ultralytics YOLO26s as the exact starting training base, with YOLO11s retained
+  as the proven comparison/rollback baseline;
+- YOLO26m only as a conditional escalation after YOLO26s is evaluated against
   frozen gates;
 - Addverb Warehouse, LOCO v1 and SH17 as the initial technical data stack;
 - a framework-neutral canonical dataset/ontology manifest with generated
@@ -178,7 +177,7 @@ Phase 4 owns:
 8. reproducible training and checkpoint-selection tooling;
 9. model, association and tracking evaluation under the Phase 3 protocol;
 10. predeclared numeric gates after exact-data characterization;
-11. bounded YOLO Small fine-tuning and error analysis;
+11. bounded YOLO26s fine-tuning and error analysis;
 12. conditional Medium evaluation only if separately approved;
 13. native/export-runtime equivalence evidence;
 14. an immutable model-package manifest and rollback identity; and
@@ -222,7 +221,7 @@ duration and a visible-item association rule.
 
 ### 8.2 Package-shape rule
 
-The first experiment uses one YOLO Small detector where technically supported.
+The first experiment uses one YOLO26s detector where technically supported.
 A PPE specialist or another narrowly scoped artifact may join the package only
 when a same-data comparison shows that one artifact cannot meet the required
 task gates and the additional artifact's cadence, resource and failure behavior
@@ -305,7 +304,7 @@ footage.
 
 ## 10. Training and experiment policy
 
-- Start from one exact, digest-bound YOLO Small base artifact.
+- Start from the exact, digest-bound YOLO26s v8.4.0 base artifact.
 - Pin the trainer/runtime dependency, preprocessing, input shape, class map,
   augmentation policy, checkpoint-selection rule and random seeds.
 - Run a synthetic/tiny-fixture smoke test before any selected dataset.
@@ -320,7 +319,7 @@ footage.
   accessed once for one frozen promotion candidate.
 - Do not tune after final-test access. A failure requires a new generation and
   a new independently protected final test.
-- Medium is not an automatic retry. It requires evidence that Small is limited
+- Medium is not an automatic retry. It requires evidence that YOLO26s is limited
   by model capacity rather than data, ontology, labels, thresholds, tracking or
   implementation, followed by explicit founder approval.
 
@@ -424,7 +423,7 @@ similarly named model is never rollback.
 | B — safe data foundation | Safely intake, normalize, group, split and quarantine inputs. | P4-004–P4-006 | Synthetic-fixture pipeline and leakage tests |
 | C — reproducible tooling | Implement evaluation, reporting, training and smoke boundaries. | P4-007–P4-008 | Deterministic synthetic runs and safe reports |
 | D — admitted evidence | Acquire only authorized exact inputs, characterize them and close final-test/tracking gaps. | P4-009–P4-011 | Immutable input manifests, audits and gap disposition |
-| E — frozen experiment | Approve numeric gates, run baseline and train Small. | P4-012–P4-014 | Signed gate packet, baseline and candidate runs |
+| E — frozen experiment | Approve numeric gates, run baseline and train YOLO26s. | P4-012–P4-014 | Signed gate packet, baseline and candidate runs |
 | F — qualification | Evaluate/refine, qualify tracking and conditionally consider Medium. | P4-015–P4-017 | Complete error, repeatability and tracker evidence |
 | G — release | Verify export equivalence, run one blind final evaluation, promote one package and independently close the phase. | P4-018–P4-021 | Immutable final evidence, package, regression/security evidence and closeout |
 
@@ -438,7 +437,7 @@ similarly named model is never rollback.
 | `G4-GATES` | P4-013 baseline used for release comparison or any blind final-test access | founder approves the P4-012 numeric tolerances, minimum evidence and frozen experiment matrix |
 | `G4-TRAIN` | P4-014 training on selected data | founder authorizes the exact local training experiment; any paid compute remains separate |
 | `G4-COMPUTE` | temporary paid compute or external service | founder approves provider, scope, budget ceiling, storage/cleanup and teardown evidence |
-| `G4-MEDIUM` | P4-016 conditional Medium work | Small has a capacity-specific failure and founder approves one bounded comparison |
+| `G4-MEDIUM` | P4-016 conditional Medium work | YOLO26s has a capacity-specific failure and founder approves one bounded comparison |
 | `G4-PROMOTE` | P4-020 model-package promotion | blind final evidence packet is complete and founder approves the exact package |
 | `G4-CLOSE` | P4-021 closeout commit | independent review is clean and founder approves Phase 4 closeout/Phase 5 planning handoff |
 
@@ -462,9 +461,9 @@ P4-004 through P4-008 + G4-INPUT ──→ P4-009 admitted inputs
 P4-009 ──→ P4-010 characterization/gap analysis ──→ P4-011 final/temporal data
 
 P4-010 + P4-011 ──→ P4-012 frozen gate proposal ──→ G4-GATES
-G4-GATES ──→ P4-013 baseline ──→ P4-014 YOLO Small training
+G4-GATES ──→ P4-013 baseline ──→ P4-014 YOLO26s training
 
-P4-014 ──→ P4-015 evaluation/refinement ──→ selected Small candidate
+P4-014 ──→ P4-015 evaluation/refinement ──→ selected YOLO26s candidate
 P4-015 capacity-specific failure + G4-MEDIUM ──→ P4-016 conditional Medium
 
 selected P4-015/P4-016 candidate ──→ P4-017 tracker qualification

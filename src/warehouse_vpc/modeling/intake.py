@@ -79,6 +79,7 @@ type NonNegativeInt = Annotated[int, Strict(), Field(ge=0, le=(2**53) - 1)]
 
 class InputMediaProfile(StrEnum):
     ZIP_ARCHIVE = "zip-archive"
+    JSON_ANNOTATIONS = "json-annotations"
     PYTORCH_ARTIFACT = "pytorch-artifact"
     ONNX_ARTIFACT = "onnx-artifact"
 
@@ -120,6 +121,7 @@ class _ProfileDefinition:
 
 _PROFILE_DEFINITIONS = {
     InputMediaProfile.ZIP_ARCHIVE: _ProfileDefinition("application/zip", (".zip",), True),
+    InputMediaProfile.JSON_ANNOTATIONS: _ProfileDefinition("application/json", (".json",), False),
     InputMediaProfile.PYTORCH_ARTIFACT: _ProfileDefinition(
         "application/vnd.pytorch", (".pt",), False
     ),
@@ -189,6 +191,7 @@ _SUPPORTED_MEMBER_EXTENSIONS = _TEXT_EXTENSIONS | frozenset(
         ".webp",
     }
 )
+_SIGNED_IMAGE_EXTENSIONS = frozenset({".bmp", ".jpeg", ".jpg", ".png", ".tif", ".tiff", ".webp"})
 _WINDOWS_RESERVED_NAMES = frozenset(
     {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
     | {
@@ -208,6 +211,12 @@ def _source_asset_body_for_profile(
     definition = _PROFILE_DEFINITIONS[media_profile]
     if body.blob.media_type != definition.media_type:
         raise ValueError("source-asset media type does not match the input profile")
+    if media_profile is InputMediaProfile.JSON_ANNOTATIONS:
+        if body.role is not SourceAssetRole.ANNOTATIONS:
+            raise ValueError("JSON annotation inputs require the annotations source role")
+        if AssetPurpose.BASE_MODEL in body.purposes:
+            raise ValueError("JSON annotation inputs cannot declare the base-model purpose")
+        return body
     expected_role = SourceAssetRole.ARCHIVE if definition.archive else SourceAssetRole.BASE_MODEL
     if body.role is not expected_role:
         raise ValueError("input profile does not match the source-asset role")
@@ -223,6 +232,9 @@ class ArchiveMemberPolicy(ContractModel):
 
     allowed_extensions: tuple[SafeExtension, ...]
     allow_extensionless_files: StrictBool = False
+    collapse_identical_duplicate_files: StrictBool = False
+    normalize_image_execute_bits: StrictBool = False
+    normalize_jpeg_named_png: StrictBool = False
 
     @model_validator(mode="after")
     def _validate_extensions(self) -> ArchiveMemberPolicy:
@@ -235,6 +247,8 @@ class ArchiveMemberPolicy(ContractModel):
             raise ValueError("executable, nested archive and model member types are forbidden")
         if any(value not in _SUPPORTED_MEMBER_EXTENSIONS for value in values):
             raise ValueError("archive member type has no approved bounded validator")
+        if self.normalize_jpeg_named_png and not {".jpg", ".png"}.issubset(values):
+            raise ValueError("JPEG-named-PNG normalization requires both .jpg and .png")
         object.__setattr__(self, "allowed_extensions", values)
         return self
 
@@ -806,6 +820,34 @@ def _validate_top_level_profile(
         (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")
     ):
         raise _AdmissionFailure(AdmissionErrorCode.MEDIA_TYPE_MISMATCH)
+    if declaration.media_profile is InputMediaProfile.JSON_ANNOTATIONS:
+        _validate_json_annotation_envelope(path)
+
+
+def _validate_json_annotation_envelope(path: Path) -> None:
+    decoder = codecs.getincrementaldecoder("utf-8")(errors="strict")
+    first_non_whitespace: str | None = None
+    last_non_whitespace: str | None = None
+    try:
+        with path.open("rb") as handle:
+            while chunk := handle.read(_READ_CHUNK_BYTES):
+                if b"\x00" in chunk:
+                    raise UnicodeError("null bytes are forbidden")
+                text = decoder.decode(chunk)
+                non_whitespace = text.strip()
+                if non_whitespace:
+                    first_non_whitespace = first_non_whitespace or non_whitespace[0]
+                    last_non_whitespace = non_whitespace[-1]
+            tail = decoder.decode(b"", final=True).strip()
+            if tail:
+                first_non_whitespace = first_non_whitespace or tail[0]
+                last_non_whitespace = tail[-1]
+    except OSError as error:
+        raise _AdmissionFailure(AdmissionErrorCode.LOCAL_IO_FAILURE) from error
+    except UnicodeError as error:
+        raise _AdmissionFailure(AdmissionErrorCode.MEDIA_TYPE_MISMATCH) from error
+    if first_non_whitespace != "{" or last_non_whitespace != "}":
+        raise _AdmissionFailure(AdmissionErrorCode.MEDIA_TYPE_MISMATCH)
 
 
 def _safe_member_path(name: str, *, is_directory: bool, limits: AdmissionLimits) -> Path:
@@ -912,6 +954,52 @@ def _validate_member_prefix(suffix: str, prefix: bytes) -> None:
         raise _AdmissionFailure(AdmissionErrorCode.ARCHIVE_TYPE_MISMATCH)
     if suffix in {".mkv", ".webm"} and not prefix.startswith(b"\x1aE\xdf\xa3"):
         raise _AdmissionFailure(AdmissionErrorCode.ARCHIVE_TYPE_MISMATCH)
+
+
+def _normalize_member_identity(
+    archive: zipfile.ZipFile,
+    info: zipfile.ZipInfo,
+    relative: Path,
+    suffix: str,
+    policy: ArchiveMemberPolicy,
+) -> tuple[Path, str]:
+    """Apply one explicitly declared, signature-proven archive-name correction."""
+
+    if not policy.normalize_jpeg_named_png or suffix != ".png":
+        return relative, suffix
+    try:
+        with archive.open(info, "r") as reader:
+            prefix = reader.read(3)
+    except (OSError, RuntimeError, EOFError, zipfile.BadZipFile, zlib.error) as error:
+        raise _AdmissionFailure(AdmissionErrorCode.ARCHIVE_CORRUPT) from error
+    if prefix.startswith(b"\xff\xd8\xff"):
+        return relative.with_suffix(".jpg"), ".jpg"
+    return relative, suffix
+
+
+def _zip_member_sha256(
+    archive: zipfile.ZipFile, info: zipfile.ZipInfo, *, limits: AdmissionLimits
+) -> bytes:
+    """Hash one bounded member fully so identical duplicate bytes can be proven."""
+
+    digest = hashlib.sha256()
+    total = 0
+    try:
+        with archive.open(info, "r") as reader:
+            while chunk := reader.read(_READ_CHUNK_BYTES):
+                total += len(chunk)
+                if total > info.file_size:
+                    raise _AdmissionFailure(AdmissionErrorCode.ARCHIVE_CORRUPT)
+                if total > limits.max_member_bytes:
+                    raise _AdmissionFailure(AdmissionErrorCode.ARCHIVE_LIMIT)
+                digest.update(chunk)
+    except _AdmissionFailure:
+        raise
+    except (OSError, RuntimeError, EOFError, zipfile.BadZipFile, zlib.error) as error:
+        raise _AdmissionFailure(AdmissionErrorCode.ARCHIVE_CORRUPT) from error
+    if total != info.file_size:
+        raise _AdmissionFailure(AdmissionErrorCode.ARCHIVE_CORRUPT)
+    return digest.digest()
 
 
 def _secure_parent(root: Path, relative: Path) -> Path:
@@ -1101,6 +1189,8 @@ def _extract_zip(
     required_directories: set[str] = set()
     canonical_spellings: dict[str, str] = {}
     entries: list[tuple[zipfile.ZipInfo, Path, str]] = []
+    exact_files: dict[str, zipfile.ZipInfo] = {}
+    duplicate_digests: dict[str, bytes] = {}
     file_count = 0
     total_bytes = 0
     try:
@@ -1131,21 +1221,26 @@ def _extract_zip(
                 relative = _safe_member_path(
                     info.filename, is_directory=is_directory, limits=limits
                 )
-                _register_member_path(
-                    relative,
-                    is_directory=is_directory,
-                    seen=seen,
-                    files=files,
-                    required_directories=required_directories,
-                    canonical_spellings=canonical_spellings,
-                )
                 if is_directory:
+                    _register_member_path(
+                        relative,
+                        is_directory=True,
+                        seen=seen,
+                        files=files,
+                        required_directories=required_directories,
+                        canonical_spellings=canonical_spellings,
+                    )
                     if info.file_size:
                         raise _AdmissionFailure(AdmissionErrorCode.ARCHIVE_CORRUPT)
                     continue
-                if mode & 0o111:
-                    raise _AdmissionFailure(AdmissionErrorCode.ARCHIVE_EXECUTABLE)
                 suffix = _declared_extension(relative, policy)
+                relative, suffix = _normalize_member_identity(
+                    archive, info, relative, suffix, policy
+                )
+                if mode & 0o111 and not (
+                    policy.normalize_image_execute_bits and suffix in _SIGNED_IMAGE_EXTENSIONS
+                ):
+                    raise _AdmissionFailure(AdmissionErrorCode.ARCHIVE_EXECUTABLE)
                 file_count += 1
                 total_bytes += info.file_size
                 if info.file_size > limits.max_member_bytes:
@@ -1158,6 +1253,33 @@ def _extract_zip(
                     source_bytes=source_bytes,
                     limits=limits,
                 )
+                rendered = relative.as_posix()
+                previous = exact_files.get(rendered)
+                if previous is not None:
+                    if (
+                        not policy.collapse_identical_duplicate_files
+                        or previous.filename != info.filename
+                        or previous.file_size != info.file_size
+                    ):
+                        raise _AdmissionFailure(AdmissionErrorCode.ARCHIVE_DUPLICATE_PATH)
+                    previous_digest = duplicate_digests.get(rendered)
+                    if previous_digest is None:
+                        previous_digest = _zip_member_sha256(archive, previous, limits=limits)
+                        duplicate_digests[rendered] = previous_digest
+                    if not hmac.compare_digest(
+                        previous_digest, _zip_member_sha256(archive, info, limits=limits)
+                    ):
+                        raise _AdmissionFailure(AdmissionErrorCode.ARCHIVE_DUPLICATE_PATH)
+                    continue
+                _register_member_path(
+                    relative,
+                    is_directory=False,
+                    seen=seen,
+                    files=files,
+                    required_directories=required_directories,
+                    canonical_spellings=canonical_spellings,
+                )
+                exact_files[rendered] = info
                 entries.append((info, relative, suffix))
             if not entries:
                 raise _AdmissionFailure(AdmissionErrorCode.ARCHIVE_CORRUPT)

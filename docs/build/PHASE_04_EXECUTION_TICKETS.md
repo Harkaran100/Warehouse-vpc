@@ -5,13 +5,12 @@
 
 **Parent roadmap:** [`../ROADMAP.md`](../ROADMAP.md)
 
-**Version:** 0.1
+**Version:** 0.2
 
-**Date:** 2026-09-02
+**Date:** 2026-09-08
 
-**Status:** Founder-approved backlog; P4-001–P4-008 complete locally; P4-008
-final independent rereview clean after remediation and stage/commit not
-authorized as of 2026-09-06
+**Status:** Founder-approved backlog; P4-001–P4-008 committed; P4-009
+implemented and verified locally under `G4-INPUT`, with stage/commit unapproved
 
 **Scope:** Build and qualify one reproducible offline warehouse model package
 without implementing the ten-rule product or claiming real-site performance
@@ -59,8 +58,8 @@ P4-009 ──→ P4-010 characterization/gap report
 P4-010 ──→ P4-011 blind-final/temporal evidence disposition
 P4-010 + P4-011 ──→ P4-012 frozen gate proposal ──→ G4-GATES
 
-G4-GATES ──→ P4-013 baseline ──→ P4-014 YOLO Small training
-P4-014 ──→ P4-015 evaluation/refinement ──→ selected Small candidate
+G4-GATES ──→ P4-013 baseline ──→ P4-014 YOLO26s training
+P4-014 ──→ P4-015 evaluation/refinement ──→ selected YOLO26s candidate
 P4-015 capacity-specific failure + G4-MEDIUM ──→ P4-016 conditional Medium
 
 selected P4-015/P4-016 candidate ──→ P4-017 tracker qualification
@@ -209,7 +208,7 @@ boundary.
 
 ### P4-005 — Normalize annotations into the canonical ontology
 
-**Status:** Complete locally as `8fe3e2a` on 2026-09-04
+**Status:** Complete and pushed as `8fe3e2a` on 2026-09-04
 
 **Depends on:** P4-004
 
@@ -233,7 +232,7 @@ tasks are tested; no real dataset is acquired.
 
 ### P4-006 — Enforce grouping, duplicate quarantine and split isolation
 
-**Status:** Complete locally as `b9db620` on 2026-09-04
+**Status:** Complete and pushed as `b9db620` on 2026-09-04
 
 **Depends on:** P4-005
 
@@ -255,8 +254,7 @@ re-running produces the same split digest; early blind access is denied.
 
 ### P4-007 — Implement the offline model evaluation and report harness
 
-**Status:** Complete locally; independent review clean; stage/commit
-founder-authorized 2026-09-05
+**Status:** Complete as `81cc63b`; independent review clean
 
 **Depends on:** P4-002 and P4-003
 
@@ -281,8 +279,8 @@ metric versions/digests and deterministic reports are tested.
 
 ### P4-008 — Implement the reproducible training and smoke harness
 
-**Status:** Implementation complete locally; final independent rereview clean
-after remediation; stage/commit not authorized
+**Status:** Complete as `8b27a1c`; final independent rereview clean after
+remediation
 
 **Depends on:** P4-002 and P4-003
 
@@ -306,7 +304,8 @@ best-run-only selection fail; generated smoke evidence is reproducible.
 
 ### P4-009 — Admit exact model and dataset inputs
 
-**Status:** Blocked on `G4-INPUT`
+**Status:** Implemented and verified locally; `G4-INPUT` founder-granted
+2026-09-07; stage/commit unapproved
 
 **Depends on:** P4-004 through P4-008
 
@@ -328,6 +327,19 @@ that source and stops its dependent work.
 exact digest and reason; no input media/weight enters Git; no unapproved network
 request occurs; the admitted base artifact completes a bounded Mac/MPS smoke or
 records an honest blocker.
+
+The authorized primary artifact is YOLO26s v8.4.0, 20,422,725 bytes, SHA-256
+`646f8bc3fe0a656803d95c294f7852321748cb29d13466a1af8862e2db384a1b`.
+The authorized datasets are LOCO v1 annotated data, SH17 Kaggle version 1 and
+Addverb Warehouse version 1 within D4-004's exact source and storage limits.
+
+**Result:** All five physical inputs—base weight, LOCO images, LOCO annotation
+JSON, SH17 and Addverb—are admitted by exact hash outside Git. Exact adapters
+successfully parse a real sample from each dataset while retaining coverage as
+`UNKNOWN`. The network-denied Mac/MPS runtime smoke succeeded against the
+verified YOLO26s weight and one verified Addverb image. The safe report binds
+the exact runner, sandbox policy, framework versions, model, dataset and source
+image. This is an input/runtime result only, not a training or quality claim.
 
 ### P4-010 — Characterize labels, coverage and source groups
 
@@ -425,7 +437,7 @@ vehicle class as a forklift/powered-vehicle result.
 source slices are visible; rerun behavior is within tolerance; the baseline is
 either qualified or explicitly `NOT_COMPARABLE`.
 
-### P4-014 — Fine-tune the bounded YOLO Small candidate set
+### P4-014 — Fine-tune the bounded YOLO26s candidate set
 
 **Status:** Blocked on `G4-TRAIN`; paid compute separately blocked
 
@@ -433,7 +445,7 @@ either qualified or explicitly `NOT_COMPARABLE`.
 
 **Authority class:** Exact approved training run
 
-**Commit:** `feat: train Phase 4 YOLO Small candidates`
+**Commit:** `feat: train Phase 4 YOLO26s candidates`
 
 Execute only the frozen Small experiment matrix using training/validation data.
 Retain every seed, checkpoint-selection decision, failure and resource record.
@@ -448,7 +460,7 @@ silently reduce evidence or rent infrastructure.
 checkpoint candidates are validation-chosen; outputs remain ignored and
 digest-bound; no best-run cherry-picking occurred.
 
-### P4-015 — Evaluate Small and perform bounded pre-final correction
+### P4-015 — Evaluate YOLO26s and perform bounded pre-final correction
 
 **Status:** Not authorized
 
@@ -456,7 +468,7 @@ digest-bound; no best-run cherry-picking occurred.
 
 **Authority class:** Local evaluation; no new source or model-size authority
 
-**Commit:** `test: qualify Phase 4 YOLO Small`
+**Commit:** `test: qualify Phase 4 YOLO26s`
 
 Evaluate every predeclared Small seed on development-test data, classify errors
 and compare against baseline/critical slices. A bounded correction may fix a
@@ -637,11 +649,11 @@ phase.
 | P4-002 | A — contract | Complete and approved | P4-001 |
 | P4-003 | A — manifests | Complete and approved | P4-001 |
 | P4-004 | B — intake | Complete and pushed as `9939d76` | P4-002, P4-003 |
-| P4-005 | B — conversion | Complete as `8fe3e2a` | P4-004 |
-| P4-006 | B — splits | Complete locally as `b9db620` | P4-005 |
-| P4-007 | C — evaluation | Complete locally as `81cc63b`; independent review clean | P4-002, P4-003 |
-| P4-008 | C — training harness | Complete locally; final independent rereview clean after remediation; stage/commit not authorized | P4-002, P4-003 |
-| P4-009 | D — admitted inputs | Blocked | `G4-INPUT`, P4-004–P4-008 |
+| P4-005 | B — conversion | Complete and pushed as `8fe3e2a` | P4-004 |
+| P4-006 | B — splits | Complete and pushed as `b9db620` | P4-005 |
+| P4-007 | C — evaluation | Complete and pushed as `81cc63b`; independent review clean | P4-002, P4-003 |
+| P4-008 | C — training harness | Complete and pushed as `8b27a1c`; final independent rereview clean after remediation | P4-002, P4-003 |
+| P4-009 | D — admitted inputs | Complete locally; stage/commit unapproved | `G4-INPUT` granted 2026-09-07; P4-004–P4-008 complete |
 | P4-010 | D — characterization | Blocked | P4-009 |
 | P4-011 | D — final/temporal inputs | Blocked | P4-010, possibly `G4-FINAL-DATA` |
 | P4-012 | E — gates | Blocked | P4-010, P4-011, founder approval |
@@ -664,12 +676,12 @@ phase.
 - P4-003 implementation and stage/commit: **Founder-approved 2026-09-02; completed as `2387d15`**
 - P4-004 implementation, review and push: **Complete as `9939d76` on 2026-09-03**
 - P4-005 implementation/review: **Complete as `8fe3e2a` on 2026-09-04**
-- P4-006 implementation/review and stage/commit: **Complete locally as `b9db620` on 2026-09-04**
-- P4-007 implementation/review and stage/commit: **Complete locally as `81cc63b`; independent review clean 2026-09-05**
-- P4-008 implementation/review: **Complete locally; final independent rereview clean after remediation 2026-09-06; stage/commit not authorized**
-- P4-009 and later implementation tickets: **Not authorized**
-- External research beyond bounded planning: **Not authorized**
-- Dataset/model acquisition: **Not authorized**
+- P4-006 implementation/review and stage/commit: **Complete and pushed as `b9db620` on 2026-09-04**
+- P4-007 implementation/review and stage/commit: **Complete as `81cc63b`; independent review clean 2026-09-05**
+- P4-008 implementation/review: **Complete as `8b27a1c`; final independent rereview clean after remediation 2026-09-06**
+- P4-009 implementation and `G4-INPUT`: **Founder-authorized 2026-09-07; exact inputs and real Mac/MPS smoke complete locally; stage/commit unapproved**
+- P4-010 and later implementation tickets: **Not authorized**
+- Dataset/model acquisition: **Authorized only for P4-009's exact model and three dataset sources in the protected external workspace**
 - Training/evaluation on selected external data: **Not authorized**
 - Temporary compute/spend/external services: **Not authorized**
 - Camera/AWS/deployment/hardware/customer data: **Not authorized**

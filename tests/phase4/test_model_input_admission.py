@@ -126,6 +126,25 @@ def _zip_declaration(
     )
 
 
+def _json_annotation_declaration(path: Path) -> InputDeclaration:
+    blob = _blob(path, "application/json")
+    return InputDeclaration(
+        source_asset=ManifestDocumentV1.create(
+            SourceAssetManifestBody(
+                source_asset_id="synthetic-annotations",
+                source_name="Synthetic annotations",
+                source_version="v1",
+                source_locator_digest=hashlib.sha256(b"synthetic-json-locator").hexdigest(),
+                role=SourceAssetRole.ANNOTATIONS,
+                blob=blob,
+                purposes=(AssetPurpose.TRAINING,),
+                approval_reference="synthetic-test-approval",
+            )
+        ),
+        media_profile=InputMediaProfile.JSON_ANNOTATIONS,
+    )
+
+
 def _assert_code(
     error: pytest.ExceptionInfo[ModelInputAdmissionError], code: AdmissionErrorCode
 ) -> None:
@@ -488,6 +507,50 @@ def test_benign_zip_admits_deterministically_without_logging_content(
     assert stat.S_IMODE((first.directory / "payload").stat().st_mode) == 0o700
 
 
+def test_json_annotations_admit_as_an_opaque_non_executable_source(tmp_path: Path) -> None:
+    workspace = _workspace(tmp_path)
+    source = workspace.incoming / "annotations.json"
+    source.write_text('{"annotations": [], "images": []}', encoding="utf-8")
+
+    admitted = admit_local_input(workspace, source, _json_annotation_declaration(source))
+
+    assert admitted.record.media_profile is InputMediaProfile.JSON_ANNOTATIONS
+    assert isinstance(admitted.record.source_asset.body, SourceAssetManifestBody)
+    assert admitted.record.source_asset.body.role is SourceAssetRole.ANNOTATIONS
+    assert {path.name for path in admitted.directory.iterdir()} == {"record.json", "source.blob"}
+    assert verify_admitted_input(workspace, admitted.record.blob.sha256) == admitted
+
+
+@pytest.mark.parametrize(
+    "content",
+    [b"[]", b'{"annotations": []}\x00', b'\xff{"annotations": []}'],
+)
+def test_json_annotation_profile_rejects_non_object_or_non_utf8_content(
+    tmp_path: Path, content: bytes
+) -> None:
+    workspace = _workspace(tmp_path)
+    source = workspace.incoming / "annotations.json"
+    source.write_bytes(content)
+
+    with pytest.raises(ModelInputAdmissionError) as error:
+        admit_local_input(workspace, source, _json_annotation_declaration(source))
+
+    _assert_code(error, AdmissionErrorCode.MEDIA_TYPE_MISMATCH)
+
+
+def test_json_annotation_profile_rejects_a_non_annotation_role(tmp_path: Path) -> None:
+    workspace = _workspace(tmp_path)
+    source = workspace.incoming / "annotations.json"
+    source.write_text("{}", encoding="utf-8")
+    blob = _blob(source, "application/json")
+
+    with pytest.raises(ValueError, match="annotations source role"):
+        InputDeclaration(
+            source_asset=_source_manifest(blob, role=SourceAssetRole.ARCHIVE),
+            media_profile=InputMediaProfile.JSON_ANNOTATIONS,
+        )
+
+
 @pytest.mark.parametrize(
     ("field", "code"),
     [
@@ -749,6 +812,55 @@ def test_zip_rejects_duplicate_and_file_directory_collisions(
     _assert_code(error, AdmissionErrorCode.ARCHIVE_DUPLICATE_PATH)
 
 
+def test_identical_duplicate_files_require_explicit_collapse(tmp_path: Path) -> None:
+    workspace = _workspace(tmp_path)
+    source = workspace.incoming / "identical-duplicate.zip"
+    with pytest.warns(UserWarning, match="Duplicate name"):
+        _zip(source, [("data.yaml", b"names: [person]\n"), ("data.yaml", b"names: [person]\n")])
+
+    with pytest.raises(ModelInputAdmissionError) as error:
+        admit_local_input(
+            workspace,
+            source,
+            _zip_declaration(source, extensions=(".yaml",)),
+        )
+    _assert_code(error, AdmissionErrorCode.ARCHIVE_DUPLICATE_PATH)
+
+    declaration = _zip_declaration(source, extensions=(".yaml",))
+    declaration = declaration.model_copy(
+        update={
+            "member_policy": ArchiveMemberPolicy(
+                allowed_extensions=(".yaml",), collapse_identical_duplicate_files=True
+            )
+        }
+    )
+    admitted = admit_local_input(workspace, source, declaration)
+
+    assert admitted.record.archive_member_count == 1
+    assert (admitted.directory / "payload/data.yaml").read_bytes() == b"names: [person]\n"
+    assert admitted.record.member_policy == declaration.member_policy
+
+
+def test_duplicate_collapse_rejects_conflicting_bytes(tmp_path: Path) -> None:
+    workspace = _workspace(tmp_path)
+    source = workspace.incoming / "conflicting-duplicate.zip"
+    with pytest.warns(UserWarning, match="Duplicate name"):
+        _zip(source, [("data.yaml", b"first\n"), ("data.yaml", b"second\n")])
+    declaration = _zip_declaration(source, extensions=(".yaml",))
+    declaration = declaration.model_copy(
+        update={
+            "member_policy": ArchiveMemberPolicy(
+                allowed_extensions=(".yaml",), collapse_identical_duplicate_files=True
+            )
+        }
+    )
+
+    with pytest.raises(ModelInputAdmissionError) as error:
+        admit_local_input(workspace, source, declaration)
+
+    _assert_code(error, AdmissionErrorCode.ARCHIVE_DUPLICATE_PATH)
+
+
 def test_zip_rejects_links_executable_material_and_undeclared_types(tmp_path: Path) -> None:
     workspace = _workspace(tmp_path)
 
@@ -775,6 +887,133 @@ def test_zip_rejects_links_executable_material_and_undeclared_types(tmp_path: Pa
     with pytest.raises(ModelInputAdmissionError) as error:
         admit_local_input(workspace, undeclared, _zip_declaration(undeclared, extensions=(".txt",)))
     _assert_code(error, AdmissionErrorCode.ARCHIVE_UNDECLARED_TYPE)
+
+
+def test_image_execute_bits_require_explicit_normalization_and_are_not_preserved(
+    tmp_path: Path,
+) -> None:
+    workspace = _workspace(tmp_path)
+    source = workspace.incoming / "publisher-images.zip"
+    _zip(
+        source,
+        [("images/frame.jpg", b"\xff\xd8\xffsynthetic")],
+        modes={"images/frame.jpg": stat.S_IFREG | 0o755},
+    )
+
+    with pytest.raises(ModelInputAdmissionError) as error:
+        admit_local_input(workspace, source, _zip_declaration(source))
+    _assert_code(error, AdmissionErrorCode.ARCHIVE_EXECUTABLE)
+
+    declaration = _zip_declaration(source)
+    declaration = declaration.model_copy(
+        update={
+            "member_policy": ArchiveMemberPolicy(
+                allowed_extensions=(".jpg",), normalize_image_execute_bits=True
+            )
+        }
+    )
+    admitted = admit_local_input(workspace, source, declaration)
+
+    extracted = admitted.directory / "payload/images/frame.jpg"
+    assert stat.S_IMODE(extracted.stat().st_mode) == 0o600
+
+
+def test_execute_bit_normalization_never_applies_to_text_members(tmp_path: Path) -> None:
+    workspace = _workspace(tmp_path)
+    source = workspace.incoming / "publisher-text.zip"
+    _zip(
+        source,
+        [("labels/frame.txt", b"0 0.5 0.5 0.2 0.2\n")],
+        modes={"labels/frame.txt": stat.S_IFREG | 0o755},
+    )
+    declaration = _zip_declaration(source, extensions=(".txt",))
+    declaration = declaration.model_copy(
+        update={
+            "member_policy": ArchiveMemberPolicy(
+                allowed_extensions=(".txt",), normalize_image_execute_bits=True
+            )
+        }
+    )
+
+    with pytest.raises(ModelInputAdmissionError) as error:
+        admit_local_input(workspace, source, declaration)
+
+    _assert_code(error, AdmissionErrorCode.ARCHIVE_EXECUTABLE)
+
+
+def test_explicit_jpeg_named_png_normalization_is_signature_bound(
+    tmp_path: Path,
+) -> None:
+    workspace = _workspace(tmp_path)
+    source = workspace.incoming / "mislabeled.zip"
+    jpeg = b"\xff\xd8\xffsynthetic-jpeg"
+    png = b"\x89PNG\r\n\x1a\nsynthetic-png"
+    _zip(
+        source,
+        [
+            ("images/mislabeled.png", jpeg),
+            ("images/actual.png", png),
+        ],
+    )
+    declaration = InputDeclaration(
+        source_asset=_source_manifest(_blob(source, "application/zip")),
+        media_profile=InputMediaProfile.ZIP_ARCHIVE,
+        member_policy=ArchiveMemberPolicy(
+            allowed_extensions=(".jpg", ".png"), normalize_jpeg_named_png=True
+        ),
+    )
+
+    result = admit_local_input(workspace, source, declaration)
+
+    assert not (result.directory / "payload/images/mislabeled.png").exists()
+    assert (result.directory / "payload/images/mislabeled.jpg").read_bytes() == jpeg
+    assert (result.directory / "payload/images/actual.png").read_bytes() == png
+    assert result.record.member_policy == declaration.member_policy
+
+
+def test_jpeg_named_png_normalization_is_opt_in(tmp_path: Path) -> None:
+    workspace = _workspace(tmp_path)
+    source = workspace.incoming / "mislabeled.zip"
+    _zip(source, [("images/mislabeled.png", b"\xff\xd8\xffsynthetic-jpeg")])
+
+    with pytest.raises(ModelInputAdmissionError) as error:
+        admit_local_input(
+            workspace,
+            source,
+            _zip_declaration(source, extensions=(".jpg", ".png")),
+        )
+
+    _assert_code(error, AdmissionErrorCode.ARCHIVE_TYPE_MISMATCH)
+
+
+def test_jpeg_named_png_normalization_rejects_destination_collision(tmp_path: Path) -> None:
+    workspace = _workspace(tmp_path)
+    source = workspace.incoming / "collision.zip"
+    jpeg = b"\xff\xd8\xffsynthetic-jpeg"
+    _zip(
+        source,
+        [
+            ("images/example.png", jpeg),
+            ("images/example.jpg", jpeg),
+        ],
+    )
+    declaration = InputDeclaration(
+        source_asset=_source_manifest(_blob(source, "application/zip")),
+        media_profile=InputMediaProfile.ZIP_ARCHIVE,
+        member_policy=ArchiveMemberPolicy(
+            allowed_extensions=(".jpg", ".png"), normalize_jpeg_named_png=True
+        ),
+    )
+
+    with pytest.raises(ModelInputAdmissionError) as error:
+        admit_local_input(workspace, source, declaration)
+
+    _assert_code(error, AdmissionErrorCode.ARCHIVE_DUPLICATE_PATH)
+
+
+def test_jpeg_named_png_normalization_requires_declared_source_and_target_types() -> None:
+    with pytest.raises(ValueError, match="requires both .jpg and .png"):
+        ArchiveMemberPolicy(allowed_extensions=(".png",), normalize_jpeg_named_png=True)
 
 
 def test_encrypted_zip_member_is_rejected_before_extraction(tmp_path: Path) -> None:
