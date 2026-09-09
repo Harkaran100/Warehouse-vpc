@@ -14,8 +14,9 @@
 **Date:** 2026-09-08
 
 **Status:** P4-001–P4-009 complete; P4-009 exact-input acquisition and bounded
-Mac/MPS smoke committed as `b6e51e5`; P4-010–P4-012 are separately scoped
-objective, dependency and semantic-audit tickets with implementation unapproved
+Mac/MPS smoke committed as `b6e51e5`; P4-010 objective characterization is
+verified locally pending founder acceptance/commit; P4-011/P4-012 remain
+separately scoped and unapproved
 
 **Execution baseline:** `9d21e0a` (`docs: plan Phase 4 model development`)
 
@@ -373,8 +374,8 @@ P4-009's `G4-INPUT` action.
 
 ### D4-014 — Three-stage exact-data characterization boundary
 
-**Status:** `OPEN_GATE`; ticket split documented 2026-09-08, implementation
-unapproved
+**Status:** P4-010 `VERIFIED_LOCAL_PENDING_ACCEPTANCE`; P4-011/P4-012 remain
+`OPEN_GATE`
 
 The former combined P4-010 scope is separated so objective measurements cannot
 be confused with inferred dependencies or sampled visual judgments:
@@ -389,6 +390,14 @@ be confused with inferred dependencies or sampled visual judgments:
 Each ticket receives its own implementation review and commit. P4-012 cannot
 claim exhaustive label correctness from a sample, and P4-013 cannot close
 blind-final or temporal gaps until all three characterization records agree.
+
+P4-010 was founder-authorized and executed locally on 2026-09-08. Two complete
+deny-network scans produced identical safe-report and protected-detail bytes.
+The result preserves 496 LOCO media files absent from the annotation document,
+two SH17 source boxes rejected by the strict adapter, LOCO unsupported fields,
+exact byte duplicates and publisher grouping/split facts without deciding their
+semantics. Founder acceptance and commit remain pending. See
+[`PHASE_04_DATA_CHARACTERIZATION.md`](../research/PHASE_04_DATA_CHARACTERIZATION.md).
 
 ## 8. Open inherited and entry findings
 

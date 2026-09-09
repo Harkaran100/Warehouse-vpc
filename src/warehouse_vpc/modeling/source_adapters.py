@@ -47,8 +47,49 @@ class SourceAdapterError(AnnotationConversionError):
 @dataclass(frozen=True, slots=True)
 class _CocoImage:
     relative_path: PurePosixPath
+    dataset_id: int
     width: int
     height: int
+
+
+@dataclass(frozen=True, slots=True)
+class SourceMediaIdentity:
+    """Path-free identity facts from one stable admitted image read."""
+
+    width: int
+    height: int
+    sha256: str
+    byte_size: int
+
+
+@dataclass(frozen=True, slots=True)
+class CocoSourceContext:
+    """Path-free publisher context retained for objective characterization."""
+
+    source_sample_id: str
+    publisher_dataset_id: int
+    publisher_top_level_sha256: str
+    publisher_parent_sha256: str
+
+
+@dataclass(frozen=True, slots=True)
+class VocSourceDeclaration:
+    """Literal bounded VOC declarations retained before strict box conversion."""
+
+    filename: str
+    width: int
+    height: int
+    depth: int
+    labels: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class VocRecordInspection:
+    """Complete objective VOC facts, retaining invalid geometry separately."""
+
+    declaration: VocSourceDeclaration
+    valid_annotations: tuple[SourceAnnotation, ...]
+    invalid_box_labels: tuple[str, ...]
 
 
 def _file_signature(value: os.stat_result) -> tuple[int, int, int, int, int, int]:
@@ -158,7 +199,21 @@ def _read_bounded(path: Path, *, maximum_bytes: int, label: str) -> bytes:
     return content
 
 
-def _media_identity(path: Path) -> tuple[int, int, str]:
+def read_bounded_source_bytes(path: Path, *, maximum_bytes: int) -> bytes:
+    """Read one stable regular source file under an explicit byte ceiling."""
+
+    if (
+        type(maximum_bytes) is not int
+        or maximum_bytes < 1
+        or maximum_bytes > MAX_SOURCE_ANNOTATION_BYTES
+    ):
+        raise SourceAdapterError("source record byte limit is invalid")
+    return _read_bounded(path, maximum_bytes=maximum_bytes, label="source record")
+
+
+def source_media_identity(path: Path) -> SourceMediaIdentity:
+    """Read and identify one bounded image without retaining its local path."""
+
     digest = hashlib.sha256()
     prefix = bytearray()
     try:
@@ -183,12 +238,35 @@ def _media_identity(path: Path) -> tuple[int, int, str]:
     ) != _file_signature(current):
         raise SourceAdapterError("source media changed while it was read")
     width, height = _image_dimensions(bytes(prefix))
-    return width, height, digest.hexdigest()
+    return SourceMediaIdentity(
+        width=width,
+        height=height,
+        sha256=digest.hexdigest(),
+        byte_size=before.st_size,
+    )
+
+
+def _media_identity(path: Path) -> tuple[int, int, str]:
+    identity = source_media_identity(path)
+    return identity.width, identity.height, identity.sha256
 
 
 def _source_sample_id(relative_path: PurePosixPath) -> str:
     digest = hashlib.sha256(relative_path.as_posix().encode("utf-8")).hexdigest()
     return f"sample-{digest}"
+
+
+def source_sample_identity(relative_path: PurePosixPath) -> str:
+    """Return the adapter's path-obscuring identity for an admitted relative path."""
+
+    if (
+        relative_path.is_absolute()
+        or not relative_path.parts
+        or any(part in {"", ".", ".."} for part in relative_path.parts)
+        or "\\" in relative_path.as_posix()
+    ):
+        raise SourceAdapterError("source sample identity requires a safe relative path")
+    return _source_sample_id(relative_path)
 
 
 def _image_dimensions(content: bytes) -> tuple[int, int]:
@@ -462,6 +540,43 @@ def _parse_voc_annotation(
     *,
     allow_jpeg_named_png_normalization: bool,
 ) -> tuple[int, int, tuple[SourceAnnotation, ...]]:
+    inspection = inspect_voc_source_record(
+        path,
+        expected_filename,
+        allow_jpeg_named_png_normalization=allow_jpeg_named_png_normalization,
+    )
+    if inspection.invalid_box_labels:
+        raise SourceAdapterError("VOC bounding box is outside the source media")
+    return (
+        inspection.declaration.width,
+        inspection.declaration.height,
+        inspection.valid_annotations,
+    )
+
+
+def parse_voc_source_annotation(
+    path: Path,
+    expected_filename: str,
+    *,
+    allow_jpeg_named_png_normalization: bool = False,
+) -> tuple[int, int, tuple[SourceAnnotation, ...]]:
+    """Apply the exact VOC adapter parser to one bounded source record."""
+
+    return _parse_voc_annotation(
+        path,
+        expected_filename,
+        allow_jpeg_named_png_normalization=allow_jpeg_named_png_normalization,
+    )
+
+
+def inspect_voc_source_record(
+    path: Path,
+    expected_filename: str,
+    *,
+    allow_jpeg_named_png_normalization: bool = False,
+) -> VocRecordInspection:
+    """Inspect every structurally valid object without clipping invalid boxes."""
+
     content = _read_bounded(path, maximum_bytes=MAX_SOURCE_LABEL_BYTES, label="VOC annotation")
     upper = content.upper()
     if b"<!DOCTYPE" in upper or b"<!ENTITY" in upper:
@@ -493,10 +608,13 @@ def _parse_voc_annotation(
         raise SourceAdapterError("VOC annotation size is invalid")
     width = _voc_integer(sizes[0], "width", minimum=1)
     height = _voc_integer(sizes[0], "height", minimum=1)
-    if _voc_integer(sizes[0], "depth", minimum=1) not in {1, 3, 4}:
+    depth = _voc_integer(sizes[0], "depth", minimum=1)
+    if depth not in {1, 3, 4}:
         raise SourceAdapterError("VOC annotation depth is unsupported")
 
     annotations: list[SourceAnnotation] = []
+    invalid_box_labels: list[str] = []
+    labels: list[str] = []
     allowed_object = {"name", "pose", "truncated", "difficult", "occluded", "bndbox"}
     for index, item in enumerate(root.findall("object"), start=1):
         if index > 1024:
@@ -504,6 +622,7 @@ def _parse_voc_annotation(
         if item.attrib or any(child.tag not in allowed_object for child in item):
             raise SourceAdapterError("VOC object contains an unsupported field")
         name = _source_label(_only_text(item, "name"), label="VOC source class")
+        labels.append(name)
         pose_nodes = item.findall("pose")
         if len(pose_nodes) > 1 or (pose_nodes and _only_text(item, "pose") != "Unspecified"):
             raise SourceAdapterError("VOC object pose is unsupported")
@@ -523,19 +642,24 @@ def _parse_voc_annotation(
         if (
             len(boxes) != 1
             or boxes[0].attrib
-            or {child.tag for child in boxes[0]}
-            != {
-                "xmin",
-                "xmax",
-                "ymin",
-                "ymax",
-            }
+            or {child.tag for child in boxes[0]} != {"xmin", "xmax", "ymin", "ymax"}
         ):
             raise SourceAdapterError("VOC bounding box is invalid")
-        xmin = _voc_integer(boxes[0], "xmin")
-        xmax = _voc_integer(boxes[0], "xmax")
-        ymin = _voc_integer(boxes[0], "ymin")
-        ymax = _voc_integer(boxes[0], "ymax")
+        values = (
+            float(_voc_integer(boxes[0], "xmin")),
+            float(_voc_integer(boxes[0], "ymin")),
+            float(_voc_integer(boxes[0], "xmax")),
+            float(_voc_integer(boxes[0], "ymax")),
+        )
+        try:
+            box = SourceBox(
+                coordinate_format=SourceCoordinateFormat.PIXEL_XYXY,
+                values=values,
+            )
+            box.to_pixel_box(width=width, height=height)
+        except (AnnotationConversionError, ValueError):
+            invalid_box_labels.append(name)
+            continue
         flags: list[SourceAnnotationFlag] = []
         if truncated:
             flags.append(SourceAnnotationFlag.TRUNCATED)
@@ -543,14 +667,6 @@ def _parse_voc_annotation(
             flags.append(SourceAnnotationFlag.DIFFICULT)
         if occluded:
             flags.append(SourceAnnotationFlag.OCCLUDED)
-        try:
-            box = SourceBox(
-                coordinate_format=SourceCoordinateFormat.PIXEL_XYXY,
-                values=(float(xmin), float(ymin), float(xmax), float(ymax)),
-            )
-            box.to_pixel_box(width=width, height=height)
-        except (AnnotationConversionError, ValueError) as error:
-            raise SourceAdapterError("VOC bounding box is outside the source media") from error
         annotations.append(
             SourceAnnotation(
                 source_annotation_id=f"annotation-{index:04d}",
@@ -565,7 +681,17 @@ def _parse_voc_annotation(
                 flags=tuple(flags),
             )
         )
-    return width, height, tuple(annotations)
+    return VocRecordInspection(
+        declaration=VocSourceDeclaration(
+            filename=declared_filename,
+            width=width,
+            height=height,
+            depth=depth,
+            labels=tuple(labels),
+        ),
+        valid_annotations=tuple(annotations),
+        invalid_box_labels=tuple(invalid_box_labels),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -686,7 +812,7 @@ def _coco_images(value: JsonValue) -> dict[int, _CocoImage]:
         if set(item) != {"dataset_id", "file_name", "height", "id", "path", "width"}:
             raise SourceAdapterError("COCO image has an unsupported schema")
         image_id = _exact_int(item["id"], label="COCO image id", minimum=1)
-        _exact_int(item["dataset_id"], label="COCO dataset id", minimum=1)
+        dataset_id = _exact_int(item["dataset_id"], label="COCO dataset id", minimum=1)
         width = _exact_int(item["width"], label="COCO image width", minimum=1)
         height = _exact_int(item["height"], label="COCO image height", minimum=1)
         raw_path = _source_label(item["path"], label="COCO image path")
@@ -699,10 +825,66 @@ def _coco_images(value: JsonValue) -> dict[int, _CocoImage]:
         if image_id in result or relative in paths:
             raise SourceAdapterError("COCO image identities are duplicated")
         paths.add(relative)
-        result[image_id] = _CocoImage(relative_path=relative, width=width, height=height)
+        result[image_id] = _CocoImage(
+            relative_path=relative,
+            dataset_id=dataset_id,
+            width=width,
+            height=height,
+        )
     if not result:
         raise SourceAdapterError("COCO images cannot be empty")
     return result
+
+
+def coco_source_contexts(annotation_path: Path) -> tuple[CocoSourceContext, ...]:
+    """Read exact path-free publisher dataset identifiers from a COCO document."""
+
+    if annotation_path.is_symlink():
+        raise SourceAdapterError("COCO annotation cannot be a symbolic link")
+    try:
+        resolved = annotation_path.resolve(strict=True)
+    except OSError as error:
+        raise SourceAdapterError("COCO annotation is unavailable") from error
+    if not resolved.is_file():
+        raise SourceAdapterError("COCO annotation must be a regular file")
+    document = _parse_dataset_json(
+        _read_bounded(
+            resolved,
+            maximum_bytes=MAX_SOURCE_ANNOTATION_BYTES,
+            label="COCO annotation",
+        )
+    )
+    if not isinstance(document, dict) or set(document) != {
+        "annotations",
+        "categories",
+        "images",
+    }:
+        raise SourceAdapterError("COCO annotation root has an unsupported schema")
+    images = _coco_images(document["images"])
+
+    def publisher_top_level(relative: PurePosixPath) -> str:
+        if len(relative.parts) > 2 and relative.parts[0] == "dataset":
+            return relative.parts[1]
+        return relative.parts[0]
+
+    return tuple(
+        sorted(
+            (
+                CocoSourceContext(
+                    source_sample_id=_source_sample_id(record.relative_path),
+                    publisher_dataset_id=record.dataset_id,
+                    publisher_top_level_sha256=hashlib.sha256(
+                        publisher_top_level(record.relative_path).encode("utf-8")
+                    ).hexdigest(),
+                    publisher_parent_sha256=hashlib.sha256(
+                        record.relative_path.parent.as_posix().encode("utf-8")
+                    ).hexdigest(),
+                )
+                for record in images.values()
+            ),
+            key=lambda item: item.source_sample_id,
+        )
+    )
 
 
 def _coco_annotations(

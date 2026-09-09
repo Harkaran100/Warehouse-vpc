@@ -9,9 +9,9 @@
 
 **Date:** 2026-09-08
 
-**Status:** Founder-approved backlog; P4-001–P4-009 committed; P4-010–P4-012
-split into separately reviewable characterization tickets, with implementation
-unapproved
+**Status:** Founder-approved backlog; P4-001–P4-009 committed; P4-010
+implemented and verified locally pending founder acceptance/commit; P4-011 and
+P4-012 remain separately scoped and unapproved
 
 **Scope:** Build and qualify one reproducible offline warehouse model package
 without implementing the ten-rule product or claiming real-site performance
@@ -346,7 +346,8 @@ image. This is an input/runtime result only, not a training or quality claim.
 
 ### P4-010 — Measure deterministic corpus and annotation facts
 
-**Status:** Not authorized; requires admitted P4-009 inputs
+**Status:** Implemented and verified locally 2026-09-08; founder acceptance and
+commit pending
 
 **Depends on:** P4-009
 
@@ -369,6 +370,17 @@ model-task coverage claim.
 published number traces to exact source, adapter, query and manifest digests;
 unsafe or unreadable records remain visible; no image, local path or sensitive
 source detail enters the safe report.
+
+**Result:** the deny-network scanner reverified every admitted input before and
+after each complete pass. Two unchanged runs produced safe report
+`a79196c41ad32bbe8dae1c3197257ebfa5fbfbb52d411196ca4fcd63a25a5d2c`
+and protected detail
+`6bf26d8211225ef0ce3654b68ee2e8a1eb7e2fdd714fe50d872c340868214417`.
+It measured 34,588 annotation records, 278,058 declared annotations and 496
+separate unreferenced LOCO images. Two invalid SH17 boxes, LOCO unsupported
+fields, exact duplicates and publisher partition/grouping facts remain visible
+without changing the source or making semantic/dependency claims. See
+[`PHASE_04_DATA_CHARACTERIZATION.md`](../research/PHASE_04_DATA_CHARACTERIZATION.md).
 
 ### P4-011 — Analyze dependency, duplication and split-risk groups
 
@@ -717,7 +729,7 @@ phase.
 | P4-007 | C — evaluation | Complete and pushed as `81cc63b`; independent review clean | P4-002, P4-003 |
 | P4-008 | C — training harness | Complete and pushed as `8b27a1c`; final independent rereview clean after remediation | P4-002, P4-003 |
 | P4-009 | D — admitted inputs | Complete as `b6e51e5` | `G4-INPUT` granted 2026-09-07; P4-004–P4-008 complete |
-| P4-010 | D — objective facts | Blocked | P4-009; implementation authorization required |
+| P4-010 | D — objective facts | Implemented and verified locally; founder acceptance pending | P4-009 complete |
 | P4-011 | D — dependency groups | Blocked | P4-010 |
 | P4-012 | D — semantic audit/gaps | Blocked | P4-010, P4-011 |
 | P4-013 | D — final/temporal inputs | Blocked | P4-012, possibly `G4-FINAL-DATA` |
@@ -745,7 +757,10 @@ phase.
 - P4-007 implementation/review and stage/commit: **Complete as `81cc63b`; independent review clean 2026-09-05**
 - P4-008 implementation/review: **Complete as `8b27a1c`; final independent rereview clean after remediation 2026-09-06**
 - P4-009 implementation and `G4-INPUT`: **Founder-authorized 2026-09-07; exact inputs and real Mac/MPS smoke complete as `b6e51e5`**
-- P4-010 and later implementation tickets: **Not authorized**
+- P4-010 implementation and local protected-data analysis: **Founder-authorized
+  2026-09-08; deterministic implementation/result verified locally; acceptance
+  and commit pending**
+- P4-011 and later implementation tickets: **Not authorized**
 - Dataset/model acquisition: **Authorized only for P4-009's exact model and three dataset sources in the protected external workspace**
 - Training/evaluation on selected external data: **Not authorized**
 - Temporary compute/spend/external services: **Not authorized**

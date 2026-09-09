@@ -3,7 +3,7 @@
 **Product:** Warehouse Visual Procedure Compiler
 **Date:** 2026-08-06
 **Updated:** 2026-09-08
-**Status:** Approved high-level sequence through Phase 13; Phase 1 and qualified Phase 2 closeouts formally approved; Phase 3 P3-001–P3-008 complete and founder-approved; Phase 4 P4-001–P4-009 are committed, the former combined characterization scope is split across P4-010–P4-012, and later implementation remains ticket-gated; each implementation phase requires its own build plan
+**Status:** Approved high-level sequence through Phase 13; Phase 1 and qualified Phase 2 closeouts formally approved; Phase 3 P3-001–P3-008 complete and founder-approved; Phase 4 P4-001–P4-009 are committed, P4-010 objective characterization is implemented and deterministically verified locally pending founder acceptance/commit, and P4-011 onward remains ticket-gated; each implementation phase requires its own build plan
 
 This roadmap defines the intended order, outcome, dependencies, and exit gate
 for the warehouse product beyond the v1 prototype. It is deliberately not a

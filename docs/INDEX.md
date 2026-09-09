@@ -3,7 +3,7 @@
 **Baseline date:** 2026-08-06
 **Document version:** 1.0
 **Updated:** 2026-09-08
-**Status:** Founding baseline + approved Phase 3–13 roadmap + Phase 0/1 closeouts + qualified Phase 2 closeout approved 2026-08-30; ED2-003 preserves P2-029 as unpassed/unwaived and reassigns its representative exercise to the Phase 8 pre-pilot gate; Phase 3 P3-001–P3-008 are complete and founder-approved as of 2026-09-01; P4-001–P4-009 are committed through `b6e51e5`; P4-010–P4-012 separately cover objective characterization, dependency grouping and structured semantic audit; later characterization implementation, training, deployment and release gates remain closed
+**Status:** Founding baseline + approved Phase 3–13 roadmap + Phase 0/1 closeouts + qualified Phase 2 closeout approved 2026-08-30; ED2-003 preserves P2-029 as unpassed/unwaived and reassigns its representative exercise to the Phase 8 pre-pilot gate; Phase 3 P3-001–P3-008 are complete and founder-approved as of 2026-09-01; P4-001–P4-009 are committed through `b6e51e5`; P4-010 objective characterization is implemented and deterministically verified locally pending founder acceptance/commit; P4-011/P4-012 separately cover dependency grouping and structured semantic audit; later training, deployment and release gates remain closed
 
 This directory records the company and product definition, canonical VPD semantics, approved high-level architecture, and phased product roadmap. Detailed implementation architecture is created one phase at a time.
 
@@ -116,6 +116,9 @@ P4-009 exact input acquisition and bounded, network-denied Mac/MPS smoke are
 complete as `b6e51e5` under the recorded `G4-INPUT` boundary. The former
 combined characterization ticket is now split into P4-010 objective facts,
 P4-011 dependency/similarity grouping and P4-012 structured semantic audit.
+P4-010's exact local results are recorded in
+[`PHASE_04_DATA_CHARACTERIZATION.md`](research/PHASE_04_DATA_CHARACTERIZATION.md);
+they do not authorize or prejudge P4-011/P4-012.
 Their implementation, real release training, spend, deployment, camera use and
 hardware purchase remain unauthorized.
 

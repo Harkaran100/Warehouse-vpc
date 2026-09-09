@@ -49,9 +49,10 @@
 **Date:** 2026-09-08
 
 **Status:** Founder-approved detailed plan; P4-001–P4-009 committed; P4-009
-exact inputs and bounded real Mac/MPS smoke complete under `G4-INPUT`;
-P4-010–P4-012 now separate objective, dependency and semantic-audit tickets,
-and all later implementation remains separately gated
+exact inputs and bounded real Mac/MPS smoke complete under `G4-INPUT`; P4-010
+objective characterization implemented and verified locally pending founder
+acceptance and commit; P4-011–P4-012 and all later implementation remain
+separately gated
 
 **Entry baseline:** Phase 3 founder-approved closeout at `92e7508`
 
@@ -347,6 +348,12 @@ reports label meaning, disagreement, visibility, occlusion, viewpoint, domain,
 negative-example fitness, model-task coverage and residual uncertainty. P4-014
 then proposes task-specific tolerances and minimum denominators based on that
 evidence and the product error costs.
+
+P4-010's 2026-09-08 local execution completed twice with identical bytes. Its
+safe aggregate and explicit non-claims are recorded in
+[`PHASE_04_DATA_CHARACTERIZATION.md`](../research/PHASE_04_DATA_CHARACTERIZATION.md).
+Founder acceptance/commit remain pending, and the result does not authorize or
+prejudge P4-011/P4-012.
 
 The founder must approve the tolerance packet before blind final-test access.
 No default “90%,” “95%,” mAP or confidence threshold is silently treated as a
