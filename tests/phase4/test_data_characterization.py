@@ -555,6 +555,10 @@ def test_loaded_project_module_provenance_is_exact(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     repository_root = Path(__file__).resolve().parents[2]
+    # Pytest imports every Phase 4 test module before running this test. Exclude
+    # the separately isolated P4-011 runner module so this fixture reproduces
+    # the module set that the P4-010 subprocess actually loads.
+    monkeypatch.delitem(sys.modules, "warehouse_vpc.modeling.dependencies", raising=False)
     for module_name, module in tuple(sys.modules.items()):
         if not (
             module_name in {"warehouse_vpc", "warehouse_vpc.contracts", "warehouse_vpc.modeling"}

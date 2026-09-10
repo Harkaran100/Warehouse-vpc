@@ -5,13 +5,13 @@
 
 **Parent roadmap:** [`../ROADMAP.md`](../ROADMAP.md)
 
-**Version:** 0.3
+**Version:** 0.4
 
-**Date:** 2026-09-08
+**Date:** 2026-09-09
 
-**Status:** Founder-approved backlog; P4-001–P4-009 committed; P4-010
-implemented and verified locally pending founder acceptance/commit; P4-011 and
-P4-012 remain separately scoped and unapproved
+**Status:** Founder-approved backlog; P4-001–P4-010 committed; P4-011
+implemented and deterministically verified locally pending founder
+acceptance/commit; P4-012 remains separately scoped and unapproved
 
 **Scope:** Build and qualify one reproducible offline warehouse model package
 without implementing the ten-rule product or claiming real-site performance
@@ -384,7 +384,8 @@ without changing the source or making semantic/dependency claims. See
 
 ### P4-011 — Analyze dependency, duplication and split-risk groups
 
-**Status:** Not authorized
+**Status:** Implemented and deterministically verified locally; founder
+acceptance/commit pending
 
 **Depends on:** P4-010
 
@@ -407,6 +408,18 @@ separating them.
 confidence/unknown state; exact duplicates and cross-split leakage are visible;
 similarity limitations are reported; no candidate image enters Git or a safe
 aggregate report.
+
+**Result:** two unchanged, deny-network complete-corpus passes produced safe
+report `71b0d69c91ae88524761f5378e214048b953a48e86fda58b5f2e0c514697f3fa`
+and protected detail
+`fb22ef4b094de98f9353574ea3377cb3e5795d45f9eabd00bd1c3b42ed8c3833`.
+The frozen evidence yields 5,784 conservative split components and exposes 510
+that cross existing publisher partitions. All perceptual results remain
+ambiguous: 396,040 protected candidate pairs collapse to 50,852 component
+pairs and 233 candidate clusters for a bounded P4-012 review. No image, path,
+candidate membership or inferred camera/time/sequence fact enters the safe
+report. See
+[`PHASE_04_DATA_CHARACTERIZATION.md`](../research/PHASE_04_DATA_CHARACTERIZATION.md).
 
 ### P4-012 — Audit semantic fitness and publish the gap matrix
 
@@ -729,8 +742,8 @@ phase.
 | P4-007 | C — evaluation | Complete and pushed as `81cc63b`; independent review clean | P4-002, P4-003 |
 | P4-008 | C — training harness | Complete and pushed as `8b27a1c`; final independent rereview clean after remediation | P4-002, P4-003 |
 | P4-009 | D — admitted inputs | Complete as `b6e51e5` | `G4-INPUT` granted 2026-09-07; P4-004–P4-008 complete |
-| P4-010 | D — objective facts | Implemented and verified locally; founder acceptance pending | P4-009 complete |
-| P4-011 | D — dependency groups | Blocked | P4-010 |
+| P4-010 | D — objective facts | Complete as `cc3e928` | P4-009 complete |
+| P4-011 | D — dependency groups | Implemented and verified locally; founder acceptance pending | P4-010 complete |
 | P4-012 | D — semantic audit/gaps | Blocked | P4-010, P4-011 |
 | P4-013 | D — final/temporal inputs | Blocked | P4-012, possibly `G4-FINAL-DATA` |
 | P4-014 | E — gates | Blocked | P4-012, P4-013, founder approval |
@@ -757,10 +770,12 @@ phase.
 - P4-007 implementation/review and stage/commit: **Complete as `81cc63b`; independent review clean 2026-09-05**
 - P4-008 implementation/review: **Complete as `8b27a1c`; final independent rereview clean after remediation 2026-09-06**
 - P4-009 implementation and `G4-INPUT`: **Founder-authorized 2026-09-07; exact inputs and real Mac/MPS smoke complete as `b6e51e5`**
-- P4-010 implementation and local protected-data analysis: **Founder-authorized
-  2026-09-08; deterministic implementation/result verified locally; acceptance
+- P4-010 implementation and local protected-data analysis: **Complete as
+  `cc3e928`**
+- P4-011 implementation and local protected-data analysis: **Founder-authorized
+  2026-09-09; deterministic implementation/result verified locally; acceptance
   and commit pending**
-- P4-011 and later implementation tickets: **Not authorized**
+- P4-012 and later implementation tickets: **Not authorized**
 - Dataset/model acquisition: **Authorized only for P4-009's exact model and three dataset sources in the protected external workspace**
 - Training/evaluation on selected external data: **Not authorized**
 - Temporary compute/spend/external services: **Not authorized**

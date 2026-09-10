@@ -1,7 +1,7 @@
 # Phase 4 Exact-Data Characterization
 
-**Status:** P4-010 implemented and verified locally on 2026-09-08; founder
-acceptance and commit remain pending
+**Status:** P4-010 committed as `cc3e928`; P4-011 implemented and verified
+locally on 2026-09-09 pending founder acceptance and commit
 
 ## 1. Purpose and boundary
 
@@ -186,5 +186,115 @@ It does not prove:
   coverage or blind-final fitness; or
 - any model accuracy, training readiness or production performance claim.
 
-P4-011 next analyzes dependency and similarity evidence. P4-012 later performs
+P4-011's completed dependency analysis is recorded below. P4-012 later performs
 the predeclared visual/semantic audit and publishes the gap matrix.
+
+## 8. P4-011 evidence boundary
+
+P4-011 analyzes dependencies without converting resemblance into invented
+provenance. Its frozen policy uses four distinct dispositions:
+
+- identical media bytes are `PROVEN` and automatically connected;
+- byte-different files with identical complete decoded BGR pixels are
+  `CONSERVATIVE` mechanical equivalents and automatically connected;
+- the Addverb publisher export prefix, LOCO top-level publisher path and SH17
+  publisher contributor identity are `SOURCE_PROVIDED` conservative split
+  barriers; and
+- bounded perceptual matches are `AMBIGUOUS` P4-012 review candidates only.
+
+LOCO's 37 parent-path groups are retained as source-provided context, but the
+five top-level groups already provide the more conservative split boundary.
+Its single dataset ID is explicitly ignored: using it as an edge would merge
+all 5,097 referenced LOCO records without evidence of one capture dependency.
+Annotation-payload equality, filename adjacency and visual similarity do not
+create automatic edges.
+
+The mirror-aware candidate descriptor retains both the original and horizontal-
+mirror orientations, combining fixed 64-bit DCT and difference hashes with a
+16×16 integer grayscale check. A complete `t+1` multi-index finds every pair
+whose closest orientation pairing is within the declared combined Hamming
+radius of 10; that same orientation pairing must also have integer thumbnail
+mean absolute error no greater than 24. These are candidate-retrieval limits,
+not identity or quality thresholds. The detector does not auto-connect a
+perceptual pair at any score.
+
+## 9. P4-011 reproducibility record
+
+Two unchanged complete runs processed Addverb, LOCO and SH17 sequentially with
+network access denied. Both produced the same immutable identities and counts:
+
+| Artifact or policy | SHA-256 / size |
+|---|---|
+| Safe aggregate report | `71b0d69c91ae88524761f5378e214048b953a48e86fda58b5f2e0c514697f3fa` / 3,264 bytes |
+| Protected path-free descriptor, candidate and component detail | `fb22ef4b094de98f9353574ea3377cb3e5795d45f9eabd00bd1c3b42ed8c3833` / 191,957,532 bytes |
+| Runner bundle | `f4eec421c071024b19ca72ef12dd4ee9ac28944b770196b576d39f23388b7bae` |
+| Dependency policy | `14ae0310105e13173c1f37d3a40219ac1233e3613005c8ce9090012d8e97df7d` |
+| P4-010 safe-report input | `a79196c41ad32bbe8dae1c3197257ebfa5fbfbb52d411196ca4fcd63a25a5d2c` |
+| P4-010 protected-detail input | `6bf26d8211225ef0ce3654b68ee2e8a1eb7e2fdd714fe50d872c340868214417` |
+
+The safe report and protected detail are content-addressed owner-only files on
+the external modeling volume. The runner rereads all 35,084 images, validates
+each against P4-010's exact media identity, re-verifies every admitted input
+before and after the scan, binds its source/runtime/lock bytes and reopens the
+persisted artifacts. A failed, interrupted or hard-bound-exceeding run cannot
+publish partial evidence as `COMPLETE`.
+
+## 10. Dependency components
+
+The automatic evidence produces 5,784 connected components. Of those, 3,928
+contain more than one image, the largest contains 1,231 images, 510 cross an
+existing publisher partition and none crosses a source dataset.
+
+| Evidence | Result | Disposition and limitation |
+|---|---:|---|
+| Exact media bytes | 285 duplicate groups; 570 members; maximum 2 | Proven, auto-connected |
+| Exact decoded pixels | the same 285 groups; no additional byte-different matches | Conservative, auto-connected |
+| Addverb export prefix | 4,857 groups; 3,584 repeated; maximum 12; 305 cross publisher partitions | Source-provided split barrier; not a camera/sequence claim |
+| LOCO top-level path | 5 groups; all repeated; maximum 1,231 | Source-provided split barrier; not a facility/camera claim |
+| LOCO parent path | 37 groups; maximum 1,140 | Context only; already contained by top-level groups |
+| LOCO dataset ID | 1 group across 5,097 referenced records | Ignored because it is a corpus-wide container, not dependency proof |
+| SH17 contributor | 922 groups; 339 repeated; maximum 787; 205 cross publisher partitions | Source-provided split barrier; not a camera/scene claim |
+
+All 285 exact byte groups are already contained by Addverb publisher-prefix
+groups. There is no exact cross-source duplicate and no byte-different decoded-
+pixel match. Existing publisher train/validation/test assignments therefore
+contain at least 510 dependency components that cross their current boundaries;
+future splits must assign whole P4-011 components rather than reuse those
+per-image publisher assignments.
+
+LOCO's 496 unreferenced images participate in dependency discovery so they
+cannot evade leakage controls. They remain ineligible as labeled samples or
+proven negatives until a later ticket explicitly qualifies them.
+
+## 11. Ambiguous similarity handoff
+
+The complete index performed 17,382,559 unique component-external comparisons;
+its largest bucket contained 963 images, below the frozen 4,096-member bound.
+It surfaced:
+
+- 396,040 protected ambiguous image pairs;
+- 50,852 unique dependency-component pairs;
+- 233 connected candidate clusters involving 3,356 dependency components;
+- a largest candidate cluster of 241 components;
+- 64,965 pairs crossing a current publisher partition; and
+- zero cross-source candidate pairs under this bounded descriptor.
+
+Those counts do not mean 396,040 duplicates. The Addverb source analysis showed
+that even exact perceptual-hash collisions can span different publisher groups,
+so P4-011 deliberately does not merge them. P4-012 must predeclare a bounded,
+cluster-aware visual audit that covers candidate strata and anomalies without
+claiming it inspected every pair. If its review ceiling cannot support a
+defensible conclusion, it must report `INSUFFICIENT_EVIDENCE` rather than hide
+the excess candidate volume.
+
+## 12. Explicit unknowns and non-claims
+
+P4-011 does not establish camera identity, capture timing, facility identity,
+physical-scene identity or temporal sequence. A no-match result does not prove
+independence, and the bounded descriptor can miss crops, rotations, substantial
+viewpoint changes or visually related scenes outside its declared radius.
+
+This result does not decide semantic mappings, annotation correctness,
+warehouse relevance, negative-example fitness, model-task coverage, split
+ratios, training readiness, model accuracy or real-camera performance. Those
+questions remain owned by P4-012 through later gated tickets.

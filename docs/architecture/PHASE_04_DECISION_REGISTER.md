@@ -9,14 +9,13 @@
 **Phase 3 closeout:**
 [`../audits/PHASE_03_CLOSEOUT_REPORT.md`](../audits/PHASE_03_CLOSEOUT_REPORT.md)
 
-**Version:** 0.4
+**Version:** 0.5
 
-**Date:** 2026-09-08
+**Date:** 2026-09-09
 
-**Status:** P4-001–P4-009 complete; P4-009 exact-input acquisition and bounded
-Mac/MPS smoke committed as `b6e51e5`; P4-010 objective characterization is
-verified locally pending founder acceptance/commit; P4-011/P4-012 remain
-separately scoped and unapproved
+**Status:** P4-001–P4-010 committed; P4-011 dependency analysis is verified
+locally pending founder acceptance/commit; P4-012 remains separately scoped
+and unapproved
 
 **Execution baseline:** `9d21e0a` (`docs: plan Phase 4 model development`)
 
@@ -73,6 +72,8 @@ known.
 | P4-007 | Complete and pushed as `81cc63b`; independent review clean | Offline evaluation/report code and synthetic predictions only. |
 | P4-008 | Complete and pushed as `8b27a1c`; final independent rereview clean after remediation | Generated fixtures and trainer doubles only; no model framework, real artifact, data, network or training. |
 | `G4-INPUT` and P4-009 | Founder-granted 2026-09-07; complete as `b6e51e5` | Acquired and admitted only YOLO26s v8.4.0, LOCO v1 annotated data, SH17 v1 and Addverb Warehouse v1 on the protected external workspace; ran only the bounded real smoke owned by P4-009. |
+| P4-010 | Complete as `cc3e928` | Measured complete exact-source and annotation facts without semantic or dependency claims. |
+| P4-011 | Founder-authorized 2026-09-09; verified locally pending acceptance/commit | Built conservative dependency components and protected ambiguous similarity candidates; no semantic audit, training or external action. |
 | `G4-FINAL-DATA`, `G4-GATES`, `G4-TRAIN`, `G4-COMPUTE`, `G4-MEDIUM`, `G4-PROMOTE`, `G4-CLOSE` | Not granted | Each remains a separate later evidence and founder-decision boundary. |
 | Stage/commit P4-001 | Founder-authorized 2026-09-02 | Completed and pushed as `4bfd413`. |
 | Stage/commit P4-002 | Founder-authorized 2026-09-02 | Completed and pushed as `13bde66`. |
@@ -374,8 +375,8 @@ P4-009's `G4-INPUT` action.
 
 ### D4-014 — Three-stage exact-data characterization boundary
 
-**Status:** P4-010 `VERIFIED_LOCAL_PENDING_ACCEPTANCE`; P4-011/P4-012 remain
-`OPEN_GATE`
+**Status:** P4-010 `VERIFIED_CURRENT`; P4-011
+`VERIFIED_LOCAL_PENDING_ACCEPTANCE`; P4-012 remains `OPEN_GATE`
 
 The former combined P4-010 scope is separated so objective measurements cannot
 be confused with inferred dependencies or sampled visual judgments:
@@ -396,8 +397,16 @@ deny-network scans produced identical safe-report and protected-detail bytes.
 The result preserves 496 LOCO media files absent from the annotation document,
 two SH17 source boxes rejected by the strict adapter, LOCO unsupported fields,
 exact byte duplicates and publisher grouping/split facts without deciding their
-semantics. Founder acceptance and commit remain pending. See
+semantics. It was accepted and committed as `cc3e928`. See
 [`PHASE_04_DATA_CHARACTERIZATION.md`](../research/PHASE_04_DATA_CHARACTERIZATION.md).
+
+P4-011 was founder-authorized and executed locally on 2026-09-09. Two unchanged
+complete deny-network scans produced identical safe-report and protected-detail
+bytes across all 35,084 images. The result binds 5,784 whole split components,
+exposes 510 components crossing publisher partitions and keeps all 396,040
+perceptual pairs as protected ambiguous P4-012 candidates. It explicitly leaves
+camera, capture-time, facility, physical-scene and temporal-sequence identities
+unknown. Founder acceptance and commit remain pending.
 
 ## 8. Open inherited and entry findings
 
