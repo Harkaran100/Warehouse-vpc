@@ -24,6 +24,10 @@
 **Status:** Protocol approved by P3-007; numeric gates must be frozen in Phase 4
 after exact-data characterization and before blind final-test access
 
+**Current-source note:** Dataset names below record the original Phase 3 input.
+D4-015 replaces SH17 with Construction-PPE; the evaluation controls remain
+unchanged and apply to the replacement source.
+
 ## 1. Outcome
 
 This protocol defines reproducible evidence gates for Phase 4 model development

@@ -14,6 +14,10 @@
 
 **Status:** P4-004 and P4-009 exact-input extensions committed
 
+**Current-source note:** P4-009A used this unchanged admission boundary to
+replace SH17 with exact Construction-PPE. Historical SH17 examples below remain
+implementation evidence, not a current-source designation.
+
 ## 1. Purpose
 
 P4-004 supplies one narrow, local receiving boundary for future Phase 4 model

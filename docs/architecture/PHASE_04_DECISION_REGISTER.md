@@ -9,13 +9,13 @@
 **Phase 3 closeout:**
 [`../audits/PHASE_03_CLOSEOUT_REPORT.md`](../audits/PHASE_03_CLOSEOUT_REPORT.md)
 
-**Version:** 0.5
+**Version:** 0.7
 
-**Date:** 2026-09-09
+**Date:** 2026-09-10
 
-**Status:** P4-001–P4-010 committed; P4-011 dependency analysis is verified
-locally pending founder acceptance/commit; P4-012 remains separately scoped
-and unapproved
+**Status:** P4-001–P4-011 committed; SH17 was retired and Construction-PPE was
+admitted under P4-009A; the old P4-010–P4-012 evidence is historical and the
+replacement catch-up sequence remains separately gated
 
 **Execution baseline:** `9d21e0a` (`docs: plan Phase 4 model development`)
 
@@ -71,9 +71,10 @@ known.
 | P4-006 | Complete and pushed as `b9db620` | Connected grouping, duplicate quarantine, deterministic split isolation and synthetic tests only; no real input or blind data. |
 | P4-007 | Complete and pushed as `81cc63b`; independent review clean | Offline evaluation/report code and synthetic predictions only. |
 | P4-008 | Complete and pushed as `8b27a1c`; final independent rereview clean after remediation | Generated fixtures and trainer doubles only; no model framework, real artifact, data, network or training. |
-| `G4-INPUT` and P4-009 | Founder-granted 2026-09-07; complete as `b6e51e5` | Acquired and admitted only YOLO26s v8.4.0, LOCO v1 annotated data, SH17 v1 and Addverb Warehouse v1 on the protected external workspace; ran only the bounded real smoke owned by P4-009. |
-| P4-010 | Complete as `cc3e928` | Measured complete exact-source and annotation facts without semantic or dependency claims. |
-| P4-011 | Founder-authorized 2026-09-09; verified locally pending acceptance/commit | Built conservative dependency components and protected ambiguous similarity candidates; no semantic audit, training or external action. |
+| `G4-INPUT` and P4-009 | Founder-granted 2026-09-07; complete as `b6e51e5` | Historical intake of YOLO26s v8.4.0, LOCO v1 annotated data, SH17 v1 and Addverb Warehouse v1; the SH17 portion was superseded by P4-009A. |
+| P4-009A | Founder-authorized 2026-09-10; complete and committed | Retired and deleted the exact SH17 admitted payload, safely admitted Construction-PPE v1, removed its redundant incoming copy and left the prior derived reports as historical evidence. |
+| P4-010 and P4-011 | Prior source-set results committed as `cc3e928` and `b050f0f` | Still truthful for the retired input set, but not current evidence for training or later gates; P4-010A, P4-010B and P4-011A must catch up the replacement. |
+| P4-012 Batch 1 | Historical result for the retired source set | The sealed Batch 1 ledger is retained for audit history but no longer advances current P4-012; a replacement plan and review are required. |
 | `G4-FINAL-DATA`, `G4-GATES`, `G4-TRAIN`, `G4-COMPUTE`, `G4-MEDIUM`, `G4-PROMOTE`, `G4-CLOSE` | Not granted | Each remains a separate later evidence and founder-decision boundary. |
 | Stage/commit P4-001 | Founder-authorized 2026-09-02 | Completed and pushed as `4bfd413`. |
 | Stage/commit P4-002 | Founder-authorized 2026-09-02 | Completed and pushed as `13bde66`. |
@@ -234,30 +235,34 @@ the approved ten without implementing them. See
 
 ### D4-004 — Dataset inputs and declared purposes
 
-**Status:** `VERIFIED_CURRENT`; founder-approved 2026-09-07 under `G4-INPUT`
+**Status:** `VERIFIED_CURRENT`; amended by founder-approved P4-009A on
+2026-09-10
 
-P4-009 admitted only these inputs into the protected external workspace:
+P4-009 and the P4-009A substitution establish these current inputs in the
+protected external workspace:
 
-| Input | Exact admitted identity | Safe admission facts | Declared P4-009 role |
+| Input | Exact admitted identity | Safe admission facts | Declared current role |
 |---|---|---|---|
 | YOLO26s | Ultralytics `v8.4.0`; 20,422,725 bytes; SHA-256 `646f8bc3fe0a656803d95c294f7852321748cb29d13466a1af8862e2db384a1b`; source manifest `21c7184997a189207c35df8f7546cf455c5752bb0a8ac5118bf785aaec944e30` | Opaque owner-only base artifact; never deserialized by intake | Runtime smoke and later bounded training base |
 | LOCO images | v1; 769,055,500 archive bytes; SHA-256 `f3629d989071b824edc63e000f45ccc5826cfbb201a338f16ed87ab3e10bcdcf`; source manifest `3becf1e563fbd4c75eeae9c8ba7073f8001fa6c23d86841355889c48befb14ca` | 5,593 JPEG members; 770,288,692 extracted bytes; inventory `80133ae58c402139604a3438fa787192a9b7d09a50448293ad01481ad61940dc` | Forklift, pallet, pallet-truck and load-carrier training/validation/development-test characterization |
 | LOCO annotations | v1 at commit `b460ab8c37f09162f0613c7546948c496e1b1628`; 103,523,578 bytes; SHA-256 `5a794d2e61f308150039e3e1953bc57e8fad208bb3e2b9117245230ec1c22054`; source manifest `685e304fc772eac9112db464ebc58b7f5b5ebcc7d945b64232a07962adce3815` | Opaque bounded JSON source; 5,097 image records and 151,428 annotations are parsed only by the source adapter | Exact annotations for the admitted LOCO images |
-| SH17 | Kaggle version 1; 14,096,291,832 archive bytes; SHA-256 `4747f51cac891a59a55c354a7b0f3c3addb4478ab214e74c16f26a6a205abf73`; source manifest `9258424eafa0bb6c201082cca645157c8cf29eafbaa7e4045be259f7ce8a1938` | 32,398 members; 14,237,350,242 extracted bytes; inventory `2cb9959364fe29787b0c9fa38e6c7882088859aaff4636b30b7f3f0a092a4ad7`; 18 JPEG-signature images with `.png` names were explicitly normalized to `.jpg` | PPE/body-part training/validation characterization |
+| Construction-PPE | Ultralytics dataset version 1.0.0 official archive; 178,415,813 archive bytes; SHA-256 `bef8dcb599aa4e9d9f5e602cb6fa7143d3c84d7f6a0ff40463d7f2a4c2632ccc`; source manifest `75ddb8844b433111de49695ceeea43a6ac07605ffbe5ab48dc044677b1e1ded4` | 2,844 files; 179,301,803 extracted bytes; inventory `6173036c77c7650a5a35b6cea880527a5e764c2d2992f7b4ce28c739d9012737`; 1,416 images, 1,416 matching labels and 10 additional unmatched training-label files | PPE/person training, validation and development-test characterization |
 | Addverb Warehouse | Roboflow dataset version 1 YOLO26 export; 902,586,057 archive bytes; SHA-256 `f7bed14c48a8dc30f2ae3c9ca7f0e5b83fd498da3c334ae48674a4c3c3b8e901`; source manifest `899bad6aac4fe81a19ad46473a335d74cb92b62ff3f214e26f64b762f11e33cb` | 42,787 unique members after collapsing three byte-identical YAML paths; 892,130,276 extracted bytes; 21,392 image/label pairs; inventory `cd4efbe4a10e912719506e706f245290f73c6f2ab83290ec852cacab45948451` | Broad warehouse-object training/validation characterization |
 
-The five admitted inputs total 15,891,879,692 source bytes. Every completed
-source was hashed before extraction or use, and each real adapter currently
-reports annotation coverage as `UNKNOWN`; P4-010 owns objective source-wide
-facts, P4-011 owns dependency grouping, and P4-012 owns sampled semantic and
-label-quality conclusions. None of these inputs is blind-final evidence.
+The five current admitted inputs total 1,974,003,673 source bytes. Every completed
+source was hashed before extraction or use. Construction-PPE annotation
+coverage remains `UNKNOWN`; P4-010A/P4-010B own adapter validation and objective
+source-wide facts, P4-011A owns dependency grouping, and P4-012A/P4-012B own
+sampled semantic and label-quality conclusions. None of these inputs is
+blind-final evidence.
 
 The external APFS workspace remains owner-only with ownership enforcement. On
 2026-09-08 the founder separately authorized deletion of the five redundant
 incoming copies and two rejected quarantine attempts after P4-009 verification.
 All five canonical admitted inputs passed complete post-cleanup rehash and
-inventory verification. The volume then had 203 GiB free with about 30 GiB in
-use; admitted source blobs, extracted payloads, manifests and reports remain.
+inventory verification. After P4-009A the volume had about 228 GiB free with
+4.4 GiB used by the protected modeling workspace; admitted source blobs,
+extracted payloads, manifests and historical reports remain.
 
 LOCO's publisher image ZIP marks all 5,593 JPEG members as mode `0755`. The
 default archive policy quarantined it before extraction. P4-009 permits an
@@ -268,18 +273,19 @@ admitted COCO document contains 5,097 image records and 151,428 annotations;
 the 496-image archive difference remains visible for source-adapter
 characterization and cannot be silently treated as labeled training data.
 
-SH17 admission likewise required an exact, default-off normalization because
-18 members used `.png` names while carrying valid JPEG signatures. Addverb
-required a separate default-off rule that collapses only byte-identical
-duplicate archive paths. Neither exception permits scripts, executable content,
-unmatched duplicates or silent annotation rewriting.
+Construction-PPE required no executable-bit, filename or duplicate-path
+normalization. Its archive has ten publisher-supplied training label files with
+no matching image. Admission preserves those bytes without treating them as
+usable records; P4-010A must classify them explicitly. Addverb's separate
+default-off rule still collapses only byte-identical duplicate archive paths.
+Neither path permits scripts, executable content or silent annotation rewriting.
 
 ### D4-005 — Blind-final and temporal evidence
 
 **Status:** `OPEN_GATE`
 
-P4-010 measures objective corpus facts, P4-011 establishes evidence-backed
-dependency groups, and P4-012 performs the structured semantic audit and gap
+P4-010B measures objective corpus facts, P4-011A establishes evidence-backed
+dependency groups, and P4-012B performs the structured semantic audit and gap
 matrix. P4-013 then proves adequate independent temporal/tracking and
 blind-final coverage or records
 `INSUFFICIENT_EVIDENCE`. Any additional acquisition requires
@@ -375,8 +381,8 @@ P4-009's `G4-INPUT` action.
 
 ### D4-014 — Three-stage exact-data characterization boundary
 
-**Status:** P4-010 `VERIFIED_CURRENT`; P4-011
-`VERIFIED_LOCAL_PENDING_ACCEPTANCE`; P4-012 remains `OPEN_GATE`
+**Status:** `HISTORICAL_SUPERSEDED`; these results remain valid only for the
+retired Addverb/LOCO/SH17 source set
 
 The former combined P4-010 scope is separated so objective measurements cannot
 be confused with inferred dependencies or sampled visual judgments:
@@ -392,6 +398,10 @@ Each ticket receives its own implementation review and commit. P4-012 cannot
 claim exhaustive label correctness from a sample, and P4-013 cannot close
 blind-final or temporal gaps until all three characterization records agree.
 
+P4-009A changed the current admitted source set after these runs completed.
+The following facts are retained as an audit record and must not be cited as
+current Construction-PPE characterization.
+
 P4-010 was founder-authorized and executed locally on 2026-09-08. Two complete
 deny-network scans produced identical safe-report and protected-detail bytes.
 The result preserves 496 LOCO media files absent from the annotation document,
@@ -406,7 +416,36 @@ bytes across all 35,084 images. The result binds 5,784 whole split components,
 exposes 510 components crossing publisher partitions and keeps all 396,040
 perceptual pairs as protected ambiguous P4-012 candidates. It explicitly leaves
 camera, capture-time, facility, physical-scene and temporal-sequence identities
-unknown. Founder acceptance and commit remain pending.
+unknown. It was accepted and committed as `b050f0f`.
+
+### D4-015 — SH17 retirement and Construction-PPE substitution
+
+**Status:** `VERIFIED_CURRENT`; founder-approved and executed 2026-09-10
+
+The founder retired SH17 after the initial semantic-review work showed that its
+domain noise did not justify further review or training effort for the current
+warehouse model. This is a project source-selection decision, not a claim that
+every SH17 image or annotation is defective.
+
+P4-009A deleted only the exact SH17 content-addressed admitted directory
+`4747f51cac891a59a55c354a7b0f3c3addb4478ab214e74c16f26a6a205abf73`,
+reclaiming about 26 GiB. The 11 selected SH17 images and their 11 rendered
+review copies were also removed from the superseded Batch 1 display material.
+The non-media P4-010, P4-011 and P4-012 JSON reports and ledgers remain
+owner-only historical evidence, are explicitly superseded and cannot support
+current training, evaluation or release claims.
+
+Construction-PPE v1 replaces SH17 in the current technical stack. The official
+archive was downloaded separately, verified at SHA-256
+`bef8dcb599aa4e9d9f5e602cb6fa7143d3c84d7f6a0ff40463d7f2a4c2632ccc`,
+safely admitted and completely reverified before its redundant incoming copy
+was removed. No training or semantic qualification occurred. The catch-up
+sequence is P4-010A, P4-010B, P4-011A, P4-012A and P4-012B; later Phase 4 work
+remains blocked until that sequence produces current evidence.
+
+SFCHD is not a planned dependency or promised later input. It may be evaluated
+in the future only if measured evidence shows a remaining PPE coverage gap; the
+current roadmap does not assume that it will be needed.
 
 ## 8. Open inherited and entry findings
 

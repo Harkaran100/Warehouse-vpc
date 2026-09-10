@@ -14,12 +14,17 @@
 
 **Ticket:** P3-005
 
-**Version:** 1.2
+**Version:** 1.3
 
-**Date:** 2026-09-01
+**Date:** 2026-09-10
 
-**Status:** P3-005 research complete; P3-007 approved the Addverb Warehouse,
-LOCO v1, and SH17 technical starting stack for Phase 4 planning
+**Status:** P3-005 research complete; the original P3-007 source selection is
+historical. Phase 4 decision D4-015 retired SH17 and substituted exact admitted
+Construction-PPE alongside Addverb Warehouse and LOCO v1.
+
+The original recommendation and decision narrative below is retained as Phase
+3 history. D4-015 and the current Phase 4 execution backlog control the active
+data plan.
 
 ## 1. Executive finding
 
@@ -133,7 +138,8 @@ candidate rules.
 |---|---|---|---|
 | Addverb Technologies Warehouse | `SELECTED` | Primary broad warehouse box source | unknown capture/scene/sequence/augmentation structure; label-quality method not published |
 | LOCO v1 | `SELECTED` | Forklift, pallet truck, pallet and load-carrier training/validation support | only five environments; walking-camera capture; adjacent-frame/source leakage risk; no people/PPE/dock states |
-| SH17 | `SELECTED` | Initial PPE/body-part experiments | stock-style industrial/construction imagery; URL/source overlap and wearer-association limits |
+| SH17 | `RETIRED` on 2026-09-10 | Historical PPE/body-part experiment source only | domain noise did not justify more review or training effort for the current warehouse model |
+| Ultralytics Construction-PPE v1 | `SELECTED` by D4-015 | Current PPE/person characterization source | small construction-focused source; orphan labels, missing-item semantics and wearer association require explicit audit |
 | NVIDIA PhysicalAI SDG-Warehouse, pinned 2026 RGB revision | `OPTIONAL` | Synthetic augmentation and temporal/scenario gap analysis | synthetic domain gap; huge transfer/storage footprint; dense label artifact tier not released |
 | Open Images V7, exact per-image subset only | `HOLD` | Possible generic people/vehicles/items gap source | web imagery does not establish warehouse fit; substantial duplicate/source-grouping burden |
 | 6D-ViCuT | `HOLD` | Possible box-tracking/occlusion gap source | reconstructed packing area; unusual RGB-D/head-mounted emphasis |
@@ -216,8 +222,8 @@ action requiring exact version, digest, manifest and storage planning.
 | Code/weights | Repository snippets and bundled YOLOv8/v9/v10 weights are not needed for the selected data plan; Phase 4 trains from its own exact model artifact and manifest. |
 | Coverage/quality | 8,099 images/75,994 instances; 17 PPE/body-part classes including person, helmet, vest, gloves, shoes and small face/ear items. Diverse stock-style industrial/construction imagery rather than fixed warehouse CCTV. |
 | Leakage/limitations | URL-derived stock media may overlap other PPE collections and lacks site/sequence groups. Small-object counts do not prove person-item association quality. |
-| Intended use | Initial PPE/body-part training and validation experiments; never the untouched real fixed-camera final test. |
-| Status | `SELECTED`; exact version/digest, URL grouping, duplicate quarantine, label audit, privacy handling and domain-slice reporting remain mandatory. |
+| Intended use | Historical PPE/body-part experiment source only. |
+| Status | `RETIRED` by D4-015 on 2026-09-10; its exact admitted raw and extracted data were deleted, while derived reports remain historical audit evidence. |
 
 ### DS-06 — Video Dataset for Safe and Unsafe Behaviours
 
@@ -238,15 +244,10 @@ action requiring exact version, digest, manifest and storage planning.
 | Field | Record |
 |---|---|
 | Publisher/version/source | Ultralytics, dataset version 1.0.0; [official documentation](https://docs.ultralytics.com/datasets/detect/construction-ppe) |
-| Media rights | Official page applies AGPL-3.0 at dataset level but does not publish an item-level capture/source/participant provenance manifest. |
-| Annotation/metadata rights | 11-class YOLO annotations are under the stated AGPL-3.0 dataset licence. |
-| Code | Download configuration is part of the separately reviewed Ultralytics AGPL/commercial stack. |
-| Bundled weights | None qualified by this dataset record; example YOLO weights belong to P3-004's model analysis. |
-| Commercial/adaptation/redistribution | The page calls the dataset commercially usable with attribution, while AGPL obligations remain incompatible with the intended closed proprietary path absent legal/commercial resolution. |
 | Coverage/quality | 1,416 construction images/11,521 reviewed boxes; helmet, gloves, vest, boots, goggles, person and several “no item” labels. “No vest” is absent. Construction is not warehouse camera evidence. |
-| Leakage/limitations | Small source; missing-item classes can encode annotation policy rather than visible association/absence semantics. No source grouping or independent rights provenance is published. |
-| Intended use | None in the current proprietary shortlist. |
-| Status | `EXCLUDED`; reconsider only inside an approved Ultralytics commercial/legal path with media provenance. |
+| Leakage/limitations | Small source; missing-item classes can encode annotation policy rather than visible association/absence semantics. The admitted archive also contains ten unmatched training-label files. |
+| Intended use | Current PPE/person training, validation and development-test characterization source; never the untouched real fixed-camera final test. |
+| Status | `SELECTED` by D4-015; exact archive admitted and verified under P4-009A, with P4-010A through P4-012B catch-up pending. |
 
 ### DS-08 — Addverb Technologies Warehouse dataset on Roboflow Universe
 
@@ -405,7 +406,9 @@ purpose limitation; it cannot retroactively fill Phase 4's independent test.
 
 ## 8. P3-007 approved D3-003 disposition
 
-Phase 4 planning will start with Addverb Warehouse, LOCO v1, and SH17. Before
+The original Phase 3 selection was Addverb Warehouse, LOCO v1 and SH17. D4-015
+supersedes only the third source: the current Phase 4 stack is Addverb
+Warehouse, LOCO v1 and Construction-PPE. Before
 any training run, Phase 4 must:
 
 1. bind exact source versions and digests;
@@ -413,7 +416,8 @@ any training run, Phase 4 must:
 3. normalize class names and annotation formats into one canonical ontology;
 4. detect and quarantine augmented, derivative, and near-duplicate samples;
 5. audit label consistency and document excluded or uncertain annotations; and
-6. keep all three sources out of the untouched real fixed-camera final test.
+6. keep all three current sources out of the untouched real fixed-camera final
+   test.
 
 NVIDIA synthetic warehouse data is an optional later augmentation or
 gap-analysis source only when a named uncovered scenario justifies it. Dock

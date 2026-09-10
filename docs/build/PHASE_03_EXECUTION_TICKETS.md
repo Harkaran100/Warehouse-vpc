@@ -9,6 +9,9 @@
 **Scope:** Research and approve the warehouse capability, commercial-rights,
 model-path, dataset, and offline-evaluation inputs required before Phase 4
 
+**Later source-selection note:** The SH17 references below are historical Phase
+3 decisions. Phase 4 decision D4-015 replaced SH17 with Construction-PPE.
+
 ## 1. Purpose
 
 This backlog turns the Phase 3 plan into bounded, reviewable research and

@@ -10,6 +10,10 @@
 **Evidence boundary:** Repository state at `431e1f7`; Phase 2 qualified closeout
 at `311ef07`
 
+**Later source-selection note:** D3-003 remains the historical Phase 3
+decision. Phase 4 decision D4-015 later retired SH17 and replaced it with exact
+admitted Construction-PPE for current execution.
+
 ## 1. Purpose
 
 This document prevents Phase 3 from duplicating existing work or treating a

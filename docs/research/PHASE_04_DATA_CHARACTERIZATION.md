@@ -1,9 +1,15 @@
 # Phase 4 Exact-Data Characterization
 
-**Status:** P4-010 committed as `cc3e928`; P4-011 implemented and verified
-locally on 2026-09-09 pending founder acceptance and commit
+**Status:** `HISTORICAL_SUPERSEDED`; this report remains exact for the former
+Addverb/LOCO/SH17 input set, but SH17 was deleted and replaced by admitted
+Construction-PPE on 2026-09-10. P4-010A/P4-010B and P4-011A must publish the
+current replacement evidence before training or later gates.
 
 ## 1. Purpose and boundary
+
+This document intentionally retains the old measured facts and artifact
+digests as an audit trail. They must not be read as current Construction-PPE
+facts or current Phase 4 training readiness.
 
 P4-010 measures objective, machine-verifiable facts from the exact inputs
 admitted by P4-009. It does not decide canonical label mappings, infer camera or

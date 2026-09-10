@@ -12,6 +12,10 @@
 **Status:** Implemented and reviewed locally with synthetic records;
 founder-approved for stage and commit 2026-09-04
 
+**Current-source note:** Historical SH17 references describe P4-006's original
+scope boundary. D4-015 later replaced SH17 with Construction-PPE; the same
+source-neutral split controls remain required.
+
 ## 1. Purpose
 
 P4-006 prevents closely related warehouse images from being placed in different

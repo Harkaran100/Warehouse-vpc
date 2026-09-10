@@ -6,6 +6,10 @@
 **Entry baseline:** `431e1f7d97116c6adb6e4c07bbf56c84611e5f37`
 **Audited Phase 3 head:** `b983a46135acb3dceae5c565ab48bb371ead816b`
 
+**Later source-selection note:** This report accurately records the Phase 3
+decision at closeout. Phase 4 decision D4-015 later retired SH17 and replaced
+it with exact admitted Construction-PPE; the old source choice is not current.
+
 ## 1. Disposition
 
 P3-001 through P3-007 have traceable, documentation-only outputs, and the

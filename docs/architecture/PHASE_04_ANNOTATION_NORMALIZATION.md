@@ -17,6 +17,10 @@
 
 **Status:** Implementation, independent review and focused follow-up fixes complete locally; stage/commit approval pending
 
+**Current-source note:** Historical SH17 references describe P4-005's original
+scope boundary. D4-015 later replaced SH17 with Construction-PPE; P4-010A owns
+the new source-specific adapter.
+
 ## 1. Purpose
 
 P4-005 creates the small translation boundary needed before multiple annotation

@@ -5,13 +5,13 @@
 
 **Parent roadmap:** [`../ROADMAP.md`](../ROADMAP.md)
 
-**Version:** 0.4
+**Version:** 0.6
 
-**Date:** 2026-09-09
+**Date:** 2026-09-10
 
-**Status:** Founder-approved backlog; P4-001–P4-010 committed; P4-011
-implemented and deterministically verified locally pending founder
-acceptance/commit; P4-012 remains separately scoped and unapproved
+**Status:** Founder-approved backlog; P4-001–P4-011 committed; founder-approved
+P4-009A replaced SH17 with admitted Construction-PPE; the small replacement
+catch-up tickets P4-010A through P4-012B are not yet authorized
 
 **Scope:** Build and qualify one reproducible offline warehouse model package
 without implementing the ten-rule product or claiming real-site performance
@@ -55,11 +55,13 @@ P4-001 entry controls
 P4-004 ──→ P4-005 canonical conversion ──→ P4-006 split/leakage controls
 
 P4-004 through P4-008 + G4-INPUT ──→ P4-009 exact admitted inputs
-P4-009 ──→ P4-010 deterministic corpus facts
-P4-010 ──→ P4-011 dependency/similarity analysis
-P4-010 + P4-011 ──→ P4-012 semantic audit and gap matrix
-P4-012 ──→ P4-013 blind-final/temporal evidence disposition
-P4-012 + P4-013 ──→ P4-014 frozen gate proposal ──→ G4-GATES
+P4-009 ──→ historical P4-010/P4-011/P4-012 source-set evidence
+P4-009A Construction-PPE substitution
+   └──→ P4-010A adapter ──→ P4-010B corpus facts ──→ P4-011A dependencies
+        └──────────────────────────────────────────→ P4-012A audit plan
+P4-011A + P4-012A ──→ P4-012B semantic audit and gap matrix
+P4-012B ──→ P4-013 blind-final/temporal evidence disposition
+P4-012B + P4-013 ──→ P4-014 frozen gate proposal ──→ G4-GATES
 
 G4-GATES ──→ P4-015 baseline ──→ P4-016 YOLO26s training
 P4-016 ──→ P4-017 evaluation/refinement ──→ selected YOLO26s candidate
@@ -344,10 +346,14 @@ verified YOLO26s weight and one verified Addverb image. The safe report binds
 the exact runner, sandbox policy, framework versions, model, dataset and source
 image. This is an input/runtime result only, not a training or quality claim.
 
+**Supersession:** P4-009A later retired the exact SH17 input and substituted
+Construction-PPE. The P4-009 result remains truthful history, but its original
+three-dataset set is no longer the current training-data plan.
+
 ### P4-010 — Measure deterministic corpus and annotation facts
 
-**Status:** Implemented and verified locally 2026-09-08; founder acceptance and
-commit pending
+**Status:** Complete as `cc3e928` for the retired source set; historical after
+P4-009A
 
 **Depends on:** P4-009
 
@@ -384,8 +390,8 @@ without changing the source or making semantic/dependency claims. See
 
 ### P4-011 — Analyze dependency, duplication and split-risk groups
 
-**Status:** Implemented and deterministically verified locally; founder
-acceptance/commit pending
+**Status:** Complete as `b050f0f` for the retired source set; historical after
+P4-009A
 
 **Depends on:** P4-010
 
@@ -423,7 +429,8 @@ report. See
 
 ### P4-012 — Audit semantic fitness and publish the gap matrix
 
-**Status:** Not authorized
+**Status:** Historical Batch 1 result for the retired source set; superseded by
+P4-009A and not current Phase 4 progress
 
 **Depends on:** P4-010 and P4-011
 
@@ -453,18 +460,155 @@ published numbers and findings trace to immutable manifest/query/sample-policy
 digests; no raw image or sensitive path enters Git; gaps and uncertainty cannot
 be hidden by aggregate image counts.
 
+**Replacement catch-up sequence (2026-09-10).**
+
+These suffix tickets preserve the historical P4-009–P4-012 identities while
+bringing the founder-approved 2026-09-10 source substitution to the same
+evidence level. They are intentionally small and serial.
+
+### P4-009A — Replace SH17 with exact Construction-PPE input
+
+**Status:** Complete and committed 2026-09-10; founder-authorized
+
+**Depends on:** P4-004 and the existing protected external workspace
+
+**Authority class:** Exact approved external download and local protected state
+
+**Commit:** `docs: replace SH17 Phase 4 input`
+
+Retire the exact SH17 admitted source, preserve its derived reports only as
+historical audit evidence, download Construction-PPE from its exact official
+URL, verify the archive before extraction, admit it under tight source-specific
+limits, reverify the admitted bytes and remove the redundant incoming copy.
+
+**Acceptance:** SH17's exact content-addressed directory is absent;
+Construction-PPE is admitted and reverified by exact digest; no raw media enters
+Git; retained datasets are unchanged; disk cleanup and every superseded report
+boundary are explicit.
+
+**Result:** Construction-PPE v1 was admitted at SHA-256
+`bef8dcb599aa4e9d9f5e602cb6fa7143d3c84d7f6a0ff40463d7f2a4c2632ccc`
+with 2,844 files, 179,301,803 extracted bytes and inventory
+`6173036c77c7650a5a35b6cea880527a5e764c2d2992f7b4ce28c739d9012737`.
+The exact 26 GiB SH17 admitted directory, its 22 derived Batch 1 image renders
+and the redundant Construction-PPE incoming ZIP were deleted. Non-media
+historical ledgers remain. The current workspace reverified with about 228 GiB
+free.
+
+### P4-010A — Validate the Construction-PPE source adapter
+
+**Status:** Not authorized
+
+**Depends on:** P4-009A
+
+**Authority class:** Local protected-data implementation and tests
+
+**Commit:** `feat: validate Construction-PPE annotations`
+
+Add one strict, source-specific YOLO adapter for the admitted archive. Validate
+the declared split layout, image signatures and dimensions, class IDs, numeric
+box rows and one-to-one media/label references without rewriting publisher
+annotations. Explicitly classify the ten unmatched training label files and
+test malformed, missing, extra and out-of-range cases with synthetic fixtures.
+Treat the publisher YAML as source metadata rather than a directly executable
+trainer configuration; the canonical converter must generate the eventual
+workspace-specific training view.
+
+**Acceptance:** every archive file is accounted for; no orphan label becomes a
+training record; all 11 literal source classes remain literal at this stage;
+coverage remains `UNKNOWN`; focused tests and the complete Phase 4 suite pass.
+
+### P4-010B — Recompute deterministic corpus facts
+
+**Status:** Not authorized
+
+**Depends on:** P4-010A
+
+**Authority class:** Local protected-data analysis
+
+**Commit:** `build: characterize replacement Phase 4 data`
+
+Run the exact-source scanner twice on the current Addverb, LOCO and
+Construction-PPE stack. Publish new source counts, label/box facts, rejected or
+orphan records, dimensions, empty labels and stable artifact digests. Mark the
+old Addverb/LOCO/SH17 report historical without deleting it.
+
+**Acceptance:** both complete deny-network runs are byte-identical; all current
+inputs reverify before and after each pass; new safe and protected report
+identities replace the old source-set identities for later work.
+
+### P4-011A — Recompute dependency and split-risk groups
+
+**Status:** Not authorized
+
+**Depends on:** P4-010B
+
+**Authority class:** Local protected-data analysis
+
+**Commit:** `build: regroup replacement Phase 4 data`
+
+Re-run exact duplicates, publisher grouping and bounded near-duplicate
+candidate analysis on the current source set. Pay specific attention to
+Construction-PPE's existing publisher partitions and filename variants without
+inventing camera, time or sequence relationships.
+
+**Acceptance:** two unchanged runs agree exactly; no connected component can
+cross a later split; ambiguous candidates remain protected review inputs; the
+old SH17-bound dependency report remains historical only.
+
+### P4-012A — Rebuild the semantic-audit plan
+
+**Status:** Not authorized
+
+**Depends on:** P4-010B and P4-011A
+
+**Authority class:** Local protected-data analysis without visual judgment
+
+**Commit:** `build: plan replacement Phase 4 semantic audit`
+
+Generate a new component-diverse, source/class/anomaly-stratified audit plan
+from the replacement reports. Do not carry forward old Batch 1 completion or
+its expansion triggers as current progress. Freeze small review batches,
+ceilings, disagreement handling and stop rules before displaying images.
+
+**Acceptance:** the plan binds only current report identities, covers all
+literal Construction-PPE classes and anomalies, fits the declared ceilings and
+can resume safely at batch boundaries.
+
+### P4-012B — Audit replacement semantic fitness and gaps
+
+**Status:** Not authorized
+
+**Depends on:** P4-012A
+
+**Authority class:** Local protected-data analysis with structured visual review
+
+**Commit:** `docs: audit replacement Phase 4 data fitness`
+
+Execute the frozen batches and publish current mapping and gap evidence.
+Specifically test whether `helmet`, `gloves`, `vest`, `boots`, `goggles` and
+`Person` support the intended canonical meanings; keep `none` and every
+`no_*` label literal until reviewed evidence establishes safe use. Assess
+person-to-PPE association, visible absence, annotation completeness, domain
+relevance and hard-negative fitness.
+
+**Acceptance:** every judgment is traceable to a frozen unit and independent
+review; ambiguous labels are quarantined rather than guessed; the final gap
+matrix separates measured evidence from uncertainty and makes no corpus-wide
+or model-performance claim.
+
 ### P4-013 — Close or formally disposition blind-final and temporal gaps
 
 **Status:** Not authorized; may require `G4-FINAL-DATA`
 
-**Depends on:** P4-012
+**Depends on:** P4-012B
 
 **Authority class:** Read-only research first; exact acquisition only after
 separate approval
 
 **Commit:** `docs: qualify Phase 4 evaluation inputs`
 
-Using the P4-012 gap report, determine whether existing admitted data supplies
+Using the P4-012B gap report, determine whether existing admitted data supplies
 independent tracking sequences, required hard negatives and an untouched final
 test. If not, research the smallest suitable external source or custodial
 evaluation arrangement without contacting a vendor or downloading content.
@@ -482,7 +626,7 @@ gaps are blocking rather than buried.
 
 **Status:** Not authorized; proposal requires founder `G4-GATES` approval
 
-**Depends on:** P4-012 and P4-013
+**Depends on:** P4-012B and P4-013
 
 **Authority class:** Local analysis and founder decision
 
@@ -742,11 +886,17 @@ phase.
 | P4-007 | C — evaluation | Complete and pushed as `81cc63b`; independent review clean | P4-002, P4-003 |
 | P4-008 | C — training harness | Complete and pushed as `8b27a1c`; final independent rereview clean after remediation | P4-002, P4-003 |
 | P4-009 | D — admitted inputs | Complete as `b6e51e5` | `G4-INPUT` granted 2026-09-07; P4-004–P4-008 complete |
-| P4-010 | D — objective facts | Complete as `cc3e928` | P4-009 complete |
-| P4-011 | D — dependency groups | Implemented and verified locally; founder acceptance pending | P4-010 complete |
-| P4-012 | D — semantic audit/gaps | Blocked | P4-010, P4-011 |
-| P4-013 | D — final/temporal inputs | Blocked | P4-012, possibly `G4-FINAL-DATA` |
-| P4-014 | E — gates | Blocked | P4-012, P4-013, founder approval |
+| P4-009A | D — replacement input | Complete and committed | Founder-authorized 2026-09-10; Construction-PPE admitted, SH17 deleted |
+| P4-010 | D — objective facts | Historical as `cc3e928` | Superseded source set |
+| P4-010A | D — replacement adapter | Not started | P4-009A |
+| P4-010B | D — replacement facts | Blocked | P4-010A |
+| P4-011 | D — dependency groups | Historical as `b050f0f` | Superseded source set |
+| P4-011A | D — replacement dependencies | Blocked | P4-010B |
+| P4-012 | D — semantic audit/gaps | Historical Batch 1 only | Superseded source set |
+| P4-012A | D — replacement audit plan | Blocked | P4-010B, P4-011A |
+| P4-012B | D — replacement semantic audit | Blocked | P4-012A |
+| P4-013 | D — final/temporal inputs | Blocked | P4-012B, possibly `G4-FINAL-DATA` |
+| P4-014 | E — gates | Blocked | P4-012B, P4-013, founder approval |
 | P4-015 | E — baseline | Blocked | `G4-GATES` |
 | P4-016 | E — Small training | Blocked | P4-015, `G4-TRAIN` |
 | P4-017 | F — Small evaluation | Blocked | P4-016 |
@@ -773,10 +923,14 @@ phase.
 - P4-010 implementation and local protected-data analysis: **Complete as
   `cc3e928`**
 - P4-011 implementation and local protected-data analysis: **Founder-authorized
-  2026-09-09; deterministic implementation/result verified locally; acceptance
-  and commit pending**
-- P4-012 and later implementation tickets: **Not authorized**
-- Dataset/model acquisition: **Authorized only for P4-009's exact model and three dataset sources in the protected external workspace**
+  2026-09-09; accepted and committed as `b050f0f`**
+- P4-012 pre-Batch 1 setup and Batch 1: **Founder-authorized 2026-09-10;
+  completed for the retired source set and retained as historical evidence**
+- P4-009A source substitution: **Founder-authorized, completed and committed
+  2026-09-10**
+- P4-010A through P4-012B and later implementation tickets: **Not authorized**
+- Dataset/model acquisition: **Authorized only for the exact current YOLO26s,
+  Addverb, LOCO and Construction-PPE inputs in the protected external workspace**
 - Training/evaluation on selected external data: **Not authorized**
 - Temporary compute/spend/external services: **Not authorized**
 - Camera/AWS/deployment/hardware/customer data: **Not authorized**

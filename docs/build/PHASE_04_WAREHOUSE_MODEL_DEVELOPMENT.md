@@ -44,13 +44,13 @@
 **Training and smoke harness:**
 [`../architecture/PHASE_04_TRAINING_HARNESS.md`](../architecture/PHASE_04_TRAINING_HARNESS.md)
 
-**Version:** 0.4
+**Version:** 0.6
 
-**Date:** 2026-09-09
+**Date:** 2026-09-10
 
-**Status:** Founder-approved detailed plan; P4-001–P4-010 committed; P4-011
-dependency analysis implemented and verified locally pending founder acceptance
-and commit; P4-012 and all later implementation remain separately gated
+**Status:** Founder-approved detailed plan; P4-001–P4-011 committed; P4-009A
+replaced SH17 with admitted Construction-PPE; replacement characterization and
+semantic-audit catch-up remain separately gated
 
 **Entry baseline:** Phase 3 founder-approved closeout at `92e7508`
 
@@ -129,7 +129,8 @@ This plan retains the following Phase 3 decisions:
   as the proven comparison/rollback baseline;
 - YOLO26m only as a conditional escalation after YOLO26s is evaluated against
   frozen gates;
-- Addverb Warehouse, LOCO v1 and SH17 as the initial technical data stack;
+- Addverb Warehouse, LOCO v1 and Construction-PPE as the current technical data
+  stack after the founder-approved P4-009A substitution;
 - a framework-neutral canonical dataset/ontology manifest with generated
   trainer-specific views;
 - one source/inference result stream feeding isolated rule evaluators later;
@@ -294,12 +295,13 @@ random per-image split.
 |---|---|---|
 | Addverb Warehouse | broad person, vehicle, pallet/load-unit starting source | exact archive/version/digest, capture/group reconstruction, derivative detection, class and label audit |
 | LOCO v1 | logistics-equipment reinforcement and source-separated evaluation slices | sequence/environment grouping, label mapping, adjacent/near-duplicate control, explicit missing-task limits |
-| SH17 | visible PPE/body-part experiments | exact source/digest, URL/derivative grouping, person-item/visibility audit, construction-versus-warehouse domain slices |
+| Construction-PPE | visible PPE/person experiments | exact source/digest, publisher split and filename grouping, orphan-label accounting, person-item/visible-absence audit, construction-versus-warehouse domain slices |
 
-These sources cannot be the untouched final test. P4-010 measures objective
-corpus facts, P4-011 establishes dependency/similarity groups, and P4-012
-performs the structured semantic audit and exposes any missing task, temporal
-sequence, hard-negative or fixed-view evidence. P4-013 then qualifies a
+These sources cannot be the untouched final test. The replacement catch-up
+tickets P4-010A/P4-010B validate and measure objective corpus facts, P4-011A
+establishes dependency/similarity groups, and P4-012A/P4-012B performs the
+structured semantic audit and exposes any missing task, temporal sequence,
+hard-negative or fixed-view evidence. P4-013 then qualifies a
 separate blind final-test source or returns
 `INSUFFICIENT_EVIDENCE`. It does not default to founder-recorded or customer
 footage.
@@ -338,9 +340,9 @@ layer without weakening it.
 
 ### 11.1 Before numeric gates are frozen
 
-P4-010 reports exact machine-verifiable corpus and annotation facts. P4-011
+P4-010B reports exact machine-verifiable corpus and annotation facts. P4-011A
 reports proven duplicates, source groups, conservative similarity clusters and
-unknown dependency relationships without inferring capture timing. P4-012 keeps
+unknown dependency relationships without inferring capture timing. P4-012B keeps
 those objective facts separate from its predeclared stratified visual audit and
 reports label meaning, disagreement, visibility, occlusion, viewpoint, domain,
 negative-example fitness, model-task coverage and residual uncertainty. P4-014
@@ -348,11 +350,14 @@ then proposes task-specific tolerances and minimum denominators based on that
 evidence and the product error costs.
 
 P4-010's 2026-09-08 and P4-011's 2026-09-09 local executions each completed
-twice with identical bytes. Their safe aggregates, protected-artifact
-identities and explicit non-claims are recorded in
+twice with identical bytes for the former Addverb/LOCO/SH17 stack. Their safe
+aggregates, protected-artifact identities and explicit non-claims are retained
+as historical evidence in
 [`PHASE_04_DATA_CHARACTERIZATION.md`](../research/PHASE_04_DATA_CHARACTERIZATION.md).
-P4-011 acceptance/commit remains pending, and neither result authorizes or
-prejudges P4-012.
+P4-011 was accepted and committed as `b050f0f`. The prior P4-012 setup and Batch
+1 also remain historical; their expansion triggers cannot carry into the
+replacement data stack. P4-010A through P4-012B must validate, characterize,
+regroup and audit Construction-PPE before the current data can advance.
 
 The founder must approve the tolerance packet before blind final-test access.
 No default “90%,” “95%,” mAP or confidence threshold is silently treated as a
@@ -446,7 +451,7 @@ similarly named model is never rollback.
 |---|---|---|
 | `G4-PLAN` | any P4 execution ticket | founder approves this plan, backlog, initial ticket range and commit/push policy |
 | `G4-INPUT` | P4-009 download/intake | founder authorizes each exact source/model artifact and its declared use; expected identity/storage boundary is recorded first |
-| `G4-FINAL-DATA` | acquiring an additional blind-test or temporal source | founder approves the exact proposed source/action after the P4-012 gap analysis |
+| `G4-FINAL-DATA` | acquiring an additional blind-test or temporal source | founder approves the exact proposed source/action after the P4-012B gap analysis |
 | `G4-GATES` | P4-015 baseline used for release comparison or any blind final-test access | founder approves the P4-014 numeric tolerances, minimum evidence and frozen experiment matrix |
 | `G4-TRAIN` | P4-016 training on selected data | founder authorizes the exact local training experiment; any paid compute remains separate |
 | `G4-COMPUTE` | temporary paid compute or external service | founder approves provider, scope, budget ceiling, storage/cleanup and teardown evidence |
@@ -471,12 +476,13 @@ P4-002 + P4-003 ──→ P4-007 evaluation harness
 P4-002 + P4-003 ──→ P4-008 training harness and local smoke
 
 P4-004 through P4-008 + G4-INPUT ──→ P4-009 admitted inputs
-P4-009 ──→ P4-010 objective corpus facts
-P4-010 ──→ P4-011 dependency/similarity groups
-P4-010 + P4-011 ──→ P4-012 semantic audit/gap matrix
-P4-012 ──→ P4-013 final/temporal data
+P4-009 ──→ historical P4-010/P4-011/P4-012 source-set evidence
+P4-009A ──→ P4-010A adapter ──→ P4-010B objective corpus facts
+P4-010B ──→ P4-011A dependency/similarity groups
+P4-010B + P4-011A ──→ P4-012A plan ──→ P4-012B audit/gap matrix
+P4-012B ──→ P4-013 final/temporal data
 
-P4-012 + P4-013 ──→ P4-014 frozen gate proposal ──→ G4-GATES
+P4-012B + P4-013 ──→ P4-014 frozen gate proposal ──→ G4-GATES
 G4-GATES ──→ P4-015 baseline ──→ P4-016 YOLO26s training
 
 P4-016 ──→ P4-017 evaluation/refinement ──→ selected YOLO26s candidate
