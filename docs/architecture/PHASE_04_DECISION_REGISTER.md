@@ -9,13 +9,14 @@
 **Phase 3 closeout:**
 [`../audits/PHASE_03_CLOSEOUT_REPORT.md`](../audits/PHASE_03_CLOSEOUT_REPORT.md)
 
-**Version:** 0.8
+**Version:** 0.9
 
-**Date:** 2026-09-10
+**Date:** 2026-09-11
 
-**Status:** P4-001–P4-011 and P4-009A committed; Construction-PPE adapter
-validation is complete locally under P4-010A, pending acceptance and commit;
-the old P4-010–P4-012 evidence is historical and later catch-up remains gated
+**Status:** P4-001–P4-011 and P4-009A committed; P4-010A is complete as
+`a3af20a`; replacement-source characterization is complete locally under
+P4-010B, pending acceptance and commit; the old P4-010–P4-012 evidence remains
+historical and later catch-up remains gated
 
 **Execution baseline:** `9d21e0a` (`docs: plan Phase 4 model development`)
 
@@ -73,7 +74,8 @@ known.
 | P4-008 | Complete and pushed as `8b27a1c`; final independent rereview clean after remediation | Generated fixtures and trainer doubles only; no model framework, real artifact, data, network or training. |
 | `G4-INPUT` and P4-009 | Founder-granted 2026-09-07; complete as `b6e51e5` | Historical intake of YOLO26s v8.4.0, LOCO v1 annotated data, SH17 v1 and Addverb Warehouse v1; the SH17 portion was superseded by P4-009A. |
 | P4-009A | Founder-authorized 2026-09-10; complete and committed | Retired and deleted the exact SH17 admitted payload, safely admitted Construction-PPE v1, removed its redundant incoming copy and left the prior derived reports as historical evidence. |
-| P4-010A | Founder-authorized 2026-09-10; implemented and verified locally, acceptance/commit pending | Strictly validates the exact Construction-PPE layout, literal classes, images and YOLO rows; isolates unmatched labels; executes no publisher metadata and performs no characterization or training. |
+| P4-010A | Founder-authorized 2026-09-10; complete as `a3af20a` on 2026-09-11 | Strictly validates the exact Construction-PPE layout, literal classes, images and YOLO rows; isolates unmatched labels; executes no publisher metadata and performs no characterization or training. |
+| P4-010B | Founder-authorized; implemented and reproduced locally 2026-09-11, acceptance/commit pending | Deterministically characterizes the current Addverb/LOCO/Construction-PPE inputs without semantic, split, negative-example or model-quality claims. |
 | P4-010 and P4-011 | Prior source-set results committed as `cc3e928` and `b050f0f` | Still truthful for the retired input set, but not current evidence for training or later gates; P4-010A, P4-010B and P4-011A must catch up the replacement. |
 | P4-012 Batch 1 | Historical result for the retired source set | The sealed Batch 1 ledger is retained for audit history but no longer advances current P4-012; a replacement plan and review are required. |
 | `G4-FINAL-DATA`, `G4-GATES`, `G4-TRAIN`, `G4-COMPUTE`, `G4-MEDIUM`, `G4-PROMOTE`, `G4-CLOSE` | Not granted | Each remains a separate later evidence and founder-decision boundary. |
@@ -451,7 +453,7 @@ current roadmap does not assume that it will be needed.
 
 ### D4-016 — Strict Construction-PPE adapter and bounded YOLO edge drift
 
-**Status:** `VERIFIED_CURRENT` locally; founder acceptance and commit pending
+**Status:** `VERIFIED_CURRENT`; complete as `a3af20a`
 
 P4-010A binds its source-specific adapter to the exact admitted
 Construction-PPE v1 archive. The adapter treats `data.yaml` only as bounded
@@ -478,6 +480,32 @@ fitness.
 The final local verification passed 77 focused tests, all 336 Phase 4 tests and
 all 1,414 runnable repository tests, with 172 environment-dependent integration
 tests skipped as designed. Ruff and strict Linux/macOS Mypy checks passed.
+
+### D4-017 — Deterministic replacement-source characterization
+
+**Status:** `VERIFIED_CURRENT` locally; founder acceptance and commit pending
+
+P4-010B replaces only the objective corpus-fact layer for the current
+Addverb/LOCO/Construction-PPE source set. Two complete network-denied scans
+reverified every source before and after measurement and produced identical
+safe-report SHA-256
+`16df78c8cadf9bd5502375c632f342ae50fc8e39f278b161969cb819a262a107`
+and protected-detail SHA-256
+`ad802e610f0d91ef8cdb530ad8e7077771862cc45d7dc256d4017a78d9186620`.
+The immutable Addverb/LOCO/SH17 artifacts remain readable historical evidence.
+
+The current source set contains 28,401 images and 213,585 media-backed
+annotations. Construction-PPE contributes 1,416 image-backed records with
+11,521 annotations; its ten label-only files and 93 rows remain in a separate
+`UNREFERENCED_LABEL_NO_MEDIA` denominator. LOCO's 496 unreferenced images also
+remain separately visible and unqualified. Neither population may silently
+become a training sample or a proven negative.
+
+This result approves no label mapping and makes no claim about annotation
+correctness, semantic fitness, dependencies, split safety, negative-example
+fitness, model accuracy or production readiness. P4-011A must replace the
+dependency evidence before P4-012A/P4-012B can plan and execute current visual
+review.
 
 ## 8. Open inherited and entry findings
 

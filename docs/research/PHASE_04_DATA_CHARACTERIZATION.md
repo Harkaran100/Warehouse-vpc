@@ -1,28 +1,25 @@
 # Phase 4 Exact-Data Characterization
 
-**Status:** `HISTORICAL_SUPERSEDED`; this report remains exact for the former
-Addverb/LOCO/SH17 input set, but SH17 was deleted and replaced by admitted
-Construction-PPE on 2026-09-10. P4-010A/P4-010B and P4-011A must publish the
-current replacement evidence before training or later gates.
+**Status:** P4-010B replacement-source characterization is complete and
+reproduced locally on 2026-09-11, pending founder acceptance and commit. The
+P4-011 sections remain `HISTORICAL_SUPERSEDED` until P4-011A replaces them.
 
 ## 1. Purpose and boundary
 
-This document intentionally retains the old measured facts and artifact
-digests as an audit trail. They must not be read as current Construction-PPE
-facts or current Phase 4 training readiness.
-
-P4-010 measures objective, machine-verifiable facts from the exact inputs
-admitted by P4-009. It does not decide canonical label mappings, infer camera or
-time relationships, judge warehouse relevance, qualify negative examples, or
-claim model-task coverage.
+P4-010B measures objective, machine-verifiable facts from the current exact
+Addverb, LOCO and Construction-PPE inputs. It does not decide canonical label
+mappings, infer camera or time relationships, judge warehouse relevance,
+qualify negative examples, or claim model-task coverage. The former
+Addverb/LOCO/SH17 result and its artifacts remain immutable historical evidence.
 
 The authoritative annotation representations in this pass are:
 
 - Addverb Warehouse: publisher YOLO detection labels;
 - LOCO: publisher COCO detection JSON bound separately to the admitted media
   archive; and
-- SH17: publisher Pascal VOC XML. Its parallel YOLO files are checked only for
-  file and row-count consistency and are not double-counted as annotations.
+- Construction-PPE: publisher YOLO detection labels validated by the strict
+  P4-010A adapter. Its ten label-only files are counted separately and cannot
+  become media-backed training records.
 
 All annotation coverage remains `UNKNOWN`. An unannotated region, an empty
 record, or media absent from an annotation document is not automatically a
@@ -35,10 +32,10 @@ same immutable identities:
 
 | Artifact or policy | SHA-256 / size |
 |---|---|
-| Safe aggregate report | `a79196c41ad32bbe8dae1c3197257ebfa5fbfbb52d411196ca4fcd63a25a5d2c` / 8,862 bytes |
-| Protected path-free per-record detail | `6bf26d8211225ef0ce3654b68ee2e8a1eb7e2fdd714fe50d872c340868214417` / 26,396,623 bytes |
-| Runner bundle | `06a3f03403a603c43f1ab7a3c2e2e76a4cb444ee26b39aa157ed5e342c3dbd6c` |
-| Counting policy | `47da8e241bf2e99b516433da7fa30f93cadeaa2e023620e3625a84303ec8f2c7` |
+| Safe aggregate report | `16df78c8cadf9bd5502375c632f342ae50fc8e39f278b161969cb819a262a107` / 8,989 bytes |
+| Protected path-free per-record and label-only detail | `ad802e610f0d91ef8cdb530ad8e7077771862cc45d7dc256d4017a78d9186620` / 21,156,011 bytes |
+| Runner bundle | `b83791bf932a3e5c099da6ccf56ecee829ca21fb4b4e0489510b43fdecacb3e3` |
+| Counting policy | `f28932cb35bdbc9792bb4806777628e00b4e999e8209d4cc88bf11fb68851da9` |
 | Deny-network profile | `80de7c41c4cac0234db39d259c29450b17c4e5768f24bc7dd9f9f8c75d2c12a3` |
 
 The report and protected detail are content-addressed, owner-only files outside
@@ -60,17 +57,17 @@ project module still matches its canonical runner-bound repository file.
 |---|---:|---:|---:|---:|---:|
 | Addverb Warehouse | 21,392 | 21,392 | 50,636 | 21,392 accepted; 0 rejected | 0 |
 | LOCO | 5,593 | 5,097 | 151,428 | 5,097 accepted; 0 rejected | 0 |
-| SH17 | 8,099 | 8,099 | 75,994 | 8,097 accepted; 2 rejected | 0 |
+| Construction-PPE | 1,416 | 1,416 | 11,521 | 1,416 accepted; 0 rejected | 0 |
 
 LOCO's additional 496 admitted images are absent from its exact annotation
 document. They remain explicitly `unreferenced`; they are neither labeled
 training samples nor proven negatives.
 
-SH17 has two source annotations whose boxes extend beyond their declared image
-boundaries. The scanner preserves both literal labels and the valid annotations
-in those records, records exactly two invalid boxes, and does not clip or
-normalize them. Any later conversion or training disposition remains a separate
-decision.
+Construction-PPE also has ten training-partition label files without matching
+media. Their 93 annotations are retained in a separate
+`UNREFERENCED_LABEL_NO_MEDIA` denominator; they are not included in the 1,416
+annotation records or 11,521 usable boxes and cannot be interpreted as empty or
+negative training samples.
 
 ## 4. Literal label totals
 
@@ -98,27 +95,25 @@ These names are publisher literals, not approved canonical mappings.
 | `small_load_carrier` | 22,151 |
 | `stillage` | 5,407 |
 
-### SH17
+### Construction-PPE media-backed records
 
 | Label | Count |
 |---|---:|
-| `ear` | 7,730 |
-| `ear-mufs` | 318 |
-| `face` | 8,950 |
-| `face-guard` | 134 |
-| `face-mask-medical` | 670 |
-| `foot` | 759 |
-| `glasses` | 1,945 |
-| `gloves` | 2,790 |
-| `hands` | 15,850 |
-| `head` | 11,985 |
-| `helmet` | 927 |
-| `medical-suit` | 157 |
-| `person` | 13,802 |
-| `safety-suit` | 240 |
-| `safety-vest` | 530 |
-| `shoes` | 4,560 |
-| `tools` | 4,647 |
+| `helmet` | 1,734 |
+| `gloves` | 1,445 |
+| `vest` | 1,618 |
+| `boots` | 1,597 |
+| `goggles` | 518 |
+| `none` | 797 |
+| `Person` | 2,245 |
+| `no_helmet` | 485 |
+| `no_goggle` | 411 |
+| `no_gloves` | 556 |
+| `no_boots` | 115 |
+
+The ten isolated label-only files separately contain 93 rows: `Person` 20,
+`helmet` 16, `gloves` 16, `vest` 14, `boots` 16, `goggles` 8 and `none` 3.
+They contain no `no_*` labels. These are source facts, not semantic approval.
 
 ## 5. Dimensions and exact duplicates
 
@@ -126,7 +121,7 @@ These names are publisher literals, not approved canonical mappings.
 |---|---|---:|---|---|
 | Addverb Warehouse | one size, 640×640 | 50,636 | 285 groups / 285 redundant images, all within publisher train | 3,170 groups / 17,455 redundant label files; 304 groups cross publisher partitions |
 | LOCO | five sizes; width 640–1,920, height 480–1,080 | 151,428 | none among all 5,593 images | none among 5,097 canonical per-image records |
-| SH17 | 2,743 sizes; width 1,335–8,192, height 1,002–8,192 | 75,992 | none | none |
+| Construction-PPE | 93 sizes; width 408–1,024, height 263–1,024 | 11,521 | none among 1,416 images | 10 duplicate groups / 10 redundant label payloads when the ten isolated label-only files are included; all 10 cross the publisher record dispositions |
 
 Box width, height and area ranges are retained as relative integer
 parts-per-million under the frozen counting policy. The safe report also retains
@@ -160,23 +155,23 @@ Every LOCO annotation contains polygon segmentation that the detection adapter
 does not consume, and 48 also declare `isbbox=false`. Those unsupported fields
 remain visible. They are not silently treated as accepted model inputs.
 
-SH17's publisher split lists exactly partition all 8,099 records into 6,479
-train and 1,620 validation records. Publisher metadata contains 922 opaque
-photographer groups; 205 span the two publisher partitions. That identity is a
-dependency signal only, not proof of shared camera, scene or timing.
+Construction-PPE's publisher split contains 1,132 train, 143 validation and
+141 test media-backed records. All 1,416 publisher filename stems are unique,
+so that opaque key provides no repeated or cross-partition group. P4-010B does
+not infer camera, scene, sequence or time identity from those filenames.
 
-SH17 also records:
+All 1,416 media-backed labels pass the strict source adapter. The scanner
+separately records ten training-partition label files with no matching media;
+their 93 rows cannot become samples. Across media-backed and isolated label
+files, ten identical annotation-payload groups each span the two record
+dispositions. This is an objective payload fact, not evidence that an orphan
+label belongs to any specific image. The adapter also records 340
+frame-edge-touching boxes, including the 113 bounded quantized-edge cases
+described by P4-010A, without treating either count as semantic approval.
 
-- 139 publisher-metadata dimension disagreements with the actual/VOC image
-  dimensions;
-- 18 manifest-authorized JPEG filename normalizations;
-- 28 VOC records declaring depth one and 8,071 declaring depth three;
-- 8,099 parallel YOLO files whose row totals agree with VOC; and
-- two strict VOC adapter rejections for out-of-frame geometry.
+## 7. What P4-010B proves—and does not prove
 
-## 7. What P4-010 proves—and does not prove
-
-P4-010 proves complete, deterministic objective accounting for these exact
+P4-010B proves complete, deterministic objective accounting for these exact
 admitted artifacts under the recorded adapters and counting policy. It exposes
 invalid, unsupported, duplicated, unreferenced and cross-publisher-partition
 facts without mutating the sources.
@@ -192,10 +187,15 @@ It does not prove:
   coverage or blind-final fitness; or
 - any model accuracy, training readiness or production performance claim.
 
-P4-011's completed dependency analysis is recorded below. P4-012 later performs
-the predeclared visual/semantic audit and publishes the gap matrix.
+The retired source set's P4-011 dependency analysis is retained below only as
+historical audit evidence. P4-011A must recompute dependencies for the current
+source set before P4-012A can predeclare its replacement visual/semantic audit.
 
-## 8. P4-011 evidence boundary
+## 8. Historical P4-011 evidence boundary
+
+Sections 8–12 are `HISTORICAL_SUPERSEDED`. They describe the immutable
+Addverb/LOCO/SH17 result and do not characterize Construction-PPE or authorize
+current split, audit, training or release decisions.
 
 P4-011 analyzes dependencies without converting resemblance into invented
 provenance. Its frozen policy uses four distinct dispositions:
@@ -224,7 +224,7 @@ mean absolute error no greater than 24. These are candidate-retrieval limits,
 not identity or quality thresholds. The detector does not auto-connect a
 perceptual pair at any score.
 
-## 9. P4-011 reproducibility record
+## 9. Historical P4-011 reproducibility record
 
 Two unchanged complete runs processed Addverb, LOCO and SH17 sequentially with
 network access denied. Both produced the same immutable identities and counts:
@@ -245,7 +245,7 @@ before and after the scan, binds its source/runtime/lock bytes and reopens the
 persisted artifacts. A failed, interrupted or hard-bound-exceeding run cannot
 publish partial evidence as `COMPLETE`.
 
-## 10. Dependency components
+## 10. Historical dependency components
 
 The automatic evidence produces 5,784 connected components. Of those, 3,928
 contain more than one image, the largest contains 1,231 images, 510 cross an
@@ -272,7 +272,7 @@ LOCO's 496 unreferenced images participate in dependency discovery so they
 cannot evade leakage controls. They remain ineligible as labeled samples or
 proven negatives until a later ticket explicitly qualifies them.
 
-## 11. Ambiguous similarity handoff
+## 11. Historical ambiguous similarity handoff
 
 The complete index performed 17,382,559 unique component-external comparisons;
 its largest bucket contained 963 images, below the frozen 4,096-member bound.
@@ -293,7 +293,7 @@ claiming it inspected every pair. If its review ceiling cannot support a
 defensible conclusion, it must report `INSUFFICIENT_EVIDENCE` rather than hide
 the excess candidate volume.
 
-## 12. Explicit unknowns and non-claims
+## 12. Historical explicit unknowns and non-claims
 
 P4-011 does not establish camera identity, capture timing, facility identity,
 physical-scene identity or temporal sequence. A no-match result does not prove

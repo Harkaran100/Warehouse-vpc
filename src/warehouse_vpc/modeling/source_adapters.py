@@ -115,7 +115,11 @@ class ConstructionPpeOrphanLabel:
 
     source_label_id: str
     content_sha256: str
-    annotation_count: int
+    annotations: tuple[SourceAnnotation, ...]
+
+    @property
+    def annotation_count(self) -> int:
+        return len(self.annotations)
 
 
 @dataclass(frozen=True, slots=True)
@@ -751,7 +755,7 @@ class ConstructionPpeSourceAdapter:
                             PurePosixPath("labels", partition, label_path.name)
                         ),
                         content_sha256=hashlib.sha256(content).hexdigest(),
-                        annotation_count=len(annotations),
+                        annotations=annotations,
                     )
                 )
 

@@ -5,13 +5,14 @@
 
 **Parent roadmap:** [`../ROADMAP.md`](../ROADMAP.md)
 
-**Version:** 0.7
+**Version:** 0.8
 
-**Date:** 2026-09-10
+**Date:** 2026-09-11
 
 **Status:** Founder-approved backlog; P4-001–P4-011 and P4-009A committed;
-founder-authorized P4-010A is implemented and verified locally, pending
-acceptance and commit; P4-010B through P4-012B remain separately gated
+P4-010A is complete as `a3af20a`; founder-authorized P4-010B is implemented
+and reproduced locally, pending acceptance and commit; P4-011A through
+P4-012B remain separately gated
 
 **Scope:** Build and qualify one reproducible offline warehouse model package
 without implementing the ten-rule product or claiming real-site performance
@@ -497,8 +498,7 @@ free.
 
 ### P4-010A — Validate the Construction-PPE source adapter
 
-**Status:** Implemented and verified locally 2026-09-10; founder acceptance and
-commit pending
+**Status:** Complete and committed as `a3af20a` on 2026-09-11
 
 **Depends on:** P4-009A
 
@@ -541,7 +541,8 @@ tests skip as designed. Ruff and strict Linux/macOS Mypy checks also pass.
 
 ### P4-010B — Recompute deterministic corpus facts
 
-**Status:** Not authorized
+**Status:** Implemented and reproduced locally 2026-09-11; founder acceptance
+and commit pending
 
 **Depends on:** P4-010A
 
@@ -557,6 +558,18 @@ old Addverb/LOCO/SH17 report historical without deleting it.
 **Acceptance:** both complete deny-network runs are byte-identical; all current
 inputs reverify before and after each pass; new safe and protected report
 identities replace the old source-set identities for later work.
+
+**Result:** Two complete deny-network scans produced identical safe report
+SHA-256 `16df78c8cadf9bd5502375c632f342ae50fc8e39f278b161969cb819a262a107`
+and protected-detail SHA-256
+`ad802e610f0d91ef8cdb530ad8e7077771862cc45d7dc256d4017a78d9186620`.
+The current stack contains 28,401 images and 213,585 media-backed annotations:
+Addverb 21,392/50,636, LOCO 5,593 media with 5,097 referenced records and
+151,428 annotations, and Construction-PPE 1,416/11,521. LOCO's 496
+unreferenced images remain unqualified. Construction-PPE's ten label-only
+files and 93 rows remain separately isolated and cannot become training
+records. No semantic mapping, negative-example, split or model-quality claim
+was made.
 
 ### P4-011A — Recompute dependency and split-risk groups
 
@@ -909,8 +922,8 @@ phase.
 | P4-009 | D — admitted inputs | Complete as `b6e51e5` | `G4-INPUT` granted 2026-09-07; P4-004–P4-008 complete |
 | P4-009A | D — replacement input | Complete and committed | Founder-authorized 2026-09-10; Construction-PPE admitted, SH17 deleted |
 | P4-010 | D — objective facts | Historical as `cc3e928` | Superseded source set |
-| P4-010A | D — replacement adapter | Implemented and verified locally; acceptance/commit pending | P4-009A |
-| P4-010B | D — replacement facts | Blocked | P4-010A |
+| P4-010A | D — replacement adapter | Complete as `a3af20a` | P4-009A |
+| P4-010B | D — replacement facts | Implemented and reproduced locally; acceptance/commit pending | P4-010A |
 | P4-011 | D — dependency groups | Historical as `b050f0f` | Superseded source set |
 | P4-011A | D — replacement dependencies | Blocked | P4-010B |
 | P4-012 | D — semantic audit/gaps | Historical Batch 1 only | Superseded source set |
@@ -949,9 +962,11 @@ phase.
   completed for the retired source set and retained as historical evidence**
 - P4-009A source substitution: **Founder-authorized, completed and committed
   2026-09-10**
-- P4-010A implementation and protected-data validation: **Founder-authorized
-  and completed locally 2026-09-10; acceptance/commit pending**
-- P4-010B through P4-012B and later implementation tickets: **Not authorized**
+- P4-010A implementation and protected-data validation: **Complete as
+  `a3af20a` on 2026-09-11**
+- P4-010B implementation and protected-data analysis: **Founder-authorized and
+  completed locally 2026-09-11; acceptance/commit pending**
+- P4-011A through P4-012B and later implementation tickets: **Not authorized**
 - Dataset/model acquisition: **Authorized only for the exact current YOLO26s,
   Addverb, LOCO and Construction-PPE inputs in the protected external workspace**
 - Training/evaluation on selected external data: **Not authorized**

@@ -11,12 +11,13 @@
 **Manifest contract:**
 [`PHASE_04_MODEL_MANIFESTS.md`](PHASE_04_MODEL_MANIFESTS.md)
 
-**Version:** 1.1
+**Version:** 1.2
 
-**Date:** 2026-09-10
+**Date:** 2026-09-11
 
-**Status:** P4-005 complete as `8fe3e2a`; amended by the locally verified
-P4-010A Construction-PPE boundary, pending founder acceptance and commit
+**Status:** P4-005 complete as `8fe3e2a`; amended by P4-010A, complete as
+`a3af20a`, and by the locally reproduced P4-010B source facts pending founder
+acceptance and commit
 
 **Current-source note:** Historical SH17 references describe P4-005's original
 scope boundary. D4-015 later replaced SH17 with Construction-PPE; P4-010A owns
@@ -216,5 +217,6 @@ samples, preserves all 11 publisher classes literally, retains coverage as
 `UNKNOWN`, and isolates ten label-only files containing 93 annotations. Two
 complete runs produced identical safe report digest
 `79f525ae13334f5d260e527a1d919f2c9c0c0b8a1962f0c8dc2acc572d3bf9b1`.
-This is source-format validation only; P4-010B owns replacement corpus facts
-and P4-012B owns sampled semantic judgment.
+This is source-format validation only. P4-010B has now reproduced the
+replacement corpus facts without changing this conversion contract; P4-012B
+owns sampled semantic judgment.

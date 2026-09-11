@@ -35,6 +35,13 @@ from warehouse_vpc.modeling.annotations import (
     SourceAdapterMetadata,
     SourceAnnotation,
 )
+from warehouse_vpc.modeling.construction_ppe import (
+    CONSTRUCTION_PPE_DOCUMENTATION_SHA256,
+    CONSTRUCTION_PPE_INVENTORY_SHA256,
+    CONSTRUCTION_PPE_METADATA_SHA256,
+    CONSTRUCTION_PPE_SHA256,
+    CONSTRUCTION_PPE_SOURCE_MANIFEST_SHA256,
+)
 from warehouse_vpc.modeling.intake import (
     AdmissionErrorCode,
     AdmissionResult,
@@ -45,8 +52,11 @@ from warehouse_vpc.modeling.intake import (
 )
 from warehouse_vpc.modeling.manifests import ManifestKind, ManifestReference
 from warehouse_vpc.modeling.source_adapters import (
+    CONSTRUCTION_PPE_CLASS_NAMES,
+    CONSTRUCTION_PPE_PARTITIONS,
     MAX_SOURCE_LABEL_BYTES,
     CocoSourceAdapter,
+    ConstructionPpeSourceAdapter,
     SourceAdapterError,
     YoloDirectorySourceAdapter,
     coco_source_contexts,
@@ -75,6 +85,9 @@ ADDVERB_CLASS_NAMES = ("AMR", "cart", "forklift", "ladder", "pallet", "palletjac
 SH17_SHA256 = "4747f51cac891a59a55c354a7b0f3c3addb4478ab214e74c16f26a6a205abf73"
 SH17_SOURCE_MANIFEST_SHA256 = "9258424eafa0bb6c201082cca645157c8cf29eafbaa7e4045be259f7ce8a1938"
 SH17_INVENTORY_SHA256 = "2cb9959364fe29787b0c9fa38e6c7882088859aaff4636b30b7f3f0a092a4ad7"
+_HISTORICAL_COUNTING_POLICY_SHA256 = (
+    "47da8e241bf2e99b516433da7fa30f93cadeaa2e023620e3625a84303ec8f2c7"
+)
 
 LOCO_MEDIA_SHA256 = "f3629d989071b824edc63e000f45ccc5826cfbb201a338f16ed87ab3e10bcdcf"
 LOCO_MEDIA_SOURCE_MANIFEST_SHA256 = (
@@ -86,7 +99,7 @@ LOCO_ANNOTATION_SOURCE_MANIFEST_SHA256 = (
     "685e304fc772eac9112db464ebc58b7f5b5ebcc7d945b64232a07962adce3815"
 )
 
-_EXPECTED_SOURCE_CONTRACTS = {
+_HISTORICAL_SOURCE_CONTRACTS = {
     "addverb-warehouse": (
         "yolo-directory-v1",
         "93669cd9dd366c85dd7d80b51685eb54f4ed1c9fbe9e60a30c4051c830ca35fd",
@@ -163,12 +176,8 @@ _RUNNER_DISTRIBUTIONS = (
 _REQUIRED_MODULE_PATHS = {
     "warehouse_vpc": PurePosixPath("src/warehouse_vpc/__init__.py"),
     "warehouse_vpc.contracts": PurePosixPath("src/warehouse_vpc/contracts/__init__.py"),
-    "warehouse_vpc.contracts.canonical": PurePosixPath(
-        "src/warehouse_vpc/contracts/canonical.py"
-    ),
-    "warehouse_vpc.contracts.envelope": PurePosixPath(
-        "src/warehouse_vpc/contracts/envelope.py"
-    ),
+    "warehouse_vpc.contracts.canonical": PurePosixPath("src/warehouse_vpc/contracts/canonical.py"),
+    "warehouse_vpc.contracts.envelope": PurePosixPath("src/warehouse_vpc/contracts/envelope.py"),
     "warehouse_vpc.contracts.model": PurePosixPath("src/warehouse_vpc/contracts/model.py"),
     "warehouse_vpc.modeling": PurePosixPath("src/warehouse_vpc/modeling/__init__.py"),
     "warehouse_vpc.modeling.annotations": PurePosixPath(
@@ -181,9 +190,7 @@ _REQUIRED_MODULE_PATHS = {
         "src/warehouse_vpc/modeling/construction_ppe.py"
     ),
     "warehouse_vpc.modeling.intake": PurePosixPath("src/warehouse_vpc/modeling/intake.py"),
-    "warehouse_vpc.modeling.manifests": PurePosixPath(
-        "src/warehouse_vpc/modeling/manifests.py"
-    ),
+    "warehouse_vpc.modeling.manifests": PurePosixPath("src/warehouse_vpc/modeling/manifests.py"),
     "warehouse_vpc.modeling.source_adapters": PurePosixPath(
         "src/warehouse_vpc/modeling/source_adapters.py"
     ),
@@ -322,12 +329,16 @@ class SourceCharacterizationFacts(ContractModel):
     total_media_files: NonNegativeCount
     annotation_records: NonNegativeCount
     unreferenced_media_files: NonNegativeCount
+    unreferenced_annotation_records: NonNegativeCount = 0
     adapter_accepted_records: NonNegativeCount
     adapter_rejected_records: NonNegativeCount
     declared_annotations: NonNegativeCount
+    unreferenced_declared_annotations: NonNegativeCount = 0
     valid_box_annotations: NonNegativeCount
     empty_annotation_records: NonNegativeCount
+    unreferenced_empty_annotation_records: NonNegativeCount = 0
     literal_label_counts: tuple[NamedCount, ...] = Field(max_length=256)
+    unreferenced_literal_label_counts: tuple[NamedCount, ...] = Field(default=(), max_length=256)
     publisher_partition_counts: tuple[NamedCount, ...] = Field(max_length=32)
     issue_counts: tuple[NamedCount, ...] = Field(max_length=64)
     annotation_flag_counts: tuple[NamedCount, ...] = Field(max_length=32)
@@ -341,6 +352,7 @@ class SourceCharacterizationFacts(ContractModel):
 
     @field_validator(
         "literal_label_counts",
+        "unreferenced_literal_label_counts",
         "publisher_partition_counts",
         "issue_counts",
         "annotation_flag_counts",
@@ -385,17 +397,24 @@ class SourceCharacterizationFacts(ContractModel):
             != self.total_media_files
             or self.exact_annotation_payload_duplicates.unique_payloads
             + self.exact_annotation_payload_duplicates.redundant_members
-            != self.annotation_records
+            != self.annotation_records + self.unreferenced_annotation_records
         ):
             raise ValueError("exact payload identities do not reconcile")
         if sum(item.count for item in self.literal_label_counts) != self.declared_annotations:
             raise ValueError("literal labels do not reconcile with declared annotations")
+        if (
+            sum(item.count for item in self.unreferenced_literal_label_counts)
+            != self.unreferenced_declared_annotations
+        ):
+            raise ValueError("unreferenced labels do not reconcile with declared annotations")
         if sum(item.count for item in self.publisher_partition_counts) != self.annotation_records:
             raise ValueError("publisher partitions do not reconcile with annotation records")
         if self.valid_box_annotations > self.declared_annotations:
             raise ValueError("valid boxes exceed declared annotations")
         if self.empty_annotation_records > self.annotation_records:
             raise ValueError("empty annotations exceed annotation records")
+        if self.unreferenced_empty_annotation_records > self.unreferenced_annotation_records:
+            raise ValueError("empty unreferenced annotations exceed unreferenced records")
         if (self.total_media_files == 0) != (self.image_dimensions is None):
             raise ValueError("image dimension summary presence is inconsistent")
         if (self.valid_box_annotations == 0) != (self.box_dimensions is None):
@@ -411,7 +430,7 @@ class SourceCharacterizationFacts(ContractModel):
 class DataCharacterizationReportV1(ContractModel):
     schema_version: Literal[1] = 1
     command_id: Literal["phase4-data-characterization"] = "phase4-data-characterization"
-    authorization_reference: Literal["p4-010"] = "p4-010"
+    authorization_reference: Literal["p4-010", "p4-010b"] = "p4-010b"
     outcome: CharacterizationOutcome
     failure_code: CharacterizationFailureCode | None = None
     runner_bundle_sha256: Sha256Digest | None = None
@@ -444,12 +463,18 @@ class DataCharacterizationReportV1(ContractModel):
         if self.outcome is CharacterizationOutcome.COMPLETE:
             if self.failure_code is not None or any(value is None for value in complete_values):
                 raise ValueError("complete characterization requires all integrity bindings")
-            if {item.source_id for item in self.sources} != set(_EXPECTED_SOURCE_CONTRACTS):
+            expected_contracts = _source_contracts(self.authorization_reference)
+            if {item.source_id for item in self.sources} != set(expected_contracts):
                 raise ValueError("complete characterization requires all three declared sources")
-            if self.counting_policy_sha256 != characterization_counting_policy_sha256():
+            expected_policy = (
+                _HISTORICAL_COUNTING_POLICY_SHA256
+                if self.authorization_reference == "p4-010"
+                else characterization_counting_policy_sha256()
+            )
+            if self.counting_policy_sha256 != expected_policy:
                 raise ValueError("complete characterization counting policy is invalid")
             for source in self.sources:
-                expected_adapter, expected_query, expected_bindings = _EXPECTED_SOURCE_CONTRACTS[
+                expected_adapter, expected_query, expected_bindings = expected_contracts[
                     source.source_id
                 ]
                 actual_bindings = tuple(
@@ -475,9 +500,19 @@ class DataCharacterizationReportV1(ContractModel):
         return self
 
     def canonical_bytes(self) -> bytes:
+        payload = cast(dict[str, JsonValue], self.model_dump(mode="json"))
+        if self.authorization_reference == "p4-010":
+            historical_sources = cast(list[dict[str, JsonValue]], payload["sources"])
+            for source in historical_sources:
+                for field_name in (
+                    "unreferenced_annotation_records",
+                    "unreferenced_declared_annotations",
+                    "unreferenced_empty_annotation_records",
+                    "unreferenced_literal_label_counts",
+                ):
+                    source.pop(field_name, None)
         return canonical_bytes(
-            cast(JsonValue, self.model_dump(mode="json")),
-            max_bytes=MAX_CHARACTERIZATION_REPORT_BYTES,
+            cast(JsonValue, payload), max_bytes=MAX_CHARACTERIZATION_REPORT_BYTES
         )
 
     @property
@@ -526,6 +561,16 @@ class _ObservedMediaOnly:
     height: int
 
 
+@dataclass(frozen=True, slots=True)
+class _ObservedAnnotationOnly:
+    source_id: str
+    sample_id: str
+    partition: str
+    annotation_sha256: str
+    declared_labels: tuple[str, ...]
+    issue_code: str = "unreferenced-label-no-media"
+
+
 def _named_counts(values: Mapping[str, int]) -> tuple[NamedCount, ...]:
     return tuple(NamedCount(name=name, count=count) for name, count in values.items())
 
@@ -547,7 +592,9 @@ def _box_ppm(annotation: SourceAnnotation, width: int, height: int) -> tuple[int
     return width_ppm, height_ppm, area_ppm, touches
 
 
-def _detail_line(record: _ObservedRecord | _ObservedMediaOnly) -> bytes:
+def _detail_line(
+    record: _ObservedRecord | _ObservedMediaOnly | _ObservedAnnotationOnly,
+) -> bytes:
     if isinstance(record, _ObservedMediaOnly):
         payload: JsonValue = {
             "annotation_state": "UNREFERENCED",
@@ -558,6 +605,20 @@ def _detail_line(record: _ObservedRecord | _ObservedMediaOnly) -> bytes:
             "sample_id": record.sample_id,
             "source_id": record.source_id,
             "width": record.width,
+        }
+    elif isinstance(record, _ObservedAnnotationOnly):
+        label_counts = Counter(record.declared_labels)
+        payload = {
+            "annotation_sha256": record.annotation_sha256,
+            "annotation_state": "UNREFERENCED_LABEL_NO_MEDIA",
+            "declared_annotation_count": len(record.declared_labels),
+            "issues": [record.issue_code],
+            "labels": [
+                {"count": count, "name": name} for name, count in sorted(label_counts.items())
+            ],
+            "partition": record.partition,
+            "sample_id": record.sample_id,
+            "source_id": record.source_id,
         }
     else:
         label_counts = Counter(record.declared_labels)
@@ -611,12 +672,16 @@ class _SourceAccumulator:
         self.total_media_files = 0
         self.annotation_records = 0
         self.unreferenced_media_files = 0
+        self.unreferenced_annotation_records = 0
         self.accepted_records = 0
         self.rejected_records = 0
         self.declared_annotations = 0
+        self.unreferenced_declared_annotations = 0
         self.valid_box_annotations = 0
         self.empty_annotation_records = 0
+        self.unreferenced_empty_annotation_records = 0
         self.labels: Counter[str] = Counter()
+        self.unreferenced_labels: Counter[str] = Counter()
         self.partitions: Counter[str] = Counter()
         self.issues: Counter[str] = Counter()
         self.flags: Counter[str] = Counter()
@@ -635,7 +700,9 @@ class _SourceAccumulator:
         self.box_edge_touches = 0
         self.detail = bytearray()
 
-    def _append_detail(self, value: _ObservedRecord | _ObservedMediaOnly) -> None:
+    def _append_detail(
+        self, value: _ObservedRecord | _ObservedMediaOnly | _ObservedAnnotationOnly
+    ) -> None:
         line = _detail_line(value)
         if len(self.detail) + len(line) > MAX_CHARACTERIZATION_DETAIL_BYTES:
             raise ValueError("protected characterization detail exceeds its byte limit")
@@ -719,6 +786,19 @@ class _SourceAccumulator:
         self.unreferenced_media_files += 1
         self._append_detail(record)
 
+    def add_unreferenced_annotation(self, record: _ObservedAnnotationOnly) -> None:
+        if record.source_id != self.source_id:
+            raise ValueError("characterization annotation source mismatch")
+        self.unreferenced_annotation_records += 1
+        self.unreferenced_declared_annotations += len(record.declared_labels)
+        self.unreferenced_empty_annotation_records += int(not record.declared_labels)
+        self.unreferenced_labels.update(record.declared_labels)
+        self.annotation_payloads[record.annotation_sha256].append(
+            f"{record.partition}-unreferenced"
+        )
+        self.issues[record.issue_code] += 1
+        self._append_detail(record)
+
     def _duplicates(self, values: Mapping[str, list[str]]) -> ExactDuplicateSummary:
         duplicate_groups = [partitions for partitions in values.values() if len(partitions) > 1]
         return ExactDuplicateSummary(
@@ -789,12 +869,16 @@ class _SourceAccumulator:
             total_media_files=self.total_media_files,
             annotation_records=self.annotation_records,
             unreferenced_media_files=self.unreferenced_media_files,
+            unreferenced_annotation_records=self.unreferenced_annotation_records,
             adapter_accepted_records=self.accepted_records,
             adapter_rejected_records=self.rejected_records,
             declared_annotations=self.declared_annotations,
+            unreferenced_declared_annotations=self.unreferenced_declared_annotations,
             valid_box_annotations=self.valid_box_annotations,
             empty_annotation_records=self.empty_annotation_records,
+            unreferenced_empty_annotation_records=self.unreferenced_empty_annotation_records,
             literal_label_counts=_named_counts(self.labels),
+            unreferenced_literal_label_counts=_named_counts(self.unreferenced_labels),
             publisher_partition_counts=_named_counts(self.partitions),
             issue_counts=_named_counts(self.issues),
             annotation_flag_counts=_named_counts(self.flags),
@@ -828,13 +912,50 @@ def _query_digest(value: JsonValue) -> str:
     return canonical_sha256(value, max_bytes=64 * 1024)
 
 
+def _construction_ppe_adapter_query_sha256() -> str:
+    return _query_digest(
+        {
+            "adapter": "construction-ppe-yolo-v1",
+            "annotation-coverage": AnnotationCoverage.UNKNOWN.value,
+            "classes": list(CONSTRUCTION_PPE_CLASS_NAMES),
+            "input-inventory": CONSTRUCTION_PPE_INVENTORY_SHA256,
+            "metadata-sha256": CONSTRUCTION_PPE_METADATA_SHA256,
+            "orphan-label-disposition": "UNREFERENCED_LABEL_NO_MEDIA",
+            "partitions": list(CONSTRUCTION_PPE_PARTITIONS),
+            "source-manifest": CONSTRUCTION_PPE_SOURCE_MANIFEST_SHA256,
+        }
+    )
+
+
+def _source_contracts(
+    authorization_reference: Literal["p4-010", "p4-010b"],
+) -> dict[str, tuple[str, str, tuple[tuple[str, str, str], ...]]]:
+    if authorization_reference == "p4-010":
+        return _HISTORICAL_SOURCE_CONTRACTS
+    return {
+        "addverb-warehouse": _HISTORICAL_SOURCE_CONTRACTS["addverb-warehouse"],
+        "construction-ppe": (
+            "construction-ppe-yolo-v1",
+            _construction_ppe_adapter_query_sha256(),
+            (
+                (
+                    CONSTRUCTION_PPE_SHA256,
+                    CONSTRUCTION_PPE_SOURCE_MANIFEST_SHA256,
+                    CONSTRUCTION_PPE_INVENTORY_SHA256,
+                ),
+            ),
+        ),
+        "loco": _HISTORICAL_SOURCE_CONTRACTS["loco"],
+    }
+
+
 def characterization_counting_policy_sha256() -> str:
     return _query_digest(
         {
             "annotation-authority": {
                 "addverb-warehouse": "yolo-detection",
+                "construction-ppe": "yolo-detection-with-isolated-label-only-records",
                 "loco": "coco-detection",
-                "sh17": "pascal-voc",
             },
             "box-dimensions": "relative-parts-per-million-round-half-even",
             "coverage": "UNKNOWN",
@@ -842,6 +963,7 @@ def characterization_counting_policy_sha256() -> str:
             "publisher-group-meaning": "uninterpreted-objective-key",
             "schema-version": CHARACTERIZATION_SCHEMA_VERSION,
             "unreferenced-media": "not-an-empty-annotation-record-and-not-a-negative",
+            "unreferenced-label": "not-a-training-record-and-not-a-negative",
         }
     )
 
@@ -992,6 +1114,115 @@ def _scan_addverb(admitted: AdmissionResult) -> tuple[SourceCharacterizationFact
         if observed_ids != contexts.keys():
             raise SourceAdapterError("Addverb adapter did not account for every source record")
     accumulator.objective["publisher-adapter-metadata-files-verified"] = 1
+    return accumulator.finish(), bytes(accumulator.detail)
+
+
+def _scan_construction_ppe(
+    admitted: AdmissionResult,
+) -> tuple[SourceCharacterizationFacts, bytes]:
+    payload = admitted.directory / "payload"
+    inspection = ConstructionPpeSourceAdapter(
+        metadata=_metadata(
+            CONSTRUCTION_PPE_SOURCE_MANIFEST_SHA256,
+            "construction-ppe",
+            "1.0.0",
+        ),
+        dataset_root=payload,
+    ).inspect()
+    if (
+        inspection.metadata_sha256 != CONSTRUCTION_PPE_METADATA_SHA256
+        or inspection.documentation_sha256 != CONSTRUCTION_PPE_DOCUMENTATION_SHA256
+        or inspection.class_names != CONSTRUCTION_PPE_CLASS_NAMES
+        or inspection.accounted_file_count != admitted.record.archive_member_count
+    ):
+        raise SourceAdapterError("Construction-PPE source identity changed")
+
+    query = _construction_ppe_adapter_query_sha256()
+    accumulator = _SourceAccumulator(
+        source_id="construction-ppe",
+        adapter_id="construction-ppe-yolo-v1",
+        adapter_query_sha256=query,
+        input_bindings=(
+            _binding(admitted, expected_manifest=CONSTRUCTION_PPE_SOURCE_MANIFEST_SHA256),
+        ),
+    )
+    samples = {sample.source_sample_id: sample for sample in inspection.samples}
+    orphans = {item.source_label_id: item for item in inspection.orphan_labels}
+    for partition in CONSTRUCTION_PPE_PARTITIONS:
+        images = _source_files(
+            payload / "images" / partition,
+            suffixes=frozenset({".jpeg", ".jpg"}),
+        )
+        labels = _source_files(
+            payload / "labels" / partition,
+            suffixes=frozenset({".txt"}),
+        )
+        for stem, image_path in images.items():
+            label_path = labels.get(stem)
+            if label_path is None:
+                raise SourceAdapterError("Construction-PPE media label is unavailable")
+            sample_id = source_sample_identity(PurePosixPath("images", partition, image_path.name))
+            sample = samples.pop(sample_id, None)
+            if sample is None:
+                raise SourceAdapterError("Construction-PPE adapter sample is unavailable")
+            identity = source_media_identity(image_path)
+            if (
+                identity.sha256 != sample.source_media_sha256
+                or identity.width != sample.width
+                or identity.height != sample.height
+            ):
+                raise SourceAdapterError(
+                    "Construction-PPE media identity changed during characterization"
+                )
+            accumulator.add_record(
+                _ObservedRecord(
+                    source_id="construction-ppe",
+                    sample_id=sample_id,
+                    partition=partition,
+                    group_keys=(
+                        (
+                            "publisher-filename-stem",
+                            _opaque_group("publisher-filename-stem", stem),
+                        ),
+                    ),
+                    media_sha256=identity.sha256,
+                    media_byte_size=identity.byte_size,
+                    width=identity.width,
+                    height=identity.height,
+                    annotation_sha256=_hash_source_record(label_path),
+                    declared_labels=tuple(
+                        cast(str, annotation.source_label) for annotation in sample.annotations
+                    ),
+                    valid_annotations=sample.annotations,
+                    adapter_accepted=True,
+                )
+            )
+
+        for stem in sorted(labels.keys() - images.keys(), key=lambda value: value.encode("utf-8")):
+            label_path = labels[stem]
+            orphan_id = source_sample_identity(PurePosixPath("labels", partition, label_path.name))
+            orphan = orphans.pop(orphan_id, None)
+            if orphan is None or orphan.content_sha256 != _hash_source_record(label_path):
+                raise SourceAdapterError("Construction-PPE orphan label identity changed")
+            accumulator.add_unreferenced_annotation(
+                _ObservedAnnotationOnly(
+                    source_id="construction-ppe",
+                    sample_id=orphan_id,
+                    partition=partition,
+                    annotation_sha256=orphan.content_sha256,
+                    declared_labels=tuple(
+                        cast(str, annotation.source_label) for annotation in orphan.annotations
+                    ),
+                )
+            )
+
+    if samples or orphans:
+        raise SourceAdapterError("Construction-PPE adapter did not account for every record")
+    accumulator.objective["publisher-source-files-accounted"] = inspection.accounted_file_count
+    accumulator.objective["publisher-metadata-files-verified"] = 2
+    accumulator.objective["frame-edge-quantized-annotations"] = sum(
+        item.frame_edge_quantized_annotations for item in inspection.partitions
+    )
     return accumulator.finish(), bytes(accumulator.detail)
 
 
@@ -1393,11 +1624,11 @@ def _verify_all_inputs(workspace: ModelingWorkspace) -> dict[str, AdmissionResul
             source_manifest_sha256=LOCO_MEDIA_SOURCE_MANIFEST_SHA256,
             inventory_sha256=LOCO_MEDIA_INVENTORY_SHA256,
         ),
-        "sh17": _verify_declared_input(
+        "construction-ppe": _verify_declared_input(
             workspace,
-            blob_sha256=SH17_SHA256,
-            source_manifest_sha256=SH17_SOURCE_MANIFEST_SHA256,
-            inventory_sha256=SH17_INVENTORY_SHA256,
+            blob_sha256=CONSTRUCTION_PPE_SHA256,
+            source_manifest_sha256=CONSTRUCTION_PPE_SOURCE_MANIFEST_SHA256,
+            inventory_sha256=CONSTRUCTION_PPE_INVENTORY_SHA256,
         ),
     }
 
@@ -1412,11 +1643,11 @@ def characterize_admitted_data(
     before = _verify_all_inputs(workspace)
     addverb_facts, addverb_detail = _scan_addverb(before["addverb"])
     loco_facts, loco_detail = _scan_loco(before["loco-media"], before["loco-annotations"])
-    sh17_facts, sh17_detail = _scan_sh17(before["sh17"])
-    detail_size = len(addverb_detail) + len(loco_detail) + len(sh17_detail)
+    construction_facts, construction_detail = _scan_construction_ppe(before["construction-ppe"])
+    detail_size = len(addverb_detail) + len(loco_detail) + len(construction_detail)
     if detail_size < 1 or detail_size > MAX_CHARACTERIZATION_DETAIL_BYTES:
         raise ValueError("protected characterization detail is outside its byte limit")
-    protected_detail = addverb_detail + loco_detail + sh17_detail
+    protected_detail = addverb_detail + construction_detail + loco_detail
     after = _verify_all_inputs(workspace)
     if any(after[key].record != before[key].record for key in before):
         raise ModelInputAdmissionError(AdmissionErrorCode.ADMITTED_STATE_CORRUPT)
@@ -1430,7 +1661,7 @@ def characterize_admitted_data(
         counting_policy_sha256=characterization_counting_policy_sha256(),
         protected_detail_sha256=detail_sha256,
         protected_detail_byte_size=len(protected_detail),
-        sources=(addverb_facts, loco_facts, sh17_facts),
+        sources=(addverb_facts, construction_facts, loco_facts),
     )
     return CharacterizationArtifacts(report=report, protected_detail=protected_detail)
 
@@ -1561,9 +1792,7 @@ def _module_provenance_is_exact(repository_root: Path) -> bool:
     for module_name in sorted(sys.modules):
         if not (
             module_name in {"warehouse_vpc", "warehouse_vpc.contracts", "warehouse_vpc.modeling"}
-            or module_name.startswith(
-                ("warehouse_vpc.contracts.", "warehouse_vpc.modeling.")
-            )
+            or module_name.startswith(("warehouse_vpc.contracts.", "warehouse_vpc.modeling."))
         ):
             continue
         module = sys.modules[module_name]
@@ -1596,9 +1825,7 @@ def _module_provenance_is_exact(repository_root: Path) -> bool:
             source = _stable_runner_file(repository_root, relative)
         except (OSError, ValueError):
             return False
-        if not hmac.compare_digest(
-            hashlib.sha256(source).hexdigest(), loaded_source_sha256
-        ):
+        if not hmac.compare_digest(hashlib.sha256(source).hexdigest(), loaded_source_sha256):
             return False
     return True
 

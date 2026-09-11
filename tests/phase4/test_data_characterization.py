@@ -37,6 +37,11 @@ from warehouse_vpc.modeling.characterization import (
     run_sandboxed_characterization,
     verify_characterization_persistence,
 )
+from warehouse_vpc.modeling.construction_ppe import (
+    CONSTRUCTION_PPE_INVENTORY_SHA256,
+    CONSTRUCTION_PPE_SHA256,
+    CONSTRUCTION_PPE_SOURCE_MANIFEST_SHA256,
+)
 from warehouse_vpc.modeling.intake import ModelingWorkspace
 from warehouse_vpc.modeling.source_adapters import (
     SourceAdapterError,
@@ -106,6 +111,17 @@ def _facts(
                     blob_sha256=characterization.LOCO_MEDIA_SHA256,
                     source_manifest_sha256=characterization.LOCO_MEDIA_SOURCE_MANIFEST_SHA256,
                     content_inventory_sha256=characterization.LOCO_MEDIA_INVENTORY_SHA256,
+                ),
+            ),
+        ),
+        "construction-ppe": (
+            "construction-ppe-yolo-v1",
+            characterization._construction_ppe_adapter_query_sha256(),
+            (
+                _binding(
+                    blob_sha256=CONSTRUCTION_PPE_SHA256,
+                    source_manifest_sha256=CONSTRUCTION_PPE_SOURCE_MANIFEST_SHA256,
+                    content_inventory_sha256=CONSTRUCTION_PPE_INVENTORY_SHA256,
                 ),
             ),
         ),
@@ -182,8 +198,8 @@ def _facts(
 def _complete_artifacts() -> CharacterizationArtifacts:
     first, first_detail = _facts("addverb-warehouse")
     second, second_detail = _facts("loco")
-    third, third_detail = _facts("sh17")
-    detail = first_detail + second_detail + third_detail
+    third, third_detail = _facts("construction-ppe")
+    detail = first_detail + third_detail + second_detail
     report = DataCharacterizationReportV1(
         outcome=CharacterizationOutcome.COMPLETE,
         runner_bundle_sha256="6" * 64,
@@ -229,6 +245,38 @@ def test_accumulator_keeps_objective_denominators_and_duplicates_separate() -> N
     assert b"sample-a" in detail
 
 
+def test_accumulator_isolates_label_only_records_from_training_denominators() -> None:
+    accumulator = characterization._SourceAccumulator(
+        source_id="fixture",
+        adapter_id="fixture-adapter-v1",
+        adapter_query_sha256="d" * 64,
+        input_bindings=(_binding(),),
+    )
+    accumulator.add_unreferenced_annotation(
+        characterization._ObservedAnnotationOnly(
+            source_id="fixture",
+            sample_id="sample-orphan",
+            partition="train",
+            annotation_sha256="e" * 64,
+            declared_labels=("helmet", "no_gloves"),
+        )
+    )
+
+    facts = accumulator.finish()
+
+    assert facts.total_media_files == 0
+    assert facts.annotation_records == 0
+    assert facts.unreferenced_annotation_records == 1
+    assert facts.declared_annotations == 0
+    assert facts.unreferenced_declared_annotations == 2
+    assert {item.name: item.count for item in facts.unreferenced_literal_label_counts} == {
+        "helmet": 1,
+        "no_gloves": 1,
+    }
+    assert facts.exact_annotation_payload_duplicates.unique_payloads == 1
+    assert b'"annotation_state":"UNREFERENCED_LABEL_NO_MEDIA"' in accumulator.detail
+
+
 def test_complete_report_is_canonical_strict_and_deterministic() -> None:
     artifacts = _complete_artifacts()
     report = artifacts.report
@@ -236,8 +284,8 @@ def test_complete_report_is_canonical_strict_and_deterministic() -> None:
     assert DataCharacterizationReportV1.from_json(report.canonical_bytes()) == report
     assert tuple(item.source_id for item in report.sources) == (
         "addverb-warehouse",
+        "construction-ppe",
         "loco",
-        "sh17",
     )
     assert len(report.content_digest) == 64
     assert report.canonical_bytes() == report.canonical_bytes()
@@ -253,6 +301,31 @@ def test_complete_report_is_canonical_strict_and_deterministic() -> None:
             sources=(),
             runner_bundle_sha256="a" * 64,
         )
+
+
+def test_historical_characterization_report_remains_readable() -> None:
+    addverb, addverb_detail = _facts("addverb-warehouse")
+    loco, loco_detail = _facts("loco")
+    sh17, sh17_detail = _facts("sh17")
+    detail = addverb_detail + loco_detail + sh17_detail
+    report = DataCharacterizationReportV1(
+        authorization_reference="p4-010",
+        outcome=CharacterizationOutcome.COMPLETE,
+        runner_bundle_sha256="6" * 64,
+        counting_policy_sha256=characterization._HISTORICAL_COUNTING_POLICY_SHA256,
+        protected_detail_sha256=hashlib.sha256(detail).hexdigest(),
+        protected_detail_byte_size=len(detail),
+        sources=(addverb, loco, sh17),
+    )
+
+    serialized = report.canonical_bytes()
+
+    assert b'"unreferenced_annotation_records"' not in serialized
+    assert b'"unreferenced_declared_annotations"' not in serialized
+    assert b'"unreferenced_empty_annotation_records"' not in serialized
+    assert b'"unreferenced_literal_label_counts"' not in serialized
+    assert DataCharacterizationReportV1.from_json(serialized) == report
+    assert report.authorization_reference == "p4-010"
 
 
 def test_source_fact_rejects_denominator_mismatch() -> None:
@@ -363,9 +436,7 @@ def test_parent_redacts_child_failure_output(
 
     def fake_run(*_args: object, **kwargs: object) -> subprocess.CompletedProcess[bytes]:
         observed_environment.update(cast(dict[str, str], kwargs["env"]))
-        return subprocess.CompletedProcess(
-            args=[], returncode=1, stdout=secret, stderr=secret
-        )
+        return subprocess.CompletedProcess(args=[], returncode=1, stdout=secret, stderr=secret)
 
     monkeypatch.setattr(
         "warehouse_vpc.modeling.characterization.subprocess.run",
@@ -562,9 +633,7 @@ def test_loaded_project_module_provenance_is_exact(
     for module_name, module in tuple(sys.modules.items()):
         if not (
             module_name in {"warehouse_vpc", "warehouse_vpc.contracts", "warehouse_vpc.modeling"}
-            or module_name.startswith(
-                ("warehouse_vpc.contracts.", "warehouse_vpc.modeling.")
-            )
+            or module_name.startswith(("warehouse_vpc.contracts.", "warehouse_vpc.modeling."))
         ):
             continue
         module_file = getattr(module, "__file__", None)
@@ -610,9 +679,7 @@ def test_source_only_project_importer_ignores_valid_divergent_bytecode(
     default_loader = importlib.machinery.SourceFileLoader(
         f"{package_name}_cached", os.fspath(source_path)
     )
-    cached_spec = importlib.util.spec_from_loader(
-        f"{package_name}_cached", default_loader
-    )
+    cached_spec = importlib.util.spec_from_loader(f"{package_name}_cached", default_loader)
     assert cached_spec is not None
     cached_module = importlib.util.module_from_spec(cached_spec)
     default_loader.exec_module(cached_module)
@@ -626,9 +693,10 @@ def test_source_only_project_importer_ignores_valid_divergent_bytecode(
         loaded = importlib.import_module(package_name)
         assert loaded.VALUE == "source"
         assert getattr(loaded.__loader__, "warehouse_vpc_source_only", False) is True
-        assert getattr(
-            loaded.__loader__, "warehouse_vpc_source_sha256", None
-        ) == hashlib.sha256(current_source.encode()).hexdigest()
+        assert (
+            getattr(loaded.__loader__, "warehouse_vpc_source_sha256", None)
+            == hashlib.sha256(current_source.encode()).hexdigest()
+        )
     finally:
         sys.modules.pop(package_name, None)
         sys.meta_path.remove(finder)
@@ -681,7 +749,7 @@ def test_protected_detail_identity_must_match_before_persistence(
 
 def test_counting_policy_is_fixed_digest() -> None:
     assert characterization_counting_policy_sha256() == (
-        "47da8e241bf2e99b516433da7fa30f93cadeaa2e023620e3625a84303ec8f2c7"
+        "f28932cb35bdbc9792bb4806777628e00b4e999e8209d4cc88bf11fb68851da9"
     )
     assert int(characterization_counting_policy_sha256(), 16) > 0
 
