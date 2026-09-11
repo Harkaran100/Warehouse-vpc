@@ -3,7 +3,7 @@
 **Product:** Warehouse Visual Procedure Compiler
 **Date:** 2026-08-06
 **Updated:** 2026-09-11
-**Status:** Approved high-level sequence through Phase 13; Phase 1 and qualified Phase 2 closeouts formally approved; Phase 3 P3-001–P3-008 complete and founder-approved; Phase 4 P4-001–P4-011 and P4-009A are committed, P4-010A is complete as `a3af20a`, and P4-010B replacement characterization is complete locally pending acceptance/commit; replacement dependency and semantic-audit work remain ticket-gated and each implementation phase requires its own build plan
+**Status:** Approved high-level sequence through Phase 13; Phase 1 and qualified Phase 2 closeouts formally approved; Phase 3 P3-001–P3-008 complete and founder-approved; Phase 4 P4-001–P4-011 and P4-009A are committed, P4-010A is complete as `a3af20a`, P4-010B as `3e33fda`, and P4-011A is founder-accepted and complete as of 2026-09-11; replacement semantic-audit work remains ticket-gated and each implementation phase requires its own build plan
 
 This roadmap defines the intended order, outcome, dependencies, and exit gate
 for the warehouse product beyond the v1 prototype. It is deliberately not a
@@ -355,9 +355,9 @@ were founder-approved on 2026-09-02. P4-001–P4-011 are committed. On
 2026-09-10, founder-approved P4-009A retired SH17 and admitted Construction-PPE;
 the earlier P4-010–P4-012 artifacts remain historical. P4-010A strict adapter
 validation is complete as `a3af20a`, and P4-010B replacement characterization
-is complete locally pending acceptance/commit. P4-011A through P4-012B must
-bring the replacement source to the remaining dependency and semantic evidence
-boundaries.
+is complete as `3e33fda`. P4-011A replacement dependency analysis is
+founder-accepted and complete as of 2026-09-11. P4-012A/P4-012B must bring the replacement
+source to the remaining semantic evidence boundaries.
 The backlog now contains twenty-nine ticket identities: the original 23 plus
 six small substitution/catch-up tickets. Objective corpus measurement,
 dependency/similarity grouping and structured semantic audit remain separately

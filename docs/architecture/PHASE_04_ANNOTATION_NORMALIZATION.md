@@ -16,8 +16,8 @@
 **Date:** 2026-09-11
 
 **Status:** P4-005 complete as `8fe3e2a`; amended by P4-010A, complete as
-`a3af20a`, and by the locally reproduced P4-010B source facts pending founder
-acceptance and commit
+`a3af20a`, and P4-010B, complete as `3e33fda`; P4-011A dependency analysis
+does not change this conversion contract
 
 **Current-source note:** Historical SH17 references describe P4-005's original
 scope boundary. D4-015 later replaced SH17 with Construction-PPE; P4-010A owns

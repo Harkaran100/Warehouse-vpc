@@ -9,14 +9,14 @@
 **Phase 3 closeout:**
 [`../audits/PHASE_03_CLOSEOUT_REPORT.md`](../audits/PHASE_03_CLOSEOUT_REPORT.md)
 
-**Version:** 0.9
+**Version:** 0.10
 
 **Date:** 2026-09-11
 
 **Status:** P4-001–P4-011 and P4-009A committed; P4-010A is complete as
-`a3af20a`; replacement-source characterization is complete locally under
-P4-010B, pending acceptance and commit; the old P4-010–P4-012 evidence remains
-historical and later catch-up remains gated
+`a3af20a` and P4-010B as `3e33fda`; replacement-source dependency analysis is
+founder-accepted and complete under P4-011A as of 2026-09-11; the old
+P4-010–P4-012 evidence remains historical and later semantic work remains gated
 
 **Execution baseline:** `9d21e0a` (`docs: plan Phase 4 model development`)
 
@@ -75,8 +75,9 @@ known.
 | `G4-INPUT` and P4-009 | Founder-granted 2026-09-07; complete as `b6e51e5` | Historical intake of YOLO26s v8.4.0, LOCO v1 annotated data, SH17 v1 and Addverb Warehouse v1; the SH17 portion was superseded by P4-009A. |
 | P4-009A | Founder-authorized 2026-09-10; complete and committed | Retired and deleted the exact SH17 admitted payload, safely admitted Construction-PPE v1, removed its redundant incoming copy and left the prior derived reports as historical evidence. |
 | P4-010A | Founder-authorized 2026-09-10; complete as `a3af20a` on 2026-09-11 | Strictly validates the exact Construction-PPE layout, literal classes, images and YOLO rows; isolates unmatched labels; executes no publisher metadata and performs no characterization or training. |
-| P4-010B | Founder-authorized; implemented and reproduced locally 2026-09-11, acceptance/commit pending | Deterministically characterizes the current Addverb/LOCO/Construction-PPE inputs without semantic, split, negative-example or model-quality claims. |
-| P4-010 and P4-011 | Prior source-set results committed as `cc3e928` and `b050f0f` | Still truthful for the retired input set, but not current evidence for training or later gates; P4-010A, P4-010B and P4-011A must catch up the replacement. |
+| P4-010B | Founder-authorized; complete as `3e33fda` on 2026-09-11 | Deterministically characterizes the current Addverb/LOCO/Construction-PPE inputs without semantic, split, negative-example or model-quality claims. |
+| P4-011A | Founder-authorized and accepted; complete 2026-09-11 | Recomputes exact, source-provided and ambiguous dependency evidence for all current media without inventing camera, scene, sequence or time identity. |
+| P4-010 and P4-011 | Prior source-set results committed as `cc3e928` and `b050f0f` | Still truthful for the retired input set, but not current evidence for training or later gates; P4-010A/P4-010B/P4-011A provide the replacement technical evidence. |
 | P4-012 Batch 1 | Historical result for the retired source set | The sealed Batch 1 ledger is retained for audit history but no longer advances current P4-012; a replacement plan and review are required. |
 | `G4-FINAL-DATA`, `G4-GATES`, `G4-TRAIN`, `G4-COMPUTE`, `G4-MEDIUM`, `G4-PROMOTE`, `G4-CLOSE` | Not granted | Each remains a separate later evidence and founder-decision boundary. |
 | Stage/commit P4-001 | Founder-authorized 2026-09-02 | Completed and pushed as `4bfd413`. |
@@ -483,7 +484,7 @@ tests skipped as designed. Ruff and strict Linux/macOS Mypy checks passed.
 
 ### D4-017 — Deterministic replacement-source characterization
 
-**Status:** `VERIFIED_CURRENT` locally; founder acceptance and commit pending
+**Status:** `VERIFIED_CURRENT`; complete as `3e33fda`
 
 P4-010B replaces only the objective corpus-fact layer for the current
 Addverb/LOCO/Construction-PPE source set. Two complete network-denied scans
@@ -503,9 +504,36 @@ become a training sample or a proven negative.
 
 This result approves no label mapping and makes no claim about annotation
 correctness, semantic fitness, dependencies, split safety, negative-example
-fitness, model accuracy or production readiness. P4-011A must replace the
-dependency evidence before P4-012A/P4-012B can plan and execute current visual
-review.
+fitness, model accuracy or production readiness. P4-011A separately owns the
+current dependency evidence and P4-012A/P4-012B own current visual review.
+
+### D4-018 — Replacement-source dependency and split-risk evidence
+
+**Status:** `VERIFIED_CURRENT` locally; founder acceptance and commit pending
+
+P4-011A binds only the exact P4-010B report/detail and the current
+Addverb/LOCO/Construction-PPE inputs. Two complete network-denied runs returned
+identical safe report SHA-256
+`cdf6d315a4760091e5aade9f7f8072f78e7b2dd91406238af81c320e7a7dca30`
+and protected-detail SHA-256
+`8e36c734fc7dcb17900bf7e29c76b6dc33446b398e8fd54c7264f2e2de9dd7b9`.
+The runner identity is
+`9f514cd7f435345e9964950c31d60f6e81064cac43d38d09953aa4d7a8b6335b`
+and the frozen dependency policy is
+`c6228b588c0a1df27c785a4297a0ff85beee5ef3f2ee2605b47fd4588337a671`.
+
+All 28,401 current images were reread. Exact/source-provided evidence creates
+6,278 whole split components, including 3,589 non-singletons and 305 components
+crossing publisher partitions within one source; none crosses a source dataset.
+Construction-PPE's 1,416 filename stems are unique and context-only. Its ten
+label-only records contain no media and are excluded from dependency analysis.
+
+The bounded perceptual index retains 396,249 ambiguous pairs across 51,061
+component pairs and makes no duplicate judgment from similarity alone. It found
+zero cross-source candidate pairs under this descriptor, which is not proof of
+source independence. Camera, capture-time, facility, physical-scene and
+temporal-sequence identity all remain unknown. P4-012A must freeze a current
+bounded review plan before P4-012B displays or judges replacement-source images.
 
 ## 8. Open inherited and entry findings
 

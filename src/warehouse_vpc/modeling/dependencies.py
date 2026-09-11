@@ -61,9 +61,18 @@ MAX_SIMILARITY_CANDIDATES = 1_000_000
 SIMILARITY_HAMMING_RADIUS = 10
 SIMILARITY_THUMBNAIL_MAE = 24
 SIMILARITY_INDEX_BLOCKS = 11
-P4_010_REPORT_SHA256 = "a79196c41ad32bbe8dae1c3197257ebfa5fbfbb52d411196ca4fcd63a25a5d2c"
-P4_010_DETAIL_SHA256 = "6bf26d8211225ef0ce3654b68ee2e8a1eb7e2fdd714fe50d872c340868214417"
-P4_010_DETAIL_BYTE_SIZE = 26_396_623
+_HISTORICAL_P4_010_REPORT_SHA256 = (
+    "a79196c41ad32bbe8dae1c3197257ebfa5fbfbb52d411196ca4fcd63a25a5d2c"
+)
+_HISTORICAL_P4_010_DETAIL_SHA256 = (
+    "6bf26d8211225ef0ce3654b68ee2e8a1eb7e2fdd714fe50d872c340868214417"
+)
+_HISTORICAL_DEPENDENCY_POLICY_SHA256 = (
+    "14ae0310105e13173c1f37d3a40219ac1233e3613005c8ce9090012d8e97df7d"
+)
+P4_010B_REPORT_SHA256 = "16df78c8cadf9bd5502375c632f342ae50fc8e39f278b161969cb819a262a107"
+P4_010B_DETAIL_SHA256 = "ad802e610f0d91ef8cdb530ad8e7077771862cc45d7dc256d4017a78d9186620"
+P4_010B_DETAIL_BYTE_SIZE = 21_156_011
 _NETWORK_SANDBOX_MARKER = "WAREHOUSE_VPC_P4_011_NETWORK_SANDBOX"
 _NETWORK_SANDBOX_PROFILE = "(version 1)(allow default)(deny network*)"
 
@@ -71,10 +80,14 @@ _AUTO_CONNECT_METHODS = frozenset(
     {
         ("addverb-warehouse", "publisher-export-prefix"),
         ("loco", "publisher-top-level-path"),
-        ("sh17", "publisher-photographer-id"),
     }
 )
-_CONTEXT_ONLY_METHODS = frozenset({("loco", "publisher-parent-path")})
+_CONTEXT_ONLY_METHODS = frozenset(
+    {
+        ("construction-ppe", "publisher-filename-stem"),
+        ("loco", "publisher-parent-path"),
+    }
+)
 _IGNORED_METHODS = frozenset({("loco", "publisher-dataset-id")})
 _EXPECTED_METHODS = _AUTO_CONNECT_METHODS | _CONTEXT_ONLY_METHODS | _IGNORED_METHODS
 
@@ -229,7 +242,7 @@ class SourceDependencySummary(ContractModel):
 class DataDependencyReportV1(ContractModel):
     schema_version: Literal[1] = 1
     command_id: Literal["phase4-data-dependency-analysis"] = "phase4-data-dependency-analysis"
-    authorization_reference: Literal["p4-011"] = "p4-011"
+    authorization_reference: Literal["p4-011", "p4-011a"] = "p4-011a"
     outcome: DependencyOutcome
     failure_code: DependencyFailureCode | None = None
     runner_bundle_sha256: Sha256Digest | None = None
@@ -284,18 +297,32 @@ class DataDependencyReportV1(ContractModel):
         if self.outcome is DependencyOutcome.COMPLETE:
             if self.failure_code is not None or any(item is None for item in complete):
                 raise ValueError("complete dependency analysis requires every integrity binding")
-            if self.total_media_scanned == 0 or {item.source_id for item in self.sources} != {
-                "addverb-warehouse",
-                "loco",
-                "sh17",
-            }:
+            historical = self.authorization_reference == "p4-011"
+            expected_sources = (
+                {"addverb-warehouse", "loco", "sh17"}
+                if historical
+                else {"addverb-warehouse", "construction-ppe", "loco"}
+            )
+            expected_policy = (
+                _HISTORICAL_DEPENDENCY_POLICY_SHA256 if historical else dependency_policy_sha256()
+            )
+            expected_characterization_report = (
+                _HISTORICAL_P4_010_REPORT_SHA256 if historical else P4_010B_REPORT_SHA256
+            )
+            expected_characterization_detail = (
+                _HISTORICAL_P4_010_DETAIL_SHA256 if historical else P4_010B_DETAIL_SHA256
+            )
+            if (
+                self.total_media_scanned == 0
+                or {item.source_id for item in self.sources} != expected_sources
+            ):
                 raise ValueError("complete dependency analysis requires all declared sources")
             if sum(item.media_scanned for item in self.sources) != self.total_media_scanned:
                 raise ValueError("dependency source totals do not reconcile")
             if (
-                self.policy_sha256 != dependency_policy_sha256()
-                or self.characterization_report_sha256 != P4_010_REPORT_SHA256
-                or self.characterization_detail_sha256 != P4_010_DETAIL_SHA256
+                self.policy_sha256 != expected_policy
+                or self.characterization_report_sha256 != expected_characterization_report
+                or self.characterization_detail_sha256 != expected_characterization_detail
                 or self.protected_detail_byte_size is None
                 or not (0 < self.protected_detail_byte_size <= MAX_DEPENDENCY_DETAIL_BYTES)
                 or self.connected_components is None
@@ -431,7 +458,7 @@ class _UnionFind:
 
 
 def dependency_policy_sha256() -> str:
-    """Return the frozen P4-011 decision policy identity."""
+    """Return the frozen P4-011A decision policy identity."""
 
     policy = cast(
         JsonValue,
@@ -447,6 +474,7 @@ def dependency_policy_sha256() -> str:
                 f"{source}:{method}" for source, method in _CONTEXT_ONLY_METHODS
             ),
             "ignored": sorted(f"{source}:{method}" for source, method in _IGNORED_METHODS),
+            "publisher-partition-crossing": "within-one-source-only-excluding-unreferenced",
             "perceptual": {
                 "auto-connect": False,
                 "candidate-disposition": "p4-012-review",
@@ -466,6 +494,7 @@ def dependency_policy_sha256() -> str:
                 "samples": MAX_DEPENDENCY_SAMPLES,
             },
             "schema-version": DEPENDENCY_ANALYSIS_SCHEMA_VERSION,
+            "sample-identity-namespace": "p4-011a",
             "unknowns": [
                 "camera",
                 "capture-time",
@@ -479,7 +508,7 @@ def dependency_policy_sha256() -> str:
 
 
 def _global_id(source_id: str, sample_id: str) -> str:
-    return "sample-" + hashlib.sha256(f"p4-011\x00{source_id}\x00{sample_id}".encode()).hexdigest()
+    return "sample-" + hashlib.sha256(f"p4-011a\x00{source_id}\x00{sample_id}".encode()).hexdigest()
 
 
 def _validate_sha256(value: object, *, label: str) -> str:
@@ -496,64 +525,83 @@ def _load_characterization_detail(
     workspace: ModelingWorkspace,
 ) -> tuple[DataCharacterizationReportV1, dict[tuple[str, str], _DetailRecord]]:
     root = workspace.runs / "p4-010-characterization"
-    report_path = root / f"report-{P4_010_REPORT_SHA256}.json"
-    detail_path = root / f"detail-{P4_010_DETAIL_SHA256}.jsonl"
+    report_path = root / f"report-{P4_010B_REPORT_SHA256}.json"
+    detail_path = root / f"detail-{P4_010B_DETAIL_SHA256}.jsonl"
     report_bytes = _stable_regular_bytes(
         report_path, maximum_bytes=MAX_DEPENDENCY_REPORT_BYTES, label="P4-010 report"
     )
-    if hashlib.sha256(report_bytes).hexdigest() != P4_010_REPORT_SHA256:
-        raise ValueError("P4-010 report identity is invalid")
+    if hashlib.sha256(report_bytes).hexdigest() != P4_010B_REPORT_SHA256:
+        raise ValueError("P4-010B report identity is invalid")
     report = DataCharacterizationReportV1.from_json(report_bytes)
     if (
         report.outcome is not CharacterizationOutcome.COMPLETE
-        or report.content_digest != P4_010_REPORT_SHA256
-        or report.protected_detail_sha256 != P4_010_DETAIL_SHA256
-        or report.protected_detail_byte_size != P4_010_DETAIL_BYTE_SIZE
+        or report.authorization_reference != "p4-010b"
+        or report.content_digest != P4_010B_REPORT_SHA256
+        or report.protected_detail_sha256 != P4_010B_DETAIL_SHA256
+        or report.protected_detail_byte_size != P4_010B_DETAIL_BYTE_SIZE
     ):
-        raise ValueError("P4-010 report binding is invalid")
+        raise ValueError("P4-010B report binding is invalid")
     detail_bytes = _stable_regular_bytes(
-        detail_path, maximum_bytes=P4_010_DETAIL_BYTE_SIZE, label="P4-010 detail"
+        detail_path, maximum_bytes=P4_010B_DETAIL_BYTE_SIZE, label="P4-010B detail"
     )
     if (
-        len(detail_bytes) != P4_010_DETAIL_BYTE_SIZE
-        or hashlib.sha256(detail_bytes).hexdigest() != P4_010_DETAIL_SHA256
+        len(detail_bytes) != P4_010B_DETAIL_BYTE_SIZE
+        or hashlib.sha256(detail_bytes).hexdigest() != P4_010B_DETAIL_SHA256
     ):
-        raise ValueError("P4-010 detail identity is invalid")
+        raise ValueError("P4-010B detail identity is invalid")
     records: dict[tuple[str, str], _DetailRecord] = {}
+    detail_identities: set[tuple[str, str]] = set()
+    annotation_only_records = 0
     for raw_line in detail_bytes.splitlines():
         value = parse_json_strict(raw_line, max_bytes=64 * 1024)
         if not isinstance(value, dict):
-            raise TypeError("P4-010 detail row is invalid")
+            raise TypeError("P4-010B detail row is invalid")
         source_id = value.get("source_id")
         sample_id = value.get("sample_id")
+        if not isinstance(source_id, str) or not isinstance(sample_id, str):
+            raise TypeError("P4-010B detail identity is invalid")
+        key = (source_id, sample_id)
+        if key in detail_identities:
+            raise ValueError("P4-010B detail sample identities are duplicated")
+        detail_identities.add(key)
+        if value.get("annotation_state") == "UNREFERENCED_LABEL_NO_MEDIA":
+            if (
+                source_id != "construction-ppe"
+                or value.get("partition") != "train"
+                or type(value.get("declared_annotation_count")) is not int
+                or cast(int, value["declared_annotation_count"]) < 0
+                or "media_sha256" in value
+                or "media_byte_size" in value
+            ):
+                raise ValueError("P4-010B label-only detail row is invalid")
+            annotation_only_records += 1
+            continue
         media_sha256 = value.get("media_sha256")
         groups = value.get("groups")
         required_ints = ("media_byte_size", "width", "height")
         if (
-            not isinstance(source_id, str)
-            or not isinstance(sample_id, str)
-            or not isinstance(groups, list)
+            not isinstance(groups, list)
             or any(type(value.get(name)) is not int for name in required_ints)
             or value.get("annotation_state") not in {"REFERENCED", "UNREFERENCED"}
         ):
-            raise ValueError("P4-010 detail row fields are invalid")
+            raise ValueError("P4-010B media detail row fields are invalid")
         parsed_groups: list[tuple[str, str]] = []
         for group in groups:
             if not isinstance(group, dict) or set(group) != {"key_sha256", "method"}:
-                raise ValueError("P4-010 detail group is invalid")
+                raise ValueError("P4-010B detail group is invalid")
             method = group["method"]
             if not isinstance(method, str):
-                raise TypeError("P4-010 detail group method is invalid")
+                raise TypeError("P4-010B detail group method is invalid")
             parsed_groups.append(
-                (method, _validate_sha256(group["key_sha256"], label="P4-010 group digest"))
+                (method, _validate_sha256(group["key_sha256"], label="P4-010B group digest"))
             )
         partition = value.get("partition", "unreferenced")
         if not isinstance(partition, str):
-            raise TypeError("P4-010 detail partition is invalid")
+            raise TypeError("P4-010B detail partition is invalid")
         record = _DetailRecord(
             source_id=source_id,
             sample_id=sample_id,
-            media_sha256=_validate_sha256(media_sha256, label="P4-010 media digest"),
+            media_sha256=_validate_sha256(media_sha256, label="P4-010B media digest"),
             media_byte_size=cast(int, value["media_byte_size"]),
             width=cast(int, value["width"]),
             height=cast(int, value["height"]),
@@ -561,12 +609,17 @@ def _load_characterization_detail(
             partition=partition,
             groups=tuple(sorted(parsed_groups)),
         )
-        key = (source_id, sample_id)
-        if key in records:
-            raise ValueError("P4-010 detail sample identities are duplicated")
         records[key] = record
-    if len(records) != 35_084:
-        raise ValueError("P4-010 detail sample count is invalid")
+    expected_media_records = sum(source.total_media_files for source in report.sources)
+    expected_annotation_only_records = sum(
+        source.unreferenced_annotation_records for source in report.sources
+    )
+    if (
+        len(records) != expected_media_records
+        or annotation_only_records != expected_annotation_only_records
+        or len(detail_identities) != expected_media_records + expected_annotation_only_records
+    ):
+        raise ValueError("P4-010B detail record counts are invalid")
     return report, records
 
 
@@ -587,13 +640,17 @@ def _source_samples(
         inputs["loco-media"].directory / "payload"
     ).items():
         paths[("loco", sample_id)] = path
-    sh17_root = inputs["sh17"].directory / "payload" / "images"
-    for path in _source_files(sh17_root, suffixes=frozenset({".jpeg", ".jpg"})).values():
-        sample_id = source_sample_identity(PurePosixPath("images", path.name))
-        paths[("sh17", sample_id)] = path
+    construction_root = inputs["construction-ppe"].directory / "payload"
+    for partition in ("test", "train", "val"):
+        for path in _source_files(
+            construction_root / "images" / partition,
+            suffixes=frozenset({".jpeg", ".jpg"}),
+        ).values():
+            sample_id = source_sample_identity(PurePosixPath("images", partition, path.name))
+            paths[("construction-ppe", sample_id)] = path
     if paths.keys() != records.keys() or len(paths) > MAX_DEPENDENCY_SAMPLES:
-        raise ValueError("live source tree does not match P4-010 detail")
-    source_order = {"addverb-warehouse": 0, "loco": 1, "sh17": 2}
+        raise ValueError("live source tree does not match P4-010B detail")
+    source_order = {"addverb-warehouse": 0, "construction-ppe": 1, "loco": 2}
     return tuple(
         _SourceSample(detail=records[key], path=path)
         for key, path in sorted(
@@ -699,9 +756,18 @@ def _groups(values: dict[str, list[_Descriptor]]) -> list[list[_Descriptor]]:
 
 
 def _partition_crosses(items: list[_Descriptor]) -> bool:
+    by_source: dict[str, set[str]] = defaultdict(set)
+    for item in items:
+        if item.detail.partition != "unreferenced":
+            by_source[item.detail.source_id].add(item.detail.partition)
+    return any(len(partitions) > 1 for partitions in by_source.values())
+
+
+def _candidate_pair_crosses_publisher_partition(left: _Descriptor, right: _Descriptor) -> bool:
     return (
-        len({item.detail.partition for item in items if item.detail.partition != "unreferenced"})
-        > 1
+        left.detail.source_id == right.detail.source_id
+        and left.detail.partition != right.detail.partition
+        and "unreferenced" not in {left.detail.partition, right.detail.partition}
     )
 
 
@@ -789,10 +855,7 @@ def _similarity_candidates(
                         if hamming > SIMILARITY_HAMMING_RADIUS:
                             continue
                         thumbnail_l1 = sum(
-                            abs(a - b)
-                            for a, b in zip(
-                                left_thumbnail, right_thumbnail, strict=True
-                            )
+                            abs(a - b) for a, b in zip(left_thumbnail, right_thumbnail, strict=True)
                         )
                         if thumbnail_l1 <= SIMILARITY_THUMBNAIL_MAE * 256:
                             qualifying.append((hamming, thumbnail_l1))
@@ -870,8 +933,8 @@ def _analyze_descriptors(
     detail.extend(
         _detail_line(
             {
-                "characterization_detail_sha256": P4_010_DETAIL_SHA256,
-                "characterization_report_sha256": P4_010_REPORT_SHA256,
+                "characterization_detail_sha256": P4_010B_DETAIL_SHA256,
+                "characterization_report_sha256": P4_010B_REPORT_SHA256,
                 "policy_sha256": dependency_policy_sha256(),
                 "record_type": "header",
                 "runner_bundle_sha256": runner_sha256,
@@ -1013,8 +1076,7 @@ def _analyze_descriptors(
             left.detail.source_id != right.detail.source_id for left, right, _, _ in candidates
         ),
         cross_publisher_partition_pairs=sum(
-            left.detail.partition != right.detail.partition
-            and "unreferenced" not in {left.detail.partition, right.detail.partition}
+            _candidate_pair_crosses_publisher_partition(left, right)
             for left, right, _, _ in candidates
         ),
         index_comparisons=comparisons,
@@ -1024,8 +1086,8 @@ def _analyze_descriptors(
         outcome=DependencyOutcome.COMPLETE,
         runner_bundle_sha256=runner_sha256,
         policy_sha256=dependency_policy_sha256(),
-        characterization_report_sha256=P4_010_REPORT_SHA256,
-        characterization_detail_sha256=P4_010_DETAIL_SHA256,
+        characterization_report_sha256=P4_010B_REPORT_SHA256,
+        characterization_detail_sha256=P4_010B_DETAIL_SHA256,
         protected_detail_sha256=hashlib.sha256(detail).hexdigest(),
         protected_detail_byte_size=len(detail),
         total_media_scanned=len(descriptors),

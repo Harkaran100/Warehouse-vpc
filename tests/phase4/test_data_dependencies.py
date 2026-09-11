@@ -4,8 +4,9 @@ import hashlib
 import os
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
+from typing import cast
 
 import cv2
 import numpy as np
@@ -13,6 +14,11 @@ import pytest
 from pydantic import ValidationError
 
 from warehouse_vpc.modeling import dependencies
+from warehouse_vpc.modeling.characterization import (
+    CharacterizationOutcome,
+    DataCharacterizationReportV1,
+    SourceCharacterizationFacts,
+)
 from warehouse_vpc.modeling.dependencies import (
     DataDependencyReportV1,
     DependencyConfidence,
@@ -26,7 +32,8 @@ from warehouse_vpc.modeling.dependencies import (
     run_sandboxed_dependency_analysis,
     verify_dependency_persistence,
 )
-from warehouse_vpc.modeling.intake import ModelingWorkspace
+from warehouse_vpc.modeling.intake import AdmissionResult, ModelingWorkspace
+from warehouse_vpc.modeling.source_adapters import source_sample_identity
 
 
 def _detail(
@@ -86,7 +93,7 @@ def _fixture_descriptors() -> tuple[dependencies._Descriptor, ...]:
     dataset = "1" * 64
     addverb_group = "2" * 64
     loco_top = "3" * 64
-    photographer = "4" * 64
+    construction_stem = "4" * 64
     return tuple(
         sorted(
             (
@@ -144,7 +151,7 @@ def _fixture_descriptors() -> tuple[dependencies._Descriptor, ...]:
                     annotation_state="UNREFERENCED",
                 ),
                 _descriptor(
-                    source="sh17",
+                    source="construction-ppe",
                     sample="e",
                     media="9" * 64,
                     pixels="0" * 64,
@@ -152,10 +159,10 @@ def _fixture_descriptors() -> tuple[dependencies._Descriptor, ...]:
                     dhash=0xAAAA,
                     thumb=90,
                     partition="train",
-                    groups=(("publisher-photographer-id", photographer),),
+                    groups=(("publisher-filename-stem", construction_stem),),
                 ),
                 _descriptor(
-                    source="sh17",
+                    source="construction-ppe",
                     sample="f",
                     media="1" * 64,
                     pixels="2" * 64,
@@ -163,7 +170,7 @@ def _fixture_descriptors() -> tuple[dependencies._Descriptor, ...]:
                     dhash=0xAAAA,
                     thumb=91,
                     partition="validation",
-                    groups=(("publisher-photographer-id", photographer),),
+                    groups=(("publisher-filename-stem", construction_stem),),
                 ),
                 # A different Addverb publisher component creates an ambiguous
                 # similarity candidate with sample a, but must not be auto-connected.
@@ -185,8 +192,9 @@ def _fixture_descriptors() -> tuple[dependencies._Descriptor, ...]:
 
 
 def test_policy_is_frozen_deterministic_and_never_auto_connects_perceptual_hashes() -> None:
-    assert dependency_policy_sha256() == dependency_policy_sha256()
-    assert len(dependency_policy_sha256()) == 64
+    assert dependency_policy_sha256() == (
+        "c6228b588c0a1df27c785a4297a0ff85beee5ef3f2ee2605b47fd4588337a671"
+    )
     assert dependencies.SIMILARITY_INDEX_BLOCKS == dependencies.SIMILARITY_HAMMING_RADIUS + 1
 
 
@@ -213,8 +221,8 @@ def test_grouping_binds_only_frozen_exact_pixel_and_publisher_evidence() -> None
     assert report.outcome is DependencyOutcome.COMPLETE
     assert report.total_media_scanned == 7
     assert report.connected_components is not None
-    assert report.connected_components.components == 4
-    assert report.connected_components.non_singleton_components == 3
+    assert report.connected_components.components == 5
+    assert report.connected_components.non_singleton_components == 2
     assert report.similarity is not None
     assert report.similarity.candidate_pairs >= 1
     assert report.similarity.candidate_component_pairs >= 1
@@ -224,6 +232,34 @@ def test_grouping_binds_only_frozen_exact_pixel_and_publisher_evidence() -> None
     assert methods["publisher-parent-path"].disposition is DependencyDisposition.CONTEXT_ONLY
     assert methods["publisher-dataset-id"].disposition is DependencyDisposition.IGNORED
     assert methods["publisher-dataset-id"].confidence is DependencyConfidence.UNKNOWN
+    construction = next(item for item in report.sources if item.source_id == "construction-ppe")
+    construction_methods = {item.method: item for item in construction.evidence}
+    assert (
+        construction_methods["publisher-filename-stem"].disposition
+        is DependencyDisposition.CONTEXT_ONLY
+    )
+
+
+def test_historical_dependency_report_contract_remains_readable() -> None:
+    report = dependencies._analyze_descriptors(
+        _fixture_descriptors(), runner_sha256="f" * 64
+    ).report
+    payload = report.model_dump(mode="python")
+    payload.update(
+        authorization_reference="p4-011",
+        policy_sha256=dependencies._HISTORICAL_DEPENDENCY_POLICY_SHA256,
+        characterization_report_sha256=dependencies._HISTORICAL_P4_010_REPORT_SHA256,
+        characterization_detail_sha256=dependencies._HISTORICAL_P4_010_DETAIL_SHA256,
+    )
+    payload["sources"] = tuple(
+        {**item, "source_id": "sh17"} if item["source_id"] == "construction-ppe" else item
+        for item in payload["sources"]
+    )
+
+    historical = DataDependencyReportV1.model_validate(payload)
+
+    assert DataDependencyReportV1.from_json(historical.canonical_bytes()) == historical
+    assert historical.authorization_reference == "p4-011"
 
 
 def test_exact_bytes_and_exact_pixels_connect_across_sources() -> None:
@@ -252,6 +288,168 @@ def test_exact_bytes_and_exact_pixels_connect_across_sources() -> None:
     assert report.exact_media_evidence.repeated_groups >= 1
     assert report.connected_components is not None
     assert report.connected_components.cross_source_components >= 1
+
+
+def test_publisher_partition_crossing_is_scoped_within_one_source() -> None:
+    left = _descriptor(
+        source="addverb-warehouse",
+        sample="left",
+        media="a" * 64,
+        pixels="b" * 64,
+        phash=0,
+        dhash=0,
+        thumb=0,
+        partition="train",
+        groups=(),
+    )
+    other_source = _descriptor(
+        source="construction-ppe",
+        sample="other",
+        media="c" * 64,
+        pixels="d" * 64,
+        phash=0,
+        dhash=0,
+        thumb=0,
+        partition="val",
+        groups=(),
+    )
+    same_source = _descriptor(
+        source="addverb-warehouse",
+        sample="same",
+        media="e" * 64,
+        pixels="f" * 64,
+        phash=0,
+        dhash=0,
+        thumb=0,
+        partition="valid",
+        groups=(),
+    )
+
+    assert not dependencies._partition_crosses([left, other_source])
+    assert not dependencies._candidate_pair_crosses_publisher_partition(left, other_source)
+    assert dependencies._partition_crosses([left, same_source])
+    assert dependencies._candidate_pair_crosses_publisher_partition(left, same_source)
+
+
+def test_characterization_detail_excludes_construction_label_only_records(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    report_bytes = b"fixture-report"
+    detail_bytes = (
+        b'{"annotation_state":"REFERENCED","groups":[{"key_sha256":"'
+        + b"b" * 64
+        + b'","method":"publisher-filename-stem"}],"height":32,'
+        b'"media_byte_size":100,"media_sha256":"'
+        + b"a"
+        * 64
+        + b'","partition":"train","sample_id":"sample-media",'
+        b'"source_id":"construction-ppe","width":32}\n'
+        b'{"annotation_state":"UNREFERENCED_LABEL_NO_MEDIA",'
+        b'"declared_annotation_count":2,"partition":"train",'
+        b'"sample_id":"sample-label-only","source_id":"construction-ppe"}\n'
+    )
+    report_sha256 = hashlib.sha256(report_bytes).hexdigest()
+    detail_sha256 = hashlib.sha256(detail_bytes).hexdigest()
+    source = SourceCharacterizationFacts.model_construct(
+        total_media_files=1,
+        unreferenced_annotation_records=1,
+    )
+    report = DataCharacterizationReportV1.model_construct(
+        outcome=CharacterizationOutcome.COMPLETE,
+        authorization_reference="p4-010b",
+        protected_detail_sha256=detail_sha256,
+        protected_detail_byte_size=len(detail_bytes),
+        sources=(source,),
+    )
+
+    def parse_report(
+        _cls: type[DataCharacterizationReportV1], raw: bytes | str
+    ) -> DataCharacterizationReportV1:
+        assert raw == report_bytes
+        return report
+
+    def content_digest(_report: DataCharacterizationReportV1) -> str:
+        return report_sha256
+
+    def read_fixture(_path: Path, *, maximum_bytes: int, label: str) -> bytes:
+        if label == "P4-010 report":
+            assert maximum_bytes == dependencies.MAX_DEPENDENCY_REPORT_BYTES
+            return report_bytes
+        assert label == "P4-010B detail"
+        assert maximum_bytes == len(detail_bytes)
+        return detail_bytes
+
+    monkeypatch.setattr(dependencies, "P4_010B_REPORT_SHA256", report_sha256)
+    monkeypatch.setattr(dependencies, "P4_010B_DETAIL_SHA256", detail_sha256)
+    monkeypatch.setattr(dependencies, "P4_010B_DETAIL_BYTE_SIZE", len(detail_bytes))
+    monkeypatch.setattr(
+        DataCharacterizationReportV1,
+        "from_json",
+        classmethod(parse_report),
+    )
+    monkeypatch.setattr(
+        DataCharacterizationReportV1,
+        "content_digest",
+        property(content_digest),
+    )
+    monkeypatch.setattr(dependencies, "_stable_regular_bytes", read_fixture)
+    workspace = cast(ModelingWorkspace, SimpleNamespace(runs=tmp_path))
+
+    loaded_report, records = dependencies._load_characterization_detail(workspace)
+
+    assert loaded_report is report
+    assert set(records) == {("construction-ppe", "sample-media")}
+    assert records[("construction-ppe", "sample-media")].media_sha256 == "a" * 64
+
+
+def test_source_samples_maps_the_exact_construction_tree_and_rejects_extras(
+    tmp_path: Path,
+) -> None:
+    input_directories = {
+        name: tmp_path / name for name in ("addverb", "construction-ppe", "loco-media")
+    }
+    for partition in ("test", "train", "valid"):
+        (input_directories["addverb"] / "payload" / partition / "images").mkdir(parents=True)
+    for partition in ("test", "train", "val"):
+        (input_directories["construction-ppe"] / "payload" / "images" / partition).mkdir(
+            parents=True
+        )
+    (input_directories["loco-media"] / "payload").mkdir(parents=True)
+    construction_image = (
+        input_directories["construction-ppe"] / "payload" / "images" / "val" / "ppe.jpg"
+    )
+    construction_image.write_bytes(b"fixture")
+    sample_id = source_sample_identity(PurePosixPath("images", "val", "ppe.jpg"))
+    records = {
+        ("construction-ppe", sample_id): _detail(
+            source="construction-ppe",
+            sample=sample_id,
+            media="a" * 64,
+            partition="val",
+            groups=(("publisher-filename-stem", "b" * 64),),
+        )
+    }
+    inputs = cast(
+        dict[str, AdmissionResult],
+        {
+            name: SimpleNamespace(directory=directory)
+            for name, directory in input_directories.items()
+        },
+    )
+
+    samples = dependencies._source_samples(inputs, records)
+
+    assert len(samples) == 1
+    assert samples[0].detail.source_id == "construction-ppe"
+    assert samples[0].detail.sample_id == sample_id
+    assert samples[0].path == construction_image
+
+    extra_image = (
+        input_directories["construction-ppe"] / "payload" / "images" / "train" / "extra.jpeg"
+    )
+    extra_image.write_bytes(b"fixture")
+    with pytest.raises(ValueError, match="live source tree"):
+        dependencies._source_samples(inputs, records)
 
 
 def test_candidate_bound_fails_instead_of_truncating(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -446,9 +644,7 @@ def test_sandbox_command_is_exact_and_has_no_secret_argument(tmp_path: Path) -> 
 def test_persistence_is_owner_only_idempotent_and_detects_conflict(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    artifacts = dependencies._analyze_descriptors(
-        _fixture_descriptors(), runner_sha256="f" * 64
-    )
+    artifacts = dependencies._analyze_descriptors(_fixture_descriptors(), runner_sha256="f" * 64)
     runs = tmp_path / "runs"
     runs.mkdir(mode=0o700)
     workspace = ModelingWorkspace(
@@ -462,7 +658,9 @@ def test_persistence_is_owner_only_idempotent_and_detects_conflict(
         runs=runs,
         releases=tmp_path / "releases",
     )
-    monkeypatch.setattr(dependencies, "open_modeling_workspace", lambda *_args, **_kwargs: workspace)
+    monkeypatch.setattr(
+        dependencies, "open_modeling_workspace", lambda *_args, **_kwargs: workspace
+    )
 
     first = persist_dependency_artifacts(
         artifacts, repository_root=tmp_path, storage_volume=tmp_path
@@ -483,17 +681,13 @@ def test_persistence_is_owner_only_idempotent_and_detects_conflict(
 
     first.report_path.chmod(0o644)
     with pytest.raises(ValueError, match="identity conflicts"):
-        persist_dependency_artifacts(
-            artifacts, repository_root=tmp_path, storage_volume=tmp_path
-        )
+        persist_dependency_artifacts(artifacts, repository_root=tmp_path, storage_volume=tmp_path)
 
 
 def test_child_classifies_persistence_failure_without_exposing_detail(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    artifacts = dependencies._analyze_descriptors(
-        _fixture_descriptors(), runner_sha256="f" * 64
-    )
+    artifacts = dependencies._analyze_descriptors(_fixture_descriptors(), runner_sha256="f" * 64)
     monkeypatch.setenv("WAREHOUSE_VPC_P4_011_NETWORK_SANDBOX", "1")
     monkeypatch.setattr(sys, "flags", SimpleNamespace(isolated=1))
     monkeypatch.setattr(dependencies, "dependency_module_provenance_is_exact", lambda _root: True)
@@ -513,9 +707,7 @@ def test_child_classifies_persistence_failure_without_exposing_detail(
     assert report.protected_detail_sha256 is None
 
 
-def test_timeout_rechecks_runner_integrity(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_timeout_rechecks_runner_integrity(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root = tmp_path / "repository"
     entry = root / "scripts" / "phase4_analyze_dependencies.py"
     entry.parent.mkdir(parents=True)

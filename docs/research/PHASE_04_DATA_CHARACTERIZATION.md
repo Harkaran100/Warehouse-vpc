@@ -1,8 +1,9 @@
 # Phase 4 Exact-Data Characterization
 
-**Status:** P4-010B replacement-source characterization is complete and
-reproduced locally on 2026-09-11, pending founder acceptance and commit. The
-P4-011 sections remain `HISTORICAL_SUPERSEDED` until P4-011A replaces them.
+**Status:** P4-010B is complete as `3e33fda`. P4-011A replacement-source
+dependency analysis is complete and reproduced locally on 2026-09-11, pending
+founder acceptance and commit. The former SH17-bound P4-011 result remains
+`HISTORICAL_SUPERSEDED` below.
 
 ## 1. Purpose and boundary
 
@@ -187,13 +188,115 @@ It does not prove:
   coverage or blind-final fitness; or
 - any model accuracy, training readiness or production performance claim.
 
-The retired source set's P4-011 dependency analysis is retained below only as
-historical audit evidence. P4-011A must recompute dependencies for the current
-source set before P4-012A can predeclare its replacement visual/semantic audit.
+P4-011A's current dependency analysis is recorded below. P4-012A may use only that
+current evidence to predeclare its replacement visual/semantic audit.
 
-## 8. Historical P4-011 evidence boundary
+## 8. P4-011A evidence boundary
 
-Sections 8–12 are `HISTORICAL_SUPERSEDED`. They describe the immutable
+P4-011A analyzes dependencies without converting resemblance into invented
+provenance. Its frozen policy uses four distinct dispositions:
+
+- identical media bytes are `PROVEN` and automatically connected;
+- byte-different files with identical complete decoded BGR pixels are
+  `CONSERVATIVE` mechanical equivalents and automatically connected;
+- the Addverb publisher export prefix and LOCO top-level publisher path are
+  `SOURCE_PROVIDED` conservative split barriers;
+- LOCO parent paths and Construction-PPE filename stems remain
+  `SOURCE_PROVIDED` context only; and
+- bounded perceptual matches are `AMBIGUOUS` P4-012A review candidates only.
+
+LOCO's single corpus-wide dataset ID remains explicitly ignored. Construction-
+PPE's 1,416 filename stems are all unique; they create no automatic dependency
+edge and do not imply camera, scene, sequence or time identity. Partition-
+crossing counts are scoped within one publisher source, so unlike partition
+names from different datasets cannot be conflated.
+
+The mirror-aware candidate descriptor retains both original and horizontal-
+mirror orientations, using fixed 64-bit DCT and difference hashes plus a 16×16
+integer grayscale check. A complete `t+1` multi-index finds every pair whose
+closest orientation pairing is within combined Hamming radius 10; that pairing
+must also have thumbnail mean absolute error no greater than 24. These are
+candidate-retrieval limits, not identity or quality thresholds. Perceptual
+pairs never create automatic dependency edges.
+
+## 9. P4-011A reproducibility record
+
+Two unchanged complete runs processed Addverb, Construction-PPE and LOCO
+sequentially with network access denied. Both produced the same immutable
+identities and counts:
+
+| Artifact or policy | SHA-256 / size |
+|---|---|
+| Safe aggregate report | `cdf6d315a4760091e5aade9f7f8072f78e7b2dd91406238af81c320e7a7dca30` / 3,268 bytes |
+| Protected path-free descriptor, candidate and component detail | `8e36c734fc7dcb17900bf7e29c76b6dc33446b398e8fd54c7264f2e2de9dd7b9` / 178,432,857 bytes |
+| Runner bundle | `9f514cd7f435345e9964950c31d60f6e81064cac43d38d09953aa4d7a8b6335b` |
+| Dependency policy | `c6228b588c0a1df27c785a4297a0ff85beee5ef3f2ee2605b47fd4588337a671` |
+| P4-010B safe-report input | `16df78c8cadf9bd5502375c632f342ae50fc8e39f278b161969cb819a262a107` |
+| P4-010B protected-detail input | `ad802e610f0d91ef8cdb530ad8e7077771862cc45d7dc256d4017a78d9186620` |
+
+The content-addressed files are owner-only on the external modeling volume.
+Each pass reread all 28,401 images, validated each against the exact P4-010B
+media identity, reverified all admitted inputs before and after analysis, bound
+its source/runtime/lock bytes and reopened the persisted artifacts. The ten
+Construction-PPE label-only records were accounted for at the input boundary
+but correctly excluded because they contain no media to compare.
+
+## 10. Current dependency components
+
+Automatic evidence produces 6,278 connected components. Of those, 3,589
+contain more than one image, the largest contains 1,231 images, 305 cross an
+existing publisher partition and none crosses a source dataset.
+
+| Evidence | Result | Disposition and limitation |
+|---|---:|---|
+| Exact media bytes | 285 duplicate groups; 570 members; maximum 2 | Proven, auto-connected |
+| Exact decoded pixels | the same 285 groups; no additional byte-different matches | Conservative, auto-connected |
+| Addverb export prefix | 4,857 groups; 3,584 repeated; maximum 12; 305 cross publisher partitions | Source-provided split barrier; not a camera/sequence claim |
+| LOCO top-level path | 5 groups; all repeated; maximum 1,231 | Source-provided split barrier; not a facility/camera claim |
+| LOCO parent path | 37 groups; maximum 1,140 | Context only; already contained by top-level groups |
+| LOCO dataset ID | 1 group across 5,097 referenced records | Ignored because it is a corpus-wide container |
+| Construction-PPE filename stem | 1,416 unique groups; no repeats or partition crossings | Context only; not camera, scene, sequence or time evidence |
+
+All 285 exact-byte groups remain within Addverb publisher-prefix groups. There
+is no exact cross-source duplicate and no byte-different decoded-pixel match.
+Future splits must assign whole current P4-011A components rather than reuse
+per-image publisher assignments. LOCO's 496 unreferenced images participate so
+they cannot evade leakage controls, but remain ineligible as labeled samples
+or proven negatives.
+
+## 11. Current ambiguous similarity handoff
+
+The complete index performed 13,360,154 unique component-external comparisons;
+its largest bucket contained 956 images, within the frozen 4,096-member bound.
+It surfaced:
+
+- 396,249 protected ambiguous image pairs;
+- 51,061 unique dependency-component pairs;
+- 288 connected candidate clusters involving 3,545 dependency components;
+- a largest candidate cluster of 241 components;
+- 65,012 within-source pairs crossing a publisher partition; and
+- zero cross-source candidate pairs under this bounded descriptor.
+
+Those counts do not mean 396,249 duplicates. P4-012A must predeclare a bounded,
+cluster-aware review plan before displaying any candidate images. P4-012B must
+report `INSUFFICIENT_EVIDENCE` if that ceiling cannot support a defensible
+conclusion rather than hide the candidate volume.
+
+## 12. Current explicit unknowns and non-claims
+
+P4-011A does not establish camera identity, capture timing, facility identity,
+physical-scene identity or temporal sequence. A no-match result does not prove
+independence, and the bounded descriptor can miss crops, rotations, substantial
+viewpoint changes or related scenes outside its declared radius.
+
+This result does not decide semantic mappings, annotation correctness,
+warehouse relevance, negative-example fitness, model-task coverage, split
+ratios, training readiness, model accuracy or real-camera performance. Those
+questions remain owned by P4-012A through later gated tickets.
+
+## 13. Historical P4-011 evidence boundary
+
+Sections 13–17 are `HISTORICAL_SUPERSEDED`. They describe the immutable
 Addverb/LOCO/SH17 result and do not characterize Construction-PPE or authorize
 current split, audit, training or release decisions.
 
@@ -224,7 +327,7 @@ mean absolute error no greater than 24. These are candidate-retrieval limits,
 not identity or quality thresholds. The detector does not auto-connect a
 perceptual pair at any score.
 
-## 9. Historical P4-011 reproducibility record
+## 14. Historical P4-011 reproducibility record
 
 Two unchanged complete runs processed Addverb, LOCO and SH17 sequentially with
 network access denied. Both produced the same immutable identities and counts:
@@ -245,7 +348,7 @@ before and after the scan, binds its source/runtime/lock bytes and reopens the
 persisted artifacts. A failed, interrupted or hard-bound-exceeding run cannot
 publish partial evidence as `COMPLETE`.
 
-## 10. Historical dependency components
+## 15. Historical dependency components
 
 The automatic evidence produces 5,784 connected components. Of those, 3,928
 contain more than one image, the largest contains 1,231 images, 510 cross an
@@ -272,7 +375,7 @@ LOCO's 496 unreferenced images participate in dependency discovery so they
 cannot evade leakage controls. They remain ineligible as labeled samples or
 proven negatives until a later ticket explicitly qualifies them.
 
-## 11. Historical ambiguous similarity handoff
+## 16. Historical ambiguous similarity handoff
 
 The complete index performed 17,382,559 unique component-external comparisons;
 its largest bucket contained 963 images, below the frozen 4,096-member bound.
@@ -293,7 +396,7 @@ claiming it inspected every pair. If its review ceiling cannot support a
 defensible conclusion, it must report `INSUFFICIENT_EVIDENCE` rather than hide
 the excess candidate volume.
 
-## 12. Historical explicit unknowns and non-claims
+## 17. Historical explicit unknowns and non-claims
 
 P4-011 does not establish camera identity, capture timing, facility identity,
 physical-scene identity or temporal sequence. A no-match result does not prove

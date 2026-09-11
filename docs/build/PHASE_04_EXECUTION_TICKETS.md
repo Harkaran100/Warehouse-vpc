@@ -5,14 +5,14 @@
 
 **Parent roadmap:** [`../ROADMAP.md`](../ROADMAP.md)
 
-**Version:** 0.8
+**Version:** 0.9
 
 **Date:** 2026-09-11
 
 **Status:** Founder-approved backlog; P4-001–P4-011 and P4-009A committed;
-P4-010A is complete as `a3af20a`; founder-authorized P4-010B is implemented
-and reproduced locally, pending acceptance and commit; P4-011A through
-P4-012B remain separately gated
+P4-010A is complete as `a3af20a` and P4-010B as `3e33fda`;
+founder-authorized P4-011A is accepted and complete as of 2026-09-11;
+P4-012A/P4-012B remain separately gated
 
 **Scope:** Build and qualify one reproducible offline warehouse model package
 without implementing the ten-rule product or claiming real-site performance
@@ -541,8 +541,7 @@ tests skip as designed. Ruff and strict Linux/macOS Mypy checks also pass.
 
 ### P4-010B — Recompute deterministic corpus facts
 
-**Status:** Implemented and reproduced locally 2026-09-11; founder acceptance
-and commit pending
+**Status:** Complete as `3e33fda` on 2026-09-11
 
 **Depends on:** P4-010A
 
@@ -573,7 +572,8 @@ was made.
 
 ### P4-011A — Recompute dependency and split-risk groups
 
-**Status:** Not authorized
+**Status:** Implemented and reproduced locally 2026-09-11; founder acceptance
+and commit pending
 
 **Depends on:** P4-010B
 
@@ -589,6 +589,18 @@ inventing camera, time or sequence relationships.
 **Acceptance:** two unchanged runs agree exactly; no connected component can
 cross a later split; ambiguous candidates remain protected review inputs; the
 old SH17-bound dependency report remains historical only.
+
+**Result:** Two complete deny-network runs produced identical safe report
+SHA-256 `cdf6d315a4760091e5aade9f7f8072f78e7b2dd91406238af81c320e7a7dca30`
+and protected-detail SHA-256
+`8e36c734fc7dcb17900bf7e29c76b6dc33446b398e8fd54c7264f2e2de9dd7b9`.
+All 28,401 current images were scanned. Automatic evidence produced 6,278
+components, 3,589 non-singletons, 305 within-source publisher-partition
+crossings and zero cross-source components. The bounded index retained 396,249
+ambiguous pairs across 51,061 component pairs; none is automatically classified
+as a duplicate. Construction-PPE's 1,416 filename stems were unique and remain
+context only. Its ten label-only records were accounted for but excluded from
+media analysis.
 
 ### P4-012A — Rebuild the semantic-audit plan
 
@@ -923,9 +935,9 @@ phase.
 | P4-009A | D — replacement input | Complete and committed | Founder-authorized 2026-09-10; Construction-PPE admitted, SH17 deleted |
 | P4-010 | D — objective facts | Historical as `cc3e928` | Superseded source set |
 | P4-010A | D — replacement adapter | Complete as `a3af20a` | P4-009A |
-| P4-010B | D — replacement facts | Implemented and reproduced locally; acceptance/commit pending | P4-010A |
+| P4-010B | D — replacement facts | Complete as `3e33fda` | P4-010A |
 | P4-011 | D — dependency groups | Historical as `b050f0f` | Superseded source set |
-| P4-011A | D — replacement dependencies | Blocked | P4-010B |
+| P4-011A | D — replacement dependencies | Founder-accepted and complete 2026-09-11 | P4-010B |
 | P4-012 | D — semantic audit/gaps | Historical Batch 1 only | Superseded source set |
 | P4-012A | D — replacement audit plan | Blocked | P4-010B, P4-011A |
 | P4-012B | D — replacement semantic audit | Blocked | P4-012A |
@@ -964,9 +976,11 @@ phase.
   2026-09-10**
 - P4-010A implementation and protected-data validation: **Complete as
   `a3af20a` on 2026-09-11**
-- P4-010B implementation and protected-data analysis: **Founder-authorized and
-  completed locally 2026-09-11; acceptance/commit pending**
-- P4-011A through P4-012B and later implementation tickets: **Not authorized**
+- P4-010B implementation and protected-data analysis: **Complete as `3e33fda`
+  on 2026-09-11**
+- P4-011A implementation and protected-data analysis: **Founder-authorized,
+  accepted and complete 2026-09-11**
+- P4-012A/P4-012B and later implementation tickets: **Not authorized**
 - Dataset/model acquisition: **Authorized only for the exact current YOLO26s,
   Addverb, LOCO and Construction-PPE inputs in the protected external workspace**
 - Training/evaluation on selected external data: **Not authorized**

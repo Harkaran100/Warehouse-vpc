@@ -3,7 +3,7 @@
 **Baseline date:** 2026-08-06
 **Document version:** 1.0
 **Updated:** 2026-09-11
-**Status:** Founding baseline + approved Phase 3–13 roadmap + Phase 0/1 closeouts + qualified Phase 2 closeout approved 2026-08-30; ED2-003 preserves P2-029 as unpassed/unwaived and reassigns its representative exercise to the Phase 8 pre-pilot gate; Phase 3 P3-001–P3-008 are complete and founder-approved as of 2026-09-01; P4-001–P4-011 and P4-009A are committed; P4-010A is complete as `a3af20a`; P4-010B replacement characterization is complete locally pending acceptance/commit; later dependency, semantic-audit, training, deployment and release work remains gated
+**Status:** Founding baseline + approved Phase 3–13 roadmap + Phase 0/1 closeouts + qualified Phase 2 closeout approved 2026-08-30; ED2-003 preserves P2-029 as unpassed/unwaived and reassigns its representative exercise to the Phase 8 pre-pilot gate; Phase 3 P3-001–P3-008 are complete and founder-approved as of 2026-09-01; P4-001–P4-011 and P4-009A are committed; P4-010A is complete as `a3af20a`, P4-010B as `3e33fda`, and P4-011A is founder-accepted and complete as of 2026-09-11; later semantic-audit, training, deployment and release work remains gated
 
 This directory records the company and product definition, canonical VPD semantics, approved high-level architecture, and phased product roadmap. Detailed implementation architecture is created one phase at a time.
 
@@ -120,12 +120,13 @@ P4-010 is complete as `cc3e928`; P4-011's implementation and two identical
 full-corpus runs are complete as `b050f0f`. Their exact local results are recorded in
 [`PHASE_04_DATA_CHARACTERIZATION.md`](research/PHASE_04_DATA_CHARACTERIZATION.md);
 after P4-009A they are historical evidence for the retired source set. P4-010A
-strict Construction-PPE adapter validation is complete as `a3af20a`. P4-010B
-replacement-source characterization is complete and reproduced locally, with
-acceptance and commit pending. P4-011A through P4-012B must bring the
-replacement source to the remaining dependency and semantic evidence
-boundaries before real release training. Spend, deployment, camera use and
-hardware purchase remain unauthorized.
+strict Construction-PPE adapter validation is complete as `a3af20a`, and
+P4-010B replacement-source characterization is complete as `3e33fda`.
+P4-011A replacement dependency analysis is complete and reproduced locally,
+with acceptance and commit pending. P4-012A/P4-012B must bring the replacement
+source to the remaining semantic evidence boundaries before real release
+training. Spend, deployment, camera use and hardware purchase remain
+unauthorized.
 
 ## Authority order
 
