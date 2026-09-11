@@ -1,9 +1,9 @@
 # Phase 4 Exact-Data Characterization
 
-**Status:** P4-010B is complete as `3e33fda`. P4-011A replacement-source
-dependency analysis is complete and reproduced locally on 2026-09-11, pending
-founder acceptance and commit. The former SH17-bound P4-011 result remains
-`HISTORICAL_SUPERSEDED` below.
+**Status:** P4-010B is complete as `3e33fda` and P4-011A as `c237070`.
+P4-012A's replacement semantic-audit plan is implemented and reproduced
+locally on 2026-09-11, pending founder acceptance and commit. The former
+SH17-bound P4-011/P4-012 results remain `HISTORICAL_SUPERSEDED` below.
 
 ## 1. Purpose and boundary
 
@@ -292,7 +292,45 @@ viewpoint changes or related scenes outside its declared radius.
 This result does not decide semantic mappings, annotation correctness,
 warehouse relevance, negative-example fitness, model-task coverage, split
 ratios, training readiness, model accuracy or real-camera performance. Those
-questions remain owned by P4-012A through later gated tickets.
+questions remain owned by P4-012B through later gated tickets.
+
+## 12.1 P4-012A frozen semantic-audit plan
+
+P4-012A displayed and judged no image. It converted only the exact current
+P4-010B and P4-011A evidence into a bounded, deterministic review plan. Two
+unchanged deny-network runs produced the same content-addressed artifacts:
+
+| Artifact or policy | SHA-256 / size |
+|---|---|
+| Safe aggregate report | `45e9f88566430cda7261549db6d8713b13b140a8414d25dcd6da37bcfcee0375` / 1,951 bytes |
+| Protected path-free audit plan | `d5a18cc35c3b6e9dede699cb7315b6d2301f53fd8d522dd6766e56318f1ae02b` / 1,047,921 bytes |
+| Runner bundle | `5caf393bcf143f2e72c81b0855d5fb57d71c66d44e9433705ef462a43357a168` |
+| Selection policy | `b3e6e0f4b39a2e90ffc45817225d02730bc0e3fb851be2a541e0b375850ca237` |
+| Review rubric | `f4ca6273825cd75946c0fcde0b3dc4a72d598050db3e50c8a80c3e68251a6d0a` |
+
+The plan selects 1,094 unique images from the 28,401-image eligible corpus:
+784 Addverb, 232 Construction-PPE and 78 LOCO. Review is split into 22 safe
+resume boundaries: 21 batches of 50 images and a final batch of 44. The plan
+retains 438 candidate-pair reviews covering all 288 ambiguous similarity
+clusters, ten exact-duplicate control pairs and a minimum of 110 blind
+independent re-reviews.
+
+Selection covers each source's literal labels, observed object-area and count
+bands, publisher partitions, dependency-risk bands and known media-backed
+anomalies. Construction-PPE contributes every one of its 11 literal source
+classes plus the known frame-edge quantization anomaly. Its ten label-only
+records and 93 annotations have no image to inspect, so the plan records them
+as nonvisual insufficient evidence rather than silently dropping or promoting
+them.
+
+The frozen expansion policy adds narrowly matched evidence when material
+defects, mapping disagreements, indeterminate similarity clusters, or new
+anomaly subtypes cross their declared triggers. Initial plus expanded review
+may never exceed 1,500 unique images or 750 pair reviews. Reaching a ceiling
+produces `INSUFFICIENT_EVIDENCE`; it does not authorize a broader claim. This
+plan does not establish label meaning, annotation correctness, warehouse
+fitness, valid negatives, split assignments, training readiness or model
+performance. P4-012B owns those structured visual judgments.
 
 ## 13. Historical P4-011 evidence boundary
 

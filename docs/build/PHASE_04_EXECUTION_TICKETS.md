@@ -5,14 +5,15 @@
 
 **Parent roadmap:** [`../ROADMAP.md`](../ROADMAP.md)
 
-**Version:** 0.9
+**Version:** 0.10
 
 **Date:** 2026-09-11
 
 **Status:** Founder-approved backlog; P4-001–P4-011 and P4-009A committed;
 P4-010A is complete as `a3af20a` and P4-010B as `3e33fda`;
 founder-authorized P4-011A is accepted and complete as of 2026-09-11;
-P4-012A/P4-012B remain separately gated
+P4-012A is implemented and reproduced locally; founder acceptance and commit
+remain pending, and P4-012B remains separately gated
 
 **Scope:** Build and qualify one reproducible offline warehouse model package
 without implementing the ten-rule product or claiming real-site performance
@@ -572,8 +573,7 @@ was made.
 
 ### P4-011A — Recompute dependency and split-risk groups
 
-**Status:** Implemented and reproduced locally 2026-09-11; founder acceptance
-and commit pending
+**Status:** Founder-accepted, complete and committed as `c237070` on 2026-09-11
 
 **Depends on:** P4-010B
 
@@ -604,7 +604,8 @@ media analysis.
 
 ### P4-012A — Rebuild the semantic-audit plan
 
-**Status:** Not authorized
+**Status:** Implemented and reproduced locally 2026-09-11; founder acceptance
+and commit pending
 
 **Depends on:** P4-010B and P4-011A
 
@@ -620,6 +621,21 @@ ceilings, disagreement handling and stop rules before displaying images.
 **Acceptance:** the plan binds only current report identities, covers all
 literal Construction-PPE classes and anomalies, fits the declared ceilings and
 can resume safely at batch boundaries.
+
+**Result:** Two unchanged deny-network executions produced identical safe
+report SHA-256
+`45e9f88566430cda7261549db6d8713b13b140a8414d25dcd6da37bcfcee0375`
+and protected-plan SHA-256
+`d5a18cc35c3b6e9dede699cb7315b6d2301f53fd8d522dd6766e56318f1ae02b`.
+The plan selects 1,094 of 28,401 eligible images into 21 full 50-image batches
+and one final 44-image batch. It predeclares 438 similarity-pair reviews that
+cover all 288 candidate clusters, ten exact-duplicate controls and at least 110
+blind independent re-reviews. Source selection is Addverb 784,
+Construction-PPE 232 and LOCO 78. Construction-PPE selection covers all 11
+literal source classes and the known frame-edge quantization anomaly; all ten
+label-only records and their 93 annotations remain nonvisual insufficient
+evidence. This freezes review work only: no image was displayed or judged, no
+mapping or fitness claim was made, and no training was authorized.
 
 ### P4-012B — Audit replacement semantic fitness and gaps
 
@@ -939,7 +955,7 @@ phase.
 | P4-011 | D — dependency groups | Historical as `b050f0f` | Superseded source set |
 | P4-011A | D — replacement dependencies | Founder-accepted and complete 2026-09-11 | P4-010B |
 | P4-012 | D — semantic audit/gaps | Historical Batch 1 only | Superseded source set |
-| P4-012A | D — replacement audit plan | Blocked | P4-010B, P4-011A |
+| P4-012A | D — replacement audit plan | Implemented and reproduced locally; acceptance/commit pending | P4-010B, P4-011A complete |
 | P4-012B | D — replacement semantic audit | Blocked | P4-012A |
 | P4-013 | D — final/temporal inputs | Blocked | P4-012B, possibly `G4-FINAL-DATA` |
 | P4-014 | E — gates | Blocked | P4-012B, P4-013, founder approval |
@@ -979,8 +995,10 @@ phase.
 - P4-010B implementation and protected-data analysis: **Complete as `3e33fda`
   on 2026-09-11**
 - P4-011A implementation and protected-data analysis: **Founder-authorized,
-  accepted and complete 2026-09-11**
-- P4-012A/P4-012B and later implementation tickets: **Not authorized**
+  accepted and complete as `c237070` on 2026-09-11**
+- P4-012A implementation and protected-data analysis: **Founder-authorized;
+  implemented and reproduced locally 2026-09-11; acceptance/commit pending**
+- P4-012B and later implementation tickets: **Not authorized**
 - Dataset/model acquisition: **Authorized only for the exact current YOLO26s,
   Addverb, LOCO and Construction-PPE inputs in the protected external workspace**
 - Training/evaluation on selected external data: **Not authorized**

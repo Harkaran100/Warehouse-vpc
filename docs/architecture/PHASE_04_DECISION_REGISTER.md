@@ -9,14 +9,15 @@
 **Phase 3 closeout:**
 [`../audits/PHASE_03_CLOSEOUT_REPORT.md`](../audits/PHASE_03_CLOSEOUT_REPORT.md)
 
-**Version:** 0.10
+**Version:** 0.11
 
 **Date:** 2026-09-11
 
 **Status:** P4-001–P4-011 and P4-009A committed; P4-010A is complete as
-`a3af20a` and P4-010B as `3e33fda`; replacement-source dependency analysis is
-founder-accepted and complete under P4-011A as of 2026-09-11; the old
-P4-010–P4-012 evidence remains historical and later semantic work remains gated
+`a3af20a`, P4-010B as `3e33fda` and P4-011A as `c237070`; P4-012A is
+implemented and reproduced locally pending founder acceptance/commit; the old
+P4-010–P4-012 evidence remains historical and later semantic review remains
+gated
 
 **Execution baseline:** `9d21e0a` (`docs: plan Phase 4 model development`)
 
@@ -256,9 +257,9 @@ protected external workspace:
 The five current admitted inputs total 1,974,003,673 source bytes. Every completed
 source was hashed before extraction or use. Construction-PPE annotation
 coverage remains `UNKNOWN`; P4-010A/P4-010B own adapter validation and objective
-source-wide facts, P4-011A owns dependency grouping, and P4-012A/P4-012B own
-sampled semantic and label-quality conclusions. None of these inputs is
-blind-final evidence.
+source-wide facts, P4-011A owns dependency grouping, P4-012A owns the frozen
+sample selection, and P4-012B owns sampled semantic and label-quality
+conclusions. None of these inputs is blind-final evidence.
 
 The external APFS workspace remains owner-only with ownership enforcement. On
 2026-09-08 the founder separately authorized deletion of the five redundant
@@ -505,11 +506,12 @@ become a training sample or a proven negative.
 This result approves no label mapping and makes no claim about annotation
 correctness, semantic fitness, dependencies, split safety, negative-example
 fitness, model accuracy or production readiness. P4-011A separately owns the
-current dependency evidence and P4-012A/P4-012B own current visual review.
+current dependency evidence, P4-012A owns the current review plan and P4-012B
+owns current visual judgments.
 
 ### D4-018 — Replacement-source dependency and split-risk evidence
 
-**Status:** `VERIFIED_CURRENT` locally; founder acceptance and commit pending
+**Status:** `ACCEPTED_CURRENT`; complete as `c237070` on 2026-09-11
 
 P4-011A binds only the exact P4-010B report/detail and the current
 Addverb/LOCO/Construction-PPE inputs. Two complete network-denied runs returned
@@ -534,6 +536,36 @@ zero cross-source candidate pairs under this descriptor, which is not proof of
 source independence. Camera, capture-time, facility, physical-scene and
 temporal-sequence identity all remain unknown. P4-012A must freeze a current
 bounded review plan before P4-012B displays or judges replacement-source images.
+
+### D4-019 — Replacement semantic-audit selection contract
+
+**Status:** `VERIFIED_CURRENT` locally; founder acceptance and commit pending
+
+P4-012A binds its plan exclusively to the exact P4-010B and P4-011A
+report/detail identities. Its deterministic policy combines source, literal
+label, object-area, object-count, publisher partition, dependency-risk and
+known-anomaly coverage with bounded cluster-aware candidate-pair sampling.
+Pair endpoints stay in the same review batch. The plan includes ten
+exact-duplicate controls and predeclares a ten-percent blind independent
+rereview without assigning judgments in advance.
+
+Two unchanged network-denied runs produced safe report SHA-256
+`45e9f88566430cda7261549db6d8713b13b140a8414d25dcd6da37bcfcee0375`
+and protected-plan SHA-256
+`d5a18cc35c3b6e9dede699cb7315b6d2301f53fd8d522dd6766e56318f1ae02b`.
+The plan selects 1,094 of 28,401 eligible images: Addverb 784,
+Construction-PPE 232 and LOCO 78. It creates 22 resumable batches, covers all
+288 ambiguous similarity clusters through 438 candidate-pair reviews and
+requires at least 110 blind re-reviews. The final batch has 44 images; the
+other 21 have 50.
+
+Construction-PPE selection covers all 11 literal source classes and the known
+frame-edge quantization anomaly. Its ten media-less label records and 93
+annotations are recorded separately as `INSUFFICIENT_EVIDENCE_NO_MEDIA`; they
+cannot enter a visual audit or become training records. P4-012A displays no
+image and makes no semantic mapping, annotation-correctness, negative-fitness,
+training-readiness or model-performance claim. Those judgments remain gated to
+P4-012B under the frozen rubric and expansion ceilings.
 
 ## 8. Open inherited and entry findings
 
