@@ -48,6 +48,11 @@ from warehouse_vpc.modeling.characterization import (
     run_sandboxed_characterization,
     verify_characterization_persistence,
 )
+from warehouse_vpc.modeling.construction_ppe import (
+    CONSTRUCTION_PPE_VALIDATION_SCHEMA_VERSION,
+    ConstructionPpeValidationReportV1,
+    validate_admitted_construction_ppe,
+)
 from warehouse_vpc.modeling.contracts import (
     APPROVED_PRESET_MODEL_TASKS,
     CANONICAL_CLASS_PARENTS,
@@ -213,11 +218,13 @@ from warehouse_vpc.modeling.manifests import (
     admit_runtime_artifact,
 )
 from warehouse_vpc.modeling.source_adapters import (
+    CONSTRUCTION_PPE_CLASS_NAMES,
     MAX_IMAGE_HEADER_BYTES,
     MAX_SOURCE_ANNOTATION_BYTES,
     MAX_SOURCE_LABEL_BYTES,
     MAX_SOURCE_MEDIA_BYTES,
     CocoSourceAdapter,
+    ConstructionPpeSourceAdapter,
     SourceAdapterError,
     VocDirectorySourceAdapter,
     YoloDirectorySourceAdapter,
@@ -310,6 +317,8 @@ __all__ = [
     "CANONICAL_ANNOTATION_SCHEMA_VERSION",
     "CANONICAL_CLASS_PARENTS",
     "CHARACTERIZATION_SCHEMA_VERSION",
+    "CONSTRUCTION_PPE_CLASS_NAMES",
+    "CONSTRUCTION_PPE_VALIDATION_SCHEMA_VERSION",
     "EVALUATION_METRIC_SUITE_VERSION",
     "EVALUATION_SCHEMA_VERSION",
     "EXTERNAL_MODELING_WORKSPACE_NAME",
@@ -382,6 +391,8 @@ __all__ = [
     "ColorSpace",
     "ConfidenceMethod",
     "ConnectedGroup",
+    "ConstructionPpeSourceAdapter",
+    "ConstructionPpeValidationReportV1",
     "ConversionIssue",
     "ConversionIssueKind",
     "DataCharacterizationReportV1",
@@ -589,6 +600,7 @@ __all__ = [
     "reconstruct_source_sample",
     "run_sandboxed_characterization",
     "summarize_training_plan",
+    "validate_admitted_construction_ppe",
     "verify_admitted_input",
     "verify_characterization_persistence",
     "verify_modeling_repository_boundary",

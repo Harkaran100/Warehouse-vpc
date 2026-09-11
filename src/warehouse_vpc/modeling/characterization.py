@@ -143,6 +143,7 @@ _RUNNER_SOURCE_PATHS = tuple(
         "src/warehouse_vpc/modeling/__init__.py",
         "src/warehouse_vpc/modeling/annotations.py",
         "src/warehouse_vpc/modeling/characterization.py",
+        "src/warehouse_vpc/modeling/construction_ppe.py",
         "src/warehouse_vpc/modeling/contracts.py",
         "src/warehouse_vpc/modeling/evaluation.py",
         "src/warehouse_vpc/modeling/intake.py",
@@ -175,6 +176,9 @@ _REQUIRED_MODULE_PATHS = {
     ),
     "warehouse_vpc.modeling.characterization": PurePosixPath(
         "src/warehouse_vpc/modeling/characterization.py"
+    ),
+    "warehouse_vpc.modeling.construction_ppe": PurePosixPath(
+        "src/warehouse_vpc/modeling/construction_ppe.py"
     ),
     "warehouse_vpc.modeling.intake": PurePosixPath("src/warehouse_vpc/modeling/intake.py"),
     "warehouse_vpc.modeling.manifests": PurePosixPath(

@@ -34,6 +34,7 @@ MAX_SOURCE_ANNOTATION_BYTES = 256 * 1024 * 1024
 MAX_SOURCE_LABEL_BYTES = 256 * 1024
 MAX_SOURCE_MEDIA_BYTES = 256 * 1024 * 1024
 MAX_IMAGE_HEADER_BYTES = 1024 * 1024
+MAX_SOURCE_METADATA_BYTES = 64 * 1024
 _IMAGE_SUFFIXES = frozenset({".jpeg", ".jpg", ".png"})
 _JPEG_START_OF_FRAME = frozenset(
     {0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF}
@@ -90,6 +91,58 @@ class VocRecordInspection:
     declaration: VocSourceDeclaration
     valid_annotations: tuple[SourceAnnotation, ...]
     invalid_box_labels: tuple[str, ...]
+
+
+CONSTRUCTION_PPE_CLASS_NAMES = (
+    "helmet",
+    "gloves",
+    "vest",
+    "boots",
+    "goggles",
+    "none",
+    "Person",
+    "no_helmet",
+    "no_goggle",
+    "no_gloves",
+    "no_boots",
+)
+CONSTRUCTION_PPE_PARTITIONS = ("test", "train", "val")
+
+
+@dataclass(frozen=True, slots=True)
+class ConstructionPpeOrphanLabel:
+    """Path-obscured publisher label that has no corresponding source image."""
+
+    source_label_id: str
+    content_sha256: str
+    annotation_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class ConstructionPpePartitionInspection:
+    """Complete source-layout facts for one declared publisher partition."""
+
+    partition: str
+    media_files: int
+    label_files: int
+    training_samples: int
+    orphan_label_files: int
+    sample_annotation_count: int
+    orphan_annotation_count: int
+    frame_edge_quantized_annotations: int
+
+
+@dataclass(frozen=True, slots=True)
+class ConstructionPpeSourceInspection:
+    """Complete strict inspection with orphans isolated from training samples."""
+
+    metadata_sha256: str
+    documentation_sha256: str
+    accounted_file_count: int
+    class_names: tuple[str, ...]
+    partitions: tuple[ConstructionPpePartitionInspection, ...]
+    orphan_labels: tuple[ConstructionPpeOrphanLabel, ...]
+    samples: tuple[SourceAnnotationSample, ...]
 
 
 def _file_signature(value: os.stat_result) -> tuple[int, int, int, int, int, int]:
@@ -463,6 +516,278 @@ def _parse_yolo_labels(
             )
         )
     return tuple(annotations)
+
+
+def _construction_ppe_metadata(path: Path) -> str:
+    content = _read_bounded(
+        path,
+        maximum_bytes=MAX_SOURCE_METADATA_BYTES,
+        label="Construction-PPE metadata",
+    )
+    try:
+        text = content.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise SourceAdapterError("Construction-PPE metadata is not UTF-8") from error
+    if "\x00" in text or "\r" in text or "\t" in text:
+        raise SourceAdapterError("Construction-PPE metadata contains forbidden bytes")
+
+    scalar_values: dict[str, str] = {}
+    class_names: dict[int, str] = {}
+    names_seen = False
+    reading_names = False
+    for raw_line in text.splitlines():
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        statement = raw_line.split(" #", maxsplit=1)[0].rstrip()
+        if statement == "names:":
+            if names_seen:
+                raise SourceAdapterError("Construction-PPE metadata repeats the class map")
+            names_seen = True
+            reading_names = True
+            continue
+        if statement.startswith("  "):
+            if not reading_names or statement.startswith("   "):
+                raise SourceAdapterError("Construction-PPE metadata indentation is invalid")
+            key_text, separator, value = statement[2:].partition(": ")
+            try:
+                class_index = int(key_text)
+            except ValueError as error:
+                raise SourceAdapterError("Construction-PPE class index is invalid") from error
+            if separator != ": " or key_text != str(class_index) or class_index in class_names:
+                raise SourceAdapterError("Construction-PPE class map is invalid")
+            class_names[class_index] = _source_label(value, label="Construction-PPE class")
+            continue
+
+        reading_names = False
+        scalar_key, separator, value = statement.partition(": ")
+        if (
+            separator != ": "
+            or scalar_key not in {"download", "path", "test", "train", "val"}
+            or scalar_key in scalar_values
+        ):
+            raise SourceAdapterError("Construction-PPE metadata schema is invalid")
+        scalar_values[scalar_key] = _source_label(value, label="Construction-PPE metadata value")
+
+    if scalar_values.keys() != {"download", "path", "test", "train", "val"} or not names_seen:
+        raise SourceAdapterError("Construction-PPE metadata is incomplete")
+    if scalar_values["path"] != "construction-ppe" or any(
+        scalar_values[partition] != f"images/{partition}"
+        for partition in CONSTRUCTION_PPE_PARTITIONS
+    ):
+        raise SourceAdapterError("Construction-PPE split declarations are invalid")
+    if (
+        tuple(class_names) != tuple(range(len(CONSTRUCTION_PPE_CLASS_NAMES)))
+        or tuple(class_names[index] for index in range(len(class_names)))
+        != CONSTRUCTION_PPE_CLASS_NAMES
+    ):
+        raise SourceAdapterError("Construction-PPE class order does not match the adapter")
+    return hashlib.sha256(content).hexdigest()
+
+
+def _construction_ppe_partition_files(
+    directory: Path,
+    *,
+    label: str,
+    suffixes: frozenset[str],
+) -> dict[str, Path]:
+    root = _resolved_directory(directory, label=label)
+    files: dict[str, Path] = {}
+    try:
+        candidates = sorted(root.iterdir(), key=lambda path: path.name.encode("utf-8"))
+    except (OSError, UnicodeEncodeError) as error:
+        raise SourceAdapterError(f"{label} is unavailable") from error
+    for candidate in candidates:
+        _source_label(candidate.name, label=f"{label} filename")
+        if (
+            candidate.is_symlink()
+            or not candidate.is_file()
+            or candidate.suffix not in suffixes
+            or not candidate.stem
+        ):
+            raise SourceAdapterError(f"{label} contains an undeclared entry")
+        if candidate.stem in files:
+            raise SourceAdapterError(f"{label} contains duplicate source identities")
+        files[candidate.stem] = candidate
+    return files
+
+
+def _construction_ppe_topology(root: Path) -> tuple[Path, Path, Path, Path]:
+    expected = {"LICENSE", "data.yaml", "images", "labels"}
+    try:
+        entries = {path.name: path for path in root.iterdir()}
+    except OSError as error:
+        raise SourceAdapterError("Construction-PPE root is unavailable") from error
+    if entries.keys() != expected:
+        raise SourceAdapterError("Construction-PPE root layout is invalid")
+    metadata = entries["data.yaml"]
+    documentation = entries["LICENSE"]
+    images = entries["images"]
+    labels = entries["labels"]
+    if (
+        metadata.is_symlink()
+        or documentation.is_symlink()
+        or images.is_symlink()
+        or labels.is_symlink()
+        or not metadata.is_file()
+        or not documentation.is_file()
+        or not images.is_dir()
+        or not labels.is_dir()
+    ):
+        raise SourceAdapterError("Construction-PPE root entry type is invalid")
+    for parent, label in ((images, "image"), (labels, "label")):
+        try:
+            children = {path.name: path for path in parent.iterdir()}
+        except OSError as error:
+            raise SourceAdapterError(f"Construction-PPE {label} root is unavailable") from error
+        if children.keys() != set(CONSTRUCTION_PPE_PARTITIONS) or any(
+            child.is_symlink() or not child.is_dir() for child in children.values()
+        ):
+            raise SourceAdapterError(f"Construction-PPE {label} partitions are invalid")
+    return metadata, documentation, images, labels
+
+
+def _frame_edge_quantized_annotation(annotation: SourceAnnotation) -> bool:
+    box = annotation.box
+    if box is None or box.coordinate_format is not SourceCoordinateFormat.YOLO_NORMALIZED_CXCYWH:
+        return False
+    center_x, center_y, width, height = box.values
+    return (
+        center_x - width / 2.0 < 0.0
+        or center_x + width / 2.0 > 1.0
+        or center_y - height / 2.0 < 0.0
+        or center_y + height / 2.0 > 1.0
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class ConstructionPpeSourceAdapter:
+    """Validate the exact Construction-PPE layout without executing publisher metadata."""
+
+    metadata: SourceAdapterMetadata
+    dataset_root: Path
+
+    def inspect(self) -> ConstructionPpeSourceInspection:
+        metadata = _validated_metadata(self.metadata)
+        del metadata
+        root = _resolved_directory(self.dataset_root, label="Construction-PPE dataset root")
+        metadata_path, documentation_path, image_root, label_root = _construction_ppe_topology(root)
+        metadata_sha256 = _construction_ppe_metadata(metadata_path)
+        documentation = _read_bounded(
+            documentation_path,
+            maximum_bytes=MAX_SOURCE_METADATA_BYTES,
+            label="Construction-PPE documentation",
+        )
+
+        partitions: list[ConstructionPpePartitionInspection] = []
+        orphan_labels: list[ConstructionPpeOrphanLabel] = []
+        samples: list[SourceAnnotationSample] = []
+        for partition in CONSTRUCTION_PPE_PARTITIONS:
+            images = _construction_ppe_partition_files(
+                image_root / partition,
+                label="Construction-PPE image partition",
+                suffixes=frozenset({".jpeg", ".jpg"}),
+            )
+            labels = _construction_ppe_partition_files(
+                label_root / partition,
+                label="Construction-PPE label partition",
+                suffixes=frozenset({".txt"}),
+            )
+            missing_labels = images.keys() - labels.keys()
+            partition_orphans = labels.keys() - images.keys()
+            if not images or missing_labels:
+                raise SourceAdapterError("Construction-PPE media must have one matching label")
+            if partition != "train" and partition_orphans:
+                raise SourceAdapterError(
+                    "Construction-PPE non-training partitions cannot contain orphan labels"
+                )
+
+            sample_annotation_count = 0
+            frame_edge_quantized_annotations = 0
+            for stem in sorted(images, key=lambda value: value.encode("utf-8")):
+                image_path = images[stem]
+                identity = source_media_identity(image_path)
+                annotations = _parse_yolo_labels(
+                    labels[stem],
+                    CONSTRUCTION_PPE_CLASS_NAMES,
+                    width=identity.width,
+                    height=identity.height,
+                )
+                sample_annotation_count += len(annotations)
+                frame_edge_quantized_annotations += sum(
+                    _frame_edge_quantized_annotation(annotation) for annotation in annotations
+                )
+                samples.append(
+                    SourceAnnotationSample(
+                        source_sample_id=source_sample_identity(
+                            PurePosixPath("images", partition, image_path.name)
+                        ),
+                        source_media_sha256=identity.sha256,
+                        width=identity.width,
+                        height=identity.height,
+                        annotation_coverage=AnnotationCoverage.UNKNOWN,
+                        annotations=annotations,
+                    )
+                )
+
+            orphan_annotation_count = 0
+            for stem in sorted(partition_orphans, key=lambda value: value.encode("utf-8")):
+                label_path = labels[stem]
+                annotations = _parse_yolo_labels(
+                    label_path,
+                    CONSTRUCTION_PPE_CLASS_NAMES,
+                    width=32_768,
+                    height=32_768,
+                )
+                content = _read_bounded(
+                    label_path,
+                    maximum_bytes=MAX_SOURCE_LABEL_BYTES,
+                    label="Construction-PPE orphan label",
+                )
+                orphan_annotation_count += len(annotations)
+                orphan_labels.append(
+                    ConstructionPpeOrphanLabel(
+                        source_label_id=source_sample_identity(
+                            PurePosixPath("labels", partition, label_path.name)
+                        ),
+                        content_sha256=hashlib.sha256(content).hexdigest(),
+                        annotation_count=len(annotations),
+                    )
+                )
+
+            partitions.append(
+                ConstructionPpePartitionInspection(
+                    partition=partition,
+                    media_files=len(images),
+                    label_files=len(labels),
+                    training_samples=len(images),
+                    orphan_label_files=len(partition_orphans),
+                    sample_annotation_count=sample_annotation_count,
+                    orphan_annotation_count=orphan_annotation_count,
+                    frame_edge_quantized_annotations=frame_edge_quantized_annotations,
+                )
+            )
+
+        ordered_samples = tuple(sorted(samples, key=lambda sample: sample.source_sample_id))
+        if len({sample.source_sample_id for sample in ordered_samples}) != len(ordered_samples):
+            raise SourceAdapterError("Construction-PPE sample identities are duplicated")
+        accounted_files = 2 + sum(
+            partition.media_files + partition.label_files for partition in partitions
+        )
+        return ConstructionPpeSourceInspection(
+            metadata_sha256=metadata_sha256,
+            documentation_sha256=hashlib.sha256(documentation).hexdigest(),
+            accounted_file_count=accounted_files,
+            class_names=CONSTRUCTION_PPE_CLASS_NAMES,
+            partitions=tuple(partitions),
+            orphan_labels=tuple(sorted(orphan_labels, key=lambda item: item.source_label_id)),
+            samples=ordered_samples,
+        )
+
+    def iter_samples(self) -> Iterable[SourceAnnotationSample]:
+        """Yield only media-backed records; orphan labels remain inspection facts."""
+
+        return iter(self.inspect().samples)
 
 
 @dataclass(frozen=True, slots=True)

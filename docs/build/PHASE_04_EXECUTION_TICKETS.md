@@ -5,13 +5,13 @@
 
 **Parent roadmap:** [`../ROADMAP.md`](../ROADMAP.md)
 
-**Version:** 0.6
+**Version:** 0.7
 
 **Date:** 2026-09-10
 
-**Status:** Founder-approved backlog; P4-001–P4-011 committed; founder-approved
-P4-009A replaced SH17 with admitted Construction-PPE; the small replacement
-catch-up tickets P4-010A through P4-012B are not yet authorized
+**Status:** Founder-approved backlog; P4-001–P4-011 and P4-009A committed;
+founder-authorized P4-010A is implemented and verified locally, pending
+acceptance and commit; P4-010B through P4-012B remain separately gated
 
 **Scope:** Build and qualify one reproducible offline warehouse model package
 without implementing the ten-rule product or claiming real-site performance
@@ -497,7 +497,8 @@ free.
 
 ### P4-010A — Validate the Construction-PPE source adapter
 
-**Status:** Not authorized
+**Status:** Implemented and verified locally 2026-09-10; founder acceptance and
+commit pending
 
 **Depends on:** P4-009A
 
@@ -517,6 +518,26 @@ workspace-specific training view.
 **Acceptance:** every archive file is accounted for; no orphan label becomes a
 training record; all 11 literal source classes remain literal at this stage;
 coverage remains `UNKNOWN`; focused tests and the complete Phase 4 suite pass.
+
+**Result:** The exact admitted source reverified before and after two complete
+adapter runs. Both runs produced safe report SHA-256
+`79f525ae13334f5d260e527a1d919f2c9c0c0b8a1962f0c8dc2acc572d3bf9b1`.
+All 2,844 files are accounted for as 1,416 image-backed samples, 1,426 label
+files and the two publisher metadata/documentation files. The 1,416 usable
+labels contain 11,521 boxes. Ten unmatched training labels containing 93 boxes
+are classified as `UNREFERENCED_LABEL_NO_MEDIA` and excluded from samples.
+All 11 publisher classes remain literal and coverage remains `UNKNOWN`.
+
+The strict scan also found 113 otherwise valid boxes where independently
+six-decimal-rounded YOLO center and size values reconstruct no more than
+`5.000001e-7` beyond a normalized frame edge. The source numbers remain
+unchanged; only conversion to pixels snaps that bounded sub-pixel drift to the
+edge. Larger overflow remains rejected. This is adapter validation evidence,
+not P4-010B corpus characterization or a semantic-quality claim.
+
+The 77-test focused adapter/normalization suite, all 336 Phase 4 tests and the
+full 1,414-test repository suite pass; 172 environment-dependent integration
+tests skip as designed. Ruff and strict Linux/macOS Mypy checks also pass.
 
 ### P4-010B — Recompute deterministic corpus facts
 
@@ -888,7 +909,7 @@ phase.
 | P4-009 | D — admitted inputs | Complete as `b6e51e5` | `G4-INPUT` granted 2026-09-07; P4-004–P4-008 complete |
 | P4-009A | D — replacement input | Complete and committed | Founder-authorized 2026-09-10; Construction-PPE admitted, SH17 deleted |
 | P4-010 | D — objective facts | Historical as `cc3e928` | Superseded source set |
-| P4-010A | D — replacement adapter | Not started | P4-009A |
+| P4-010A | D — replacement adapter | Implemented and verified locally; acceptance/commit pending | P4-009A |
 | P4-010B | D — replacement facts | Blocked | P4-010A |
 | P4-011 | D — dependency groups | Historical as `b050f0f` | Superseded source set |
 | P4-011A | D — replacement dependencies | Blocked | P4-010B |
@@ -928,7 +949,9 @@ phase.
   completed for the retired source set and retained as historical evidence**
 - P4-009A source substitution: **Founder-authorized, completed and committed
   2026-09-10**
-- P4-010A through P4-012B and later implementation tickets: **Not authorized**
+- P4-010A implementation and protected-data validation: **Founder-authorized
+  and completed locally 2026-09-10; acceptance/commit pending**
+- P4-010B through P4-012B and later implementation tickets: **Not authorized**
 - Dataset/model acquisition: **Authorized only for the exact current YOLO26s,
   Addverb, LOCO and Construction-PPE inputs in the protected external workspace**
 - Training/evaluation on selected external data: **Not authorized**

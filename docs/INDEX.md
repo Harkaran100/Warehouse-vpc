@@ -3,7 +3,7 @@
 **Baseline date:** 2026-08-06
 **Document version:** 1.0
 **Updated:** 2026-09-10
-**Status:** Founding baseline + approved Phase 3–13 roadmap + Phase 0/1 closeouts + qualified Phase 2 closeout approved 2026-08-30; ED2-003 preserves P2-029 as unpassed/unwaived and reassigns its representative exercise to the Phase 8 pre-pilot gate; Phase 3 P3-001–P3-008 are complete and founder-approved as of 2026-09-01; P4-001–P4-011 are committed through `b050f0f`; P4-009A replaced SH17 with admitted Construction-PPE; replacement characterization and semantic-audit catch-up remain gated; later training, deployment and release gates remain closed
+**Status:** Founding baseline + approved Phase 3–13 roadmap + Phase 0/1 closeouts + qualified Phase 2 closeout approved 2026-08-30; ED2-003 preserves P2-029 as unpassed/unwaived and reassigns its representative exercise to the Phase 8 pre-pilot gate; Phase 3 P3-001–P3-008 are complete and founder-approved as of 2026-09-01; P4-001–P4-011 and P4-009A are committed; P4-010A Construction-PPE adapter validation is complete locally pending acceptance/commit; later replacement characterization, semantic audit, training, deployment and release remain gated
 
 This directory records the company and product definition, canonical VPD semantics, approved high-level architecture, and phased product roadmap. Detailed implementation architecture is created one phase at a time.
 
@@ -120,9 +120,10 @@ P4-010 is complete as `cc3e928`; P4-011's implementation and two identical
 full-corpus runs are complete as `b050f0f`. Their exact local results are recorded in
 [`PHASE_04_DATA_CHARACTERIZATION.md`](research/PHASE_04_DATA_CHARACTERIZATION.md);
 after P4-009A they are historical evidence for the retired source set. P4-010A
-through P4-012B must bring Construction-PPE to the same evidence boundary
-before real release training. Spend, deployment, camera use and hardware
-purchase remain unauthorized.
+strict Construction-PPE adapter validation is complete locally, with acceptance
+and commit pending. P4-010B through P4-012B must bring the replacement source
+to the remaining evidence boundaries before real release training. Spend,
+deployment, camera use and hardware purchase remain unauthorized.
 
 ## Authority order
 

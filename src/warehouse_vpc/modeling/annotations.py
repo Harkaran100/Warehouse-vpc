@@ -39,7 +39,11 @@ from warehouse_vpc.modeling.manifests import (
 
 CANONICAL_ANNOTATION_SCHEMA_VERSION = 1
 MAX_CANONICAL_SAMPLE_BYTES = 8 * 1024 * 1024
-_YOLO_RECONSTRUCTED_EDGE_TOLERANCE = Decimal("1e-15")
+# Six-decimal YOLO publishers serialize center and size independently. A box
+# that ends exactly at a frame edge can therefore reconstruct one half-unit in
+# the final decimal place outside [0, 1]. Preserve the source values and snap
+# only that bounded sub-pixel representation drift during pixel conversion.
+_YOLO_RECONSTRUCTED_EDGE_TOLERANCE = Decimal("5.000001e-7")
 
 type AnnotationToken = Annotated[
     str,
@@ -230,8 +234,8 @@ class SourceBox(ContractModel):
             )
         else:
             # Independently serialized normalized centers and sizes can
-            # reconstruct a conceptual frame-edge box a final binary place
-            # outside [0, 1]. Snap only that bounded representation drift.
+            # reconstruct a conceptual frame-edge box just outside [0, 1].
+            # Snap only the bounded representation drift declared above.
             normalized_x1 = first - third / 2.0
             normalized_y1 = second - fourth / 2.0
             normalized_x2 = first + third / 2.0
@@ -516,14 +520,10 @@ class CanonicalAnnotationSampleV1(ContractModel):
         if tuple(item.source for item in self.annotations) != self.source.annotations:
             raise ValueError("canonical annotation lineage must preserve every source record")
         complete_classes = set(self.complete_canonical_class_ids)
-        if (
-            self.source.annotation_coverage is not AnnotationCoverage.COMPLETE
-            and complete_classes
-        ):
+        if self.source.annotation_coverage is not AnnotationCoverage.COMPLETE and complete_classes:
             raise ValueError("incomplete source coverage cannot claim complete canonical classes")
         if self.source.annotation_coverage is AnnotationCoverage.COMPLETE and any(
-            item.canonical_class_id is not None
-            and item.canonical_class_id not in complete_classes
+            item.canonical_class_id is not None and item.canonical_class_id not in complete_classes
             for item in self.annotations
         ):
             raise ValueError("every resolved source class requires canonical coverage")
@@ -638,9 +638,9 @@ def _validated_yolo_rows(
             or not Decimal(0) <= center_y <= Decimal(1)
             or not Decimal(0) < width <= Decimal(1)
             or not Decimal(0) < height <= Decimal(1)
-            # Center and size are independently serialized IEEE-754 values.
-            # Permit only their maximum expected last-place reconstruction
-            # drift at a frame edge; each component remains strictly bounded.
+            # Center and size are independently serialized values. Permit only
+            # the bounded frame-edge reconstruction drift declared above;
+            # each component remains strictly bounded.
             or center_x - width / 2 < -_YOLO_RECONSTRUCTED_EDGE_TOLERANCE
             or center_x + width / 2 > 1 + _YOLO_RECONSTRUCTED_EDGE_TOLERANCE
             or center_y - height / 2 < -_YOLO_RECONSTRUCTED_EDGE_TOLERANCE

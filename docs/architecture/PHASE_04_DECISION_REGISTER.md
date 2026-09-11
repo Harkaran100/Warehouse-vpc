@@ -9,13 +9,13 @@
 **Phase 3 closeout:**
 [`../audits/PHASE_03_CLOSEOUT_REPORT.md`](../audits/PHASE_03_CLOSEOUT_REPORT.md)
 
-**Version:** 0.7
+**Version:** 0.8
 
 **Date:** 2026-09-10
 
-**Status:** P4-001–P4-011 committed; SH17 was retired and Construction-PPE was
-admitted under P4-009A; the old P4-010–P4-012 evidence is historical and the
-replacement catch-up sequence remains separately gated
+**Status:** P4-001–P4-011 and P4-009A committed; Construction-PPE adapter
+validation is complete locally under P4-010A, pending acceptance and commit;
+the old P4-010–P4-012 evidence is historical and later catch-up remains gated
 
 **Execution baseline:** `9d21e0a` (`docs: plan Phase 4 model development`)
 
@@ -73,6 +73,7 @@ known.
 | P4-008 | Complete and pushed as `8b27a1c`; final independent rereview clean after remediation | Generated fixtures and trainer doubles only; no model framework, real artifact, data, network or training. |
 | `G4-INPUT` and P4-009 | Founder-granted 2026-09-07; complete as `b6e51e5` | Historical intake of YOLO26s v8.4.0, LOCO v1 annotated data, SH17 v1 and Addverb Warehouse v1; the SH17 portion was superseded by P4-009A. |
 | P4-009A | Founder-authorized 2026-09-10; complete and committed | Retired and deleted the exact SH17 admitted payload, safely admitted Construction-PPE v1, removed its redundant incoming copy and left the prior derived reports as historical evidence. |
+| P4-010A | Founder-authorized 2026-09-10; implemented and verified locally, acceptance/commit pending | Strictly validates the exact Construction-PPE layout, literal classes, images and YOLO rows; isolates unmatched labels; executes no publisher metadata and performs no characterization or training. |
 | P4-010 and P4-011 | Prior source-set results committed as `cc3e928` and `b050f0f` | Still truthful for the retired input set, but not current evidence for training or later gates; P4-010A, P4-010B and P4-011A must catch up the replacement. |
 | P4-012 Batch 1 | Historical result for the retired source set | The sealed Batch 1 ledger is retained for audit history but no longer advances current P4-012; a replacement plan and review are required. |
 | `G4-FINAL-DATA`, `G4-GATES`, `G4-TRAIN`, `G4-COMPUTE`, `G4-MEDIUM`, `G4-PROMOTE`, `G4-CLOSE` | Not granted | Each remains a separate later evidence and founder-decision boundary. |
@@ -276,8 +277,9 @@ characterization and cannot be silently treated as labeled training data.
 Construction-PPE required no executable-bit, filename or duplicate-path
 normalization. Its archive has ten publisher-supplied training label files with
 no matching image. Admission preserves those bytes without treating them as
-usable records; P4-010A must classify them explicitly. Addverb's separate
-default-off rule still collapses only byte-identical duplicate archive paths.
+usable records. P4-010A classified them as
+`UNREFERENCED_LABEL_NO_MEDIA` and excluded them from training samples.
+Addverb's separate default-off rule still collapses only byte-identical duplicate archive paths.
 Neither path permits scripts, executable content or silent annotation rewriting.
 
 ### D4-005 — Blind-final and temporal evidence
@@ -446,6 +448,36 @@ remains blocked until that sequence produces current evidence.
 SFCHD is not a planned dependency or promised later input. It may be evaluated
 in the future only if measured evidence shows a remaining PPE coverage gap; the
 current roadmap does not assume that it will be needed.
+
+### D4-016 — Strict Construction-PPE adapter and bounded YOLO edge drift
+
+**Status:** `VERIFIED_CURRENT` locally; founder acceptance and commit pending
+
+P4-010A binds its source-specific adapter to the exact admitted
+Construction-PPE v1 archive. The adapter treats `data.yaml` only as bounded
+metadata: it validates the exact split declarations and 11 literal class names
+but never follows its download value or uses it as executable trainer input.
+Every declared image is signature- and dimension-checked, every media-backed
+label row is parsed, every archive entry is accounted for and coverage remains
+`UNKNOWN` until later semantic review.
+
+Two complete validations produced the same safe report digest
+`79f525ae13334f5d260e527a1d919f2c9c0c0b8a1962f0c8dc2acc572d3bf9b1`:
+1,416 media-backed samples contain 11,521 source boxes, while ten unmatched
+training labels contain 93 boxes and remain isolated as
+`UNREFERENCED_LABEL_NO_MEDIA`. They cannot become training records.
+
+The scan identified 113 boxes whose independently six-decimal-rounded YOLO
+center and size reconstruct by at most `5.000001e-7` outside a normalized frame
+edge. Source values remain immutable. Canonical pixel conversion may snap only
+that bounded representation drift to the edge; any larger overflow fails
+closed. This tolerance is below 0.017 pixel at the maximum supported
+32,768-pixel dimension and does not establish semantic correctness or model
+fitness.
+
+The final local verification passed 77 focused tests, all 336 Phase 4 tests and
+all 1,414 runnable repository tests, with 172 environment-dependent integration
+tests skipped as designed. Ruff and strict Linux/macOS Mypy checks passed.
 
 ## 8. Open inherited and entry findings
 

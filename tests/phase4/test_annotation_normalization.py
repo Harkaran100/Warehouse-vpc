@@ -178,7 +178,7 @@ def test_invalid_or_out_of_frame_source_geometry_fails_closed() -> None:
         ).to_pixel_box(width=100, height=200)
 
 
-def test_normalized_yolo_box_tolerates_only_frame_edge_float_reconstruction_drift() -> None:
+def test_normalized_yolo_box_tolerates_only_bounded_frame_edge_reconstruction_drift() -> None:
     pixel = _box(
         (
             0.7469186151894145,
@@ -191,9 +191,16 @@ def test_normalized_yolo_box_tolerates_only_frame_edge_float_reconstruction_drif
 
     assert pixel.x2 == 22_068
     assert pixel.y2 == 31_474
+
+    quantized = _box(
+        (0.597352, 0.719805, 0.805297, 0.551953),
+        coordinate_format=SourceCoordinateFormat.YOLO_NORMALIZED_CXCYWH,
+    ).to_pixel_box(width=640, height=480)
+    assert quantized.x2 == 640
+
     with pytest.raises(AnnotationConversionError, match="image dimensions"):
         _box(
-            (0.75, 0.5, 0.50000000000001, 0.5),
+            (0.75, 0.5, 0.5000012, 0.5),
             coordinate_format=SourceCoordinateFormat.YOLO_NORMALIZED_CXCYWH,
         ).to_pixel_box(width=100, height=200)
 
@@ -537,6 +544,40 @@ def test_yolo_view_rejects_empty_malformed_or_miscounted_positive_labels(
             class_order=(CanonicalClass.PERSON,),
             disposition=YoloExportDisposition.EXPORTED,
             label_text=label_text,
+            loss_accounting=(
+                YoloLossKind.SOURCE_LINEAGE_OMITTED,
+                YoloLossKind.SOURCE_COORDINATE_FORM_OMITTED,
+                YoloLossKind.SOURCE_LABEL_IDENTITY_OMITTED,
+            ),
+            canonical_annotation_count=1,
+            exported_annotation_count=1,
+        )
+
+
+def test_yolo_view_accepts_only_bounded_six_decimal_frame_edge_drift() -> None:
+    accepted = YoloSampleView(
+        source_sample_id="sample-001",
+        canonical_sample_sha256=_digest("canonical-sample"),
+        class_order=(CanonicalClass.PERSON,),
+        disposition=YoloExportDisposition.EXPORTED,
+        label_text="0 0.597352 0.719805 0.805297 0.551953\n",
+        loss_accounting=(
+            YoloLossKind.SOURCE_LINEAGE_OMITTED,
+            YoloLossKind.SOURCE_COORDINATE_FORM_OMITTED,
+            YoloLossKind.SOURCE_LABEL_IDENTITY_OMITTED,
+        ),
+        canonical_annotation_count=1,
+        exported_annotation_count=1,
+    )
+    assert accepted.label_text == "0 0.597352 0.719805 0.805297 0.551953\n"
+
+    with pytest.raises(ValidationError, match="normalized frame bounds"):
+        YoloSampleView(
+            source_sample_id="sample-001",
+            canonical_sample_sha256=_digest("canonical-sample"),
+            class_order=(CanonicalClass.PERSON,),
+            disposition=YoloExportDisposition.EXPORTED,
+            label_text="0 0.75 0.5 0.5000012 0.5\n",
             loss_accounting=(
                 YoloLossKind.SOURCE_LINEAGE_OMITTED,
                 YoloLossKind.SOURCE_COORDINATE_FORM_OMITTED,

@@ -11,11 +11,12 @@
 **Manifest contract:**
 [`PHASE_04_MODEL_MANIFESTS.md`](PHASE_04_MODEL_MANIFESTS.md)
 
-**Version:** 1.0
+**Version:** 1.1
 
-**Date:** 2026-09-04
+**Date:** 2026-09-10
 
-**Status:** Implementation, independent review and focused follow-up fixes complete locally; stage/commit approval pending
+**Status:** P4-005 complete as `8fe3e2a`; amended by the locally verified
+P4-010A Construction-PPE boundary, pending founder acceptance and commit
 
 **Current-source note:** Historical SH17 references describe P4-005's original
 scope boundary. D4-015 later replaced SH17 with Construction-PPE; P4-010A owns
@@ -81,13 +82,15 @@ remain in the canonical record even when no canonical class can be claimed.
 ## 4. Coordinate safety
 
 All source numbers must be finite, non-negative and free of negative zero.
-Normalized values remain in `[0, 1]`, source boxes must have positive area, and
-the converted pixel box must remain inside the declared image. Invalid geometry
-fails the sample instead of clipping, rounding or silently dropping a box. The
-only tolerance is `1e-15` in normalized space when independently represented
-YOLO center and size values reconstruct a conceptual frame-edge box one final
-binary place outside the frame; that edge alone is snapped back to the frame.
-Meaningful overflow still fails.
+Normalized components remain in `[0, 1]`, source boxes must have positive area,
+and the converted pixel box must remain inside the declared image. Invalid
+geometry fails the sample instead of clipping, rounding or silently dropping a
+box. P4-010A established one bounded representation tolerance: independently
+six-decimal-rounded YOLO center and size values may reconstruct at most
+`5.000001e-7` outside a normalized frame edge. The original source values are
+preserved, and only pixel conversion snaps that edge drift to the frame. Larger
+overflow still fails. At the maximum supported 32,768-pixel dimension the
+tolerance is less than 0.017 pixel.
 
 ## 5. Deterministic YOLO view
 
@@ -163,10 +166,12 @@ gaps: YOLO text could be constructed with missing or malformed positive rows;
 JSON version values were coercible; identity/rename effects could be altered;
 and a maximum-size input could yield a record larger than its own serialization
 limit. Revalidation was added for each. The stricter YOLO parser then exposed
-one valid boundary-rounding regression, corrected with a `1e-15` tolerance
-applying only when independently serialized center/size values are recombined
-into edges. Individual normalized values, positive dimensions, class indices,
-row counts, ordering and canonical numeric text remain strict.
+one valid binary boundary-rounding regression, originally corrected with a
+`1e-15` tolerance applying only when independently serialized center/size
+values are recombined into edges. P4-010A later replaced that value with the
+measured six-decimal publisher bound above. Individual normalized values,
+positive dimensions, class indices, row counts, ordering and canonical numeric
+text remain strict.
 
 That independent re-review found no remaining Critical, High, Medium or Low
 defect in its reviewed version. Its stress pass accepted one million randomized
@@ -204,3 +209,12 @@ bytes**; its controlled two-detection self-test passed. The generated-output
 scan passed **4 scopes, 939 files and 101,017,561 bytes**, and the CI security
 policy check passed. These are regression and repository-hygiene results, not
 model-quality evidence.
+
+P4-010A adds a strict adapter for the exact admitted Construction-PPE v1
+layout. It accounts for all 2,844 files, produces only the 1,416 media-backed
+samples, preserves all 11 publisher classes literally, retains coverage as
+`UNKNOWN`, and isolates ten label-only files containing 93 annotations. Two
+complete runs produced identical safe report digest
+`79f525ae13334f5d260e527a1d919f2c9c0c0b8a1962f0c8dc2acc572d3bf9b1`.
+This is source-format validation only; P4-010B owns replacement corpus facts
+and P4-012B owns sampled semantic judgment.
