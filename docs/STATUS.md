@@ -1,0 +1,79 @@
+# Current Project Status
+
+**As of:** 2026-09-12
+
+This is the only document that tracks live phase progress, current ticket
+state, and presently granted execution authority. The roadmap owns phase
+outcomes, phase plans own scope and gates, architecture documents own stable
+contracts, and Git owns commit history.
+
+## Phase status
+
+| Phase | State | Current meaning |
+|---|---|---|
+| 0 — recorded-video baseline | Complete | The original local pipeline and closeout evidence are retained. |
+| 1 — platform foundation | Complete | Edge/cloud contracts, identity, administration, evidence, recovery, and security foundations are implemented. |
+| 2 — one-camera live slice | Qualified complete | The authorized iPhone/Mac/AWS exercise proved the bounded live workflow. The fixed-camera duration exercise remains unpassed and is carried to the Phase 8 pre-pilot gate. |
+| 3 — warehouse capability definition | Complete | Ten initial presets, their capability needs, the starting model/data direction, and the offline evaluation protocol are approved. |
+| 4 — warehouse model development | Active | Tooling and exact-input characterization are complete through P4-012A. Training and model promotion have not begun. |
+| 5–13 | Planned | Detailed implementation remains gated by the roadmap and the preceding phase exits. |
+
+## Phase 4 completed boundary
+
+- P4-001–P4-008 established the model contracts, safe input boundary,
+  annotation normalization, split isolation, evaluation harness, and training
+  harness using synthetic evidence where appropriate.
+- P4-009 admitted the exact YOLO26s base artifact and initial data inputs and
+  completed a bounded, network-denied Mac/MPS smoke test.
+- P4-009A retired SH17 from the current source set and admitted
+  Construction-PPE. The current data sources are Addverb Warehouse, LOCO, and
+  Construction-PPE.
+- P4-010A, P4-010B, and P4-011A validated the replacement adapter, measured the
+  current corpus, and computed dependency/similarity evidence.
+- P4-012A created the replacement semantic-audit plan and is committed locally
+  as `d841bb8`.
+
+The legacy application runtime still points to `yolo11s.pt`. YOLO26s is the
+separately admitted Phase 4 training base; it does not replace the runtime model
+until a later candidate passes the required evaluation and promotion gates.
+
+## Current Phase 4 transition
+
+P4-012B began under its approved 22-batch manual-review plan. Batch 1 was
+completed and exposed a calibration problem: domain suitability, annotation
+completeness, and training eligibility were being collapsed into one subjective
+outcome. The remaining 21 batches are stopped. Batch 1 remains calibration
+evidence only; it does not certify the corpus or authorize training.
+
+The approved next sequence is:
+
+1. **P4-012C:** record the Batch 1 disposition and freeze the source-aware,
+   class-completeness policy.
+2. **P4-012D:** automatically produce reproducible source-aware candidate
+   manifests across the admitted inputs, without silently treating missing
+   annotations as negative labels.
+3. **P4-013:** disposition independent final-test and temporal/tracking gaps.
+4. **P4-014:** propose and approve numeric gates and the bounded experiment
+   matrix.
+5. **P4-015–P4-017:** evaluate the unchanged base, train the unified YOLO26s
+   baseline, and evaluate the candidate.
+6. Use a separate person-crop PPE specialist only if measured PPE or
+   association results show that the unified model cannot meet the approved
+   gates.
+
+## Current authority and non-claims
+
+- Local documentation, code, tests, and protected-data work must still follow
+  the applicable ticket and named gate.
+- The exact admitted inputs may remain in the protected external workspace.
+- No new external input, paid compute, training run, cloud deployment, camera
+  use, hardware purchase, customer data use, model promotion, or production
+  claim is authorized by this status document.
+- Phase 4 results are offline development evidence. They are not warehouse
+  accuracy, capacity, compliance, pilot, or production evidence.
+
+## Maintenance rule
+
+Update this file when live progress or authority changes. Do not copy its
+ticket-by-ticket narrative into the README, index, roadmap, phase plan, or
+architecture references.

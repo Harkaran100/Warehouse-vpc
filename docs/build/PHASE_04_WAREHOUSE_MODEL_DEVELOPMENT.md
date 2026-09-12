@@ -44,13 +44,12 @@
 **Training and smoke harness:**
 [`../architecture/PHASE_04_TRAINING_HARNESS.md`](../architecture/PHASE_04_TRAINING_HARNESS.md)
 
-**Version:** 0.6
+**Version:** 0.7
 
-**Date:** 2026-09-10
+**Date:** 2026-09-12
 
-**Status:** Founder-approved detailed plan; P4-001–P4-011 committed; P4-009A
-replaced SH17 with admitted Construction-PPE; replacement characterization and
-semantic-audit catch-up remain separately gated
+**Status:** Founder-approved scope and gates. Live progress and authority are
+recorded only in [`../STATUS.md`](../STATUS.md).
 
 **Entry baseline:** Phase 3 founder-approved closeout at `92e7508`
 
@@ -297,12 +296,18 @@ random per-image split.
 | LOCO v1 | logistics-equipment reinforcement and source-separated evaluation slices | sequence/environment grouping, label mapping, adjacent/near-duplicate control, explicit missing-task limits |
 | Construction-PPE | visible PPE/person experiments | exact source/digest, publisher split and filename grouping, orphan-label accounting, person-item/visible-absence audit, construction-versus-warehouse domain slices |
 
-These sources cannot be the untouched final test. The replacement catch-up
-tickets P4-010A/P4-010B validate and measure objective corpus facts, P4-011A
-establishes dependency/similarity groups, and P4-012A/P4-012B performs the
-structured semantic audit and exposes any missing task, temporal sequence,
-hard-negative or fixed-view evidence. P4-013 then qualifies a
-separate blind final-test source or returns
+These sources cannot be the untouched final test. P4-010A/P4-010B validated
+and measured objective corpus facts, P4-011A established
+dependency/similarity groups, and P4-012A froze the initial structured-review
+plan. P4-012B Batch 1 exposed that one subjective outcome was conflating domain
+fit, annotation completeness, and training eligibility; the remaining manual
+batches are stopped and cannot certify the corpus.
+
+P4-012C records that calibration result and freezes source-aware class
+completeness and use policy. P4-012D then creates reproducible candidate
+manifests across all admitted inputs without silently treating an unlabeled
+target as absent. P4-013 qualifies a separate blind final-test source and
+temporal evidence or returns
 `INSUFFICIENT_EVIDENCE`. It does not default to founder-recorded or customer
 footage.
 
@@ -342,22 +347,16 @@ layer without weakening it.
 
 P4-010B reports exact machine-verifiable corpus and annotation facts. P4-011A
 reports proven duplicates, source groups, conservative similarity clusters and
-unknown dependency relationships without inferring capture timing. P4-012B keeps
-those objective facts separate from its predeclared stratified visual audit and
-reports label meaning, disagreement, visibility, occlusion, viewpoint, domain,
-negative-example fitness, model-task coverage and residual uncertainty. P4-014
-then proposes task-specific tolerances and minimum denominators based on that
-evidence and the product error costs.
+unknown dependency relationships without inferring capture timing. P4-012C
+freezes how each source/class may contribute without manufacturing negative
+labels. P4-012D applies that policy to deterministic candidate manifests and a
+visible exclusion/gap report. P4-014 then proposes task-specific tolerances and
+minimum denominators based on the resulting evidence and product error costs.
 
-P4-010's 2026-09-08 and P4-011's 2026-09-09 local executions each completed
-twice with identical bytes for the former Addverb/LOCO/SH17 stack. Their safe
-aggregates, protected-artifact identities and explicit non-claims are retained
-as historical evidence in
+The former Addverb/LOCO/SH17 characterization and the stopped manual review are
+historical calibration evidence only. Current source facts and limitations are
+kept in
 [`PHASE_04_DATA_CHARACTERIZATION.md`](../research/PHASE_04_DATA_CHARACTERIZATION.md).
-P4-011 was accepted and committed as `b050f0f`. The prior P4-012 setup and Batch
-1 also remain historical; their expansion triggers cannot carry into the
-replacement data stack. P4-010A through P4-012B must validate, characterize,
-regroup and audit Construction-PPE before the current data can advance.
 
 The founder must approve the tolerance packet before blind final-test access.
 No default “90%,” “95%,” mAP or confidence threshold is silently treated as a
@@ -440,7 +439,7 @@ similarly named model is never rollback.
 | A — entry and contracts | Freeze decisions, ontology, model-result and artifact identities. | P4-001–P4-003 | Approved decision register and tested schemas |
 | B — safe data foundation | Safely intake, normalize, group, split and quarantine inputs. | P4-004–P4-006 | Synthetic-fixture pipeline and leakage tests |
 | C — reproducible tooling | Implement evaluation, reporting, training and smoke boundaries. | P4-007–P4-008 | Deterministic synthetic runs and safe reports |
-| D — admitted evidence | Acquire only authorized exact inputs, measure objective facts, group dependencies, audit semantics and close final-test/tracking gaps. | P4-009–P4-013 | Immutable input manifests, deterministic aggregates, reviewed samples and gap disposition |
+| D — admitted evidence | Acquire only authorized exact inputs, measure objective facts, group dependencies, freeze source-aware policy, build candidate manifests, and close final-test/tracking gaps. | P4-009–P4-013, including catch-up tickets | Immutable input manifests, deterministic aggregates, source-aware candidates, and gap disposition |
 | E — frozen experiment | Approve numeric gates, run baseline and train YOLO26s. | P4-014–P4-016 | Signed gate packet, baseline and candidate runs |
 | F — qualification | Evaluate/refine, qualify tracking and conditionally consider Medium. | P4-017–P4-019 | Complete error, repeatability and tracker evidence |
 | G — release | Verify export equivalence, run one blind final evaluation, promote one package and independently close the phase. | P4-020–P4-023 | Immutable final evidence, package, regression/security evidence and closeout |
@@ -451,7 +450,7 @@ similarly named model is never rollback.
 |---|---|---|
 | `G4-PLAN` | any P4 execution ticket | founder approves this plan, backlog, initial ticket range and commit/push policy |
 | `G4-INPUT` | P4-009 download/intake | founder authorizes each exact source/model artifact and its declared use; expected identity/storage boundary is recorded first |
-| `G4-FINAL-DATA` | acquiring an additional blind-test or temporal source | founder approves the exact proposed source/action after the P4-012B gap analysis |
+| `G4-FINAL-DATA` | acquiring an additional blind-test or temporal source | founder approves the exact proposed source/action after the P4-012D gap analysis |
 | `G4-GATES` | P4-015 baseline used for release comparison or any blind final-test access | founder approves the P4-014 numeric tolerances, minimum evidence and frozen experiment matrix |
 | `G4-TRAIN` | P4-016 training on selected data | founder authorizes the exact local training experiment; any paid compute remains separate |
 | `G4-COMPUTE` | temporary paid compute or external service | founder approves provider, scope, budget ceiling, storage/cleanup and teardown evidence |
@@ -479,10 +478,12 @@ P4-004 through P4-008 + G4-INPUT ──→ P4-009 admitted inputs
 P4-009 ──→ historical P4-010/P4-011/P4-012 source-set evidence
 P4-009A ──→ P4-010A adapter ──→ P4-010B objective corpus facts
 P4-010B ──→ P4-011A dependency/similarity groups
-P4-010B + P4-011A ──→ P4-012A plan ──→ P4-012B audit/gap matrix
-P4-012B ──→ P4-013 final/temporal data
+P4-010B + P4-011A ──→ P4-012A initial review plan
+P4-012A ──→ P4-012B Batch 1 calibration ──→ P4-012C source/class policy
+P4-012C ──→ P4-012D source-aware candidate manifests
+P4-012D ──→ P4-013 final/temporal data
 
-P4-012B + P4-013 ──→ P4-014 frozen gate proposal ──→ G4-GATES
+P4-012D + P4-013 ──→ P4-014 frozen gate proposal ──→ G4-GATES
 G4-GATES ──→ P4-015 baseline ──→ P4-016 YOLO26s training
 
 P4-016 ──→ P4-017 evaluation/refinement ──→ selected YOLO26s candidate
@@ -558,8 +559,8 @@ The final gate includes:
 
 Phase 4 is complete only when:
 
-1. P4-001 through P4-023 are complete or a conditional ticket is explicitly
-   marked not applicable with evidence.
+1. Every required ticket in the current execution backlog is complete, or a
+   conditional ticket is explicitly marked not applicable with evidence.
 2. Every required model task in §8 has an immutable output contract and honest
    `PASS`; no aggregate score hides a critical failure.
 3. Selected inputs and every derivative have exact manifests, grouping,
@@ -591,15 +592,9 @@ documentation and approved non-sensitive release metadata may be tracked.
 No push is implied by plan or ticket approval. Every external mutation and push
 requires explicit authority.
 
-## 21. Planning approval record
+## 21. Current progress and authority
 
-- Phase 3 closeout and Phase 4 detailed-planning authority: **Approved
-  2026-09-01**
-- This Phase 4 detailed plan: **Drafted 2026-09-02; founder approval pending**
-- Phase 4 execution backlog: **Drafted 2026-09-02; founder approval pending**
-- P4 implementation authority: **Not granted**
-- Dataset/model acquisition authority: **Not granted**
-- Training authority: **Not granted**
-- Temporary compute/spend authority: **Not granted**
-- Camera/AWS/hardware/customer authority: **Not granted**
-- Commit/push authority for this planning step: **Not granted**
+This plan is approved. Current ticket progress, granted authority, and active
+non-claims are maintained only in [`../STATUS.md`](../STATUS.md). Nothing in
+this plan grants a later ticket, external action, training run, spend,
+deployment, camera use, hardware purchase, or model promotion.

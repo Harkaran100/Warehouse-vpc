@@ -12,7 +12,8 @@
 
 **Date:** 2026-09-08
 
-**Status:** P4-004 and P4-009 exact-input extensions committed
+**Status:** Implemented reference. See [`../STATUS.md`](../STATUS.md) for live
+Phase 4 progress.
 
 **Current-source note:** P4-009A used this unchanged admission boundary to
 replace SH17 with exact Construction-PPE. Historical SH17 examples below remain

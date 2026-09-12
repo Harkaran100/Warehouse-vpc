@@ -9,8 +9,8 @@
 
 **Date:** 2026-09-04
 
-**Status:** Implemented and reviewed locally with synthetic records;
-founder-approved for stage and commit 2026-09-04
+**Status:** Implemented reference. See [`../STATUS.md`](../STATUS.md) for live
+Phase 4 progress.
 
 **Current-source note:** Historical SH17 references describe P4-006's original
 scope boundary. D4-015 later replaced SH17 with Construction-PPE; the same

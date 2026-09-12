@@ -15,9 +15,8 @@
 
 **Date:** 2026-09-11
 
-**Status:** P4-005 complete as `8fe3e2a`; amended by P4-010A, complete as
-`a3af20a`, and P4-010B, complete as `3e33fda`; P4-011A dependency analysis
-does not change this conversion contract
+**Status:** Implemented reference. See [`../STATUS.md`](../STATUS.md) for live
+Phase 4 progress.
 
 **Current-source note:** Historical SH17 references describe P4-005's original
 scope boundary. D4-015 later replaced SH17 with Construction-PPE; P4-010A owns
@@ -218,5 +217,6 @@ samples, preserves all 11 publisher classes literally, retains coverage as
 complete runs produced identical safe report digest
 `79f525ae13334f5d260e527a1d919f2c9c0c0b8a1962f0c8dc2acc572d3bf9b1`.
 This is source-format validation only. P4-010B has now reproduced the
-replacement corpus facts without changing this conversion contract; P4-012B
-owns sampled semantic judgment.
+replacement corpus facts without changing this conversion contract. P4-012B
+is retained as calibration evidence; P4-012C and P4-012D own the current
+source-aware policy and candidate-manifest work.

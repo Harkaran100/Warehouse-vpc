@@ -15,8 +15,8 @@
 
 **Date:** 2026-09-06
 
-**Status:** Complete locally with generated fixtures and trainer doubles;
-final independent rereview clean after remediation; stage/commit not authorized
+**Status:** Implemented reference. See [`../STATUS.md`](../STATUS.md) for live
+Phase 4 progress.
 
 ## 1. Outcome
 

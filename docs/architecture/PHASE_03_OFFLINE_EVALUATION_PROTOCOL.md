@@ -38,7 +38,7 @@ The protocol has three deliberately separate evidence layers:
 
 1. **Entity/model evidence — Phase 4:** can an exact model artifact detect,
    classify, associate or abstain on the observable warehouse facts needed by
-   selected presets on rights-qualified offline data?
+   selected presets on admitted offline data?
 2. **Recorded-rule/system evidence — Phase 5:** given recorded frames and an
    exact model-result stream, do tracking, geometry, timing, relationships,
    multi-rule state and evidence capture produce the correct events and honest
@@ -49,7 +49,7 @@ The protocol has three deliberately separate evidence layers:
 Passing layer 1 cannot imply layer 2. Passing layers 1 and 2 cannot imply layer
 3, warehouse safety, compliance, alert readiness, capacity or activation.
 
-The approved Addverb Warehouse, LOCO v1, and SH17 technical starting stack
+The current Addverb Warehouse, LOCO v1, and Construction-PPE starting stack
 cannot by itself justify numeric model-quality or false-alert tolerances, and
 none provides the required independent real fixed-camera final test. The exact
 ten are selected, but their datasets, error costs, prevalence, and independent
@@ -71,7 +71,7 @@ thresholds.
 The following are mandatory:
 
 - evaluation requirements and tolerances are frozen before final-test access;
-- rights status and provenance are gates, not report footnotes;
+- source admission and provenance are gates, not report footnotes;
 - every denominator is visible; insufficient evidence is a result, not zero;
 - class, source and critical scenario slices cannot be hidden by an aggregate;
 - model confidence is a ranking/calibration input, not measured accuracy;
@@ -96,7 +96,7 @@ the identity contains:
 
 - repository commit and dirty-state flag;
 - model architecture/package and exact dependency lock;
-- base/fine-tuned weight origin, digest, rights record and model-card version;
+- base/fine-tuned weight origin, digest, admission record and model-card version;
 - training configuration, random seed, source checkpoint and epoch/checkpoint
   selection rule;
 - input resolution/aspect handling, colour conversion, normalization and
@@ -105,7 +105,7 @@ the identity contains:
 - pinned tracker implementation/configuration and reset/session policy;
 - export/runtime target and numerical precision;
 - procedure, profile, calibration, model-pipeline and threshold-policy IDs;
-- dataset/split/rights manifest digests; and
+- dataset/split/source manifest digests; and
 - evaluation implementation/container or environment digest.
 
 C3-001 (unpinned tracker identity) and C3-002 (declared pipeline not bound to
@@ -117,7 +117,7 @@ gate. A report produced before that closure is diagnostic only.
 ### 4.1 Dataset/source manifest
 
 One manifest entry exists per original source/version and contains the P3-005
-rights fields plus:
+source-admission fields plus:
 
 - stable source asset ID and original digest;
 - source, facility/layout, capture event, camera, sequence/run, timestamp/day,
@@ -130,7 +130,7 @@ rights fields plus:
 - perceptual-near-duplicate connected-component ID;
 - admitted purpose: train, validation, development test, blind final test or
   gap analysis; and
-- rights/privacy disposition with approver and prohibited uses.
+- source/privacy disposition with approver and prohibited uses.
 
 An asset without a required group key is `QUARANTINED`, not assigned randomly.
 `LEGAL_REVIEW_REQUIRED`, `EXCLUDED` and merely public sources cannot enter an
@@ -185,8 +185,8 @@ Before splitting, build a graph whose edges join assets sharing any of:
 Every connected component belongs to exactly one split. For the provisional
 training stack, LOCO frames stay grouped by source sequence/environment;
 Addverb assets require reconstructed source/scene/camera and derivative groups;
-and SH17 assets stay grouped by original source URL plus every augmentation or
-derivative family. None may be randomized per image. If NVIDIA synthetic data
+and Construction-PPE assets retain publisher partitions, filename families,
+and every known derivative relationship. None may be randomized per image. If NVIDIA synthetic data
 is later added, all synchronized views from one simulation run stay together.
 A cropped, colour-shifted, resized, augmented, or relabelled derivative always
 follows its parent.
@@ -199,7 +199,7 @@ follows its parent.
 | Validation | model/checkpoint/hyperparameter selection, calibration and operating-point selection | final claim or repeated promotion after final-test failure |
 | Development test | harness debugging, error taxonomy and pre-final regression | training, checkpoint selection or reported final evidence |
 | Blind final test | one frozen evaluation of one pre-registered candidate packet | exploration, manual inspection before lock, threshold adjustment, cherry-picking or training |
-| Gap-analysis-only | qualitative failure discovery where rights/scope allow | numeric gate, training, validation or final claim unless requalified and repartitioned before use |
+| Gap-analysis-only | qualitative failure discovery where admitted purpose/scope allow | numeric gate, training, validation or final claim unless requalified and repartitioned before use |
 
 The final-test asset list/labels are held by a separate custodian or automated
 blind runner. Model developers receive only the signed aggregate/error report
@@ -324,10 +324,10 @@ is visible in the coverage-risk curve and cannot pass by precision alone.
 ### 7.5 Baselines and repeatability
 
 The current Phase 2 base is included only if the exact local weight's origin,
-rights and digest are resolved. It runs through the same frame/split boundary
+provenance and digest are resolved. It runs through the same frame/split boundary
 with its current person/car/truck/bus configuration and receives no warehouse
 credit for unsupported labels. If it cannot be legally/provenance-qualified,
-freeze a rights-qualified replacement baseline and record that continuity with
+freeze an admitted replacement baseline and record that continuity with
 Phase 2 performance is **not comparable**.
 
 For each training candidate, pre-register checkpoint selection and run at least
@@ -476,8 +476,8 @@ the current control model.
 
 The exact ten presets are approved, but their error costs, expected event
 prevalence, independent final-test size and fixed-camera domains are unknown.
-Addverb, LOCO, SH17, and any
-optional synthetic video cannot determine an acceptable missed-person,
+The admitted training sources and any optional synthetic video cannot
+determine an acceptable missed-person,
 false-PPE, dock false-clear, or false-alert rate for a customer facility.
 Consequently, a 90%, 95%, or mAP target here would be arbitrary and misleading.
 
@@ -516,12 +516,12 @@ errors. If the dataset cannot supply it, the result is
 
 A release gate is:
 
-- `PASS` only when rights/provenance/repeatability/evidence gates pass, every
+- `PASS` only when admission/provenance/repeatability/evidence gates pass, every
   required class/slice has sufficient evidence, all lower/upper bounds meet
   their tolerance, and no prohibited regression occurs;
 - `FAIL` when a properly powered required metric breaches its frozen tolerance
   or an integrity/safety invariant fails; or
-- `INSUFFICIENT_EVIDENCE` when rights, denominators, slice coverage,
+- `INSUFFICIENT_EVIDENCE` when admission, denominators, slice coverage,
   calibration or final-test independence is inadequate.
 
 Overall AP/F1 improvement cannot compensate for a critical-slice breach.
@@ -533,7 +533,7 @@ annotation correctness or real-site generalization.
 Every promoted artifact is compared with the last qualified baseline on the
 same immutable boundary. Promotion requires:
 
-- no rights/provenance/control regression;
+- no admission/provenance/control regression;
 - no statistically or operationally material regression beyond the approved
   margin for any critical class, slice, abstention or rule metric;
 - no new error-taxonomy category without disposition;
@@ -551,7 +551,7 @@ retraining a similarly named model.
 Every false/missed/uncertain sample can carry multiple causal tags while one
 primary adjudicated cause is required:
 
-- rights/provenance or split contamination;
+- admission/provenance or split contamination;
 - annotation/ontology ambiguity or ground-truth error;
 - source/decode/coverage failure;
 - class confusion, missed object, duplicate object or localization error;
@@ -573,7 +573,7 @@ Every Phase 4/5 report includes:
 
 1. decision requested, intended use and prohibited claims;
 2. all manifests/digests from §§3–4 and final-test access log;
-3. rights/privacy disposition and excluded/quarantined counts;
+3. source/privacy disposition and excluded/quarantined counts;
 4. split/group/near-duplicate statistics and contamination checks;
 5. ontology/conversion mappings and adjudication quality;
 6. complete attempted-run index and resource/runtime environment;
@@ -591,7 +591,7 @@ failed runs, coverage gaps or limitations.
 ## 13. Claims and phase handoff
 
 Passing Phase 4 permits only: “this exact model artifact satisfied the approved
-offline entity/task protocol on the named rights-qualified datasets."
+offline entity/task protocol on the named admitted datasets."
 
 Passing Phase 5 permits only: “this exact recorded-video system configuration
 satisfied the approved model-independent and end-to-end rule protocol on the
@@ -614,7 +614,7 @@ approved no number, and P3-007 did not add an arbitrary 90%, 95%, or mAP gate.
 ## 14. P3-006 acceptance check
 
 - Entity/model, recorded-rule/system and real-site evidence are separate.
-- Dataset/source/version/rights and model/run/result manifests are immutable.
+- Dataset/source/version/admission and model/run/result manifests are immutable.
 - Source/scene/sequence/camera/run/seed/derivative/near-duplicate leakage
   controls and blind final-test custody are explicit.
 - Model, tracking, calibration, abstention, scenario, negative, repeatability,
@@ -622,7 +622,7 @@ approved no number, and P3-007 did not add an arbitrary 90%, 95%, or mAP gate.
 - Rule ground truth, deterministic event matching, boundary timing, missed
   events, multi-rule isolation, evidence correctness and fault behavior are
   defined.
-- The existing base is included only if its actual weight rights/digest are
+- The existing base is included only if its actual weight provenance/digest are
   resolved; otherwise the lack of comparability is reported honestly.
 - Numeric gate formulas and minimum information are defined without silently
   approving arbitrary thresholds.

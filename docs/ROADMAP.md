@@ -2,8 +2,9 @@
 
 **Product:** Warehouse Visual Procedure Compiler
 **Date:** 2026-08-06
-**Updated:** 2026-09-11
-**Status:** Approved high-level sequence through Phase 13; Phase 1 and qualified Phase 2 closeouts formally approved; Phase 3 P3-001–P3-008 complete and founder-approved; Phase 4 P4-001–P4-011 and P4-009A are committed, P4-010A is complete as `a3af20a`, P4-010B as `3e33fda`, P4-011A as `c237070`, and P4-012A is implemented and reproduced locally pending founder acceptance/commit; replacement semantic review remains ticket-gated and each implementation phase requires its own build plan
+**Updated:** 2026-09-12
+**Status:** Approved high-level sequence through Phase 13. See
+[`STATUS.md`](STATUS.md) for live progress and current authority.
 
 This roadmap defines the intended order, outcome, dependencies, and exit gate
 for the warehouse product beyond the v1 prototype. It is deliberately not a
@@ -160,7 +161,7 @@ Phase 1  production platform foundation
    ↓
 Phase 2  one-camera live vertical slice
    ↓
-Phase 3  warehouse capability and rights definition
+Phase 3  warehouse capability definition
    ↓
 Phase 4  warehouse model development
    ↓
@@ -308,24 +309,18 @@ production deployment.
 
 ---
 
-## Phase 3 — Warehouse Capability and Rights Definition
+## Phase 3 — Warehouse Capability Definition
 
-**Planning status:** The detailed plan and P3-001–P3-006 read-only research
-execution were founder-approved and completed on 2026-08-30. The founder
-approved P3-007 on 2026-08-31 and approved the completed P3-008 closeout on
-2026-09-01. Phase 3 is closed and detailed Phase 4 planning is authorized.
-This roadmap does not authorize
-implementation, dataset acquisition, training spend, another AWS deployment,
-a camera connection, or hardware procurement.
+**Phase record:** Phase 3 is complete. Its approved closeout is
+[`audits/PHASE_03_CLOSEOUT_REPORT.md`](audits/PHASE_03_CLOSEOUT_REPORT.md).
 
 **Detailed planning:**
 [`build/PHASE_03_CAPABILITY_RIGHTS_DEFINITION.md`](build/PHASE_03_CAPABILITY_RIGHTS_DEFINITION.md)
-defines the approved Phase 3 gate and research controls;
+records the approved Phase 3 gate and research controls;
 [`build/PHASE_03_EXECUTION_TICKETS.md`](build/PHASE_03_EXECUTION_TICKETS.md)
-breaks the work into eight tickets. P3-001–P3-008 are complete and the founder
-approved the Phase 3 closeout on 2026-09-01.
+preserves its completed execution history.
 
-**Outcome:** Fix the commercially defensible warehouse capability target before
+**Outcome:** Fix the evidence-backed warehouse capability target before
 training a model or committing the product to hardware.
 
 - Select the ten initial warehouse presets based on customer value,
@@ -333,10 +328,9 @@ training a model or committing the product to hardware.
 - Map those presets to required entities, model outputs, VPD primitives,
   configuration questions, evidence, metrics, and acceptance evidence.
 - Inventory candidate datasets, annotations, pretrained weights, frameworks,
-  and training tools with their commercial rights, restrictions, provenance,
-  and required notices.
-- Choose the model/training licensing path and define independent offline
-  evaluation without claiming real-site performance.
+  and training tools with exact provenance and technical limitations.
+- Choose the model/training path and define independent offline evaluation
+  without claiming real-site performance.
 - Preserve the industry-neutral execution contracts; warehouse vocabulary,
   model packages, and presets remain separable product layers.
 
@@ -350,21 +344,9 @@ purchased and no model training begins at this gate.
 
 ## Phase 4 — Warehouse Model Development
 
-**Planning status:** The detailed model-development plan and dependency backlog
-were founder-approved on 2026-09-02. P4-001–P4-011 are committed. On
-2026-09-10, founder-approved P4-009A retired SH17 and admitted Construction-PPE;
-the earlier P4-010–P4-012 artifacts remain historical. P4-010A strict adapter
-validation is complete as `a3af20a`, and P4-010B replacement characterization
-is complete as `3e33fda`. P4-011A replacement dependency analysis is complete
-as `c237070`. P4-012A's replacement audit plan is implemented and reproduced
-locally, with founder acceptance and commit pending; P4-012B must execute that
-frozen plan to reach the remaining semantic evidence boundary.
-The backlog now contains twenty-nine ticket identities: the original 23 plus
-six small substitution/catch-up tickets. Objective corpus measurement,
-dependency/similarity grouping and structured semantic audit remain separately
-reviewable. Later Phase 4 execution remains ticket-gated;
-no additional external input acquisition, training, spend or deployment is
-authorized.
+**Phase record:** The detailed plan and backlog are approved and Phase 4 is
+active. See [`STATUS.md`](STATUS.md) for completed work, the current transition,
+and authority; implementation detail does not belong in this roadmap.
 
 See
 [`build/PHASE_04_WAREHOUSE_MODEL_DEVELOPMENT.md`](build/PHASE_04_WAREHOUSE_MODEL_DEVELOPMENT.md)
@@ -377,7 +359,7 @@ supplies the approved Phase 3 model-task outputs on approved data.
 - Train or fine-tune through a reproducible pipeline with separate training,
   validation, and held-out evaluation data.
 - Record dataset, code, configuration, weight, class-map, metric, limitation,
-  license, and artifact provenance for every candidate release.
+  and artifact provenance for every candidate release.
 - Keep model releases independent of template and deployment releases.
 - Use temporary, usage-based training compute only when separately authorized;
   do not purchase the permanent site server in this phase.
@@ -584,7 +566,7 @@ workflow as a preset.
 
 ## 5. 2026-08-30 roadmap amendment and legacy phase references
 
-The founder approved this higher-granularity sequence to finish the licensed
+The founder approved this higher-granularity sequence to finish the
 warehouse model, ten-rule product, and operating controls before permanent
 server purchase. It continues every completed Phase 0–2 contract and does not
 rewrite their implementation history.

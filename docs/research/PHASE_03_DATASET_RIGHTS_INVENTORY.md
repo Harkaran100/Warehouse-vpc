@@ -247,7 +247,7 @@ action requiring exact version, digest, manifest and storage planning.
 | Coverage/quality | 1,416 construction images/11,521 reviewed boxes; helmet, gloves, vest, boots, goggles, person and several “no item” labels. “No vest” is absent. Construction is not warehouse camera evidence. |
 | Leakage/limitations | Small source; missing-item classes can encode annotation policy rather than visible association/absence semantics. The admitted archive also contains ten unmatched training-label files. |
 | Intended use | Current PPE/person training, validation and development-test characterization source; never the untouched real fixed-camera final test. |
-| Status | `SELECTED` by D4-015; exact archive admitted under P4-009A, adapter-validated under P4-010A, objectively characterized under P4-010B and dependency-analyzed under P4-011A; P4-012A selection is frozen and P4-012B semantic review remains pending. |
+| Status | Selected-source history. Current use is governed by the Phase 4 plan and [`../STATUS.md`](../STATUS.md). |
 
 ### DS-08 — Addverb Technologies Warehouse dataset on Roboflow Universe
 

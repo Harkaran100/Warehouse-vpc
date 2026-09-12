@@ -9,7 +9,8 @@
 
 **Date:** 2026-09-02
 
-**Status:** Complete and founder-approved 2026-09-02
+**Status:** Implemented reference. See [`../STATUS.md`](../STATUS.md) for live
+Phase 4 progress.
 
 ## 1. Purpose
 

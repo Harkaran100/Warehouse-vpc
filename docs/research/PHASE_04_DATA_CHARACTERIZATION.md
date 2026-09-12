@@ -1,9 +1,7 @@
 # Phase 4 Exact-Data Characterization
 
-**Status:** P4-010B is complete as `3e33fda` and P4-011A as `c237070`.
-P4-012A's replacement semantic-audit plan is implemented and reproduced
-locally on 2026-09-11, pending founder acceptance and commit. The former
-SH17-bound P4-011/P4-012 results remain `HISTORICAL_SUPERSEDED` below.
+**Status:** Current-source evidence reference. Live progress and authority are
+recorded only in [`../STATUS.md`](../STATUS.md).
 
 ## 1. Purpose and boundary
 
@@ -188,7 +186,7 @@ It does not prove:
   coverage or blind-final fitness; or
 - any model accuracy, training readiness or production performance claim.
 
-P4-011A's current dependency analysis is recorded below. P4-012A may use only that
+P4-011A's current dependency analysis is recorded below. P4-012A used only that
 current evidence to predeclare its replacement visual/semantic audit.
 
 ## 8. P4-011A evidence boundary
@@ -277,10 +275,10 @@ It surfaced:
 - 65,012 within-source pairs crossing a publisher partition; and
 - zero cross-source candidate pairs under this bounded descriptor.
 
-Those counts do not mean 396,249 duplicates. P4-012A must predeclare a bounded,
-cluster-aware review plan before displaying any candidate images. P4-012B must
-report `INSUFFICIENT_EVIDENCE` if that ceiling cannot support a defensible
-conclusion rather than hide the candidate volume.
+Those counts do not mean 396,249 duplicates. P4-012A used them to predeclare a
+bounded, cluster-aware review plan. P4-012D must preserve the ambiguous
+relationships in candidate manifests rather than silently declaring them
+independent or forcing exhaustive manual review.
 
 ## 12. Current explicit unknowns and non-claims
 
@@ -292,7 +290,7 @@ viewpoint changes or related scenes outside its declared radius.
 This result does not decide semantic mappings, annotation correctness,
 warehouse relevance, negative-example fitness, model-task coverage, split
 ratios, training readiness, model accuracy or real-camera performance. Those
-questions remain owned by P4-012B through later gated tickets.
+questions remain owned by P4-012C/P4-012D and later gated tickets.
 
 ## 12.1 P4-012A frozen semantic-audit plan
 
@@ -323,125 +321,22 @@ records and 93 annotations have no image to inspect, so the plan records them
 as nonvisual insufficient evidence rather than silently dropping or promoting
 them.
 
-The frozen expansion policy adds narrowly matched evidence when material
-defects, mapping disagreements, indeterminate similarity clusters, or new
-anomaly subtypes cross their declared triggers. Initial plus expanded review
-may never exceed 1,500 unique images or 750 pair reviews. Reaching a ceiling
-produces `INSUFFICIENT_EVIDENCE`; it does not authorize a broader claim. This
-plan does not establish label meaning, annotation correctness, warehouse
-fitness, valid negatives, split assignments, training readiness or model
-performance. P4-012B owns those structured visual judgments.
+The plan originally allowed bounded expansion for material defects, mapping
+disagreements, similarity uncertainty, and new anomaly subtypes. P4-012B Batch
+1 showed that the judgment categories required recalibration before any such
+expansion. No further batch or expansion is current work. The plan establishes
+no label meaning, annotation correctness, warehouse fitness, valid negative,
+split, training-readiness, or model-performance claim.
 
-## 13. Historical P4-011 evidence boundary
+## 13. P4-012B calibration boundary
 
-Sections 13–17 are `HISTORICAL_SUPERSEDED`. They describe the immutable
-Addverb/LOCO/SH17 result and do not characterize Construction-PPE or authorize
-current split, audit, training or release decisions.
+P4-012B completed only Batch 1 of the frozen manual-review plan. Comparison
+with the founder review exposed that the rubric conflated three separate
+questions: domain relevance, annotation completeness, and eligibility for a
+specific training view. The remaining 21 batches are stopped.
 
-P4-011 analyzes dependencies without converting resemblance into invented
-provenance. Its frozen policy uses four distinct dispositions:
-
-- identical media bytes are `PROVEN` and automatically connected;
-- byte-different files with identical complete decoded BGR pixels are
-  `CONSERVATIVE` mechanical equivalents and automatically connected;
-- the Addverb publisher export prefix, LOCO top-level publisher path and SH17
-  publisher contributor identity are `SOURCE_PROVIDED` conservative split
-  barriers; and
-- bounded perceptual matches are `AMBIGUOUS` P4-012 review candidates only.
-
-LOCO's 37 parent-path groups are retained as source-provided context, but the
-five top-level groups already provide the more conservative split boundary.
-Its single dataset ID is explicitly ignored: using it as an edge would merge
-all 5,097 referenced LOCO records without evidence of one capture dependency.
-Annotation-payload equality, filename adjacency and visual similarity do not
-create automatic edges.
-
-The mirror-aware candidate descriptor retains both the original and horizontal-
-mirror orientations, combining fixed 64-bit DCT and difference hashes with a
-16×16 integer grayscale check. A complete `t+1` multi-index finds every pair
-whose closest orientation pairing is within the declared combined Hamming
-radius of 10; that same orientation pairing must also have integer thumbnail
-mean absolute error no greater than 24. These are candidate-retrieval limits,
-not identity or quality thresholds. The detector does not auto-connect a
-perceptual pair at any score.
-
-## 14. Historical P4-011 reproducibility record
-
-Two unchanged complete runs processed Addverb, LOCO and SH17 sequentially with
-network access denied. Both produced the same immutable identities and counts:
-
-| Artifact or policy | SHA-256 / size |
-|---|---|
-| Safe aggregate report | `71b0d69c91ae88524761f5378e214048b953a48e86fda58b5f2e0c514697f3fa` / 3,264 bytes |
-| Protected path-free descriptor, candidate and component detail | `fb22ef4b094de98f9353574ea3377cb3e5795d45f9eabd00bd1c3b42ed8c3833` / 191,957,532 bytes |
-| Runner bundle | `f4eec421c071024b19ca72ef12dd4ee9ac28944b770196b576d39f23388b7bae` |
-| Dependency policy | `14ae0310105e13173c1f37d3a40219ac1233e3613005c8ce9090012d8e97df7d` |
-| P4-010 safe-report input | `a79196c41ad32bbe8dae1c3197257ebfa5fbfbb52d411196ca4fcd63a25a5d2c` |
-| P4-010 protected-detail input | `6bf26d8211225ef0ce3654b68ee2e8a1eb7e2fdd714fe50d872c340868214417` |
-
-The safe report and protected detail are content-addressed owner-only files on
-the external modeling volume. The runner rereads all 35,084 images, validates
-each against P4-010's exact media identity, re-verifies every admitted input
-before and after the scan, binds its source/runtime/lock bytes and reopens the
-persisted artifacts. A failed, interrupted or hard-bound-exceeding run cannot
-publish partial evidence as `COMPLETE`.
-
-## 15. Historical dependency components
-
-The automatic evidence produces 5,784 connected components. Of those, 3,928
-contain more than one image, the largest contains 1,231 images, 510 cross an
-existing publisher partition and none crosses a source dataset.
-
-| Evidence | Result | Disposition and limitation |
-|---|---:|---|
-| Exact media bytes | 285 duplicate groups; 570 members; maximum 2 | Proven, auto-connected |
-| Exact decoded pixels | the same 285 groups; no additional byte-different matches | Conservative, auto-connected |
-| Addverb export prefix | 4,857 groups; 3,584 repeated; maximum 12; 305 cross publisher partitions | Source-provided split barrier; not a camera/sequence claim |
-| LOCO top-level path | 5 groups; all repeated; maximum 1,231 | Source-provided split barrier; not a facility/camera claim |
-| LOCO parent path | 37 groups; maximum 1,140 | Context only; already contained by top-level groups |
-| LOCO dataset ID | 1 group across 5,097 referenced records | Ignored because it is a corpus-wide container, not dependency proof |
-| SH17 contributor | 922 groups; 339 repeated; maximum 787; 205 cross publisher partitions | Source-provided split barrier; not a camera/scene claim |
-
-All 285 exact byte groups are already contained by Addverb publisher-prefix
-groups. There is no exact cross-source duplicate and no byte-different decoded-
-pixel match. Existing publisher train/validation/test assignments therefore
-contain at least 510 dependency components that cross their current boundaries;
-future splits must assign whole P4-011 components rather than reuse those
-per-image publisher assignments.
-
-LOCO's 496 unreferenced images participate in dependency discovery so they
-cannot evade leakage controls. They remain ineligible as labeled samples or
-proven negatives until a later ticket explicitly qualifies them.
-
-## 16. Historical ambiguous similarity handoff
-
-The complete index performed 17,382,559 unique component-external comparisons;
-its largest bucket contained 963 images, below the frozen 4,096-member bound.
-It surfaced:
-
-- 396,040 protected ambiguous image pairs;
-- 50,852 unique dependency-component pairs;
-- 233 connected candidate clusters involving 3,356 dependency components;
-- a largest candidate cluster of 241 components;
-- 64,965 pairs crossing a current publisher partition; and
-- zero cross-source candidate pairs under this bounded descriptor.
-
-Those counts do not mean 396,040 duplicates. The Addverb source analysis showed
-that even exact perceptual-hash collisions can span different publisher groups,
-so P4-011 deliberately does not merge them. P4-012 must predeclare a bounded,
-cluster-aware visual audit that covers candidate strata and anomalies without
-claiming it inspected every pair. If its review ceiling cannot support a
-defensible conclusion, it must report `INSUFFICIENT_EVIDENCE` rather than hide
-the excess candidate volume.
-
-## 17. Historical explicit unknowns and non-claims
-
-P4-011 does not establish camera identity, capture timing, facility identity,
-physical-scene identity or temporal sequence. A no-match result does not prove
-independence, and the bounded descriptor can miss crops, rotations, substantial
-viewpoint changes or visually related scenes outside its declared radius.
-
-This result does not decide semantic mappings, annotation correctness,
-warehouse relevance, negative-example fitness, model-task coverage, split
-ratios, training readiness, model accuracy or real-camera performance. Those
-questions remain owned by P4-012 through later gated tickets.
+Batch 1 remains protected calibration evidence. It does not certify any source,
+class, mapping, negative example, or training manifest. P4-012C must define the
+source-aware policy, and P4-012D must apply it deterministically across the
+current admitted records. Historical SH17-bound results remain available in Git
+history but are not current evidence.
