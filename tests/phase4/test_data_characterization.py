@@ -629,6 +629,7 @@ def test_loaded_project_module_provenance_is_exact(
     # Pytest imports every Phase 4 test module before running this test. Exclude
     # the separately isolated later-ticket runner modules so this fixture
     # reproduces the module set that the P4-010 subprocess actually loads.
+    monkeypatch.delitem(sys.modules, "warehouse_vpc.modeling.curation", raising=False)
     monkeypatch.delitem(sys.modules, "warehouse_vpc.modeling.semantic_audit", raising=False)
     monkeypatch.delitem(sys.modules, "warehouse_vpc.modeling.dependencies", raising=False)
     for module_name, module in tuple(sys.modules.items()):

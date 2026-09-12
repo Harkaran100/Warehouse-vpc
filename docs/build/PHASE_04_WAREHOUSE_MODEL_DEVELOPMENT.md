@@ -38,6 +38,9 @@
 **Dataset grouping and split isolation:**
 [`../architecture/PHASE_04_SPLIT_ISOLATION.md`](../architecture/PHASE_04_SPLIT_ISOLATION.md)
 
+**Source-aware curation:**
+[`../architecture/PHASE_04_SOURCE_AWARE_CURATION.md`](../architecture/PHASE_04_SOURCE_AWARE_CURATION.md)
+
 **Offline model evaluation:**
 [`../architecture/PHASE_04_MODEL_EVALUATION.md`](../architecture/PHASE_04_MODEL_EVALUATION.md)
 
@@ -304,10 +307,15 @@ fit, annotation completeness, and training eligibility; the remaining manual
 batches are stopped and cannot certify the corpus.
 
 P4-012C records that calibration result and freezes source-aware class
-completeness and use policy. P4-012D then creates reproducible candidate
-manifests across all admitted inputs without silently treating an unlabeled
-target as absent. P4-013 qualifies a separate blind final-test source and
-temporal evidence or returns
+completeness and positive-only use policy. Because all current completeness is
+`UNKNOWN`, ordinary YOLO export/training remains blocked until the training
+path proves exact anchor/target loss masking and P4-013/P4-014 disposition
+sufficient negative supervision. The mask must suppress every zero-valued
+anchor/class target for an unknown-coverage sample, including other classes at
+a foreground anchor; broad class selection is insufficient. P4-012D creates
+reproducible candidate manifests across all admitted inputs without silently
+treating an unlabeled target as absent. P4-013 qualifies a separate blind
+final-test source and temporal evidence or returns
 `INSUFFICIENT_EVIDENCE`. It does not default to founder-recorded or customer
 footage.
 
@@ -353,9 +361,10 @@ labels. P4-012D applies that policy to deterministic candidate manifests and a
 visible exclusion/gap report. P4-014 then proposes task-specific tolerances and
 minimum denominators based on the resulting evidence and product error costs.
 
-The former Addverb/LOCO/SH17 characterization and the stopped manual review are
-historical calibration evidence only. Current source facts and limitations are
-kept in
+The former Addverb/LOCO/SH17 characterization is historical. For the stopped
+manual review, only the approved method-retirement decision is retained; the
+detailed Batch 1 judgments are not digest-bound or replayable evidence. Current
+source facts and limitations are kept in
 [`PHASE_04_DATA_CHARACTERIZATION.md`](../research/PHASE_04_DATA_CHARACTERIZATION.md).
 
 The founder must approve the tolerance packet before blind final-test access.

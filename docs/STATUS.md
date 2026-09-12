@@ -15,7 +15,7 @@ contracts, and Git owns commit history.
 | 1 — platform foundation | Complete | Edge/cloud contracts, identity, administration, evidence, recovery, and security foundations are implemented. |
 | 2 — one-camera live slice | Qualified complete | The authorized iPhone/Mac/AWS exercise proved the bounded live workflow. The fixed-camera duration exercise remains unpassed and is carried to the Phase 8 pre-pilot gate. |
 | 3 — warehouse capability definition | Complete | Ten initial presets, their capability needs, the starting model/data direction, and the offline evaluation protocol are approved. |
-| 4 — warehouse model development | Active | Tooling and exact-input characterization are complete through P4-012A. Training and model promotion have not begun. |
+| 4 — warehouse model development | Active | Tooling, exact-input characterization, and source-aware policy are complete through P4-012C. Training and model promotion have not begun. |
 | 5–13 | Planned | Detailed implementation remains gated by the roadmap and the preceding phase exits. |
 
 ## Phase 4 completed boundary
@@ -32,6 +32,11 @@ contracts, and Git owns commit history.
   current corpus, and computed dependency/similarity evidence.
 - P4-012A created the replacement semantic-audit plan and is committed locally
   as `d841bb8`.
+- P4-012C replaced the stopped manual-review method with a canonical
+  source/class policy. All current annotation completeness stays `UNKNOWN`;
+  positive-only candidates are permitted, but ordinary YOLO training remains
+  blocked until exact anchor/target loss masking and sufficient separately
+  qualified negative supervision are both implemented and verified.
 
 The legacy application runtime still points to `yolo11s.pt`. YOLO26s is the
 separately admitted Phase 4 training base; it does not replace the runtime model
@@ -42,22 +47,22 @@ until a later candidate passes the required evaluation and promotion gates.
 P4-012B began under its approved 22-batch manual-review plan. Batch 1 was
 completed and exposed a calibration problem: domain suitability, annotation
 completeness, and training eligibility were being collapsed into one subjective
-outcome. The remaining 21 batches are stopped. Batch 1 remains calibration
-evidence only; it does not certify the corpus or authorize training.
+outcome. The remaining 21 batches are stopped. The detailed Batch 1 ledger is
+not digest-bound in current repository evidence, so its individual judgments
+are not replayable. Only the approved method-retirement decision is retained;
+it does not certify the corpus or authorize training.
 
-The approved next sequence is:
+The approved remaining sequence begins with:
 
-1. **P4-012C:** record the Batch 1 disposition and freeze the source-aware,
-   class-completeness policy.
-2. **P4-012D:** automatically produce reproducible source-aware candidate
+1. **P4-012D:** automatically produce reproducible source-aware candidate
    manifests across the admitted inputs, without silently treating missing
    annotations as negative labels.
-3. **P4-013:** disposition independent final-test and temporal/tracking gaps.
-4. **P4-014:** propose and approve numeric gates and the bounded experiment
+2. **P4-013:** disposition independent final-test and temporal/tracking gaps.
+3. **P4-014:** propose and approve numeric gates and the bounded experiment
    matrix.
-5. **P4-015–P4-017:** evaluate the unchanged base, train the unified YOLO26s
+4. **P4-015–P4-017:** evaluate the unchanged base, train the unified YOLO26s
    baseline, and evaluate the candidate.
-6. Use a separate person-crop PPE specialist only if measured PPE or
+5. Use a separate person-crop PPE specialist only if measured PPE or
    association results show that the unified model cannot meet the approved
    gates.
 

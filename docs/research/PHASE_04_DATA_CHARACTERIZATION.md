@@ -335,8 +335,10 @@ with the founder review exposed that the rubric conflated three separate
 questions: domain relevance, annotation completeness, and eligibility for a
 specific training view. The remaining 21 batches are stopped.
 
-Batch 1 remains protected calibration evidence. It does not certify any source,
-class, mapping, negative example, or training manifest. P4-012C must define the
-source-aware policy, and P4-012D must apply it deterministically across the
-current admitted records. Historical SH17-bound results remain available in Git
-history but are not current evidence.
+The detailed Batch 1 ledger and founder comparison are not digest-bound in the
+current repository evidence, so individual judgments are not replayable. Only
+the founder-approved decision to retire the rubric and stop the other batches
+is retained. It does not certify any source, class, mapping, negative example,
+or training manifest. P4-012C defines the source-aware policy, and P4-012D must
+apply it deterministically across the current admitted records. Historical
+SH17-bound results remain available in Git history but are not current evidence.

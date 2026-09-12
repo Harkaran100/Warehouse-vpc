@@ -95,16 +95,19 @@ the founder's calibration review. Preserve the completed ledger but stop the
 remaining batches if the rubric conflates domain fit, annotation completeness,
 and training eligibility.
 
-**Acceptance:** Batch 1 remains traceable; disagreement changes the method
-rather than being sampled away; no outcome certifies the corpus, freezes a
-mapping, or authorizes training.
+**Planned acceptance:** Batch 1 remains traceable; disagreement changes the
+method rather than being sampled away; no outcome certifies the corpus, freezes
+a mapping, or authorizes training.
 
-**Disposition:** Batch 1 exposed a rubric calibration problem. The remaining 21
-manual batches are stopped and replaced by P4-012C/P4-012D.
+**Actual disposition:** Batch 1 exposed a rubric calibration problem. The
+remaining 21 manual batches are stopped and replaced by P4-012C/P4-012D. The
+traceability criterion was not retained: the detailed Batch 1 ledger and
+founder comparison are not digest-bound in current repository evidence. Only
+the approved method-retirement decision is current authority.
 
 ### P4-012C — Freeze source-aware curation policy
 
-**Depends on:** P4-012B calibration evidence
+**Depends on:** P4-012B method-retirement decision
 
 Record the Batch 1 disposition and define separate decisions for source/domain
 role, per-class annotation completeness, sample eligibility, exclusions, and

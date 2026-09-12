@@ -21,6 +21,7 @@ ticket status or commit history; see [STATUS.md](STATUS.md) for that information
 | [Phase 4 execution tickets](build/PHASE_04_EXECUTION_TICKETS.md) | Dependency-ordered active and future work definitions. |
 | [Phase 4 decision register](architecture/PHASE_04_DECISION_REGISTER.md) | Stable technical decisions, owners, open findings, and stop conditions. |
 | [Current data characterization](research/PHASE_04_DATA_CHARACTERIZATION.md) | Reproducible facts and limitations for the current admitted data. |
+| [Source-aware curation policy](architecture/PHASE_04_SOURCE_AWARE_CURATION.md) | Current source roles, positive-only mappings, exclusions, gaps, and partial-label safety boundary. |
 | [Phase 3 evaluation protocol](architecture/PHASE_03_OFFLINE_EVALUATION_PROTOCOL.md) | Separation of model, recorded-rule, and later real-site evidence. |
 | [Phase 3 capability matrix](product/PHASE_03_CAPABILITY_MATRIX.md) | Model and product capabilities required by the ten selected presets. |
 

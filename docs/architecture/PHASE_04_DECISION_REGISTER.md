@@ -531,7 +531,9 @@ training-readiness or model-performance claim.
 
 P4-012B Batch 1 showed that the rubric collapsed domain fit, annotation
 completeness, and training eligibility into one outcome. The remaining manual
-batches are stopped. The plan and Batch 1 remain calibration evidence only and
+batches are stopped. The detailed Batch 1 ledger and founder comparison are not
+digest-bound in current repository evidence, so their individual judgments are
+not replayable. Only the approved method-retirement decision is retained; it
 cannot certify the corpus or authorize training.
 
 ### D4-020 — Source-aware curation replaces repeated manual batch review
@@ -541,10 +543,33 @@ cannot certify the corpus or authorize training.
 P4-012C must freeze separate source/domain, per-class completeness, sample-use,
 exclusion, and uncertainty decisions. P4-012D must apply them deterministically
 to all admitted records while preserving grouping and split constraints. A
-model-assisted check may flag or exclude a record, but it cannot certify or
-rewrite publisher annotations. The first training experiment remains one
-unified YOLO26s baseline; a person-crop PPE specialist is conditional on
-measured failure of that baseline's approved PPE or association gates.
+model-assisted check may flag a record and propose exclusion only with a
+visible policy reason; it cannot certify a record or rewrite publisher
+annotations. The first training experiment remains one unified YOLO26s
+baseline; a person-crop PPE specialist is conditional on measured failure of
+that baseline's approved PPE or association gates.
+
+### D4-021 — Unknown coverage permits positive-only evidence, not negatives
+
+**Status:** `VERIFIED_CURRENT`
+
+P4-012C binds a canonical source-aware policy at the SHA-256 recorded in
+[`PHASE_04_SOURCE_AWARE_CURATION.md`](PHASE_04_SOURCE_AWARE_CURATION.md).
+All current source and per-class completeness remains `UNKNOWN`. Approved
+publisher boxes may become positive-only candidates, but missing boxes never
+become negative labels. Unreferenced/no-media records are excluded and
+adapter-rejected records are quarantined.
+
+The policy assigns every current literal label a positive, contextual,
+out-of-scope or blocking-gap disposition. Powered pallet-truck mapping and
+hearing-protection evidence remain blocked. Direct ordinary YOLO training is
+prohibited until a later adapter suppresses every zero-valued anchor/class
+loss term on unknown-coverage samples—including other classes at foreground
+anchors—and the P4-013/P4-014 gates disposition sufficient separately
+qualified negative supervision. Model assistance may flag or propose
+policy-reasoned exclusion, but cannot certify records or rewrite annotations.
+The complete boundary is maintained in
+[`PHASE_04_SOURCE_AWARE_CURATION.md`](PHASE_04_SOURCE_AWARE_CURATION.md).
 
 ## 8. Open inherited and entry findings
 

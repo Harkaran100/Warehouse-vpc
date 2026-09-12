@@ -217,6 +217,8 @@ samples, preserves all 11 publisher classes literally, retains coverage as
 complete runs produced identical safe report digest
 `79f525ae13334f5d260e527a1d919f2c9c0c0b8a1962f0c8dc2acc572d3bf9b1`.
 This is source-format validation only. P4-010B has now reproduced the
-replacement corpus facts without changing this conversion contract. P4-012B
-is retained as calibration evidence; P4-012C and P4-012D own the current
-source-aware policy and candidate-manifest work.
+replacement corpus facts without changing this conversion contract. From
+P4-012B, only the approved decision to retire the combined rubric is retained;
+its detailed Batch 1 judgments are not digest-bound or replayable evidence.
+P4-012C and P4-012D own the current source-aware policy and candidate-manifest
+work.
