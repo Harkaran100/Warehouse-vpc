@@ -3,11 +3,11 @@
 **Parent plan:**
 [`../build/PHASE_04_WAREHOUSE_MODEL_DEVELOPMENT.md`](../build/PHASE_04_WAREHOUSE_MODEL_DEVELOPMENT.md)
 
-**Execution ticket:** `P4-012C`
+**Execution tickets:** `P4-012C`, `P4-012D`
 
-**Version:** 1.0
+**Version:** 1.1
 
-**Date:** 2026-09-12
+**Date:** 2026-09-13
 
 **Status:** Implemented reference. See [`../STATUS.md`](../STATUS.md) for live
 Phase 4 progress.
@@ -149,10 +149,10 @@ Two concrete target gaps remain explicit:
 These gaps cannot be repaired through renaming. P4-013 may disposition a new
 source if the downstream product gate requires them.
 
-## 6. P4-012D handoff
+## 6. P4-012D implementation result
 
-P4-012D must apply this precedence and assign every admitted record to exactly
-one visible outcome:
+P4-012D applies this precedence and assigns every admitted record to exactly one
+visible outcome:
 
 1. adapter rejection wins and produces `quarantined`;
 2. an unreferenced media/label state produces `excluded`;
@@ -166,6 +166,39 @@ one visible outcome:
 Candidate records retain source identity, class rules, `UNKNOWN` completeness,
 dependency component, duplicate/similarity relationships and transformation
 lineage. Chunking or restart boundaries may not change the final artifact.
+
+The bounded, network-denied run processed all 28,411 admitted records. It
+produced 17,870 positive-only candidates and 10,541 dispositions: 562 explicit
+exclusions and 9,979 blocking gaps. The source totals were:
+
+- Addverb Warehouse: 12,915 candidates and 8,477 gaps;
+- Construction-PPE: 1,412 candidates and 14 exclusions; and
+- LOCO: 3,543 candidates, 548 exclusions and 1,502 gaps.
+
+The exact runner bundle identity is
+`21ab4b5613ef39149528c0949429cc8d39daa0ce83b58f5e4d6d422a840c8fa7`.
+The content-addressed protected artifact identities are:
+
+- Addverb shard:
+  `ef9e5272463db6da702f8b9554cbf7d86ff861db3849dd28c3ddcb3e9ef656cb`;
+- Construction-PPE shard:
+  `337ed32e64b324c4b8140149f185c3ce782ac473832ba7c1291a18106e3ff1c5`;
+- LOCO shard:
+  `72a1cb79f3ae3f51671e37d10eac854ec88a80f99d7499904166b952cc7871f9`;
+- candidate manifest:
+  `78f3f61149c26863a69792ec4a1b419db1925eef6e13cf04e7d928b9c07e9154`;
+- disposition manifest:
+  `edb84da365dc04b161bd37d64a4587205bdef186b7efd6a938c423305fe62866`;
+- unresolved-similarity relationships:
+  `47704fa7b3e4e10ab6db36df55810256588248ae9373a3a2859b619531ee35cc`;
+  and
+- aggregate report:
+  `8d176cae6f149e1e6e8e85ca50786e03e07f3fcb6d5b3f97acd3cef2b2268d34`.
+
+An unchanged replay preserved the exact hashes, file identities and
+modification times. All detailed membership, relationships and manifests stay
+in the protected external workspace and outside Git. The aggregate report sets
+`training_authorized` to `false`.
 
 ## 7. Non-claims
 

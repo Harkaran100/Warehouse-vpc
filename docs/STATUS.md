@@ -1,6 +1,6 @@
 # Current Project Status
 
-**As of:** 2026-09-12
+**As of:** 2026-09-13
 
 This is the only document that tracks live phase progress, current ticket
 state, and presently granted execution authority. The roadmap owns phase
@@ -15,7 +15,7 @@ contracts, and Git owns commit history.
 | 1 — platform foundation | Complete | Edge/cloud contracts, identity, administration, evidence, recovery, and security foundations are implemented. |
 | 2 — one-camera live slice | Qualified complete | The authorized iPhone/Mac/AWS exercise proved the bounded live workflow. The fixed-camera duration exercise remains unpassed and is carried to the Phase 8 pre-pilot gate. |
 | 3 — warehouse capability definition | Complete | Ten initial presets, their capability needs, the starting model/data direction, and the offline evaluation protocol are approved. |
-| 4 — warehouse model development | Active | Tooling, exact-input characterization, and source-aware policy are complete through P4-012C. Training and model promotion have not begun. |
+| 4 — warehouse model development | Active | Tooling, exact-input characterization, source-aware policy, and reproducible candidate curation are complete through P4-012D. Training and model promotion have not begun. |
 | 5–13 | Planned | Detailed implementation remains gated by the roadmap and the preceding phase exits. |
 
 ## Phase 4 completed boundary
@@ -37,6 +37,11 @@ contracts, and Git owns commit history.
   positive-only candidates are permitted, but ordinary YOLO training remains
   blocked until exact anchor/target loss masking and sufficient separately
   qualified negative supervision are both implemented and verified.
+- P4-012D applied that policy to all 28,411 admitted records and produced
+  content-addressed, path-free protected manifests: 17,870 positive-only
+  candidates and 10,541 visible dispositions. Exact unchanged replay produced
+  identical artifact identities. The artifacts remain outside Git and
+  `training_authorized` is `false`.
 
 The legacy application runtime still points to `yolo11s.pt`. YOLO26s is the
 separately admitted Phase 4 training base; it does not replace the runtime model
@@ -52,17 +57,14 @@ not digest-bound in current repository evidence, so its individual judgments
 are not replayable. Only the approved method-retirement decision is retained;
 it does not certify the corpus or authorize training.
 
-The approved remaining sequence begins with:
+The approved remaining sequence is:
 
-1. **P4-012D:** automatically produce reproducible source-aware candidate
-   manifests across the admitted inputs, without silently treating missing
-   annotations as negative labels.
-2. **P4-013:** disposition independent final-test and temporal/tracking gaps.
-3. **P4-014:** propose and approve numeric gates and the bounded experiment
+1. **P4-013:** disposition independent final-test and temporal/tracking gaps.
+2. **P4-014:** propose and approve numeric gates and the bounded experiment
    matrix.
-4. **P4-015–P4-017:** evaluate the unchanged base, train the unified YOLO26s
+3. **P4-015–P4-017:** evaluate the unchanged base, train the unified YOLO26s
    baseline, and evaluate the candidate.
-5. Use a separate person-crop PPE specialist only if measured PPE or
+4. Use a separate person-crop PPE specialist only if measured PPE or
    association results show that the unified model cannot meet the approved
    gates.
 
