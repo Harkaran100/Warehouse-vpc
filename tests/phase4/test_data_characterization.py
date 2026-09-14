@@ -627,14 +627,27 @@ def test_loaded_project_module_provenance_is_exact(
 ) -> None:
     repository_root = Path(__file__).resolve().parents[2]
     # Pytest imports every Phase 4 test module before running this test. Exclude
-    # the separately isolated later-ticket runner modules so this fixture
-    # reproduces the module set that the P4-010 subprocess actually loads.
-    monkeypatch.delitem(sys.modules, "warehouse_vpc.modeling.curation", raising=False)
-    monkeypatch.delitem(sys.modules, "warehouse_vpc.modeling.curation_manifests", raising=False)
-    monkeypatch.delitem(sys.modules, "warehouse_vpc.modeling.final_data_disposition", raising=False)
-    monkeypatch.delitem(sys.modules, "warehouse_vpc.modeling.final_data_runner", raising=False)
-    monkeypatch.delitem(sys.modules, "warehouse_vpc.modeling.semantic_audit", raising=False)
-    monkeypatch.delitem(sys.modules, "warehouse_vpc.modeling.dependencies", raising=False)
+    # any module outside the exact P4-010 runner bundle so this fixture
+    # reproduces the module set that its isolated subprocess actually loads.
+    allowed_paths = set(characterization._RUNNER_SOURCE_PATHS)
+    for module_name, module in tuple(sys.modules.items()):
+        if not (
+            module_name in {"warehouse_vpc", "warehouse_vpc.contracts", "warehouse_vpc.modeling"}
+            or module_name.startswith(("warehouse_vpc.contracts.", "warehouse_vpc.modeling."))
+        ):
+            continue
+        module_file = getattr(module, "__file__", None)
+        if not isinstance(module_file, str):
+            continue
+        try:
+            relative = PurePosixPath(
+                Path(module_file).resolve(strict=True).relative_to(repository_root).as_posix()
+            )
+        except (OSError, ValueError):
+            monkeypatch.delitem(sys.modules, module_name, raising=False)
+            continue
+        if relative not in allowed_paths:
+            monkeypatch.delitem(sys.modules, module_name, raising=False)
     for module_name, module in tuple(sys.modules.items()):
         if not (
             module_name in {"warehouse_vpc", "warehouse_vpc.contracts", "warehouse_vpc.modeling"}

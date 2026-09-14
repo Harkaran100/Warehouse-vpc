@@ -15,7 +15,7 @@ contracts, and Git owns commit history.
 | 1 — platform foundation | Complete | Edge/cloud contracts, identity, administration, evidence, recovery, and security foundations are implemented. |
 | 2 — one-camera live slice | Qualified complete | The authorized iPhone/Mac/AWS exercise proved the bounded live workflow. The fixed-camera duration exercise remains unpassed and is carried to the Phase 8 pre-pilot gate. |
 | 3 — warehouse capability definition | Complete | Ten initial presets, their capability needs, the starting model/data direction, and the offline evaluation protocol are approved. |
-| 4 — warehouse model development | Active | Tooling and current-data disposition are complete through P4-013. The current data does not qualify as hard-negative, temporal-tracking, or blind-final evidence; training and model promotion have not begun. |
+| 4 — warehouse model development | Active | P4-014 and its exact numeric-gate packet are complete and founder-approved through `G4-GATES`. The current data still does not qualify as complete evaluation, hard-negative, temporal-tracking, or blind-final evidence; training and model promotion have not begun. |
 | 5–13 | Planned | Detailed implementation remains gated by the roadmap and the preceding phase exits. |
 
 ## Phase 4 completed boundary
@@ -68,11 +68,21 @@ it does not certify the corpus or authorize training.
 
 The approved remaining sequence is:
 
-1. **P4-014:** propose and approve numeric gates and the bounded experiment
-   matrix.
-2. **P4-015–P4-017:** evaluate the unchanged base, train the unified YOLO26s
-   baseline, and evaluate the candidate.
-3. Use a separate person-crop PPE specialist only if measured PPE or
+1. **P4-014:** the non-authorizing numeric-gate and bounded-experiment proposal
+   is complete and founder-approved through `G4-GATES`. Its protected
+   18,698-byte packet has SHA-256
+   `5961711f49f468dacbc718cfec60dfe0f59d7355cfce0295899d5802e7eaa30d`.
+2. **P4-014A/P4-014B:** after exact `G4-FINAL-DATA` approval, qualify a
+   target-complete development-evaluation boundary with hard negatives and
+   prove partial-label loss masking before training.
+3. **P4-014C/P4-014D:** under separate exact `G4-FINAL-DATA` approvals,
+   qualify temporal tracking evidence and establish an independently held,
+   one-access blind-final boundary before their later consumers.
+4. **P4-015–P4-017:** evaluate the unchanged base, train the unified YOLO26s
+   baseline only after its prerequisites and `G4-TRAIN`, qualify the exact
+   model-result adapter (including PPE/person association and visibility), and
+   evaluate the candidate.
+5. Use a separate person-crop PPE specialist only if measured PPE or
    association results show that the unified model cannot meet the approved
    gates.
 

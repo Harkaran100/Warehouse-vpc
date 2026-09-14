@@ -263,13 +263,35 @@ the final test.
 
 ### D4-006 — Numeric tolerances and experiment boundary
 
-**Status:** `OPEN_GATE`
+**Status:** `APPROVED_CURRENT`; founder-approved 2026-09-14 under `G4-GATES`
 
 P4-014 owns task-specific tolerances, denominators, confidence methods,
 critical slices, seed/run matrix and resource ceiling after data
-characterization. `G4-GATES` is required before the release baseline or blind
-final access. No arbitrary accuracy percentage, mAP or current confidence floor
-is a product gate.
+characterization. It now has a digest-bound, non-authorizing proposal. The
+protected 18,698-byte packet has SHA-256
+`5961711f49f468dacbc718cfec60dfe0f59d7355cfce0295899d5802e7eaa30d`
+and runner identity
+`405c2eba689b20d450ad21b52aefb2ea5278b44b76b4d3277b1c79456629a8bb`.
+Its rationale is maintained in
+[`PHASE_04_GATE_PACKET.md`](PHASE_04_GATE_PACKET.md).
+
+The founder approved the exact proposal above through `G4-GATES` on
+2026-09-14. The canonical packet remains immutable in its non-authorizing
+`PROPOSED` state; the approval is this external digest-bound decision rather
+than a mutation of the approved bytes. It grants no acquisition, training,
+tracking, blind access, paid compute, promotion, or deployment authority, and
+P4-015 still cannot execute until P4-014A supplies its required evidence. The
+packet also records that P4-014A
+target-complete development-evaluation qualification and P4-014B partial-label
+adapter qualification must precede P4-016. It also records that the exact
+candidate-bound result adapter—including PPE person-item association and
+visibility/abstention behavior—must pass P4-016A before P4-017. Raw YOLO boxes
+alone do not satisfy the product result contract. No mAP, AP50, current
+confidence floor, or point estimate alone is a product gate.
+
+P4-014C now owns temporal-evidence qualification before P4-019, and P4-014D
+owns independent blind-final custody before P4-021. Each acquisition or
+designation remains blocked on its own exact `G4-FINAL-DATA` approval.
 
 ### D4-007 — Tracker implementation and configuration
 

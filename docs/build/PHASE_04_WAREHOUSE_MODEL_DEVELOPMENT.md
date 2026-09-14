@@ -449,7 +449,7 @@ similarly named model is never rollback.
 | B — safe data foundation | Safely intake, normalize, group, split and quarantine inputs. | P4-004–P4-006 | Synthetic-fixture pipeline and leakage tests |
 | C — reproducible tooling | Implement evaluation, reporting, training and smoke boundaries. | P4-007–P4-008 | Deterministic synthetic runs and safe reports |
 | D — admitted evidence | Acquire only authorized exact inputs, measure objective facts, group dependencies, freeze source-aware policy, build candidate manifests, and close final-test/tracking gaps. | P4-009–P4-013, including catch-up tickets | Immutable input manifests, deterministic aggregates, source-aware candidates, and gap disposition |
-| E — frozen experiment | Approve numeric gates, run baseline and train YOLO26s. | P4-014–P4-016 | Signed gate packet, baseline and candidate runs |
+| E — frozen experiment | Approve numeric gates, run baseline, train YOLO26s, and qualify its exact model-result adapter. | P4-014–P4-016A | Signed gate packet, baseline/candidate runs, and qualified result adapter |
 | F — qualification | Evaluate/refine, qualify tracking and conditionally consider Medium. | P4-017–P4-019 | Complete error, repeatability and tracker evidence |
 | G — release | Verify export equivalence, run one blind final evaluation, promote one package and independently close the phase. | P4-020–P4-023 | Immutable final evidence, package, regression/security evidence and closeout |
 
@@ -459,7 +459,7 @@ similarly named model is never rollback.
 |---|---|---|
 | `G4-PLAN` | any P4 execution ticket | founder approves this plan, backlog, initial ticket range and commit/push policy |
 | `G4-INPUT` | P4-009 download/intake | founder authorizes each exact source/model artifact and its declared use; expected identity/storage boundary is recorded first |
-| `G4-FINAL-DATA` | acquiring an additional blind-test or temporal source | founder approves the exact proposed source/action after the P4-012D gap analysis |
+| `G4-FINAL-DATA` | acquiring additional target-complete development-evaluation, hard-negative, blind-test, or temporal evidence | founder approves the exact proposed source/action after the P4-012D/P4-013 gap analysis |
 | `G4-GATES` | P4-015 baseline used for release comparison or any blind final-test access | founder approves the P4-014 numeric tolerances, minimum evidence and frozen experiment matrix |
 | `G4-TRAIN` | P4-016 training on selected data | founder authorizes the exact local training experiment; any paid compute remains separate |
 | `G4-COMPUTE` | temporary paid compute or external service | founder approves provider, scope, budget ceiling, storage/cleanup and teardown evidence |
@@ -493,14 +493,20 @@ P4-012C ──→ P4-012D source-aware candidate manifests
 P4-012D ──→ P4-013 final/temporal data
 
 P4-012D + P4-013 ──→ P4-014 frozen gate proposal ──→ G4-GATES
-G4-GATES ──→ P4-015 baseline ──→ P4-016 YOLO26s training
+G4-FINAL-DATA ──→ P4-014A complete development-evaluation evidence
+P4-014A + G4-GATES ──→ P4-015 baseline
+P4-014A ──→ P4-014B partial-label adapter
+G4-FINAL-DATA ──→ P4-014C temporal evidence
+G4-FINAL-DATA ──→ P4-014D blind-final custody
+P4-015 + P4-014B + G4-TRAIN ──→ P4-016 YOLO26s training
 
-P4-016 ──→ P4-017 evaluation/refinement ──→ selected YOLO26s candidate
+P4-016 + P4-014A ──→ P4-016A model-result adapter
+P4-016A ──→ P4-017 evaluation/refinement ──→ selected YOLO26s candidate
 P4-017 capacity-specific failure + G4-MEDIUM ──→ P4-018 conditional Medium
 
-selected P4-017/P4-018 candidate ──→ P4-019 tracker qualification
+selected P4-017/P4-018 candidate + P4-014C ──→ P4-019 tracker qualification
 selected candidate + P4-019 ──→ P4-020 export equivalence
-P4-020 ──→ P4-021 one-access blind final evaluation
+P4-020 + P4-014D ──→ P4-021 one-access blind final evaluation
 P4-021 + G4-PROMOTE ──→ P4-022 model-package promotion
 P4-022 ──→ P4-023 independent closeout
 ```

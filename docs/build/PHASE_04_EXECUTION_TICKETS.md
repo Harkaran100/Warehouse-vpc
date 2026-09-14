@@ -56,11 +56,18 @@ P4-012C ──→ P4-012D source-aware candidate manifests
 P4-012D ──→ P4-013 final/temporal evidence disposition
 P4-012D + P4-013 ──→ P4-014 gate proposal ──→ G4-GATES
 
-G4-GATES ──→ P4-015 baseline ──→ P4-016 YOLO26s training
-P4-016 ──→ P4-017 evaluation/refinement ──→ selected candidate
+G4-FINAL-DATA ──→ P4-014A complete development-evaluation evidence
+P4-014A + G4-GATES ──→ P4-015 baseline
+P4-014A ──→ P4-014B partial-label adapter
+G4-FINAL-DATA ──→ P4-014C temporal evidence ──→ P4-019
+G4-FINAL-DATA ──→ P4-014D blind-final custody ──→ P4-021
+P4-015 + P4-014B + G4-TRAIN ──→ P4-016 YOLO26s training
+P4-016 ──→ P4-016A model-result adapter ──→ P4-017 evaluation/refinement
+P4-017 ──→ selected candidate
 P4-017 capacity-specific failure + G4-MEDIUM ──→ P4-018 conditional Medium
 selected candidate ──→ P4-019 tracker ──→ P4-020 export equivalence
-P4-020 ──→ P4-021 blind final ──→ P4-022 promotion ──→ P4-023 closeout
+P4-020 + P4-014D ──→ P4-021 blind final
+P4-021 ──→ P4-022 promotion ──→ P4-023 closeout
 ```
 
 External input, gate, training, blind-test, promotion, and closeout boundaries
@@ -170,20 +177,84 @@ founder approves the packet through `G4-GATES` before P4-015.
 **Acceptance:** a digest-bound gate packet exposes minimum evidence,
 insufficiency behavior, and every planned experiment; blind data remains closed.
 
+**Completed:** the exact non-authorizing packet and its rationale are in
+[`../architecture/PHASE_04_GATE_PACKET.md`](../architecture/PHASE_04_GATE_PACKET.md).
+The founder approved its exact SHA-256
+`5961711f49f468dacbc718cfec60dfe0f59d7355cfce0295899d5802e7eaa30d`
+through `G4-GATES` on 2026-09-14. This freezes the comparison standard without
+authorizing any downstream execution.
+
+### P4-014A — Qualify complete development-evaluation evidence
+
+**Depends on:** P4-014 and an exact `G4-FINAL-DATA` approval
+
+Acquire or designate only the approved bounded package, then prove target-level
+annotation completeness, independent grouping, per-class/slice positive and
+not-observable coverage, hard-lookalike coverage, and the frozen
+record/duration minimums. Current unknown or missing annotations may not be
+reinterpreted as evaluation truth or negative supervision.
+
+**Acceptance:** a digest-bound development-evaluation manifest satisfies the
+exact P4-014 positive, negative, observability, group, class, and slice
+minimums, or returns `INSUFFICIENT_EVIDENCE`; no training occurs.
+
+### P4-014B — Implement and qualify partial-label loss masking
+
+**Depends on:** P4-014A
+
+Implement the smallest trainer adapter that suppresses every zero-valued
+class/anchor loss for unknown-coverage targets, including other classes at a
+foreground anchor. Prove exact mask propagation through every allowed
+single-sample transform; keep sample-composing augmentation prohibited.
+
+**Acceptance:** synthetic/adversarial tests plus a bounded real-data dry run
+prove that unknown targets cannot become negative supervision and qualified
+hard negatives still contribute negative loss.
+
+### P4-014C — Qualify temporal tracking evidence
+
+**Depends on:** P4-014 and an exact `G4-FINAL-DATA` approval
+
+Acquire or designate only the approved bounded package, then prove fixed-camera
+sequence continuity, exact frame order/timing, independent grouping, target
+class coverage, track annotations, occlusion/reappearance, entry/exit,
+stationary/moving transitions, and reset/recovery cases against the P4-014
+minimums. No tracker is selected in this ticket.
+
+**Acceptance:** a digest-bound temporal-evidence manifest satisfies every
+P4-014 sequence/track/link/scenario minimum or records
+`INSUFFICIENT_EVIDENCE`; developer/customer identities and cross-session
+identity are absent.
+
+### P4-014D — Establish blind-final custody
+
+**Depends on:** P4-014 and an exact `G4-FINAL-DATA` approval
+
+Have an independent custodian acquire or designate the exact protected final
+boundary without giving developers data-bearing access. Bind task/slice
+coverage, independent source groups and capture contexts, permitted interface,
+aggregate-only release, one-attempt accounting, and the rule that any partial
+or failed data read consumes access.
+
+**Acceptance:** a digest-bound custody manifest proves zero developer access,
+the P4-014 evidence minimums, and one still-unused data-bearing attempt, or
+records `INSUFFICIENT_EVIDENCE`; no model is evaluated.
+
 ### P4-015 — Run the immutable baseline evaluation
 
-**Depends on:** P4-014 and `G4-GATES`
+**Depends on:** P4-014A and `G4-GATES`
 
 Evaluate the exact admitted unchanged base artifact against the frozen
 development-test boundary. Unsupported tasks remain unsupported and a generic
 vehicle cannot be credited as a warehouse class.
 
 **Acceptance:** exact run/report manifests expose all denominators and source
-slices and produce qualified or explicit `NOT_COMPARABLE` results.
+slices, implement the frozen grouped-confidence/COCO/negative-rate methods, and
+produce qualified or explicit `NOT_COMPARABLE` results.
 
 ### P4-016 — Fine-tune bounded YOLO26s candidates
 
-**Depends on:** P4-015 and `G4-TRAIN`
+**Depends on:** P4-015, P4-014B, and `G4-TRAIN`
 
 Run only the frozen Small experiment matrix on training/validation data. Retain
 every seed, failure, checkpoint decision, and resource observation. Start
@@ -192,9 +263,24 @@ local-first; paid compute requires `G4-COMPUTE`.
 **Acceptance:** every planned run has an immutable terminal record and selected
 checkpoints are validation-chosen; the blind final test remains inaccessible.
 
+### P4-016A — Qualify the model-result adapter
+
+**Depends on:** P4-016 and P4-014A
+
+Implement and qualify the exact artifact-bound adapter from raw candidate
+detections into `WarehouseModelResultV1`. The adapter owns canonical class
+mapping, per-task supported/unsupported/not-observable status, uncertainty,
+PPE item-to-person association, and honest visibility handling. A missed or
+unobservable PPE item may not be converted into a missing-PPE conclusion.
+
+**Acceptance:** adversarial and complete-development-evaluation tests prove
+deterministic result bytes, exact candidate-artifact binding, correct PPE
+association/visibility behavior, and conservative abstention. No rule outcome,
+promotion, deployment, or training occurs.
+
 ### P4-017 — Evaluate YOLO26s and allow bounded pre-final correction
 
-**Depends on:** P4-016
+**Depends on:** P4-016A
 
 Evaluate all predeclared seeds, compare against baseline and critical slices,
 and classify errors. One bounded correction may address a demonstrated code,
@@ -216,7 +302,7 @@ the ticket as not applicable.
 
 ### P4-019 — Select and qualify the tracker
 
-**Depends on:** a selected detector and admitted temporal evidence
+**Depends on:** a selected detector and P4-014C
 
 Compare the smallest justified non-ReID tracker configurations and pin one
 implementation/configuration. Track IDs remain process-local and reset at
@@ -238,7 +324,7 @@ automatic downloads or silent fallback.
 
 ### P4-021 — Run the one-access blind final evaluation
 
-**Depends on:** P4-020 and approved `G4-GATES`
+**Depends on:** P4-020, P4-014D, and approved `G4-GATES`
 
 Submit exactly one frozen package to the protected final-test boundary. No
 threshold, mapping, preprocessing, artifact, or gate changes follow access.
@@ -273,7 +359,7 @@ is traceable; the founder approves Phase 4 closeout and Phase 5 planning only.
 
 | Requirement | Primary tickets | Final proof |
 |---|---|---|
-| Observable model-result boundary | P4-002 | P4-023 contract review |
+| Observable model-result boundary | P4-002, P4-016A | Qualified adapter and P4-023 contract review |
 | Exact loaded artifact identity | P4-003, P4-015, P4-022 | Runtime admission and release manifest |
 | Safe untrusted input handling | P4-004 | Adversarial fixtures and security review |
 | Loss-visible conversion and source completeness | P4-005, P4-012C/D | Canonical views and candidate manifests |
