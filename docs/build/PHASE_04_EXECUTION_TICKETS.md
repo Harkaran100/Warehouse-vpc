@@ -5,7 +5,7 @@
 
 **Current progress:** [`../STATUS.md`](../STATUS.md)
 
-**Version:** 0.11
+**Version:** 0.12
 
 **Date:** 2026-09-12
 
@@ -150,6 +150,13 @@ smallest suitable source or custodial arrangement. Any acquisition requires
 **Acceptance:** final-test custody, grouping, one-access policy, temporal
 coverage, and all unresolved gaps are explicit. No founder phone footage,
 customer data, or known training source is silently substituted.
+
+**Actual disposition:** `INSUFFICIENT_EVIDENCE`. Exact protected replay found
+zero qualified blind-final records, fixed-camera tracking sequences, or safe
+hard-negative records. The minimum later evidence and custody boundaries are
+recorded in
+[`../research/PHASE_04_FINAL_DATA_DISPOSITION.md`](../research/PHASE_04_FINAL_DATA_DISPOSITION.md).
+No acquisition, blind access, tracker qualification, or training is authorized.
 
 ### P4-014 — Freeze numeric gates and experiment matrix
 

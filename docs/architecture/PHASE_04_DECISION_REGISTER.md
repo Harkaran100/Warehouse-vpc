@@ -9,9 +9,9 @@
 **Phase 3 closeout:**
 [`../audits/PHASE_03_CLOSEOUT_REPORT.md`](../audits/PHASE_03_CLOSEOUT_REPORT.md)
 
-**Version:** 0.12
+**Version:** 0.13
 
-**Date:** 2026-09-12
+**Date:** 2026-09-14
 
 **Current progress:** [`../STATUS.md`](../STATUS.md)
 
@@ -555,6 +555,7 @@ that baseline's approved PPE or association gates.
 
 P4-012C binds a canonical source-aware policy at the SHA-256 recorded in
 [`PHASE_04_SOURCE_AWARE_CURATION.md`](PHASE_04_SOURCE_AWARE_CURATION.md).
+
 All current source and per-class completeness remains `UNKNOWN`. Approved
 publisher boxes may become positive-only candidates, but missing boxes never
 become negative labels. Unreferenced/no-media records are excluded and
@@ -570,6 +571,30 @@ qualified negative supervision. Model assistance may flag or propose
 policy-reasoned exclusion, but cannot certify records or rewrite annotations.
 The complete boundary is maintained in
 [`PHASE_04_SOURCE_AWARE_CURATION.md`](PHASE_04_SOURCE_AWARE_CURATION.md).
+
+### D4-022 — Current inputs do not close final, temporal, or negative gaps
+
+**Status:** `VERIFIED_CURRENT`; disposition `INSUFFICIENT_EVIDENCE`
+
+P4-013 replayed the exact P4-010B, P4-011A, and P4-012D protected evidence in a
+deny-network, source-bound runner. The current owner-only aggregate report is
+6,523 bytes at SHA-256
+`7a6c3a9495a34dacfc14e9db6fd87a01908235733f8915d00bde2fc98012e599`;
+its runner binding is
+`6e0c4de971c00a7454d86eab03b0f82e83eba4000e12ef5746ebab6b37df4644`.
+
+None of the 553 publisher test-partition records is an independent blind-final
+record. Existing publisher filename/path groupings are context only and do not
+supply continuous fixed-camera sequences, timing, or track truth. All 28,411
+curation records retain unknown annotation completeness and prohibited
+negative supervision. Qualified final records, temporal sequences, and hard
+negative records therefore remain zero.
+
+[`../research/PHASE_04_FINAL_DATA_DISPOSITION.md`](../research/PHASE_04_FINAL_DATA_DISPOSITION.md)
+defines the minimum later evidence and atomic one-access custody boundary.
+`G4-FINAL-DATA` remains required for any new input; P4-013 authorizes no
+acquisition, blind access, tracker qualification, or training. P4-014 may only
+propose the numeric gates and experiment matrix against this explicit gap.
 
 ## 8. Open inherited and entry findings
 
