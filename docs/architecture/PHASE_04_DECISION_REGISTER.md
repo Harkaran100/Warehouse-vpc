@@ -9,9 +9,9 @@
 **Phase 3 closeout:**
 [`../audits/PHASE_03_CLOSEOUT_REPORT.md`](../audits/PHASE_03_CLOSEOUT_REPORT.md)
 
-**Version:** 0.13
+**Version:** 0.14
 
-**Date:** 2026-09-14
+**Date:** 2026-09-16
 
 **Current progress:** [`../STATUS.md`](../STATUS.md)
 
@@ -617,6 +617,34 @@ defines the minimum later evidence and atomic one-access custody boundary.
 `G4-FINAL-DATA` remains required for any new input; P4-013 authorizes no
 acquisition, blind access, tracker qualification, or training. P4-014 may only
 propose the numeric gates and experiment matrix against this explicit gap.
+
+### D4-023 — Build a development V1 from the current admitted data
+
+**Status:** `CURRENT_DECISION`; development-only
+
+On 2026-09-16 the founder declined additional data acquisition for the first
+working model and selected a best-effort development V1 from the already
+admitted Addverb Warehouse, LOCO, and Construction-PPE inputs. This changes the
+near-term development sequence, not the approved release standard.
+
+For this development run only, a source may contribute zero-target loss for
+the canonical classes that the current P4-012C policy explicitly maps from
+that source. Missing classes owned by a different source remain masked. This
+is an explicit engineering assumption about publisher consistency; it does
+not change any source's `UNKNOWN` annotation-completeness status and does not
+become qualified hard-negative or evaluation evidence.
+
+The assumption must be digest-bound to the exact current curation policy,
+carried per sample, and enforced by the P4-014B loss adapter. Sample-composing
+augmentations remain prohibited. The resulting baseline, training runs,
+weights, and measurements must be marked development/diagnostic and may not
+authorize deployment, promotion, production claims, warehouse accuracy claims,
+or satisfaction of P4-014's frozen evidence gates.
+
+No additional data is required for this development lane. `G4-TRAIN` is still
+required before training. P4-014A/P4-014C/P4-014D and the strict P4-015–P4-023
+qualification path are deferred, not cancelled; they remain mandatory before
+any model-package promotion.
 
 ## 8. Open inherited and entry findings
 

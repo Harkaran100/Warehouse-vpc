@@ -47,9 +47,9 @@
 **Training and smoke harness:**
 [`../architecture/PHASE_04_TRAINING_HARNESS.md`](../architecture/PHASE_04_TRAINING_HARNESS.md)
 
-**Version:** 0.7
+**Version:** 0.8
 
-**Date:** 2026-09-12
+**Date:** 2026-09-16
 
 **Status:** Founder-approved scope and gates. Live progress and authority are
 recorded only in [`../STATUS.md`](../STATUS.md).
@@ -321,6 +321,13 @@ footage.
 
 ## 10. Training and experiment policy
 
+D4-023 adds a bounded development V1 lane using only the currently admitted
+data. For that lane, the exact P4-012C source mappings define which classes may
+contribute zero-target loss within each source; classes absent from that
+source's mapping remain masked. This assumption is development-only because
+annotation completeness remains `UNKNOWN`. It cannot satisfy P4-014's negative
+or evaluation gates, and it does not authorize training by itself.
+
 - Start from the exact, digest-bound YOLO26s v8.4.0 base artifact.
 - Pin the trainer/runtime dependency, preprocessing, input shape, class map,
   augmentation policy, checkpoint-selection rule and random seeds.
@@ -493,15 +500,18 @@ P4-012C ──→ P4-012D source-aware candidate manifests
 P4-012D ──→ P4-013 final/temporal data
 
 P4-012D + P4-013 ──→ P4-014 frozen gate proposal ──→ G4-GATES
+P4-012C + D4-023 ──→ P4-014B development partial-label adapter
+P4-014B ──→ P4-015 diagnostic baseline proposal
+P4-015 + P4-014B + G4-TRAIN ──→ P4-016 development V1 training
+
 G4-FINAL-DATA ──→ P4-014A complete development-evaluation evidence
-P4-014A + G4-GATES ──→ P4-015 baseline
-P4-014A ──→ P4-014B partial-label adapter
+P4-014A + G4-GATES ──→ strict P4-015 release baseline
 G4-FINAL-DATA ──→ P4-014C temporal evidence
 G4-FINAL-DATA ──→ P4-014D blind-final custody
-P4-015 + P4-014B + G4-TRAIN ──→ P4-016 YOLO26s training
 
-P4-016 + P4-014A ──→ P4-016A model-result adapter
-P4-016A ──→ P4-017 evaluation/refinement ──→ selected YOLO26s candidate
+P4-016 ──→ P4-016A model-result adapter
+P4-016A ──→ P4-017 diagnostic evaluation/refinement ──→ development candidate
+P4-014A pass + repeated strict evaluation ──→ release-qualified candidate
 P4-017 capacity-specific failure + G4-MEDIUM ──→ P4-018 conditional Medium
 
 selected P4-017/P4-018 candidate + P4-014C ──→ P4-019 tracker qualification
