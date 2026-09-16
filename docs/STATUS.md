@@ -1,6 +1,6 @@
 # Current Project Status
 
-**As of:** 2026-09-14
+**As of:** 2026-09-16
 
 This is the only document that tracks live phase progress, current ticket
 state, and presently granted execution authority. The roadmap owns phase
@@ -15,7 +15,7 @@ contracts, and Git owns commit history.
 | 1 — platform foundation | Complete | Edge/cloud contracts, identity, administration, evidence, recovery, and security foundations are implemented. |
 | 2 — one-camera live slice | Qualified complete | The authorized iPhone/Mac/AWS exercise proved the bounded live workflow. The fixed-camera duration exercise remains unpassed and is carried to the Phase 8 pre-pilot gate. |
 | 3 — warehouse capability definition | Complete | Ten initial presets, their capability needs, the starting model/data direction, and the offline evaluation protocol are approved. |
-| 4 — warehouse model development | Active | P4-014 and its exact numeric-gate packet are complete and founder-approved through `G4-GATES`. The current data still does not qualify as complete evaluation, hard-negative, temporal-tracking, or blind-final evidence; training and model promotion have not begun. |
+| 4 — warehouse model development | Active | P4-014B's source-aware loss adapter is locally verified. P4-015 correctly returned `NOT_COMPARABLE` without model execution because no qualified comparison boundary exists. Training and model promotion have not begun. |
 | 5–13 | Planned | Detailed implementation remains gated by the roadmap and the preceding phase exits. |
 
 ## Phase 4 completed boundary
@@ -51,6 +51,14 @@ contracts, and Git owns commit history.
   `6e0c4de971c00a7454d86eab03b0f82e83eba4000e12ef5746ebab6b37df4644`.
   It authorizes no acquisition, blind access, tracker qualification, or
   training.
+- P4-014 froze the numeric gates and experiment matrix through the approved
+  `G4-GATES` packet. P4-014A then executed its bounded current-data check and
+  correctly returned `INSUFFICIENT_EVIDENCE`; it did not manufacture missing
+  evaluation, negative, temporal, or blind-final evidence.
+- P4-015 consumed only the exact P4-014 gate packet and P4-014A aggregate
+  report. It performed zero model loads, predictions, or evaluation attempts
+  and returned `NOT_COMPARABLE`. The owner-only 1,183-byte report has SHA-256
+  `dc27473d5cfb038f84c3eeeecf9a457e03dc3409f87cd662bc146fa3127552e8`.
 
 The legacy application runtime still points to `yolo11s.pt`. YOLO26s is the
 separately admitted Phase 4 training base; it does not replace the runtime model
@@ -66,25 +74,29 @@ not digest-bound in current repository evidence, so its individual judgments
 are not replayable. Only the approved method-retirement decision is retained;
 it does not certify the corpus or authorize training.
 
-The approved remaining sequence is:
+The approved remaining sequence now has a development lane and a later release
+qualification lane:
 
 1. **P4-014:** the non-authorizing numeric-gate and bounded-experiment proposal
    is complete and founder-approved through `G4-GATES`. Its protected
    18,698-byte packet has SHA-256
    `5961711f49f468dacbc718cfec60dfe0f59d7355cfce0295899d5802e7eaa30d`.
-2. **P4-014A/P4-014B:** after exact `G4-FINAL-DATA` approval, qualify a
-   target-complete development-evaluation boundary with hard negatives and
-   prove partial-label loss masking before training.
-3. **P4-014C/P4-014D:** under separate exact `G4-FINAL-DATA` approvals,
-   qualify temporal tracking evidence and establish an independently held,
-   one-access blind-final boundary before their later consumers.
-4. **P4-015–P4-017:** evaluate the unchanged base, train the unified YOLO26s
-   baseline only after its prerequisites and `G4-TRAIN`, qualify the exact
-   model-result adapter (including PPE/person association and visibility), and
-   evaluate the candidate.
-5. Use a separate person-crop PPE specialist only if measured PPE or
-   association results show that the unified model cannot meet the approved
-   gates.
+2. **P4-014B:** the development-only, source-aware partial-label loss path is
+   implemented and locally verified. It masks cross-source unknown classes and
+   binds its assumption to the exact current P4-012C policy; it does not claim
+   qualified negatives.
+3. **P4-015:** the current-data baseline is dispositioned `NOT_COMPARABLE`;
+   running inference would require missing complete evaluation evidence and
+   would create misleading performance numbers.
+4. **P4-016:** prepare the exact bounded current-data training action, obtain
+   `G4-TRAIN`, and train the unified YOLO26s development V1. Every result
+   remains explicitly unqualified.
+5. **P4-016A/P4-017:** adapt and measure the development candidate so we can
+   learn what the current data supports. A separate PPE specialist remains
+   conditional on measured unified-model failure.
+6. **Release qualification:** before promotion, complete the deferred
+   P4-014A/P4-014C/P4-014D evidence, repeat the strict baseline/candidate
+   evaluation, and satisfy the remaining P4-018–P4-023 gates.
 
 ## Current authority and non-claims
 
@@ -94,6 +106,8 @@ The approved remaining sequence is:
 - No new external input, paid compute, training run, cloud deployment, camera
   use, hardware purchase, customer data use, model promotion, or production
   claim is authorized by this status document.
+- The founder decision to use current data removes new-data acquisition from
+  the immediate V1 path. It does not itself grant `G4-TRAIN`.
 - Phase 4 results are offline development evidence. They are not warehouse
   accuracy, capacity, compliance, pilot, or production evidence.
 

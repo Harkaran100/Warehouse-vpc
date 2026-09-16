@@ -5,9 +5,9 @@
 
 **Current progress:** [`../STATUS.md`](../STATUS.md)
 
-**Version:** 0.12
+**Version:** 0.13
 
-**Date:** 2026-09-12
+**Date:** 2026-09-16
 
 **Scope:** Build and qualify one reproducible offline warehouse model package
 without implementing the ten-rule product or claiming real-site performance.
@@ -56,13 +56,15 @@ P4-012C ──→ P4-012D source-aware candidate manifests
 P4-012D ──→ P4-013 final/temporal evidence disposition
 P4-012D + P4-013 ──→ P4-014 gate proposal ──→ G4-GATES
 
+P4-012C + D4-023 ──→ P4-014B development partial-label adapter
+P4-014B ──→ P4-015 diagnostic baseline proposal
+P4-015 + P4-014B + G4-TRAIN ──→ P4-016 development V1 training
+
 G4-FINAL-DATA ──→ P4-014A complete development-evaluation evidence
-P4-014A + G4-GATES ──→ P4-015 baseline
-P4-014A ──→ P4-014B partial-label adapter
+P4-014A + G4-GATES ──→ strict P4-015 release baseline
 G4-FINAL-DATA ──→ P4-014C temporal evidence ──→ P4-019
 G4-FINAL-DATA ──→ P4-014D blind-final custody ──→ P4-021
-P4-015 + P4-014B + G4-TRAIN ──→ P4-016 YOLO26s training
-P4-016 ──→ P4-016A model-result adapter ──→ P4-017 evaluation/refinement
+P4-016 ──→ P4-016A model-result adapter ──→ P4-017 diagnostic evaluation
 P4-017 ──→ selected candidate
 P4-017 capacity-specific failure + G4-MEDIUM ──→ P4-018 conditional Medium
 selected candidate ──→ P4-019 tracker ──→ P4-020 export equivalence
@@ -198,18 +200,31 @@ reinterpreted as evaluation truth or negative supervision.
 exact P4-014 positive, negative, observability, group, class, and slice
 minimums, or returns `INSUFFICIENT_EVIDENCE`; no training occurs.
 
+**Current-data disposition:** the bounded execution completed and returned
+`INSUFFICIENT_EVIDENCE`, preserving the previously identified gaps. D4-023
+defers new-data acquisition and permits a separate development-only V1; this
+does not convert P4-014A into a pass.
+
 ### P4-014B — Implement and qualify partial-label loss masking
 
-**Depends on:** P4-014A
+**Development dependency:** P4-012C and D4-023. Strict qualification still
+depends on a passing P4-014A boundary.
 
 Implement the smallest trainer adapter that suppresses every zero-valued
-class/anchor loss for unknown-coverage targets, including other classes at a
-foreground anchor. Prove exact mask propagation through every allowed
-single-sample transform; keep sample-composing augmentation prohibited.
+class/anchor loss for unknown cross-source targets, including other classes at
+a foreground anchor. Under D4-023, zero-target loss is permitted only for
+classes explicitly mapped by that sample's source in the exact current P4-012C
+policy. Keep sample-composing augmentation prohibited.
 
-**Acceptance:** synthetic/adversarial tests plus a bounded real-data dry run
-prove that unknown targets cannot become negative supervision and qualified
-hard negatives still contribute negative loss.
+**Development acceptance:** synthetic/adversarial tests bind each sample and
+batch to the exact current policy, prove cross-source unknowns remain masked,
+prove source-owned zeros reach the actual pinned Ultralytics loss, and reject
+composition, identity drift, class-order drift, or an unbound mask. This is not
+qualified hard-negative evidence. A bounded current-data smoke run belongs to
+the authorized P4-016 execution rather than unused standalone scaffolding.
+
+**Strict acceptance:** after P4-014A passes, repeat qualification with its
+separately qualified negative evidence before using the adapter for promotion.
 
 ### P4-014C — Qualify temporal tracking evidence
 
@@ -242,30 +257,44 @@ records `INSUFFICIENT_EVIDENCE`; no model is evaluated.
 
 ### P4-015 — Run the immutable baseline evaluation
 
-**Depends on:** P4-014A and `G4-GATES`
+**Development dependency:** P4-014B and `G4-GATES`. Release-comparison use
+still depends on a passing P4-014A boundary.
 
-Evaluate the exact admitted unchanged base artifact against the frozen
-development-test boundary. Unsupported tasks remain unsupported and a generic
-vehicle cannot be credited as a warehouse class.
+For the D4-023 lane, produce a diagnostic baseline or explicit
+`NOT_COMPARABLE` result from the current grouped data; it cannot satisfy the
+frozen release gates. For strict qualification, evaluate the exact admitted
+unchanged base artifact against a passing P4-014A development-test boundary.
+Unsupported tasks remain unsupported and a generic vehicle cannot be credited
+as a warehouse class.
 
 **Acceptance:** exact run/report manifests expose all denominators and source
 slices, implement the frozen grouped-confidence/COCO/negative-rate methods, and
 produce qualified or explicit `NOT_COMPARABLE` results.
 
+**Development disposition:** `NOT_COMPARABLE`. The exact P4-014 experiment
+requires complete development-evaluation evidence, while the exact P4-014A
+report records zero qualified records/groups, no qualified manifest, and no
+baseline-execution authority. P4-015 therefore loaded no model, read no raw
+records, made no predictions, and persisted one canonical owner-only report.
+This completes the D4-023 development-lane disposition only; it is not a
+release baseline or performance result.
+
 ### P4-016 — Fine-tune bounded YOLO26s candidates
 
 **Depends on:** P4-015, P4-014B, and `G4-TRAIN`
 
-Run only the frozen Small experiment matrix on training/validation data. Retain
-every seed, failure, checkpoint decision, and resource observation. Start
-local-first; paid compute requires `G4-COMPUTE`.
+Run only the bounded Small experiment matrix on the current training/validation
+data. Retain every seed, failure, checkpoint decision, and resource observation.
+The D4-023 run is a development V1 and cannot be promoted. Start local-first;
+paid compute requires `G4-COMPUTE`.
 
 **Acceptance:** every planned run has an immutable terminal record and selected
 checkpoints are validation-chosen; the blind final test remains inaccessible.
 
 ### P4-016A — Qualify the model-result adapter
 
-**Depends on:** P4-016 and P4-014A
+**Development dependency:** P4-016. Strict release qualification additionally
+depends on a passing P4-014A boundary.
 
 Implement and qualify the exact artifact-bound adapter from raw candidate
 detections into `WarehouseModelResultV1`. The adapter owns canonical class
