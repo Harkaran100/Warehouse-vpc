@@ -342,6 +342,40 @@ def admit_smoke_child_report(
     return report
 
 
+def persist_smoke_child_report(path: Path, report: P4016SmokeReportV1) -> None:
+    """Write one canonical child result to an owner-only single-link file."""
+
+    _write_private(path, report.canonical_bytes())
+
+
+def load_smoke_child_report(
+    *, path: Path, action: P4016SmokeActionV1, returncode: int
+) -> P4016SmokeReportV1:
+    """Load one exact private child-result file and bind it to process status."""
+
+    try:
+        state = path.stat(follow_symlinks=False)
+    except OSError as error:
+        raise DevelopmentTrainingError("P4-016 child report is unavailable") from error
+    if (
+        path.is_symlink()
+        or not stat.S_ISREG(state.st_mode)
+        or state.st_uid != os.geteuid()
+        or stat.S_IMODE(state.st_mode) != 0o600
+        or state.st_nlink != 1
+        or state.st_size < 1
+        or state.st_size > P4_016_MAX_REPORT_BYTES
+    ):
+        raise DevelopmentTrainingError("P4-016 child report state is invalid")
+    initial = path.read_bytes()
+    payload = _stable_exact_bytes(
+        path,
+        expected_size=state.st_size,
+        expected_sha256=hashlib.sha256(initial).hexdigest(),
+    )
+    return admit_smoke_child_report(action=action, returncode=returncode, payload=payload)
+
+
 def _sha256_file(path: Path, *, maximum_bytes: int) -> str:
     digest = hashlib.sha256()
     total = 0
@@ -1361,6 +1395,8 @@ __all__ = [
     "execute_smoke_training",
     "load_current_training_candidates",
     "load_prepared_smoke_dataset",
+    "load_smoke_child_report",
+    "persist_smoke_child_report",
     "prepare_smoke_dataset",
     "remove_prepared_smoke_caches",
     "select_smoke_split",

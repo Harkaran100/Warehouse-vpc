@@ -29,6 +29,8 @@ from warehouse_vpc.modeling.development_training import (
     PreparedSmokeDataset,
     admit_smoke_child_report,
     build_smoke_action,
+    load_smoke_child_report,
+    persist_smoke_child_report,
     select_smoke_split,
     split_current_training_candidates,
 )
@@ -218,6 +220,16 @@ def test_child_failure_report_is_preserved_and_exit_status_is_bound(tmp_path: Pa
             returncode=0,
             payload=failed.canonical_bytes(),
         )
+
+    result = tmp_path / "result.json"
+    persist_smoke_child_report(result, failed)
+    assert load_smoke_child_report(path=result, action=action, returncode=1) == failed
+    assert result.stat().st_mode & 0o777 == 0o600
+    with pytest.raises(ValueError, match="already exists"):
+        persist_smoke_child_report(result, failed)
+    result.chmod(0o644)
+    with pytest.raises(ValueError, match="child report state"):
+        load_smoke_child_report(path=result, action=action, returncode=1)
 
 
 def test_mac_mps_trainer_requires_zero_effective_workers(

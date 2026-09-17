@@ -21,9 +21,10 @@ from warehouse_vpc.modeling.development_training import (
     P4016SmokeFailureCode,
     P4016SmokeOutcome,
     P4016SmokeReportV1,
-    admit_smoke_child_report,
     execute_smoke_training,
     load_prepared_smoke_dataset,
+    load_smoke_child_report,
+    persist_smoke_child_report,
     remove_prepared_smoke_caches,
 )
 from warehouse_vpc.modeling.intake import open_modeling_workspace
@@ -41,6 +42,7 @@ def _arguments() -> argparse.Namespace:
     parser.add_argument("--proposal", type=Path, required=True)
     parser.add_argument("--approved-action-sha256", required=True)
     parser.add_argument("--attempt", type=int, choices=(1, 2), default=1)
+    parser.add_argument("--result-file", type=Path, help=argparse.SUPPRESS)
     return parser.parse_args()
 
 
@@ -100,6 +102,26 @@ def _timeout(_signum: int, _frame: object) -> None:
 def _inside(arguments: argparse.Namespace) -> P4016SmokeReportV1:
     action = _load_action(arguments.proposal, arguments.approved_action_sha256)
     if os.environ.get(_SANDBOX_MARKER) != "1":
+        return _failed(action, P4016SmokeFailureCode.ENVIRONMENT_INVALID, arguments.attempt)
+    if arguments.result_file is None:
+        return _failed(action, P4016SmokeFailureCode.ENVIRONMENT_INVALID, arguments.attempt)
+    result_file = arguments.result_file
+    runtime_root = arguments.proposal.resolve(strict=True).parent / "runtime-config"
+    try:
+        result_parent = result_file.parent.resolve(strict=True)
+        parent_state = result_parent.stat(follow_symlinks=False)
+    except OSError:
+        return _failed(action, P4016SmokeFailureCode.ENVIRONMENT_INVALID, arguments.attempt)
+    if (
+        result_parent.parent != runtime_root
+        or result_file.name != "result.json"
+        or result_file.exists()
+        or result_file.is_symlink()
+        or result_parent.is_symlink()
+        or not stat.S_ISDIR(parent_state.st_mode)
+        or parent_state.st_uid != os.geteuid()
+        or stat.S_IMODE(parent_state.st_mode) != 0o700
+    ):
         return _failed(action, P4016SmokeFailureCode.ENVIRONMENT_INVALID, arguments.attempt)
     repository_root = arguments.repository_root.resolve(strict=True)
     storage_volume = arguments.storage_volume.resolve(strict=True)
@@ -193,7 +215,7 @@ def _outer(arguments: argparse.Namespace) -> P4016SmokeReportV1:
     storage_volume = arguments.storage_volume.resolve(strict=True)
     proposal = arguments.proposal.resolve(strict=True)
     action = _load_action(proposal, arguments.approved_action_sha256)
-    command = (
+    command: tuple[str, ...] = (
         "/usr/bin/sandbox-exec",
         "-p",
         _SANDBOX_PROFILE,
@@ -222,6 +244,10 @@ def _outer(arguments: argparse.Namespace) -> P4016SmokeReportV1:
         or stat.S_IMODE(configuration_state.st_mode) != 0o700
     ):
         raise ValueError("P4-016 runtime configuration directory is unsafe")
+    result_directory = Path(tempfile.mkdtemp(prefix=".child-result-", dir=configuration_root))
+    result_directory.chmod(0o700)
+    result_file = result_directory / "result.json"
+    command = (*command, "--result-file", os.fspath(result_file))
     environment = dict(os.environ)
     environment.update(
         {
@@ -235,18 +261,19 @@ def _outer(arguments: argparse.Namespace) -> P4016SmokeReportV1:
         completed = subprocess.run(
             command,
             check=False,
-            capture_output=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
             timeout=action.maximum_wall_time_seconds_per_attempt + 30,
             env=environment,
         )
-        if not completed.stdout:
+        if not result_file.is_file() or result_file.is_symlink():
             report = _failed(action, P4016SmokeFailureCode.TRAINER_FAILED, arguments.attempt)
         else:
             try:
-                report = admit_smoke_child_report(
+                report = load_smoke_child_report(
+                    path=result_file,
                     action=action,
                     returncode=completed.returncode,
-                    payload=completed.stdout,
                 )
             except DevelopmentTrainingError:
                 report = _failed(action, P4016SmokeFailureCode.ACTION_INVALID, arguments.attempt)
@@ -254,15 +281,26 @@ def _outer(arguments: argparse.Namespace) -> P4016SmokeReportV1:
         report = _failed(action, P4016SmokeFailureCode.WALL_TIME_EXCEEDED, arguments.attempt)
     except (OSError, TypeError, ValueError):
         report = _failed(action, P4016SmokeFailureCode.ENVIRONMENT_INVALID, arguments.attempt)
+    finally:
+        result_file.unlink(missing_ok=True)
+        try:
+            result_directory.rmdir()
+        except OSError:
+            pass
     _persist_report(report, repository_root=repository_root, storage_volume=storage_volume)
     return report
 
 
 def main() -> int:
     arguments = _arguments()
-    report = _inside(arguments) if arguments.inside_network_sandbox else _outer(arguments)
-    sys.stdout.buffer.write(report.canonical_bytes())
-    sys.stdout.buffer.write(b"\n")
+    if arguments.inside_network_sandbox:
+        report = _inside(arguments)
+        if arguments.result_file is not None:
+            persist_smoke_child_report(arguments.result_file, report)
+    else:
+        report = _outer(arguments)
+        sys.stdout.buffer.write(report.canonical_bytes())
+        sys.stdout.buffer.write(b"\n")
     return 0 if report.outcome is P4016SmokeOutcome.SUCCEEDED else 1
 
 
