@@ -1,0 +1,250 @@
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+
+import pytest
+import torch
+from pydantic import ValidationError
+
+from warehouse_vpc.modeling import development_training
+from warehouse_vpc.modeling.contracts import CanonicalClass
+from warehouse_vpc.modeling.curation import RecordState, SourceClassUse
+from warehouse_vpc.modeling.curation_manifests import (
+    CanonicalPositiveCount,
+    CurationOutcome,
+    CurationRecordV1,
+    SourceLabelDisposition,
+    curation_record_id,
+    dependency_global_sample_id,
+)
+from warehouse_vpc.modeling.development_training import (
+    DevelopmentSplit,
+    P4016SmokeActionV1,
+    P4016SmokeFailureCode,
+    P4016SmokeOutcome,
+    P4016SmokeReportV1,
+    PreparedSmokeDataset,
+    build_smoke_action,
+    select_smoke_split,
+    split_current_training_candidates,
+)
+from warehouse_vpc.modeling.partial_label import (
+    PARTIAL_LABEL_BATCH_MASK_KEY,
+    build_development_v1_sample_supervision,
+)
+
+_SOURCE_CLASS = {
+    "addverb-warehouse": ("person", CanonicalClass.PERSON),
+    "construction-ppe": ("helmet", CanonicalClass.HARD_HAT),
+    "loco": ("pallet", CanonicalClass.PALLET),
+}
+
+
+def _digest(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _candidate(index: int, *, source_id: str, component: int) -> CurationRecordV1:
+    sample_id = f"sample-{_digest(f'sample-{index}')}"
+    source_label, canonical_class = _SOURCE_CLASS[source_id]
+    return CurationRecordV1(
+        record_id=curation_record_id(source_id, sample_id),
+        source_id=source_id,
+        source_sample_id=sample_id,
+        record_state=RecordState.REFERENCED_ADAPTER_ACCEPTED,
+        outcome=CurationOutcome.CANDIDATE,
+        reason_codes=("positive-only-candidate",),
+        publisher_partition="train",
+        source_labels=(
+            SourceLabelDisposition(
+                source_label=source_label,
+                count=1,
+                use=SourceClassUse.POSITIVE_BOX_ONLY,
+                canonical_class_id=canonical_class,
+                reason_code="publisher-positive-only",
+            ),
+        ),
+        mapped_positive_counts=(
+            CanonicalPositiveCount(canonical_class_id=canonical_class, count=1),
+        ),
+        declared_annotation_count=1,
+        media_sha256=_digest(f"media-{index}"),
+        annotation_sha256=_digest(f"annotation-{index}"),
+        dependency_global_sample_id=dependency_global_sample_id(source_id, sample_id),
+        dependency_component_id=f"component-{_digest(f'component-{component}')} ".strip(),
+        unresolved_similarity=False,
+    )
+
+
+def _rows(count: int = 400) -> tuple[CurationRecordV1, ...]:
+    sources = tuple(_SOURCE_CLASS)
+    return tuple(
+        _candidate(index, source_id=sources[index % len(sources)], component=index // 2)
+        for index in range(count)
+    )
+
+
+def test_split_is_deterministic_complete_and_dependency_isolated() -> None:
+    rows = _rows()
+
+    first = split_current_training_candidates(rows)
+    second = split_current_training_candidates(tuple(reversed(rows)))
+
+    assert first == second
+    assert len(first.train) + len(first.validation) == len(rows)
+    assert {item.record_id for item in first.train}.isdisjoint(
+        item.record_id for item in first.validation
+    )
+    assert {item.dependency_component_id for item in first.train}.isdisjoint(
+        item.dependency_component_id for item in first.validation
+    )
+    assert abs(len(first.train) / len(rows) - 0.8) < 0.05
+
+
+def test_smoke_selection_is_fixed_and_covers_each_available_source_and_class() -> None:
+    split = split_current_training_candidates(_rows())
+
+    selected = select_smoke_split(split)
+
+    assert len(selected.train) == 64
+    assert len(selected.validation) == 64
+    for source, smoke in ((split.train, selected.train), (split.validation, selected.validation)):
+        assert {item.source_id for item in smoke} == {item.source_id for item in source}
+        assert {
+            value.canonical_class_id for item in smoke for value in item.mapped_positive_counts
+        } == {value.canonical_class_id for item in source for value in item.mapped_positive_counts}
+
+
+def test_smoke_action_is_exact_and_non_authorizing(tmp_path: Path) -> None:
+    prepared = PreparedSmokeDataset(
+        root=tmp_path,
+        data_yaml=tmp_path / "data.yaml",
+        base_model=tmp_path / "base.pt",
+        membership=tmp_path / "membership.jsonl",
+        membership_sha256=_digest("membership"),
+        supervision={},
+        train_count=64,
+        validation_count=64,
+    )
+
+    action = build_smoke_action(repository_commit="a" * 40, prepared=prepared)
+
+    assert P4016SmokeActionV1.model_validate_json(action.canonical_bytes()) == action
+    assert action.execution_authorized is False
+    assert action.network_access_allowed is False
+    assert action.paid_compute_authorized is False
+    assert action.blind_final_accesses == 0
+    assert action.maximum_resident_bytes == 12 * 1024 * 1024 * 1024
+    assert action.maximum_retained_artifact_bytes == 50 * 1024 * 1024 * 1024
+    assert len(action.content_digest) == 64
+
+    changed = action.model_dump(mode="python")
+    changed["training_samples"] = 65
+    with pytest.raises(ValidationError):
+        P4016SmokeActionV1.model_validate(changed)
+    changed = action.model_dump(mode="python")
+    changed["mosaic"] = False
+    with pytest.raises(ValidationError, match="numeric zeros"):
+        P4016SmokeActionV1.model_validate(changed)
+    changed = action.model_dump(mode="python")
+    changed["epochs"] = True
+    with pytest.raises(ValidationError, match="integers must be exact"):
+        P4016SmokeActionV1.model_validate(changed)
+
+
+def test_smoke_report_cannot_mix_success_and_failure_claims() -> None:
+    succeeded = P4016SmokeReportV1(
+        action_sha256="a" * 64,
+        outcome=P4016SmokeOutcome.SUCCEEDED,
+        attempt=1,
+        epochs_completed=1,
+        checkpoint_sha256="b" * 64,
+        elapsed_milliseconds=1,
+        peak_resident_bytes=1,
+    )
+    assert P4016SmokeReportV1.from_json(succeeded.canonical_bytes()) == succeeded
+
+    failed = P4016SmokeReportV1(
+        action_sha256="a" * 64,
+        outcome=P4016SmokeOutcome.FAILED,
+        failure_code=P4016SmokeFailureCode.TRAINER_FAILED,
+        attempt=1,
+        epochs_completed=0,
+        elapsed_milliseconds=1,
+        peak_resident_bytes=1,
+    )
+    assert P4016SmokeReportV1.from_json(failed.canonical_bytes()) == failed
+
+    changed = failed.model_dump(mode="python")
+    changed["checkpoint_sha256"] = "b" * 64
+    with pytest.raises(ValidationError, match="success claims"):
+        P4016SmokeReportV1.model_validate(changed)
+
+
+def test_batch_adapter_uses_filename_identity_and_rejects_unknown_samples() -> None:
+    sample = build_development_v1_sample_supervision(
+        sample_id="curation-" + "a" * 64,
+        source_id="addverb-warehouse",
+        mapped_positive_class_ids=(CanonicalClass.PERSON,),
+    )
+    batch = {
+        "img": torch.zeros((1, 3, 8, 8)),
+        "batch_idx": torch.tensor([0.0]),
+        "cls": torch.tensor([[0.0]]),
+        "im_file": (f"/protected/{sample.sample_id}.jpg",),
+    }
+
+    attached = development_training._attach_batch_supervision(batch, {sample.sample_id: sample})
+
+    assert attached[PARTIAL_LABEL_BATCH_MASK_KEY].shape == (1, 12)
+    assert attached["warehouse_sample_ids"] == (sample.sample_id,)
+
+    batch["im_file"] = ("/protected/curation-" + "b" * 64 + ".jpg",)
+    with pytest.raises(ValueError, match="outside the smoke boundary"):
+        development_training._attach_batch_supervision(batch, {sample.sample_id: sample})
+
+
+def test_smoke_selection_rejects_too_small_partition() -> None:
+    rows = _rows(60)
+    with pytest.raises(ValueError, match="too small"):
+        select_smoke_split(DevelopmentSplit(train=rows, validation=rows))
+
+
+def test_prepared_directory_rejects_every_unlisted_artifact(tmp_path: Path) -> None:
+    expected = tmp_path / "expected.txt"
+    expected.write_text("listed", encoding="utf-8")
+
+    development_training._require_exact_directory_entries(tmp_path, {expected.name})
+
+    (tmp_path / "extra.jpg").write_bytes(b"unlisted")
+    with pytest.raises(ValueError, match="unlisted artifact"):
+        development_training._require_exact_directory_entries(tmp_path, {expected.name})
+
+
+def test_prepared_data_yaml_is_bound_to_exact_root(tmp_path: Path) -> None:
+    first = development_training._data_yaml_payload(tmp_path / "first")
+    second = development_training._data_yaml_payload(tmp_path / "second")
+
+    assert first != second
+    assert b"images/train" in first
+    assert b"images/validation" in first
+
+
+def test_cache_cleanup_removes_only_exact_private_regular_files(tmp_path: Path) -> None:
+    labels = tmp_path / "labels"
+    labels.mkdir()
+    train_cache = labels / "train.cache"
+    train_cache.write_bytes(b"cache")
+
+    development_training.remove_prepared_smoke_caches(tmp_path)
+
+    assert not train_cache.exists()
+    unrelated = labels / "other.cache"
+    unrelated.write_bytes(b"keep")
+    unsafe_target = tmp_path / "unsafe"
+    unsafe_target.write_bytes(b"unsafe")
+    (labels / "validation.cache").symlink_to(unsafe_target)
+    with pytest.raises(ValueError, match="cache is unsafe"):
+        development_training.remove_prepared_smoke_caches(tmp_path)
+    assert unrelated.read_bytes() == b"keep"
