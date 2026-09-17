@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
-from types import SimpleNamespace
+from types import MethodType, SimpleNamespace
 
 import pytest
 import torch
 from pydantic import ValidationError
+from torch import nn
 
 from warehouse_vpc.modeling import development_training
 from warehouse_vpc.modeling.contracts import CanonicalClass
@@ -44,6 +45,15 @@ _SOURCE_CLASS = {
     "construction-ppe": ("helmet", CanonicalClass.HARD_HAT),
     "loco": ("pallet", CanonicalClass.PALLET),
 }
+
+
+class _SerializableTrainerModel(nn.Module):
+    def __init__(self) -> None:
+        super().__init__()
+        self.criterion: object | None = None
+
+    def init_criterion(self) -> object:
+        return object()
 
 
 def _digest(value: str) -> str:
@@ -279,6 +289,33 @@ def test_mac_mps_trainer_requires_zero_effective_workers(
         PartialLabelDetectionTrainer(
             overrides={"workers": 0}, supervision={sample.sample_id: sample}
         )
+
+
+def test_materialized_partial_label_criterion_removes_local_method_before_save(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model = _SerializableTrainerModel()
+
+    def install(value: nn.Module) -> None:
+        def initialize(_current: nn.Module) -> dict[str, bool]:
+            return {"masked": True}
+
+        adapted = value  # retain the instance type for a real serialization check
+        vars(adapted)["init_criterion"] = MethodType(initialize, adapted)
+        vars(adapted)["_warehouse_partial_label_adapter"] = True
+
+    monkeypatch.setattr(development_training, "install_partial_label_trainer_adapter", install)
+
+    development_training._materialize_partial_label_criterion(model)
+    destination = tmp_path / "model.pt"
+    torch.save(model, destination)
+    reloaded = torch.load(destination, map_location="cpu", weights_only=False)
+
+    assert isinstance(reloaded, _SerializableTrainerModel)
+    assert reloaded.criterion == {"masked": True}
+    assert "init_criterion" not in vars(reloaded)
+    assert "_warehouse_partial_label_adapter" not in vars(reloaded)
+    assert reloaded.init_criterion() is not None
 
 
 def test_batch_adapter_uses_filename_identity_and_rejects_unknown_samples() -> None:

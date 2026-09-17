@@ -1326,6 +1326,28 @@ class _PartialLabelDetectionValidator(yolo.detect.DetectionValidator):
         return _attach_batch_supervision(super().preprocess(batch), self._warehouse_supervision)
 
 
+def _materialize_partial_label_criterion(model: nn.Module) -> None:
+    """Build the masked criterion, then remove the non-serializable setup hook."""
+
+    install_partial_label_trainer_adapter(model)
+    adapted = cast(Any, model)
+    criterion = adapted.init_criterion()
+    adapted.criterion = criterion
+    try:
+        del adapted.init_criterion
+        del adapted._warehouse_partial_label_adapter
+    except AttributeError as error:
+        raise DevelopmentTrainingError(
+            "partial-label criterion adapter was not installed on the model instance"
+        ) from error
+    if (
+        adapted.criterion is not criterion
+        or "init_criterion" in vars(adapted)
+        or "_warehouse_partial_label_adapter" in vars(adapted)
+    ):
+        raise DevelopmentTrainingError("partial-label criterion was not materialized safely")
+
+
 class PartialLabelDetectionTrainer(DetectionTrainer):
     """Pinned Ultralytics trainer that injects exact per-sample loss authority."""
 
@@ -1351,7 +1373,7 @@ class PartialLabelDetectionTrainer(DetectionTrainer):
     def set_model_attributes(self) -> None:
         super().set_model_attributes()  # type: ignore[no-untyped-call]
         validate_partial_label_augmentation_arguments(self.args)
-        install_partial_label_trainer_adapter(cast(nn.Module, self.model))
+        _materialize_partial_label_criterion(cast(nn.Module, self.model))
 
     def preprocess_batch(self, batch: dict[str, Any]) -> dict[str, Any]:
         return _attach_batch_supervision(
