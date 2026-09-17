@@ -21,6 +21,7 @@ from warehouse_vpc.modeling.development_training import (
     P4016SmokeFailureCode,
     P4016SmokeOutcome,
     P4016SmokeReportV1,
+    admit_smoke_child_report,
     execute_smoke_training,
     load_prepared_smoke_dataset,
     remove_prepared_smoke_caches,
@@ -238,11 +239,16 @@ def _outer(arguments: argparse.Namespace) -> P4016SmokeReportV1:
             timeout=action.maximum_wall_time_seconds_per_attempt + 30,
             env=environment,
         )
-        if completed.returncode != 0 or not completed.stdout:
+        if not completed.stdout:
             report = _failed(action, P4016SmokeFailureCode.TRAINER_FAILED, arguments.attempt)
         else:
-            report = P4016SmokeReportV1.from_json(completed.stdout)
-            if report.action_sha256 != action.content_digest:
+            try:
+                report = admit_smoke_child_report(
+                    action=action,
+                    returncode=completed.returncode,
+                    payload=completed.stdout,
+                )
+            except DevelopmentTrainingError:
                 report = _failed(action, P4016SmokeFailureCode.ACTION_INVALID, arguments.attempt)
     except subprocess.TimeoutExpired:
         report = _failed(action, P4016SmokeFailureCode.WALL_TIME_EXCEEDED, arguments.attempt)

@@ -172,7 +172,8 @@ class P4016SmokeActionV1(ContractModel):
     maximum_retained_artifact_bytes: Literal[53_687_091_200] = 53_687_091_200
     image_size: Literal[640] = 640
     batch_size: Literal[4] = 4
-    workers: Literal[2] = 2
+    maximum_workers: Literal[2] = 2
+    effective_workers: Literal[0] = 0
     device: Literal["mps"] = "mps"
     platform_os: Literal["darwin"] = "darwin"
     platform_architecture: Literal["arm64"] = "arm64"
@@ -198,7 +199,8 @@ class P4016SmokeActionV1(ContractModel):
         "maximum_retained_artifact_bytes",
         "image_size",
         "batch_size",
-        "workers",
+        "maximum_workers",
+        "effective_workers",
         "base_model_bytes",
         "blind_final_accesses",
         mode="before",
@@ -328,6 +330,18 @@ class P4016SmokeReportV1(ContractModel):
         return report
 
 
+def admit_smoke_child_report(
+    *, action: P4016SmokeActionV1, returncode: int, payload: bytes
+) -> P4016SmokeReportV1:
+    """Admit an exact child report while preserving honest terminal failures."""
+
+    report = P4016SmokeReportV1.from_json(payload)
+    expected_returncode = 0 if report.outcome is P4016SmokeOutcome.SUCCEEDED else 1
+    if report.action_sha256 != action.content_digest or returncode != expected_returncode:
+        raise DevelopmentTrainingError("P4-016 child report does not match its process result")
+    return report
+
+
 def _sha256_file(path: Path, *, maximum_bytes: int) -> str:
     digest = hashlib.sha256()
     total = 0
@@ -429,7 +443,7 @@ def execute_smoke_training(
                 "batch": action.batch_size,
                 "imgsz": action.image_size,
                 "device": action.device,
-                "workers": action.workers,
+                "workers": action.effective_workers,
                 "cache": action.cache,
                 "mosaic": action.mosaic,
                 "mixup": action.mixup,
@@ -1292,7 +1306,13 @@ class PartialLabelDetectionTrainer(DetectionTrainer):
         self._warehouse_supervision = dict(supervision)
         if not self._warehouse_supervision:
             raise DevelopmentTrainingError("trainer supervision cannot be empty")
+        if overrides is None or type(overrides.get("workers")) is not int:
+            raise DevelopmentTrainingError("P4-016 effective worker count is not exact")
+        if overrides["workers"] != 0:
+            raise DevelopmentTrainingError("P4-016 Mac/MPS training requires zero workers")
         super().__init__(cfg, overrides, _callbacks)
+        if self.args.workers != 0:
+            raise DevelopmentTrainingError("P4-016 effective worker boundary changed")
 
     def set_model_attributes(self) -> None:
         super().set_model_attributes()  # type: ignore[no-untyped-call]
@@ -1303,26 +1323,6 @@ class PartialLabelDetectionTrainer(DetectionTrainer):
         return _attach_batch_supervision(
             super().preprocess_batch(batch), self._warehouse_supervision
         )
-
-    def get_dataloader(
-        self,
-        dataset_path: str,
-        batch_size: int = 16,
-        rank: int = 0,
-        mode: str = "train",
-    ) -> Any:
-        if mode != "val":
-            return super().get_dataloader(dataset_path, batch_size, rank, mode)
-        configured_workers = self.args.workers
-        if configured_workers != 2:
-            raise DevelopmentTrainingError("P4-016 validation worker boundary changed")
-        self.args.workers = 1
-        try:
-            # Ultralytics doubles validation workers. Halving the temporary
-            # input retains the approved maximum of two for both partitions.
-            return super().get_dataloader(dataset_path, batch_size, rank, mode)
-        finally:
-            self.args.workers = configured_workers
 
     def get_validator(self) -> _PartialLabelDetectionValidator:
         cast(Any, self).loss_names = ("box_loss", "cls_loss", "dfl_loss")
@@ -1356,6 +1356,7 @@ __all__ = [
     "P4016SmokeReportV1",
     "PartialLabelDetectionTrainer",
     "PreparedSmokeDataset",
+    "admit_smoke_child_report",
     "build_smoke_action",
     "execute_smoke_training",
     "load_current_training_candidates",

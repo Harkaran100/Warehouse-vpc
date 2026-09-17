@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import torch
@@ -24,7 +25,9 @@ from warehouse_vpc.modeling.development_training import (
     P4016SmokeFailureCode,
     P4016SmokeOutcome,
     P4016SmokeReportV1,
+    PartialLabelDetectionTrainer,
     PreparedSmokeDataset,
+    admit_smoke_child_report,
     build_smoke_action,
     select_smoke_split,
     split_current_training_candidates,
@@ -137,6 +140,8 @@ def test_smoke_action_is_exact_and_non_authorizing(tmp_path: Path) -> None:
     assert action.blind_final_accesses == 0
     assert action.maximum_resident_bytes == 12 * 1024 * 1024 * 1024
     assert action.maximum_retained_artifact_bytes == 50 * 1024 * 1024 * 1024
+    assert action.maximum_workers == 2
+    assert action.effective_workers == 0
     assert len(action.content_digest) == 64
 
     changed = action.model_dump(mode="python")
@@ -180,6 +185,88 @@ def test_smoke_report_cannot_mix_success_and_failure_claims() -> None:
     changed["checkpoint_sha256"] = "b" * 64
     with pytest.raises(ValidationError, match="success claims"):
         P4016SmokeReportV1.model_validate(changed)
+
+
+def test_child_failure_report_is_preserved_and_exit_status_is_bound(tmp_path: Path) -> None:
+    prepared = PreparedSmokeDataset(
+        root=tmp_path,
+        data_yaml=tmp_path / "data.yaml",
+        base_model=tmp_path / "base.pt",
+        membership=tmp_path / "membership.jsonl",
+        membership_sha256=_digest("membership"),
+        supervision={},
+        train_count=64,
+        validation_count=64,
+    )
+    action = build_smoke_action(repository_commit="a" * 40, prepared=prepared)
+    failed = P4016SmokeReportV1(
+        action_sha256=action.content_digest,
+        outcome=P4016SmokeOutcome.FAILED,
+        failure_code=P4016SmokeFailureCode.DATASET_INVALID,
+        attempt=1,
+        epochs_completed=0,
+        elapsed_milliseconds=13,
+        peak_resident_bytes=17,
+    )
+
+    assert admit_smoke_child_report(
+        action=action, returncode=1, payload=failed.canonical_bytes()
+    ) == failed
+    with pytest.raises(ValueError, match="process result"):
+        admit_smoke_child_report(
+            action=action,
+            returncode=0,
+            payload=failed.canonical_bytes(),
+        )
+
+
+def test_mac_mps_trainer_requires_zero_effective_workers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sample = build_development_v1_sample_supervision(
+        sample_id="curation-" + "a" * 64,
+        source_id="addverb-warehouse",
+        mapped_positive_class_ids=(CanonicalClass.PERSON,),
+    )
+
+    def initialize(
+        trainer: object,
+        _cfg: object,
+        overrides: dict[str, object],
+        _callbacks: object,
+    ) -> None:
+        trainer.args = SimpleNamespace(workers=overrides["workers"])  # type: ignore[attr-defined]
+
+    monkeypatch.setattr(
+        "warehouse_vpc.modeling.development_training.DetectionTrainer.__init__",
+        initialize,
+    )
+
+    trainer = PartialLabelDetectionTrainer(
+        overrides={"workers": 0}, supervision={sample.sample_id: sample}
+    )
+    assert trainer.args.workers == 0
+    with pytest.raises(ValueError, match="requires zero workers"):
+        PartialLabelDetectionTrainer(
+            overrides={"workers": 2}, supervision={sample.sample_id: sample}
+        )
+
+    def drift(
+        trainer: object,
+        _cfg: object,
+        _overrides: dict[str, object],
+        _callbacks: object,
+    ) -> None:
+        trainer.args = SimpleNamespace(workers=1)  # type: ignore[attr-defined]
+
+    monkeypatch.setattr(
+        "warehouse_vpc.modeling.development_training.DetectionTrainer.__init__",
+        drift,
+    )
+    with pytest.raises(ValueError, match="boundary changed"):
+        PartialLabelDetectionTrainer(
+            overrides={"workers": 0}, supervision={sample.sample_id: sample}
+        )
 
 
 def test_batch_adapter_uses_filename_identity_and_rejects_unknown_samples() -> None:
