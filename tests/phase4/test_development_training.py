@@ -38,6 +38,7 @@ from warehouse_vpc.modeling.development_training import (
 from warehouse_vpc.modeling.partial_label import (
     PARTIAL_LABEL_BATCH_MASK_KEY,
     build_development_v1_sample_supervision,
+    build_development_v1_supervision_policy,
 )
 
 _SOURCE_CLASS = {
@@ -154,7 +155,10 @@ def test_smoke_action_is_exact_and_non_authorizing(tmp_path: Path) -> None:
     assert action.maximum_retained_artifact_bytes == 50 * 1024 * 1024 * 1024
     assert action.maximum_workers == 2
     assert action.effective_workers == 0
-    assert len(action.content_digest) == 64
+    assert len(action.canonical_bytes()) == 1_630
+    assert action.content_digest == (
+        "4ab142f0a315fcb6295029d514fa9739c01becbe32eb2cba1fa1a7da552cbf7d"
+    )
 
     changed = action.model_dump(mode="python")
     changed["training_samples"] = 65
@@ -167,6 +171,10 @@ def test_smoke_action_is_exact_and_non_authorizing(tmp_path: Path) -> None:
     changed = action.model_dump(mode="python")
     changed["epochs"] = True
     with pytest.raises(ValidationError, match="integers must be exact"):
+        P4016SmokeActionV1.model_validate(changed)
+    changed = action.model_dump(mode="python")
+    changed["partial_label_policy_sha256"] = "f" * 64
+    with pytest.raises(ValidationError, match="partial-label policy is stale"):
         P4016SmokeActionV1.model_validate(changed)
 
 
@@ -199,6 +207,72 @@ def test_smoke_report_cannot_mix_success_and_failure_claims() -> None:
         P4016SmokeReportV1.model_validate(changed)
 
 
+def test_mac_smoke_report_wire_bytes_remain_compatible() -> None:
+    action_sha256 = "4ab142f0a315fcb6295029d514fa9739c01becbe32eb2cba1fa1a7da552cbf7d"
+    succeeded = P4016SmokeReportV1(
+        action_sha256=action_sha256,
+        outcome=P4016SmokeOutcome.SUCCEEDED,
+        attempt=1,
+        epochs_completed=1,
+        checkpoint_sha256="b" * 64,
+        elapsed_milliseconds=1,
+        peak_resident_bytes=1,
+    )
+    failed = P4016SmokeReportV1(
+        action_sha256=action_sha256,
+        outcome=P4016SmokeOutcome.FAILED,
+        failure_code=P4016SmokeFailureCode.TRAINER_FAILED,
+        attempt=1,
+        epochs_completed=0,
+        elapsed_milliseconds=1,
+        peak_resident_bytes=1,
+    )
+
+    assert len(succeeded.canonical_bytes()) == 523
+    assert hashlib.sha256(succeeded.canonical_bytes()).hexdigest() == (
+        "6b3b3ace0cc364a714b84f101d0b3e8067a249e9d2510f1d991676d29345249d"
+    )
+    assert len(failed.canonical_bytes()) == 470
+    assert hashlib.sha256(failed.canonical_bytes()).hexdigest() == (
+        "5ca5d03b3385f61ceac5fec2eb0f496e118526369fcc1cbc05ac1040ecb86622"
+    )
+
+
+def test_smoke_execution_revalidates_partial_label_policy_before_environment(
+    tmp_path: Path,
+) -> None:
+    prepared = PreparedSmokeDataset(
+        root=tmp_path,
+        data_yaml=tmp_path / "data.yaml",
+        base_model=tmp_path / "base.pt",
+        membership=tmp_path / "membership.jsonl",
+        membership_sha256=_digest("membership"),
+        supervision={},
+        train_count=64,
+        validation_count=64,
+    )
+    valid = build_smoke_action(repository_commit="a" * 40, prepared=prepared)
+    unsafe = P4016SmokeActionV1.model_construct(
+        **{
+            **valid.model_dump(mode="python"),
+            "partial_label_policy_sha256": "f" * 64,
+        }
+    )
+
+    report = development_training.execute_smoke_training(
+        action=unsafe,
+        prepared=prepared,
+        output_root=tmp_path / "output",
+        attempt=1,
+    )
+
+    assert valid.partial_label_policy_sha256 == (
+        build_development_v1_supervision_policy().content_digest
+    )
+    assert report.outcome is P4016SmokeOutcome.FAILED
+    assert report.failure_code is P4016SmokeFailureCode.ACTION_INVALID
+
+
 def test_child_failure_report_is_preserved_and_exit_status_is_bound(tmp_path: Path) -> None:
     prepared = PreparedSmokeDataset(
         root=tmp_path,
@@ -221,9 +295,10 @@ def test_child_failure_report_is_preserved_and_exit_status_is_bound(tmp_path: Pa
         peak_resident_bytes=17,
     )
 
-    assert admit_smoke_child_report(
-        action=action, returncode=1, payload=failed.canonical_bytes()
-    ) == failed
+    assert (
+        admit_smoke_child_report(action=action, returncode=1, payload=failed.canonical_bytes())
+        == failed
+    )
     with pytest.raises(ValueError, match="process result"):
         admit_smoke_child_report(
             action=action,

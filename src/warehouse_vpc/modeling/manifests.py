@@ -532,6 +532,12 @@ class RunRecord(ContractModel):
         return self
 
 
+class TrainingCheckpointLineageV1(ContractModel):
+    lineage_ledger: CanonicalRecordIdentity
+    source_attempt: PositiveInt
+    checkpoint_artifact_id: ModelContractToken
+
+
 class TrainingRunManifestBody(ContractModel):
     manifest_kind: Literal[ManifestKind.TRAINING_RUN] = ManifestKind.TRAINING_RUN
     run: RunRecord
@@ -544,6 +550,14 @@ class TrainingRunManifestBody(ContractModel):
     seeds: SeedSet
     outputs: tuple[ProducedArtifact, ...] = Field(default=(), max_length=256)
     selected_artifact_id: ModelContractToken | None = None
+    selected_checkpoint_lineage: TrainingCheckpointLineageV1 | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+    )
+    checkpoint_bundle_index: CanonicalRecordIdentity | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+    )
 
     @field_validator("base_artifact")
     @classmethod
@@ -614,6 +628,20 @@ class TrainingRunManifestBody(ContractModel):
                 raise ValueError("successful training must select a TRAINED artifact")
         elif self.selected_artifact_id is not None:
             raise ValueError("unsuccessful training cannot select an artifact")
+        if (
+            self.selected_checkpoint_lineage is not None
+            and self.run.outcome is not RunOutcome.SUCCEEDED
+        ):
+            raise ValueError("only successful training can bind checkpoint lineage")
+        if (
+            self.selected_checkpoint_lineage is not None
+            and self.selected_checkpoint_lineage.source_attempt >= self.run.attempt
+        ):
+            raise ValueError("training checkpoint lineage must name an earlier attempt")
+        if self.checkpoint_bundle_index is not None and not any(
+            item.stage is ModelArtifactStage.CHECKPOINT for item in self.outputs
+        ):
+            raise ValueError("checkpoint bundle index requires checkpoint outputs")
         return self
 
 
@@ -1514,6 +1542,7 @@ __all__ = [
     "SplitManifestBody",
     "SplitPartitionRecord",
     "TrackerManifestBody",
+    "TrainingCheckpointLineageV1",
     "TrainingRunManifestBody",
     "UnsupportedModelManifestVersion",
     "admit_runtime_artifact",

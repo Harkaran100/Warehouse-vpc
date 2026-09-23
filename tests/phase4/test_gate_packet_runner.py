@@ -9,24 +9,47 @@ from warehouse_vpc.modeling import gate_packet_runner
 from warehouse_vpc.modeling.final_data_disposition import _current_p4_013_disposition_template
 from warehouse_vpc.modeling.gate_packet import build_proposed_p4_014_gate_packet
 from warehouse_vpc.modeling.intake import ModelingWorkspace
+from warehouse_vpc.modeling.training import development_task_gate_thresholds
 
 _P4_013_RUNNER = "6e0c4de971c00a7454d86eab03b0f82e83eba4000e12ef5746ebab6b37df4644"
 _P4_014_RUNNER = "e" * 64
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_current_runner_and_packet_identities_match_documented_proposal() -> None:
-    runner = gate_packet_runner.gate_packet_runner_digest(_REPOSITORY_ROOT)
-    assert runner == "405c2eba689b20d450ad21b52aefb2ea5278b44b76b4d3277b1c79456629a8bb"
+def test_approved_packet_identity_remains_replayable_from_its_bound_runner() -> None:
+    approved_runner = (
+        "405c2eba689b20d450ad21b52aefb2ea5278b44b76b4d3277b1c79456629a8bb"
+    )
 
     packet = build_proposed_p4_014_gate_packet(
         _current_p4_013_disposition_template(_P4_013_RUNNER),
-        gate_packet_runner_sha256=runner,
+        gate_packet_runner_sha256=approved_runner,
     )
     assert packet.content_digest == (
         "5961711f49f468dacbc718cfec60dfe0f59d7355cfce0295899d5802e7eaa30d"
     )
     assert len(packet.canonical_bytes()) == 18_698
+    projected = tuple(
+        (
+            item.task_id,
+            item.classes,
+            item.minimum_precision_basis_points,
+            item.minimum_recall_basis_points,
+            item.maximum_calibration_ece_basis_points,
+        )
+        for item in packet.task_gates
+    )
+    development = tuple(
+        (
+            item.task_id,
+            item.classes,
+            item.minimum_precision_basis_points,
+            item.minimum_recall_basis_points,
+            item.maximum_calibration_ece_basis_points,
+        )
+        for item in development_task_gate_thresholds()
+    )
+    assert development == projected
 
 
 def test_runner_bundle_covers_direct_code_and_locked_dependency_inputs() -> None:

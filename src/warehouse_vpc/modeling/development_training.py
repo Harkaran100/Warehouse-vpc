@@ -218,6 +218,13 @@ class P4016SmokeActionV1(ContractModel):
             raise ValueError("P4-016 smoke probabilities must be exact numeric zeros")
         return value
 
+    @model_validator(mode="after")
+    def _bind_current_partial_label_policy(self) -> P4016SmokeActionV1:
+        expected = build_development_v1_supervision_policy().content_digest
+        if not hmac.compare_digest(self.partial_label_policy_sha256, expected):
+            raise ValueError("P4-016 smoke partial-label policy is stale")
+        return self
+
     def canonical_bytes(self) -> bytes:
         return canonical_bytes(
             cast(JsonValue, self.model_dump(mode="json")),
@@ -400,7 +407,23 @@ def execute_smoke_training(
     """Run one approved action inside the caller's operating-system network sandbox."""
 
     started = time.monotonic_ns()
+    try:
+        action = P4016SmokeActionV1.model_validate(action.model_dump(mode="python"))
+    except (AttributeError, TypeError, ValueError):
+        return P4016SmokeReportV1(
+            action_sha256=action.content_digest,
+            outcome=P4016SmokeOutcome.FAILED,
+            failure_code=P4016SmokeFailureCode.ACTION_INVALID,
+            attempt=attempt,
+            epochs_completed=0,
+            elapsed_milliseconds=max(
+                0,
+                (time.monotonic_ns() - started) // 1_000_000,
+            ),
+            peak_resident_bytes=0,
+        )
     process = psutil.Process()
+
     def resident_bytes() -> int:
         total = 0
         for observed in (process, *process.children(recursive=True)):
@@ -517,7 +540,9 @@ def execute_smoke_training(
         retained_bytes = 0
         for artifact in output_root.rglob("*"):
             state = artifact.stat(follow_symlinks=False)
-            if artifact.is_symlink() or not (stat.S_ISDIR(state.st_mode) or stat.S_ISREG(state.st_mode)):
+            if artifact.is_symlink() or not (
+                stat.S_ISDIR(state.st_mode) or stat.S_ISREG(state.st_mode)
+            ):
                 return report_failure(P4016SmokeFailureCode.TRAINER_FAILED)
             if stat.S_ISREG(state.st_mode):
                 retained_bytes += state.st_size
@@ -967,9 +992,7 @@ def _data_yaml_payload(root: Path) -> bytes:
             "path": str(root),
             "train": "images/train",
             "val": "images/validation",
-            "names": {
-                index: class_id.value for index, class_id in enumerate(P4_014B_CLASS_ORDER)
-            },
+            "names": {index: class_id.value for index, class_id in enumerate(P4_014B_CLASS_ORDER)},
         },
         sort_keys=True,
     ).encode("utf-8")
@@ -989,9 +1012,7 @@ def _require_private_directory(path: Path) -> None:
         raise DevelopmentTrainingError("prepared smoke directory is not private")
 
 
-def _require_private_file_state(
-    path: Path, *, maximum_bytes: int, expected_sha256: str
-) -> bytes:
+def _require_private_file_state(path: Path, *, maximum_bytes: int, expected_sha256: str) -> bytes:
     try:
         state = path.stat(follow_symlinks=False)
     except OSError as error:
@@ -1118,11 +1139,10 @@ def prepare_smoke_dataset(
         base_model = output_root / "yolo26s-base.pt"
         shutil.copyfile(admitted_model.directory / "source.blob", base_model)
         base_model.chmod(0o600)
-        if (
-            base_model.stat(follow_symlinks=False).st_size != P4_016_MODEL_BYTES
-            or not hmac.compare_digest(
-                hashlib.sha256(base_model.read_bytes()).hexdigest(), P4_016_MODEL_SHA256
-            )
+        if base_model.stat(
+            follow_symlinks=False
+        ).st_size != P4_016_MODEL_BYTES or not hmac.compare_digest(
+            hashlib.sha256(base_model.read_bytes()).hexdigest(), P4_016_MODEL_SHA256
         ):
             raise DevelopmentTrainingError("materialized base model identity is invalid")
     except Exception:
@@ -1268,12 +1288,8 @@ def load_prepared_smoke_dataset(
     _require_exact_directory_entries(root / "images", {"train", "validation"})
     _require_exact_directory_entries(root / "labels", {"train", "validation"})
     for partition in ("train", "validation"):
-        _require_exact_directory_entries(
-            root / "images" / partition, expected_images[partition]
-        )
-        _require_exact_directory_entries(
-            root / "labels" / partition, expected_labels[partition]
-        )
+        _require_exact_directory_entries(root / "images" / partition, expected_images[partition])
+        _require_exact_directory_entries(root / "labels" / partition, expected_labels[partition])
     return PreparedSmokeDataset(
         root=root,
         data_yaml=data_yaml,
