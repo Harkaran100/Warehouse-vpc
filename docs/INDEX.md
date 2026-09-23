@@ -20,6 +20,7 @@ ticket status or commit history; see [STATUS.md](STATUS.md) for that information
 | [Phase 4 plan](build/PHASE_04_WAREHOUSE_MODEL_DEVELOPMENT.md) | Approved scope, non-scope, evidence requirements, gates, and completion criteria. |
 | [Phase 4 execution tickets](build/PHASE_04_EXECUTION_TICKETS.md) | Dependency-ordered active and future work definitions. |
 | [Phase 4 decision register](architecture/PHASE_04_DECISION_REGISTER.md) | Stable technical decisions, owners, open findings, and stop conditions. |
+| [Temporary AWS training compute](architecture/PHASE_04_AWS_TRAINING_COMPUTE.md) | Non-authorizing P4-016 CUDA/SageMaker architecture, controls, and approval boundaries. |
 | [Current data characterization](research/PHASE_04_DATA_CHARACTERIZATION.md) | Reproducible facts and limitations for the current admitted data. |
 | [Source-aware curation policy](architecture/PHASE_04_SOURCE_AWARE_CURATION.md) | Current source roles, positive-only mappings, exclusions, gaps, and partial-label safety boundary. |
 | [Phase 3 evaluation protocol](architecture/PHASE_03_OFFLINE_EVALUATION_PROTOCOL.md) | Separation of model, recorded-rule, and later real-site evidence. |

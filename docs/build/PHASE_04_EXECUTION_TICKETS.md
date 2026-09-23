@@ -5,9 +5,9 @@
 
 **Current progress:** [`../STATUS.md`](../STATUS.md)
 
-**Version:** 0.13
+**Version:** 0.14
 
-**Date:** 2026-09-16
+**Date:** 2026-09-22
 
 **Scope:** Build and qualify one reproducible offline warehouse model package
 without implementing the ten-rule product or claiming real-site performance.
@@ -290,6 +290,16 @@ paid compute requires `G4-COMPUTE`.
 
 **Acceptance:** every planned run has an immutable terminal record and selected
 checkpoints are validation-chosen; the blind final test remains inaccessible.
+
+The local-first estimate triggered the already-declared temporary-compute
+boundary. AWS preparation follows the non-authorizing
+[`PHASE_04_AWS_TRAINING_COMPUTE.md`](../architecture/PHASE_04_AWS_TRAINING_COMPUTE.md)
+proposal. It adds a separate Linux/CUDA execution profile without weakening or
+replacing the existing Mac/MPS smoke action. No resource creation, image/data
+upload, paid job, Spot/on-demand fallback or spend is allowed until an exact
+action packet receives `G4-COMPUTE` approval. Submitting any training job also
+requires the independent `G4-TRAIN` gate named above; neither gate implies the
+other.
 
 ### P4-016A — Qualify the model-result adapter
 

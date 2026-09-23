@@ -9,9 +9,9 @@
 **Phase 3 closeout:**
 [`../audits/PHASE_03_CLOSEOUT_REPORT.md`](../audits/PHASE_03_CLOSEOUT_REPORT.md)
 
-**Version:** 0.14
+**Version:** 0.15
 
-**Date:** 2026-09-16
+**Date:** 2026-09-22
 
 **Current progress:** [`../STATUS.md`](../STATUS.md)
 
@@ -645,6 +645,31 @@ No additional data is required for this development lane. `G4-TRAIN` is still
 required before training. P4-014A/P4-014C/P4-014D and the strict P4-015–P4-023
 qualification path are deferred, not cancelled; they remain mandatory before
 any model-package promotion.
+
+### D4-024 — Temporary AWS training compute
+
+**Status:** `OPEN_GATE`
+
+The local-first P4-016 estimate justifies preparing a separate Linux/CUDA
+execution path for one temporary SageMaker `ml.g5.2xlarge` in `us-east-1`.
+Preparation is governed by
+[`PHASE_04_AWS_TRAINING_COMPUTE.md`](PHASE_04_AWS_TRAINING_COMPUTE.md).
+The existing Mac/MPS action remains exact and supported; the cloud path may not
+silently reinterpret it.
+
+The proposal prefers one on-demand compatibility smoke followed by sequential
+Managed Spot candidate attempts after checkpoint restoration is qualified. It
+does not authorize infrastructure, an image/data upload, training, spend,
+fallback, promotion or deployment. Temporary infrastructure, staging and spend
+remain blocked on an exact `G4-COMPUTE` packet; job submission additionally
+requires the separate `G4-TRAIN` approval to be current.
+
+The approved P4-014 gate packet records a two-worker candidate ceiling, while
+the bounded Mac smoke later proved that its effective worker count must be
+zero. The Mac action retains zero; the proposed CUDA candidate path may use two
+only after its separate worker/ordering qualification. Neither profile may
+silently alter the shared batch size, seed, membership or partial-label
+semantics.
 
 ## 8. Open inherited and entry findings
 

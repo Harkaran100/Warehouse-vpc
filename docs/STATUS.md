@@ -1,6 +1,6 @@
 # Current Project Status
 
-**As of:** 2026-09-16
+**As of:** 2026-09-23
 
 This is the only document that tracks live phase progress, current ticket
 state, and presently granted execution authority. The roadmap owns phase
@@ -59,6 +59,18 @@ contracts, and Git owns commit history.
   report. It performed zero model loads, predictions, or evaluation attempts
   and returned `NOT_COMPARABLE`. The owner-only 1,183-byte report has SHA-256
   `dc27473d5cfb038f84c3eeeecf9a457e03dc3409f87cd662bc146fa3127552e8`.
+- P4-016 has a bounded Mac/MPS smoke implementation. Temporary-compute
+  Checkpoints 2A and 2B are locally implemented and independently reviewed;
+  Checkpoint 2C is locally implemented, container-qualified, and reviewed:
+  they harden framework-neutral receipt admission, retry lineage, the
+  development-only gate-margin evidence, and complete checkpoint/resume state
+  while adding a separate fail-closed Linux/x86_64/CUDA action, relative data-
+  package boundary, pinned non-root container, and clean High/Critical image
+  scan without starting training. A separate, non-authorizing
+  [temporary AWS compute proposal](architecture/PHASE_04_AWS_TRAINING_COMPUTE.md)
+  now defines the CUDA/SageMaker preparation path. No AWS resource, upload,
+  paid job or training execution is authorized; `G4-COMPUTE` and `G4-TRAIN`
+  remain separate open gates.
 
 The legacy application runtime still points to `yolo11s.pt`. YOLO26s is the
 separately admitted Phase 4 training base; it does not replace the runtime model
