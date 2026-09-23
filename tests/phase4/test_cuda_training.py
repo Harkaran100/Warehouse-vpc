@@ -1,0 +1,373 @@
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from scripts.phase4_verify_cuda_container import verify_dockerfile
+from warehouse_vpc import cuda_probe
+from warehouse_vpc.modeling import cuda_training
+from warehouse_vpc.modeling.cuda_training import (
+    CudaPackageEntryV1,
+    CudaPackageRole,
+    CudaPackageShardReferenceV1,
+    CudaPackageShardV1,
+    CudaRuntimeObservationV1,
+    CudaTrainingError,
+    P4016CudaActionV1,
+    P4016CudaPackageManifestV1,
+    admit_cuda_runtime,
+    build_cuda_container_contract,
+    validate_cuda_package_inventory,
+    validate_cuda_training_overrides,
+    verify_cuda_data_package,
+)
+from warehouse_vpc.modeling.development_training import (
+    P4_016_CANDIDATE_BYTES,
+    P4_016_CANDIDATE_SHA256,
+    P4_016_MODEL_BYTES,
+    P4_016_MODEL_SHA256,
+)
+from warehouse_vpc.modeling.manifests import BlobIdentity, CanonicalRecordIdentity
+from warehouse_vpc.modeling.partial_label import build_development_v1_supervision_policy
+
+
+def _blob(value: bytes, media_type: str = "application/octet-stream") -> BlobIdentity:
+    return BlobIdentity(
+        sha256=hashlib.sha256(value).hexdigest(),
+        byte_size=len(value),
+        media_type=media_type,
+    )
+
+
+def _action() -> P4016CudaActionV1:
+    return P4016CudaActionV1(
+        repository_commit="a" * 40,
+        package_manifest=CanonicalRecordIdentity(sha256="b" * 64, byte_size=1),
+        container_build=CanonicalRecordIdentity(sha256="c" * 64, byte_size=1),
+        partial_label_policy_sha256=(
+            build_development_v1_supervision_policy().content_digest
+        ),
+    )
+
+
+def _runtime(**updates: object) -> CudaRuntimeObservationV1:
+    values: dict[str, object] = {
+        "platform_os": "linux",
+        "platform_architecture": "x86_64",
+        "python_version": "3.12.3",
+        "torch_version": "2.13.0",
+        "torch_cuda_version": "13.0",
+        "ultralytics_version": "8.4.114",
+        "cuda_available": True,
+        "cuda_device_count": 1,
+        "selected_device_index": 0,
+        "selected_device_name": "NVIDIA A10G",
+        "cpu_fallback_used": False,
+    }
+    values.update(updates)
+    return CudaRuntimeObservationV1.model_validate(values)
+
+
+def _control_entries() -> list[CudaPackageEntryV1]:
+    return [
+        CudaPackageEntryV1(
+            relative_path="dataset.yaml",
+            role=CudaPackageRole.DATA_CONFIG,
+            blob=_blob(b"dataset", "application/yaml"),
+        ),
+        CudaPackageEntryV1(
+            relative_path="contracts/candidate-manifest.jsonl",
+            role=CudaPackageRole.CANDIDATE_MANIFEST,
+            blob=BlobIdentity(
+                sha256=P4_016_CANDIDATE_SHA256,
+                byte_size=P4_016_CANDIDATE_BYTES,
+                media_type="application/x-ndjson",
+            ),
+        ),
+        CudaPackageEntryV1(
+            relative_path="contracts/membership.jsonl",
+            role=CudaPackageRole.MEMBERSHIP,
+            blob=_blob(b"membership", "application/x-ndjson"),
+        ),
+        CudaPackageEntryV1(
+            relative_path="contracts/supervision.jsonl",
+            role=CudaPackageRole.SUPERVISION,
+            blob=_blob(b"supervision", "application/x-ndjson"),
+        ),
+        CudaPackageEntryV1(
+            relative_path="contracts/supervision-policy.json",
+            role=CudaPackageRole.SUPERVISION_POLICY,
+            blob=_blob(b"policy", "application/json"),
+        ),
+        CudaPackageEntryV1(
+            relative_path="weights/yolo26s-base.pt",
+            role=CudaPackageRole.BASE_MODEL,
+            blob=BlobIdentity(
+                sha256=P4_016_MODEL_SHA256,
+                byte_size=P4_016_MODEL_BYTES,
+                media_type="application/vnd.pytorch",
+            ),
+        ),
+    ]
+
+
+def test_cuda_build_probe_is_exact_and_fail_closed(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(
+        cuda_probe,
+        "_runtime_identity",
+        lambda: ("linux", "x86_64", "3.12.3", "2.13.0", "13.0", "8.4.114"),
+    )
+
+    assert cuda_probe.main() == 0
+    assert capsys.readouterr().out.strip() == (
+        '{"event":"p4-016.cuda-build-probe-passed"}'
+    )
+
+    monkeypatch.setattr(
+        cuda_probe,
+        "_runtime_identity",
+        lambda: ("linux", "arm64", "3.12.3", "2.13.0", "13.0", "8.4.114"),
+    )
+    assert cuda_probe.main() == 1
+    assert capsys.readouterr().out.strip() == (
+        '{"event":"p4-016.cuda-build-probe-failed"}'
+    )
+
+
+def _shard_reference(shard: CudaPackageShardV1) -> CudaPackageShardReferenceV1:
+    payload = shard.canonical_bytes()
+    return CudaPackageShardReferenceV1(
+        shard_id=shard.shard_id,
+        relative_path=f"inventory/{shard.shard_id}.json",
+        artifact=CanonicalRecordIdentity(
+            sha256=hashlib.sha256(payload).hexdigest(),
+            byte_size=len(payload),
+        ),
+    )
+
+
+def test_cuda_action_is_separate_exact_and_non_authorizing() -> None:
+    action = _action()
+
+    assert P4016CudaActionV1.from_json(action.canonical_bytes()) == action
+    assert action.action_id == "p4-016-development-v1-cuda"
+    assert action.authorization_gates == ("G4-COMPUTE", "G4-TRAIN")
+    assert action.execution_authorized is False
+    assert action.data_upload_authorized is False
+    assert action.image_push_authorized is False
+    assert action.device == "cuda:0"
+    assert action.training_seeds == (4_016_001, 4_016_002, 4_016_003)
+    assert action.maximum_epochs_per_seed == 80
+    assert action.maximum_attempts_per_seed == 12
+    assert action.effective_workers == 2
+    with pytest.raises(CudaTrainingError, match="not canonical"):
+        P4016CudaActionV1.from_json(b" " + action.canonical_bytes())
+
+    changed = action.model_dump(mode="python")
+    changed["training_seeds"] = (4_016_001, 4_016_002, 4_016_004)
+    with pytest.raises(ValidationError, match="training seeds changed"):
+        P4016CudaActionV1.model_validate(changed)
+    changed = action.model_dump(mode="python")
+    changed["effective_workers"] = True
+    with pytest.raises(ValidationError, match="integers must be exact"):
+        P4016CudaActionV1.model_validate(changed)
+    changed = action.model_dump(mode="python")
+    changed["mosaic"] = False
+    with pytest.raises(ValidationError, match="numeric zero"):
+        P4016CudaActionV1.model_validate(changed)
+
+
+def test_cuda_runtime_admission_has_no_platform_or_cpu_fallback() -> None:
+    action = _action()
+    admit_cuda_runtime(action, _runtime())
+
+    for changed in (
+        _runtime(platform_architecture="arm64"),
+        _runtime(cuda_available=False, cuda_device_count=0, selected_device_index=None),
+        _runtime(selected_device_name="Other GPU"),
+        _runtime(torch_cuda_version="12.8"),
+    ):
+        with pytest.raises(CudaTrainingError, match="frozen execution profile"):
+            admit_cuda_runtime(action, changed)
+
+
+def test_cuda_package_paths_are_relative_role_bound_and_exclude_protected_scopes() -> None:
+    valid = CudaPackageEntryV1(
+        relative_path="images/train/record-001.jpg",
+        role=CudaPackageRole.TRAINING_MEDIA,
+        blob=_blob(b"image", "image/jpeg"),
+    )
+    assert valid.relative_path == "images/train/record-001.jpg"
+
+    for path in (
+        "/images/train/record.jpg",
+        "images/train/../record.jpg",
+        "images\\train\\record.jpg",
+        "images//train/record.jpg",
+        "blind-final/record.jpg",
+        ".hidden/record.jpg",
+    ):
+        with pytest.raises(ValidationError):
+            CudaPackageEntryV1(
+                relative_path=path,
+                role=CudaPackageRole.TRAINING_MEDIA,
+                blob=_blob(b"image", "image/jpeg"),
+            )
+    with pytest.raises(ValidationError, match="wrong path"):
+        CudaPackageEntryV1(
+            relative_path="images/validation/record.jpg",
+            role=CudaPackageRole.TRAINING_MEDIA,
+            blob=_blob(b"image", "image/jpeg"),
+        )
+
+
+def test_cuda_full_manifest_requires_every_disjoint_candidate_pair() -> None:
+    entries = _control_entries()
+    for index in range(17_869):
+        sample = f"record-{index:05d}"
+        entries.extend(
+            (
+                CudaPackageEntryV1(
+                    relative_path=f"images/train/{sample}.jpg",
+                    role=CudaPackageRole.TRAINING_MEDIA,
+                    blob=_blob(f"image-{index}".encode(), "image/jpeg"),
+                ),
+                CudaPackageEntryV1(
+                    relative_path=f"labels/train/{sample}.txt",
+                    role=CudaPackageRole.TRAINING_LABEL,
+                    blob=_blob(f"label-{index}".encode(), "text/plain"),
+                ),
+            )
+        )
+    entries.extend(
+        (
+            CudaPackageEntryV1(
+                relative_path="images/validation/record-validation.jpg",
+                role=CudaPackageRole.VALIDATION_MEDIA,
+                blob=_blob(b"validation-image", "image/jpeg"),
+            ),
+            CudaPackageEntryV1(
+                relative_path="labels/validation/record-validation.txt",
+                role=CudaPackageRole.VALIDATION_LABEL,
+                blob=_blob(b"validation-label", "text/plain"),
+            ),
+        )
+    )
+    shards = tuple(
+        CudaPackageShardV1(
+            shard_id=f"shard-{index // 1024:05d}",
+            entries=tuple(entries[index : index + 1024]),
+        )
+        for index in range(0, len(entries), 1024)
+    )
+    manifest = P4016CudaPackageManifestV1(
+        candidate_manifest=CanonicalRecordIdentity(
+            sha256=P4_016_CANDIDATE_SHA256,
+            byte_size=P4_016_CANDIDATE_BYTES,
+        ),
+        partial_label_policy_sha256=(
+            build_development_v1_supervision_policy().content_digest
+        ),
+        training_samples=17_869,
+        validation_samples=1,
+        total_entries=len(entries),
+        shards=tuple(_shard_reference(shard) for shard in shards),
+    )
+
+    payload = manifest.canonical_bytes()
+    assert P4016CudaPackageManifestV1.from_json(payload) == manifest
+    assert len(validate_cuda_package_inventory(manifest, shards)) == 35_746
+    assert len(shards) == 35
+    assert all(len(shard.canonical_bytes()) < 1024 * 1024 for shard in shards)
+    assert b"/Volumes/" not in payload
+    assert b"blind-final" not in payload
+
+    incomplete = list(shards)
+    incomplete[-1] = incomplete[-1].model_copy(update={"entries": incomplete[-1].entries[:-1]})
+    with pytest.raises(CudaTrainingError, match="entry count changed"):
+        validate_cuda_package_inventory(manifest, tuple(incomplete))
+
+
+def test_cuda_package_verifier_rejects_mutation_extra_and_links(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path.resolve()
+    inventory = root / "inventory"
+    inventory.mkdir()
+    file_path = root / "dataset.yaml"
+    file_path.write_bytes(b"dataset")
+    entry = CudaPackageEntryV1(
+        relative_path="dataset.yaml",
+        role=CudaPackageRole.DATA_CONFIG,
+        blob=_blob(b"dataset", "application/yaml"),
+    )
+    shard = CudaPackageShardV1(shard_id="shard-00000", entries=(entry,))
+    shard_payload = shard.canonical_bytes()
+    (inventory / "shard-00000.json").write_bytes(shard_payload)
+    reference = _shard_reference(shard)
+    manifest = P4016CudaPackageManifestV1.model_construct(shards=(reference,))
+    monkeypatch.setattr(
+        cuda_training,
+        "validate_cuda_package_inventory",
+        lambda _manifest, _shards: (entry,),
+    )
+
+    verified = verify_cuda_data_package(root=root, manifest=manifest)
+    assert verified.root == root
+
+    file_path.write_bytes(b"changed")
+    with pytest.raises(CudaTrainingError, match="identity changed"):
+        verify_cuda_data_package(root=root, manifest=manifest)
+    file_path.write_bytes(b"dataset")
+    (root / "extra.txt").write_text("extra")
+    with pytest.raises(CudaTrainingError, match="unlisted file"):
+        verify_cuda_data_package(root=root, manifest=manifest)
+    (root / "extra.txt").unlink()
+    file_path.unlink()
+    file_path.symlink_to(root / "missing")
+    with pytest.raises(CudaTrainingError, match="not an independent regular file"):
+        verify_cuda_data_package(root=root, manifest=manifest)
+
+
+def test_cuda_training_overrides_are_exact() -> None:
+    exact: dict[str, object] = {
+        "batch": 4,
+        "cache": False,
+        "copy_paste": 0.0,
+        "cutmix": 0.0,
+        "device": 0,
+        "epochs": 80,
+        "imgsz": 640,
+        "mixup": 0.0,
+        "mosaic": 0.0,
+        "patience": 15,
+        "save_period": 1,
+        "workers": 2,
+    }
+    validate_cuda_training_overrides(exact)
+    for key, value in (("workers", 0), ("device", "0"), ("cache", 0), ("epochs", True)):
+        changed = dict(exact)
+        changed[key] = value
+        with pytest.raises(CudaTrainingError, match=key):
+            validate_cuda_training_overrides(changed)
+
+
+def test_cuda_dockerfile_and_build_contract_are_immutable_and_offline() -> None:
+    root = Path(__file__).resolve().parents[2]
+    verify_dockerfile(root)
+    contract = build_cuda_container_contract(repository_root=root)
+
+    assert "@sha256:" in contract.base_image
+    assert "@sha256:" in contract.uv_image
+    assert "@sha256:" in contract.scanner_image
+    assert contract.target_os == "linux"
+    assert contract.target_architecture == "x86_64"
+    assert contract.runtime_user == "65532:65532"
+    assert contract.runtime_network_allowed is False
+    assert contract.automatic_downloads_allowed is False
+    assert contract.aws_credentials_allowed is False

@@ -1,0 +1,239 @@
+"""Build and locally verify the immutable P4-016 Linux/CUDA container."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import tempfile
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+from warehouse_vpc.modeling.cuda_training import (
+    P4_016_CUDA_BASE_IMAGE,
+    P4_016_CUDA_SCANNER_IMAGE,
+    P4_016_CUDA_UV_IMAGE,
+    build_cuda_container_contract,
+)
+
+LOCAL_IMAGE = "warehouse-vpc-p4-016-cuda:checkpoint-2c"
+DOCKERFILE = Path("containers/p4-016-cuda/Dockerfile")
+
+
+class CudaContainerVerificationError(RuntimeError):
+    """The local CUDA image contract or verification failed."""
+
+
+def verify_dockerfile(repository_root: Path) -> None:
+    contract = build_cuda_container_contract(repository_root=repository_root)
+    payload = (repository_root / DOCKERFILE).read_text(encoding="utf-8")
+    lines = tuple(line.strip() for line in payload.splitlines() if line.strip())
+    from_lines = tuple(line for line in lines if line.casefold().startswith("from "))
+    if from_lines != (
+        f"FROM {P4_016_CUDA_UV_IMAGE} AS uv",
+        f"FROM {P4_016_CUDA_BASE_IMAGE}",
+    ):
+        raise CudaContainerVerificationError("CUDA image bases are not exact immutable digests")
+    lower = payload.casefold()
+    forbidden = (
+        "\nadd ",
+        "apt-get install",
+        "apt-get update",
+        "apt-get upgrade",
+        "curl ",
+        "wget ",
+        "git clone",
+        "python -m pip",
+        "\nrun pip ",
+        "expose ",
+    )
+    if any(token in lower for token in forbidden):
+        raise CudaContainerVerificationError("CUDA Dockerfile contains a forbidden instruction")
+    entrypoint = (
+        'ENTRYPOINT ["/opt/warehouse-vpc/.venv/bin/python", "-m", '
+        + '"warehouse_vpc.modeling.cuda_training"]'
+    )
+    required = (
+        "uv export --quiet --frozen --no-dev --no-emit-project --format requirements-txt",
+        "uv pip install --python .venv/bin/python --no-deps --require-hashes",
+        "--reinstall-package pillow",
+        "uv pip uninstall --python /usr/bin/python --break-system-packages pillow",
+        "apt-get purge --yes libc6-dev linux-libc-dev",
+        "ENV PYTHONPATH=/opt/warehouse-vpc/src",
+        "USER 65532:65532",
+        entrypoint,
+        'CMD ["build-probe"]',
+    )
+    if any(token not in payload for token in required):
+        raise CudaContainerVerificationError("CUDA Dockerfile is missing a required control")
+    if contract.runtime_network_allowed or contract.automatic_downloads_allowed:
+        raise CudaContainerVerificationError("CUDA build contract permits runtime network use")
+
+
+def _run(arguments: Sequence[str], *, cwd: Path, timeout: int) -> subprocess.CompletedProcess[str]:
+    try:
+        return subprocess.run(
+            arguments,
+            cwd=cwd,
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise CudaContainerVerificationError("local container verifier was unavailable") from error
+
+
+def build_local_image(repository_root: Path, *, image: str = LOCAL_IMAGE) -> None:
+    result = _run(
+        (
+            "docker",
+            "buildx",
+            "build",
+            "--platform",
+            "linux/amd64",
+            "--load",
+            "--provenance=false",
+            "--sbom=false",
+            "--tag",
+            image,
+            "--file",
+            DOCKERFILE.as_posix(),
+            ".",
+        ),
+        cwd=repository_root,
+        timeout=3_600,
+    )
+    if result.returncode != 0:
+        raise CudaContainerVerificationError("local CUDA image build failed")
+
+
+def inspect_local_image(repository_root: Path, *, image: str = LOCAL_IMAGE) -> str:
+    result = _run(("docker", "image", "inspect", image), cwd=repository_root, timeout=60)
+    if result.returncode != 0:
+        raise CudaContainerVerificationError("local CUDA image is unavailable")
+    try:
+        values = json.loads(result.stdout)
+        item: dict[str, Any] = values[0]
+        config: dict[str, Any] = item["Config"]
+    except (IndexError, KeyError, TypeError, json.JSONDecodeError) as error:
+        raise CudaContainerVerificationError("local CUDA image metadata is invalid") from error
+    image_id = item.get("Id")
+    if (
+        not isinstance(image_id, str)
+        or not image_id.startswith("sha256:")
+        or len(image_id) != 71
+        or any(character not in "0123456789abcdef" for character in image_id[7:])
+        or item.get("Os") != "linux"
+        or item.get("Architecture") != "amd64"
+        or config.get("User") != "65532:65532"
+        or config.get("Entrypoint")
+        != [
+            "/opt/warehouse-vpc/.venv/bin/python",
+            "-m",
+            "warehouse_vpc.modeling.cuda_training",
+        ]
+        or config.get("Cmd") != ["build-probe"]
+        or config.get("ExposedPorts")
+    ):
+        raise CudaContainerVerificationError("local CUDA image configuration changed")
+    environment = set(config.get("Env") or ())
+    if not {
+        "MPLCONFIGDIR=/tmp/warehouse-vpc-matplotlib",
+        "PYTHONDONTWRITEBYTECODE=1",
+        "PYTHONUNBUFFERED=1",
+        "YOLO_OFFLINE=true",
+    }.issubset(environment):
+        raise CudaContainerVerificationError("local CUDA image offline settings are incomplete")
+    return image_id
+
+
+def run_build_probe(repository_root: Path, *, image: str = LOCAL_IMAGE) -> None:
+    result = _run(
+        (
+            "docker",
+            "run",
+            "--rm",
+            "--network",
+            "none",
+            "--read-only",
+            "--cap-drop",
+            "ALL",
+            "--security-opt",
+            "no-new-privileges",
+            "--tmpfs",
+            "/tmp:rw,noexec,nosuid,nodev,size=64m,mode=700,uid=65532,gid=65532",
+            "--entrypoint",
+            "/opt/warehouse-vpc/.venv/bin/python",
+            image,
+            "-m",
+            "warehouse_vpc.cuda_probe",
+        ),
+        cwd=repository_root,
+        timeout=300,
+    )
+    if result.returncode != 0 or result.stdout.strip() != (
+        '{"event":"p4-016.cuda-build-probe-passed"}'
+    ):
+        raise CudaContainerVerificationError("local CUDA image build probe failed")
+
+
+def scan_local_image(repository_root: Path, *, image: str = LOCAL_IMAGE) -> None:
+    cache = Path(tempfile.gettempdir()) / "warehouse-vpc-p4-016-trivy-cache"
+    cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+    result = _run(
+        (
+            "docker",
+            "run",
+            "--rm",
+            "--cap-drop",
+            "ALL",
+            "--security-opt",
+            "no-new-privileges",
+            "--volume",
+            "/var/run/docker.sock:/var/run/docker.sock:ro",
+            "--volume",
+            f"{cache}:/root/.cache/",
+            P4_016_CUDA_SCANNER_IMAGE,
+            "image",
+            "--scanners",
+            "vuln",
+            "--severity",
+            "HIGH,CRITICAL",
+            "--exit-code",
+            "1",
+            "--no-progress",
+            image,
+        ),
+        cwd=repository_root,
+        timeout=1_200,
+    )
+    if result.returncode != 0:
+        raise CudaContainerVerificationError(
+            "local CUDA image scan found a high/critical issue or could not complete"
+        )
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--build", action="store_true")
+    parser.add_argument("--image", default=LOCAL_IMAGE)
+    arguments = parser.parse_args()
+    repository_root = Path(__file__).resolve().parents[1]
+    try:
+        verify_dockerfile(repository_root)
+        if arguments.build:
+            build_local_image(repository_root, image=arguments.image)
+        image_id = inspect_local_image(repository_root, image=arguments.image)
+        run_build_probe(repository_root, image=image_id)
+        scan_local_image(repository_root, image=image_id)
+    except CudaContainerVerificationError as error:
+        print(str(error))
+        return 1
+    print("P4-016 local CUDA container verification passed")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
