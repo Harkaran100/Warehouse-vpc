@@ -22,7 +22,8 @@ COPY --from=uv /uv /uvx /usr/local/bin/
 WORKDIR /opt/warehouse-vpc
 COPY pyproject.toml uv.lock ./
 RUN uv venv --system-site-packages --python /usr/bin/python .venv \
-    && uv export --quiet --frozen --no-dev --no-emit-project --format requirements-txt \
+    && uv export --quiet --frozen --no-dev --extra cuda --no-emit-project --format requirements-txt \
+        --no-emit-package opencv-python \
         --no-emit-package torch \
         --no-emit-package torchvision \
         --no-emit-package triton \
@@ -95,5 +96,6 @@ RUN groupadd --gid 65532 warehouse-vpc \
     && .venv/bin/python -m compileall -q src
 
 USER 65532:65532
+RUN .venv/bin/python -c 'import cv2, importlib.metadata, ultralytics; distributions = importlib.metadata.packages_distributions()["cv2"]; assert distributions == ["opencv-python-headless"]'
 ENTRYPOINT ["/opt/warehouse-vpc/.venv/bin/python", "-m", "warehouse_vpc.modeling.cuda_training"]
 CMD ["build-probe"]

@@ -26,6 +26,11 @@ dependencies = [
     "lapx>=0.5.12",         # lap module required by Ultralytics ByteTrack
 ]
 
+[project.optional-dependencies]
+cuda = [
+    "opencv-python-headless==5.0.0.93",
+]
+
 [dependency-groups]
 dev = [
     "mypy>=1.17.0",

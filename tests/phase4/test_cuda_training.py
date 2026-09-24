@@ -386,6 +386,7 @@ def test_cuda_dockerfile_rejects_unbounded_or_unpinned_security_refresh(
     dockerfile.parent.mkdir(parents=True)
     shutil.copy2(repository / "containers" / "p4-016-cuda" / "Dockerfile", dockerfile)
     shutil.copy2(repository / "uv.lock", target / "uv.lock")
+    shutil.copy2(repository / "pyproject.toml", target / "pyproject.toml")
     baseline = dockerfile.read_text(encoding="utf-8")
 
     mutations = (
@@ -397,3 +398,42 @@ def test_cuda_dockerfile_rejects_unbounded_or_unpinned_security_refresh(
         dockerfile.write_text(payload, encoding="utf-8")
         with pytest.raises(CudaContainerVerificationError):
             verify_dockerfile(target)
+
+
+def test_cuda_dockerfile_rejects_gui_opencv_or_missing_runtime_import_probe(
+    tmp_path: Path,
+) -> None:
+    repository = Path(__file__).resolve().parents[2]
+    target = tmp_path / "repository"
+    dockerfile = target / "containers" / "p4-016-cuda" / "Dockerfile"
+    dockerfile.parent.mkdir(parents=True)
+    shutil.copy2(repository / "uv.lock", target / "uv.lock")
+    shutil.copy2(repository / "pyproject.toml", target / "pyproject.toml")
+    baseline = (repository / "containers" / "p4-016-cuda" / "Dockerfile").read_text(
+        encoding="utf-8"
+    )
+
+    dockerfile.write_text(
+        baseline.replace("--no-emit-package opencv-python \\\n", "", 1),
+        encoding="utf-8",
+    )
+    with pytest.raises(CudaContainerVerificationError):
+        verify_dockerfile(target)
+
+    dockerfile.write_text(
+        baseline.replace("RUN .venv/bin/python -c 'import cv2", "RUN true # import cv2", 1),
+        encoding="utf-8",
+    )
+    with pytest.raises(CudaContainerVerificationError):
+        verify_dockerfile(target)
+
+    shutil.copy2(repository / "containers" / "p4-016-cuda" / "Dockerfile", dockerfile)
+    pyproject = (target / "pyproject.toml").read_text(encoding="utf-8")
+    (target / "pyproject.toml").write_text(
+        pyproject.replace(
+            "opencv-python-headless==5.0.0.93", "opencv-python==5.0.0.93", 1
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(CudaContainerVerificationError):
+        verify_dockerfile(target)

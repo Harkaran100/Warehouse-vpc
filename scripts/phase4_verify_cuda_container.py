@@ -6,6 +6,7 @@ import argparse
 import json
 import subprocess
 import tempfile
+import tomllib
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -44,6 +45,12 @@ _SECURITY_PACKAGE_VERSIONS = (
     "util-linux=2.39.3-9ubuntu6.6",
     "zlib1g=1:1.3.dfsg-3.1ubuntu2.2",
 )
+_CUDA_OPENCV_DEPENDENCY = "opencv-python-headless==5.0.0.93"
+_CUDA_RUNTIME_IMPORT_PROBE = (
+    "RUN .venv/bin/python -c 'import cv2, importlib.metadata, ultralytics; "
+    'distributions = importlib.metadata.packages_distributions()["cv2"]; assert '
+    'distributions == ["opencv-python-headless"]\''
+)
 
 
 class CudaContainerVerificationError(RuntimeError):
@@ -53,6 +60,16 @@ class CudaContainerVerificationError(RuntimeError):
 def verify_dockerfile(repository_root: Path) -> None:
     contract = build_cuda_container_contract(repository_root=repository_root)
     payload = (repository_root / DOCKERFILE).read_text(encoding="utf-8")
+    project = tomllib.loads(
+        (repository_root / "pyproject.toml").read_text(encoding="utf-8")
+    )
+    cuda_dependencies = project.get("project", {}).get("optional-dependencies", {}).get(
+        "cuda"
+    )
+    if cuda_dependencies != [_CUDA_OPENCV_DEPENDENCY]:
+        raise CudaContainerVerificationError(
+            "CUDA image headless OpenCV dependency is not exact"
+        )
     lines = tuple(line.strip() for line in payload.splitlines() if line.strip())
     from_lines = tuple(line for line in lines if line.casefold().startswith("from "))
     if from_lines != (
@@ -93,7 +110,11 @@ def verify_dockerfile(repository_root: Path) -> None:
         + '"warehouse_vpc.modeling.cuda_training"]'
     )
     required = (
-        "uv export --quiet --frozen --no-dev --no-emit-project --format requirements-txt",
+        (
+            "uv export --quiet --frozen --no-dev --extra cuda --no-emit-project "
+            "--format requirements-txt"
+        ),
+        "--no-emit-package opencv-python",
         "uv pip install --python .venv/bin/python --no-deps --require-hashes",
         "--reinstall-package pillow",
         "uv pip uninstall --python /usr/bin/python --break-system-packages pillow",
@@ -105,6 +126,7 @@ def verify_dockerfile(repository_root: Path) -> None:
         "LABEL org.opencontainers.image.revision=$WAREHOUSE_VPC_REPOSITORY_COMMIT",
         "ENV PYTHONPATH=/opt/warehouse-vpc/src",
         "USER 65532:65532",
+        _CUDA_RUNTIME_IMPORT_PROBE,
         entrypoint,
         'CMD ["build-probe"]',
     )
