@@ -3,6 +3,11 @@
 FROM ghcr.io/astral-sh/uv@sha256:f6edac8c6d516a01a5387a8655c97481e0db46dd0a62ab62f41e5b2294376f6e AS uv
 FROM pytorch/pytorch@sha256:db80a41f8428644cebcb3d75b0b62df334ab6c0e75785951eb25f48bfbd42407
 
+ARG WAREHOUSE_VPC_REPOSITORY_COMMIT
+RUN test "${#WAREHOUSE_VPC_REPOSITORY_COMMIT}" = 40 \
+    && ! printf '%s' "$WAREHOUSE_VPC_REPOSITORY_COMMIT" | grep -q '[^0-9a-f]'
+LABEL org.opencontainers.image.revision=$WAREHOUSE_VPC_REPOSITORY_COMMIT
+
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     MPLCONFIGDIR=/tmp/warehouse-vpc-matplotlib \

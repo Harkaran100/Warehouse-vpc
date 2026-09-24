@@ -60,6 +60,8 @@ def verify_dockerfile(repository_root: Path) -> None:
         "--reinstall-package pillow",
         "uv pip uninstall --python /usr/bin/python --break-system-packages pillow",
         "apt-get purge --yes libc6-dev linux-libc-dev",
+        "ARG WAREHOUSE_VPC_REPOSITORY_COMMIT",
+        "LABEL org.opencontainers.image.revision=$WAREHOUSE_VPC_REPOSITORY_COMMIT",
         "ENV PYTHONPATH=/opt/warehouse-vpc/src",
         "USER 65532:65532",
         entrypoint,
@@ -85,7 +87,30 @@ def _run(arguments: Sequence[str], *, cwd: Path, timeout: int) -> subprocess.Com
         raise CudaContainerVerificationError("local container verifier was unavailable") from error
 
 
-def build_local_image(repository_root: Path, *, image: str = LOCAL_IMAGE) -> None:
+def clean_repository_commit(repository_root: Path) -> str:
+    status = _run(
+        ("git", "status", "--porcelain=v1", "--untracked-files=all"),
+        cwd=repository_root,
+        timeout=30,
+    )
+    commit = _run(("git", "rev-parse", "HEAD"), cwd=repository_root, timeout=30)
+    value = commit.stdout.strip()
+    if (
+        status.returncode != 0
+        or status.stdout
+        or commit.returncode != 0
+        or len(value) != 40
+        or any(character not in "0123456789abcdef" for character in value)
+    ):
+        raise CudaContainerVerificationError(
+            "CUDA image verification requires one clean exact repository commit"
+        )
+    return value
+
+
+def build_local_image(
+    repository_root: Path, *, repository_commit: str, image: str = LOCAL_IMAGE
+) -> None:
     result = _run(
         (
             "docker",
@@ -98,6 +123,8 @@ def build_local_image(repository_root: Path, *, image: str = LOCAL_IMAGE) -> Non
             "--sbom=false",
             "--tag",
             image,
+            "--build-arg",
+            f"WAREHOUSE_VPC_REPOSITORY_COMMIT={repository_commit}",
             "--file",
             DOCKERFILE.as_posix(),
             ".",
@@ -109,7 +136,9 @@ def build_local_image(repository_root: Path, *, image: str = LOCAL_IMAGE) -> Non
         raise CudaContainerVerificationError("local CUDA image build failed")
 
 
-def inspect_local_image(repository_root: Path, *, image: str = LOCAL_IMAGE) -> str:
+def inspect_local_image(
+    repository_root: Path, *, repository_commit: str, image: str = LOCAL_IMAGE
+) -> str:
     result = _run(("docker", "image", "inspect", image), cwd=repository_root, timeout=60)
     if result.returncode != 0:
         raise CudaContainerVerificationError("local CUDA image is unavailable")
@@ -120,6 +149,7 @@ def inspect_local_image(repository_root: Path, *, image: str = LOCAL_IMAGE) -> s
     except (IndexError, KeyError, TypeError, json.JSONDecodeError) as error:
         raise CudaContainerVerificationError("local CUDA image metadata is invalid") from error
     image_id = item.get("Id")
+    labels = config.get("Labels")
     if (
         not isinstance(image_id, str)
         or not image_id.startswith("sha256:")
@@ -136,6 +166,8 @@ def inspect_local_image(repository_root: Path, *, image: str = LOCAL_IMAGE) -> s
         ]
         or config.get("Cmd") != ["build-probe"]
         or config.get("ExposedPorts")
+        or not isinstance(labels, dict)
+        or labels.get("org.opencontainers.image.revision") != repository_commit
     ):
         raise CudaContainerVerificationError("local CUDA image configuration changed")
     environment = set(config.get("Env") or ())
@@ -222,10 +254,19 @@ def main() -> int:
     arguments = parser.parse_args()
     repository_root = Path(__file__).resolve().parents[1]
     try:
+        repository_commit = clean_repository_commit(repository_root)
         verify_dockerfile(repository_root)
         if arguments.build:
-            build_local_image(repository_root, image=arguments.image)
-        image_id = inspect_local_image(repository_root, image=arguments.image)
+            build_local_image(
+                repository_root,
+                repository_commit=repository_commit,
+                image=arguments.image,
+            )
+        image_id = inspect_local_image(
+            repository_root,
+            repository_commit=repository_commit,
+            image=arguments.image,
+        )
         run_build_probe(repository_root, image=image_id)
         scan_local_image(repository_root, image=image_id)
     except CudaContainerVerificationError as error:

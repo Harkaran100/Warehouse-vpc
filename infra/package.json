@@ -7,6 +7,7 @@
     "build": "tsc --noEmit",
     "lint": "eslint .",
     "synth": "cdk synth --quiet",
+    "synth:phase4-training": "cdk synth --quiet --app 'tsx bin/phase4-training.ts'",
     "test": "tsx --test tests/*.test.ts",
     "test:phase2": "tsx --test tests/phase2-*.test.ts",
     "typecheck": "tsc --noEmit"

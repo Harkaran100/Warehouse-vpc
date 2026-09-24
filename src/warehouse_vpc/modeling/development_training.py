@@ -826,7 +826,12 @@ def _coco_annotation_index(annotation_path: Path) -> dict[str, _CocoAnnotationSa
 def _source_records(
     workspace: ModelingWorkspace, selected: tuple[CurationRecordV1, ...]
 ) -> dict[tuple[str, str], _SourceRecord]:
-    required = {(row.source_id, row.source_sample_id) for row in selected}
+    selected_by_source = {
+        (row.source_id, row.source_sample_id): row for row in selected
+    }
+    if len(selected_by_source) != len(selected):
+        raise DevelopmentTrainingError("selected source samples are duplicated")
+    required = set(selected_by_source)
     addverb = verify_admitted_input(workspace, ADDVERB_SHA256).directory / "payload"
     construction = verify_admitted_input(workspace, CONSTRUCTION_PPE_SHA256).directory / "payload"
     loco_media = verify_admitted_input(workspace, LOCO_MEDIA_SHA256).directory / "payload"
@@ -917,11 +922,7 @@ def _source_records(
             )
         else:
             raise DevelopmentTrainingError("smoke sample source is unsupported")
-        candidate = next(
-            row
-            for row in selected
-            if row.source_id == source_id and row.source_sample_id == sample_id
-        )
+        candidate = selected_by_source[(source_id, sample_id)]
         identity = source_media_identity(record.media_path)
         if (
             candidate.media_sha256 != identity.sha256

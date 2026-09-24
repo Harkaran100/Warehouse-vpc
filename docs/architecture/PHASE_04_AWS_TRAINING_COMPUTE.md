@@ -11,10 +11,11 @@
 
 **Ticket:** P4-016 temporary-compute preparation
 
-**Date:** 2026-09-22
+**Date:** 2026-09-23
 
-**Status:** Local Checkpoints 2A–2C complete; Checkpoint 2D and both
-`G4-TRAIN` and `G4-COMPUTE` remain open
+**Status:** Local Checkpoints 2A–2C complete; Checkpoint 2D implementation and
+review complete, exact artifact materialization pending; both `G4-TRAIN` and
+`G4-COMPUTE` remain open
 
 ## 1. Outcome and authority
 
@@ -462,3 +463,46 @@ push the image, create AWS resources, spend cloud funds or run training.
 Checkpoint 2D must still produce the non-mutating provider plan and exact
 staging/compute packets. Actual CUDA, network-isolation and resume behavior
 remain gated by separately approved AWS smoke and interruption exercises.
+
+## 17. Checkpoint 2D implementation record
+
+Checkpoint 2D's non-mutating implementation is locally complete and reviewed.
+It now:
+
+- synthesizes a dedicated, bootstrapless, account- and `us-east-1`-bound stack
+  that is absent from the ordinary application deployment and contains exactly
+  one private versioned S3 bucket and TLS-only policy, one private immutable
+  scan-on-push ECR repository, one retained 30-day log group, and one
+  SageMaker-only execution role plus its digest-scoped policy;
+- rejects any synthesized resource, parameter, retention control, trust
+  relationship or IAM statement outside that exact reviewed shape and never
+  places a SageMaker training job in CloudFormation;
+- materializes the exact protected candidate train/validation package using
+  relative paths, verifies bytes while copying, detects source mutation, and
+  produces a canonical sharded upload inventory with no blind-final data,
+  source archives, credentials, review exports or local absolute paths;
+- binds the clean repository commit into the CUDA image as OCI provenance and
+  requires the inspected local image, rather than a caller-supplied digest, to
+  carry that exact commit before a pending compute packet can be assembled;
+- defines canonical current-fact, compute/staging, immutable versioned staging-
+  receipt and training-job contracts with exact quota, price, applicable-
+  credit, observed-spend, retained-byte, cost-reservation, approval-expiry and
+  protected-credit checks; and
+- renders only an explicitly non-submittable `CreateTrainingJob` request
+  template. The real container training entrypoint and a submittable request
+  adapter remain named prerequisites, so this checkpoint cannot accidentally
+  start paid training.
+
+Read-only verification on 2026-09-23 confirmed that both the on-demand and
+Managed Spot `ml.g5.2xlarge` quotas are one, current-month SageMaker cost is
+zero (estimated), and no P4-016 stack, bucket, repository, role, log group or
+training job exists. The locally synthesized six-resource plan passes exact
+admission. Those observations created no AWS resource and granted no spending
+authority.
+
+Checkpoint 2D is not operationally closed until an approved clean commit is
+used to rebuild and rescan the image, the protected external volume is used to
+materialize and reverify the full package and upload inventory, current manual
+applicable-credit evidence is supplied, and the resulting exact pending
+`G4-COMPUTE` packet receives independent review. No infrastructure creation,
+image push, data upload, paid compute or training is authorized by this record.
