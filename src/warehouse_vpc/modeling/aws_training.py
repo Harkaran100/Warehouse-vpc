@@ -1039,6 +1039,12 @@ def admit_cloudformation_template(*, account_id: str, template: bytes) -> bytes:
             "Sid": "GetEcrAuthorizationToken",
         },
         {
+            "Action": "logs:CreateLogGroup",
+            "Effect": "Allow",
+            "Resource": log_arn,
+            "Sid": "EnsureTrainingLogGroup",
+        },
+        {
             "Action": ["logs:CreateLogStream", "logs:PutLogEvents"],
             "Effect": "Allow",
             "Resource": log_stream_arn,

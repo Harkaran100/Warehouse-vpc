@@ -179,6 +179,11 @@ export class Phase4TrainingStack extends Stack {
       sid: "GetEcrAuthorizationToken",
     }));
     role.addToPolicy(new iam.PolicyStatement({
+      actions: ["logs:CreateLogGroup"],
+      resources: [logGroupPolicyArn],
+      sid: "EnsureTrainingLogGroup",
+    }));
+    role.addToPolicy(new iam.PolicyStatement({
       actions: ["logs:CreateLogStream", "logs:PutLogEvents"],
       resources: [`${logGroupPolicyArn}:*`],
       sid: "WriteOnlyTrainingLogs",

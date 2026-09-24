@@ -168,10 +168,24 @@ test("P4-016 role is SageMaker-only and data permissions are prefix scoped", () 
 
   const policy = policies.find((resource) => resource.Type === "AWS::IAM::Policy");
   const statements = policy?.Properties?.PolicyDocument?.Statement ?? [];
+  const logGroupCreate = statements.find(
+    (statement) => statement.Sid === "EnsureTrainingLogGroup",
+  );
   const logWrite = statements.find((statement) => statement.Sid === "WriteOnlyTrainingLogs");
   const logDescribe = statements.find(
     (statement) => statement.Sid === "DescribeTrainingLogStreams",
   );
+  assert.deepEqual(logGroupCreate?.Action, "logs:CreateLogGroup");
+  assert.deepEqual(logGroupCreate?.Resource, {
+    "Fn::Join": [
+      "",
+      [
+        "arn:",
+        { Ref: "AWS::Partition" },
+        `:logs:us-east-1:${ACCOUNT}:log-group:${P4_TRAINING_LOG_GROUP_NAME}`,
+      ],
+    ],
+  });
   assert.deepEqual(logWrite?.Resource, {
     "Fn::Join": [
       "",
