@@ -1,4 +1,5 @@
 import {
+  ArnFormat,
   Aws,
   BootstraplessSynthesizer,
   CfnOutput,
@@ -112,6 +113,12 @@ export class Phase4TrainingStack extends Stack {
       removalPolicy: RemovalPolicy.RETAIN,
       retention: logs.RetentionDays.ONE_MONTH,
     });
+    const logGroupPolicyArn = Stack.of(this).formatArn({
+      arnFormat: ArnFormat.COLON_RESOURCE_NAME,
+      resource: "log-group",
+      resourceName: P4_TRAINING_LOG_GROUP_NAME,
+      service: "logs",
+    });
 
     const role = new iam.Role(this, "TrainingExecutionRole", {
       assumedBy: new iam.ServicePrincipal("sagemaker.amazonaws.com"),
@@ -173,12 +180,12 @@ export class Phase4TrainingStack extends Stack {
     }));
     role.addToPolicy(new iam.PolicyStatement({
       actions: ["logs:CreateLogStream", "logs:PutLogEvents"],
-      resources: [`${logGroup.logGroupArn}:log-stream:*`],
+      resources: [`${logGroupPolicyArn}:*`],
       sid: "WriteOnlyTrainingLogs",
     }));
     role.addToPolicy(new iam.PolicyStatement({
       actions: ["logs:DescribeLogStreams"],
-      resources: [logGroup.logGroupArn],
+      resources: [logGroupPolicyArn],
       sid: "DescribeTrainingLogStreams",
     }));
     role.addToPolicy(new iam.PolicyStatement({

@@ -231,6 +231,50 @@ def test_resource_plan_binds_exact_template_account_and_private_names() -> None:
         )
 
 
+def test_resource_plan_rejects_malformed_training_log_scope() -> None:
+    changed = parse_json_strict(_cloudformation_template(), max_bytes=2 * 1024 * 1024)
+    assert isinstance(changed, dict)
+    resources = changed["Resources"]
+    assert isinstance(resources, dict)
+    policy = next(
+        resource
+        for resource in resources.values()
+        if isinstance(resource, dict) and resource.get("Type") == "AWS::IAM::Policy"
+    )
+    properties = policy["Properties"]
+    assert isinstance(properties, dict)
+    document = properties["PolicyDocument"]
+    assert isinstance(document, dict)
+    statements = document["Statement"]
+    assert isinstance(statements, list)
+    log_write = next(
+        statement
+        for statement in statements
+        if isinstance(statement, dict)
+        and statement.get("Sid") == "WriteOnlyTrainingLogs"
+    )
+    log_write["Resource"] = {
+        "Fn::Join": [
+            "",
+            [
+                "arn:",
+                {"Ref": "AWS::Partition"},
+                (
+                    f":logs:us-east-1:{ACCOUNT}:log-group:"
+                    "/aws/sagemaker/TrainingJobs:*:log-stream:*"
+                ),
+            ],
+        ]
+    }
+    with pytest.raises(AwsTrainingBoundaryError, match="execution policy changed"):
+        build_aws_resource_plan(
+            account_id=ACCOUNT,
+            cloudformation_template=canonical_bytes(
+                changed, max_bytes=2 * 1024 * 1024
+            ),
+        )
+
+
 def test_compute_packet_is_canonical_non_authorizing_until_exact_gate() -> None:
     packet = _compute_packet()
 

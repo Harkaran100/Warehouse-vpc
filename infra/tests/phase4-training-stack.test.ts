@@ -147,7 +147,16 @@ test("P4-016 role is SageMaker-only and data permissions are prefix scoped", () 
   }
   const policies = Object.values(document.Resources) as Array<{
     Type: string;
-    Properties?: { PolicyDocument?: { Statement?: Array<{ Action: string | string[]; Effect: string }> } };
+    Properties?: {
+      PolicyDocument?: {
+        Statement?: Array<{
+          Action: string | string[];
+          Effect: string;
+          Resource?: unknown;
+          Sid?: string;
+        }>;
+      };
+    };
   }>;
   const allowActions = policies
     .filter((resource) => resource.Type === "AWS::IAM::Policy")
@@ -156,6 +165,34 @@ test("P4-016 role is SageMaker-only and data permissions are prefix scoped", () 
     .flatMap((statement) => Array.isArray(statement.Action) ? statement.Action : [statement.Action]);
   assert.ok(!allowActions.includes("s3:*"));
   assert.ok(!allowActions.includes("ecr:*"));
+
+  const policy = policies.find((resource) => resource.Type === "AWS::IAM::Policy");
+  const statements = policy?.Properties?.PolicyDocument?.Statement ?? [];
+  const logWrite = statements.find((statement) => statement.Sid === "WriteOnlyTrainingLogs");
+  const logDescribe = statements.find(
+    (statement) => statement.Sid === "DescribeTrainingLogStreams",
+  );
+  assert.deepEqual(logWrite?.Resource, {
+    "Fn::Join": [
+      "",
+      [
+        "arn:",
+        { Ref: "AWS::Partition" },
+        `:logs:us-east-1:${ACCOUNT}:log-group:${P4_TRAINING_LOG_GROUP_NAME}:*`,
+      ],
+    ],
+  });
+  assert.deepEqual(logDescribe?.Resource, {
+    "Fn::Join": [
+      "",
+      [
+        "arn:",
+        { Ref: "AWS::Partition" },
+        `:logs:us-east-1:${ACCOUNT}:log-group:${P4_TRAINING_LOG_GROUP_NAME}`,
+      ],
+    ],
+  });
+  assert.doesNotMatch(rendered, /TrainingJobs:\*:log-stream:\*/);
 });
 
 test("P4-016 stack validates exact account and region inputs", () => {

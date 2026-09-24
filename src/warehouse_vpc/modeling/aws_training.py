@@ -902,7 +902,7 @@ def admit_cloudformation_template(*, account_id: str, template: bytes) -> bytes:
         or repository.get("UpdateReplacePolicy") != "Retain"
     ):
         raise AwsTrainingBoundaryError("CloudFormation ECR repository changed")
-    log_id, log_group = next(
+    _, log_group = next(
         item for item in typed_resources if item[1]["Type"] == "AWS::Logs::LogGroup"
     )
     if (
@@ -946,7 +946,32 @@ def admit_cloudformation_template(*, account_id: str, template: bytes) -> bytes:
         raise AwsTrainingBoundaryError("CloudFormation IAM policy is malformed")
     bucket_arn: dict[str, JsonValue] = {"Fn::GetAtt": [bucket_id, "Arn"]}
     repository_arn: dict[str, JsonValue] = {"Fn::GetAtt": [ecr_id, "Arn"]}
-    log_arn: dict[str, JsonValue] = {"Fn::GetAtt": [log_id, "Arn"]}
+    log_arn: dict[str, JsonValue] = {
+        "Fn::Join": [
+            "",
+            [
+                "arn:",
+                {"Ref": "AWS::Partition"},
+                (
+                    ":logs:us-east-1:"
+                    f"{account_id}:log-group:/aws/sagemaker/TrainingJobs"
+                ),
+            ],
+        ]
+    }
+    log_stream_arn: dict[str, JsonValue] = {
+        "Fn::Join": [
+            "",
+            [
+                "arn:",
+                {"Ref": "AWS::Partition"},
+                (
+                    ":logs:us-east-1:"
+                    f"{account_id}:log-group:/aws/sagemaker/TrainingJobs:*"
+                ),
+            ],
+        ]
+    }
 
     def digest_path(prefix: str, parameter: str, suffix: str) -> dict[str, JsonValue]:
         return {"Fn::Join": ["", [prefix, {"Ref": parameter}, suffix]]}
@@ -1016,7 +1041,7 @@ def admit_cloudformation_template(*, account_id: str, template: bytes) -> bytes:
         {
             "Action": ["logs:CreateLogStream", "logs:PutLogEvents"],
             "Effect": "Allow",
-            "Resource": {"Fn::Join": ["", [log_arn, ":log-stream:*"]]},
+            "Resource": log_stream_arn,
             "Sid": "WriteOnlyTrainingLogs",
         },
         {
