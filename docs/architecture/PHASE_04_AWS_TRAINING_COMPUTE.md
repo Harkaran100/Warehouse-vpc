@@ -13,9 +13,8 @@
 
 **Date:** 2026-09-23
 
-**Status:** Local Checkpoints 2A–2C complete; Checkpoint 2D implementation and
-review complete, exact artifact materialization pending; both `G4-TRAIN` and
-`G4-COMPUTE` remain open
+**Status:** Local Checkpoints 2A–2D complete; both `G4-TRAIN` and `G4-COMPUTE`
+remain open
 
 ## 1. Outcome and authority
 
@@ -500,9 +499,28 @@ training job exists. The locally synthesized six-resource plan passes exact
 admission. Those observations created no AWS resource and granted no spending
 authority.
 
-Checkpoint 2D is not operationally closed until an approved clean commit is
-used to rebuild and rescan the image, the protected external volume is used to
-materialize and reverify the full package and upload inventory, current manual
-applicable-credit evidence is supplied, and the resulting exact pending
-`G4-COMPUTE` packet receives independent review. No infrastructure creation,
-image push, data upload, paid compute or training is authorized by this record.
+The exact local completion artifacts bind repository commit
+`556971086a65d5e7442bdd33279cfad1814d90b1` and are:
+
+- Linux/amd64 image
+  `sha256:c791afdc56ef20adfb7a9bd5fdb63117a628b12a5b9bb536b9b6859ff1be7284`,
+  which passed the network-disabled/read-only probe and the High/Critical
+  vulnerability scan;
+- full protected package manifest
+  `835d47f1c5cd2960c02829c4628ad41ebb6e3835c7aaa2661ed7f812a6ccab44`;
+- 35-shard upload manifest
+  `586d395c519b5e35c325cc9d09bdf280fd44e11f285948ff421b8108f5c4cf76`,
+  covering exactly 35,783 objects and 1,306,228,723 bytes;
+- non-deploying resource plan
+  `3f3a0a7552b17d9b3826253d173e838205c36b62be55c84a232d90a79ad0c925`;
+  and
+- independently parsed pending `G4-COMPUTE` packet
+  `6eec865d0ad37d8f4289e0880b75fdf63aae5b1086bdf2504fbe896a182eb288`.
+
+That pending packet uses the current conservative applicable-credit estimate,
+protects the final USD 5 of that credit and keeps infrastructure creation,
+image push, data upload, paid compute and training authority false. Its current-
+fact observation is intentionally short lived; any later approval requires a
+fresh exact packet rather than mutating or relying on this stale one. No AWS
+resource, image push, data upload, paid compute or training was created by
+Checkpoint 2D.
