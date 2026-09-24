@@ -12,6 +12,11 @@ from scripts.phase4_verify_cuda_container import (
     verify_dockerfile,
 )
 from warehouse_vpc import cuda_probe
+from warehouse_vpc.cuda_entrypoint import (
+    CUDA_RUNTIME_DIRECTORY_NAME,
+    CudaRuntimeBootstrapError,
+    prepare_cuda_runtime_environment,
+)
 from warehouse_vpc.modeling import cuda_training
 from warehouse_vpc.modeling.cuda_training import (
     CudaPackageEntryV1,
@@ -141,6 +146,59 @@ def test_cuda_build_probe_is_exact_and_fail_closed(
     assert capsys.readouterr().out.strip() == (
         '{"event":"p4-016.cuda-build-probe-failed"}'
     )
+
+
+def test_cuda_entrypoint_prepares_private_sagemaker_runtime(tmp_path: Path) -> None:
+    output_root = tmp_path / "output"
+    output_root.mkdir()
+    output_data = output_root / "data"
+    output_data.mkdir()
+    environment = {"SM_OUTPUT_DATA_DIR": str(output_data)}
+
+    runtime = prepare_cuda_runtime_environment(
+        output_root=output_root,
+        environ=environment,
+    )
+
+    assert runtime == output_root / CUDA_RUNTIME_DIRECTORY_NAME
+    assert tuple(output_data.iterdir()) == ()
+    assert runtime.stat().st_mode & 0o777 == 0o700
+    for variable in (
+        "HOME",
+        "MPLCONFIGDIR",
+        "TMPDIR",
+        "TORCH_HOME",
+        "XDG_CACHE_HOME",
+        "XDG_CONFIG_HOME",
+        "YOLO_CONFIG_DIR",
+    ):
+        target = Path(environment[variable])
+        assert target.parent == runtime
+        assert target.is_dir()
+        assert target.stat().st_mode & 0o777 == 0o700
+
+
+def test_cuda_entrypoint_rejects_changed_output_or_runtime_symlink(
+    tmp_path: Path,
+) -> None:
+    output_root = tmp_path / "output"
+    output_root.mkdir()
+    with pytest.raises(CudaRuntimeBootstrapError, match="output directory changed"):
+        prepare_cuda_runtime_environment(
+            output_root=output_root,
+            environ={"SM_OUTPUT_DATA_DIR": str(tmp_path / "other")},
+        )
+
+    other = tmp_path / "other"
+    other.mkdir()
+    (output_root / CUDA_RUNTIME_DIRECTORY_NAME).symlink_to(
+        other, target_is_directory=True
+    )
+    with pytest.raises(CudaRuntimeBootstrapError, match="unsafe"):
+        prepare_cuda_runtime_environment(
+            output_root=output_root,
+            environ={"SM_OUTPUT_DATA_DIR": str(output_root / "data")},
+        )
 
 
 def _shard_reference(shard: CudaPackageShardV1) -> CudaPackageShardReferenceV1:
@@ -372,6 +430,9 @@ def test_cuda_dockerfile_and_build_contract_are_immutable_and_offline() -> None:
     assert contract.target_os == "linux"
     assert contract.target_architecture == "x86_64"
     assert contract.runtime_user == "65532:65532"
+    assert contract.entrypoint == (
+        "/opt/warehouse-vpc/.venv/bin/python -m warehouse_vpc.cuda_entrypoint"
+    )
     assert contract.runtime_network_allowed is False
     assert contract.automatic_downloads_allowed is False
     assert contract.aws_credentials_allowed is False
@@ -421,7 +482,32 @@ def test_cuda_dockerfile_rejects_gui_opencv_or_missing_runtime_import_probe(
         verify_dockerfile(target)
 
     dockerfile.write_text(
-        baseline.replace("RUN .venv/bin/python -c 'import cv2", "RUN true # import cv2", 1),
+        baseline.replace(
+            "RUN .venv/bin/python -m warehouse_vpc.cuda_entrypoint build-probe",
+            "RUN true # runtime import probe",
+            1,
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(CudaContainerVerificationError):
+        verify_dockerfile(target)
+
+    dockerfile.write_text(
+        baseline.replace(
+            "YOLO_CONFIG_DIR=/opt/ml/output/.warehouse-vpc-runtime/yolo",
+            "YOLO_CONFIG_DIR=/tmp/warehouse-vpc-yolo",
+            1,
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(CudaContainerVerificationError):
+        verify_dockerfile(target)
+
+    dockerfile.write_text(
+        baseline.replace(
+            "warehouse_vpc.cuda_entrypoint",
+            "warehouse_vpc.modeling.cuda_training",
+        ),
         encoding="utf-8",
     )
     with pytest.raises(CudaContainerVerificationError):

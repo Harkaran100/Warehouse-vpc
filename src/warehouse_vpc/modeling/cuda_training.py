@@ -301,8 +301,8 @@ class P4016CudaContainerBuildV1(ContractModel):
     dependency_lock: BlobIdentity
     runtime_user: Literal["65532:65532"] = "65532:65532"
     entrypoint: Literal[
-        "/opt/warehouse-vpc/.venv/bin/python -m warehouse_vpc.modeling.cuda_training"
-    ] = "/opt/warehouse-vpc/.venv/bin/python -m warehouse_vpc.modeling.cuda_training"
+        "/opt/warehouse-vpc/.venv/bin/python -m warehouse_vpc.cuda_entrypoint"
+    ] = "/opt/warehouse-vpc/.venv/bin/python -m warehouse_vpc.cuda_entrypoint"
     runtime_network_allowed: Literal[False] = False
     automatic_downloads_allowed: Literal[False] = False
     aws_credentials_allowed: Literal[False] = False
@@ -797,6 +797,11 @@ def build_cuda_action(
 
 
 def _build_probe() -> None:
+    import cv2
+
+    distributions = importlib.metadata.packages_distributions().get("cv2")
+    if distributions != ["opencv-python-headless"] or not cv2.__version__:
+        raise CudaTrainingError("CUDA container OpenCV runtime is not exact")
     observation = observe_cuda_runtime()
     expected_without_gpu = (
         "linux",

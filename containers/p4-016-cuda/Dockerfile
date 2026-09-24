@@ -10,11 +10,16 @@ LABEL org.opencontainers.image.revision=$WAREHOUSE_VPC_REPOSITORY_COMMIT
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    MPLCONFIGDIR=/tmp/warehouse-vpc-matplotlib \
+    HOME=/opt/ml/output/.warehouse-vpc-runtime/home \
+    MPLCONFIGDIR=/opt/ml/output/.warehouse-vpc-runtime/matplotlib \
+    TMPDIR=/opt/ml/output/.warehouse-vpc-runtime/tmp \
+    TORCH_HOME=/opt/ml/output/.warehouse-vpc-runtime/torch \
     UV_CACHE_DIR=/tmp/uv-cache \
     UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
-    YOLO_CONFIG_DIR=/tmp/warehouse-vpc-yolo \
+    XDG_CACHE_HOME=/opt/ml/output/.warehouse-vpc-runtime/xdg-cache \
+    XDG_CONFIG_HOME=/opt/ml/output/.warehouse-vpc-runtime/xdg-config \
+    YOLO_CONFIG_DIR=/opt/ml/output/.warehouse-vpc-runtime/yolo \
     YOLO_OFFLINE=true
 
 COPY --from=uv /uv /uvx /usr/local/bin/
@@ -61,7 +66,7 @@ RUN apt-get update \
         libblkid1=2.39.3-9ubuntu6.6 \
         libc-bin=2.39-0ubuntu8.9 \
         libc6=2.39-0ubuntu8.9 \
-        libexpat1=2.6.1-2ubuntu0.5 \
+        libexpat1=2.6.1-2ubuntu0.6 \
         libmount1=2.39.3-9ubuntu6.6 \
         libpython3.12-minimal=3.12.3-1ubuntu0.17 \
         libpython3.12-stdlib=3.12.3-1ubuntu0.17 \
@@ -90,12 +95,12 @@ ENV PYTHONPATH=/opt/warehouse-vpc/src
 
 RUN groupadd --gid 65532 warehouse-vpc \
     && useradd --uid 65532 --gid 65532 --no-create-home --shell /usr/sbin/nologin warehouse-vpc \
-    && mkdir -p /opt/ml/input/data/training /opt/ml/checkpoints /opt/ml/model /opt/ml/output/data /tmp/warehouse-vpc-matplotlib /tmp/warehouse-vpc-yolo \
-    && chown -R 65532:65532 /opt/ml /tmp/warehouse-vpc-matplotlib /tmp/warehouse-vpc-yolo \
-    && chmod -R go-rwx /opt/ml /tmp/warehouse-vpc-matplotlib /tmp/warehouse-vpc-yolo \
+    && mkdir -p /opt/ml/input/data/training /opt/ml/checkpoints /opt/ml/model /opt/ml/output/data \
+    && chown -R 65532:65532 /opt/ml \
+    && chmod -R go-rwx /opt/ml \
     && .venv/bin/python -m compileall -q src
 
 USER 65532:65532
-RUN .venv/bin/python -c 'import cv2, importlib.metadata, ultralytics; distributions = importlib.metadata.packages_distributions()["cv2"]; assert distributions == ["opencv-python-headless"]'
-ENTRYPOINT ["/opt/warehouse-vpc/.venv/bin/python", "-m", "warehouse_vpc.modeling.cuda_training"]
+RUN .venv/bin/python -m warehouse_vpc.cuda_entrypoint build-probe
+ENTRYPOINT ["/opt/warehouse-vpc/.venv/bin/python", "-m", "warehouse_vpc.cuda_entrypoint"]
 CMD ["build-probe"]

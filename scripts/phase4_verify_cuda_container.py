@@ -29,7 +29,7 @@ _SECURITY_PACKAGE_VERSIONS = (
     "libblkid1=2.39.3-9ubuntu6.6",
     "libc-bin=2.39-0ubuntu8.9",
     "libc6=2.39-0ubuntu8.9",
-    "libexpat1=2.6.1-2ubuntu0.5",
+    "libexpat1=2.6.1-2ubuntu0.6",
     "libmount1=2.39.3-9ubuntu6.6",
     "libpython3.12-minimal=3.12.3-1ubuntu0.17",
     "libpython3.12-stdlib=3.12.3-1ubuntu0.17",
@@ -47,10 +47,18 @@ _SECURITY_PACKAGE_VERSIONS = (
 )
 _CUDA_OPENCV_DEPENDENCY = "opencv-python-headless==5.0.0.93"
 _CUDA_RUNTIME_IMPORT_PROBE = (
-    "RUN .venv/bin/python -c 'import cv2, importlib.metadata, ultralytics; "
-    'distributions = importlib.metadata.packages_distributions()["cv2"]; assert '
-    'distributions == ["opencv-python-headless"]\''
+    "RUN .venv/bin/python -m warehouse_vpc.cuda_entrypoint build-probe"
 )
+_CUDA_RUNTIME_ROOT = "/opt/ml/output/.warehouse-vpc-runtime"
+_CUDA_RUNTIME_ENVIRONMENT = {
+    f"HOME={_CUDA_RUNTIME_ROOT}/home",
+    f"MPLCONFIGDIR={_CUDA_RUNTIME_ROOT}/matplotlib",
+    f"TMPDIR={_CUDA_RUNTIME_ROOT}/tmp",
+    f"TORCH_HOME={_CUDA_RUNTIME_ROOT}/torch",
+    f"XDG_CACHE_HOME={_CUDA_RUNTIME_ROOT}/xdg-cache",
+    f"XDG_CONFIG_HOME={_CUDA_RUNTIME_ROOT}/xdg-config",
+    f"YOLO_CONFIG_DIR={_CUDA_RUNTIME_ROOT}/yolo",
+}
 
 
 class CudaContainerVerificationError(RuntimeError):
@@ -107,7 +115,7 @@ def verify_dockerfile(repository_root: Path) -> None:
         )
     entrypoint = (
         'ENTRYPOINT ["/opt/warehouse-vpc/.venv/bin/python", "-m", '
-        + '"warehouse_vpc.modeling.cuda_training"]'
+        + '"warehouse_vpc.cuda_entrypoint"]'
     )
     required = (
         (
@@ -126,6 +134,7 @@ def verify_dockerfile(repository_root: Path) -> None:
         "LABEL org.opencontainers.image.revision=$WAREHOUSE_VPC_REPOSITORY_COMMIT",
         "ENV PYTHONPATH=/opt/warehouse-vpc/src",
         "USER 65532:65532",
+        *tuple(sorted(_CUDA_RUNTIME_ENVIRONMENT)),
         _CUDA_RUNTIME_IMPORT_PROBE,
         entrypoint,
         'CMD ["build-probe"]',
@@ -225,7 +234,7 @@ def inspect_local_image(
         != [
             "/opt/warehouse-vpc/.venv/bin/python",
             "-m",
-            "warehouse_vpc.modeling.cuda_training",
+            "warehouse_vpc.cuda_entrypoint",
         ]
         or config.get("Cmd") != ["build-probe"]
         or config.get("ExposedPorts")
@@ -234,12 +243,11 @@ def inspect_local_image(
     ):
         raise CudaContainerVerificationError("local CUDA image configuration changed")
     environment = set(config.get("Env") or ())
-    if not {
-        "MPLCONFIGDIR=/tmp/warehouse-vpc-matplotlib",
+    if not (_CUDA_RUNTIME_ENVIRONMENT | {
         "PYTHONDONTWRITEBYTECODE=1",
         "PYTHONUNBUFFERED=1",
         "YOLO_OFFLINE=true",
-    }.issubset(environment):
+    }).issubset(environment):
         raise CudaContainerVerificationError("local CUDA image offline settings are incomplete")
     return image_id
 
@@ -258,19 +266,18 @@ def run_build_probe(repository_root: Path, *, image: str = LOCAL_IMAGE) -> None:
             "--security-opt",
             "no-new-privileges",
             "--tmpfs",
-            "/tmp:rw,noexec,nosuid,nodev,size=64m,mode=700,uid=65532,gid=65532",
-            "--entrypoint",
-            "/opt/warehouse-vpc/.venv/bin/python",
+            "/tmp:rw,noexec,nosuid,nodev,size=64m,mode=755,uid=0,gid=0",
+            "--tmpfs",
+            "/opt/ml/output:rw,noexec,nosuid,nodev,size=64m,mode=1777,uid=0,gid=0",
             image,
-            "-m",
-            "warehouse_vpc.cuda_probe",
+            "build-probe",
         ),
         cwd=repository_root,
         timeout=300,
     )
-    if result.returncode != 0 or result.stdout.strip() != (
-        '{"event":"p4-016.cuda-build-probe-passed"}'
-    ):
+    expected = '{"event":"p4-016.cuda-build-probe-passed"}'
+    lines = tuple(line.strip() for line in result.stdout.splitlines() if line.strip())
+    if result.returncode != 0 or not lines or lines[-1] != expected or lines.count(expected) != 1:
         raise CudaContainerVerificationError("local CUDA image build probe failed")
 
 
