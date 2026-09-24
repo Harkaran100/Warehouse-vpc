@@ -1,0 +1,182 @@
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+from typing import Any
+
+import pytest
+from pydantic import ValidationError
+
+from warehouse_vpc.contracts.canonical import canonical_bytes
+from warehouse_vpc.modeling.cuda_execution import (
+    CudaExecutionRecords,
+    CudaRunFailureCode,
+    CudaRunOutcome,
+    P4016CudaEntrypointContractV1,
+    P4016CudaRunReportV1,
+    execute_cuda_smoke_training,
+    select_cuda_smoke_membership,
+)
+from warehouse_vpc.modeling.cuda_package import CudaPackageMembershipV1
+from warehouse_vpc.modeling.cuda_training import (
+    P4016CudaActionV1,
+    P4016CudaPackageManifestV1,
+    VerifiedCudaDataPackage,
+)
+from warehouse_vpc.modeling.manifests import CanonicalRecordIdentity
+from warehouse_vpc.modeling.partial_label import (
+    PartialLabelSampleSupervisionV1,
+    build_development_v1_sample_supervision,
+    build_development_v1_supervision_policy,
+)
+
+
+def _identity(payload: bytes) -> CanonicalRecordIdentity:
+    return CanonicalRecordIdentity(
+        sha256=hashlib.sha256(payload).hexdigest(), byte_size=len(payload)
+    )
+
+
+def _records() -> CudaExecutionRecords:
+    source = build_development_v1_supervision_policy().sources[0]
+    class_id = source.zero_target_loss_class_ids[0]
+    membership: list[CudaPackageMembershipV1] = []
+    supervision: dict[str, PartialLabelSampleSupervisionV1] = {}
+    for partition in ("train", "validation"):
+        for index in range(65):
+            record_id = f"{partition}-record-{index:03d}"
+            sample = build_development_v1_sample_supervision(
+                sample_id=record_id,
+                source_id=source.source_id,
+                mapped_positive_class_ids=(class_id,),
+            )
+            sample_bytes = canonical_bytes(sample.model_dump(mode="json"))
+            supervision[record_id] = sample
+            membership.append(
+                CudaPackageMembershipV1(
+                    record_id=record_id,
+                    partition=partition,
+                    source_id=source.source_id,
+                    source_sample_id=f"sample-{partition}-{index:03d}",
+                    dependency_component_id=f"component-{partition}-{index:03d}",
+                    media_relative_path=f"images/{partition}/{record_id}.jpg",
+                    label_relative_path=f"labels/{partition}/{record_id}.txt",
+                    media_sha256="a" * 64,
+                    label_sha256="b" * 64,
+                    supervision_sha256=hashlib.sha256(sample_bytes).hexdigest(),
+                )
+            )
+    return CudaExecutionRecords(tuple(membership), supervision)
+
+
+def test_cuda_smoke_selection_is_exact_deterministic_and_partitioned() -> None:
+    records = _records()
+
+    selected = select_cuda_smoke_membership(records, split_seed=4_016_000)
+
+    assert selected == select_cuda_smoke_membership(records, split_seed=4_016_000)
+    assert sum(item.partition == "train" for item in selected) == 64
+    assert sum(item.partition == "validation" for item in selected) == 64
+    assert len({item.record_id for item in selected}) == 128
+
+
+def test_cuda_terminal_report_cannot_claim_success_without_checkpoint() -> None:
+    values: dict[str, Any] = {
+        "action": CanonicalRecordIdentity(sha256="a" * 64, byte_size=1),
+        "package_manifest": CanonicalRecordIdentity(sha256="b" * 64, byte_size=1),
+        "entrypoint": CanonicalRecordIdentity(sha256="c" * 64, byte_size=1),
+        "seed": 4_016_001,
+        "attempt": 1,
+        "outcome": CudaRunOutcome.SUCCEEDED,
+        "epochs_completed": 1,
+    }
+    with pytest.raises(ValidationError, match="retained checkpoint disagree"):
+        P4016CudaRunReportV1.model_validate(values)
+
+    values.update(
+        {
+            "outcome": CudaRunOutcome.FAILED,
+            "failure_code": CudaRunFailureCode.TRAINER_FAILED,
+            "epochs_completed": 0,
+        }
+    )
+    report = P4016CudaRunReportV1.model_validate(values)
+    assert report.promotion_authorized is False
+    assert report.deployment_authorized is False
+
+
+class _FakeTrainer:
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        self.overrides = kwargs["overrides"]
+        self.last = Path(self.overrides["project"]) / "training" / "weights" / "last.pt"
+        self.callbacks: dict[str, list[Any]] = {}
+
+    def add_callback(self, name: str, callback: Any) -> None:
+        self.callbacks.setdefault(name, []).append(callback)
+
+    def train(self) -> None:
+        self.last.parent.mkdir(mode=0o700, parents=True)
+        self.last.write_bytes(b"exact-smoke-checkpoint")
+        for callback in self.callbacks.get("on_model_save", []):
+            callback(self)
+
+
+def test_cuda_smoke_execution_emits_exact_terminal_report(tmp_path: Path) -> None:
+    records = _records()
+    package_root = tmp_path / "package"
+    (package_root / "contracts").mkdir(parents=True)
+    (package_root / "weights").mkdir()
+    membership_lines = tuple(
+        canonical_bytes(item.model_dump(mode="json")) + b"\n"
+        for item in records.membership
+    )
+    supervision_lines = tuple(
+        canonical_bytes(item.model_dump(mode="json")) + b"\n"
+        for item in records.supervision.values()
+    )
+    (package_root / "contracts" / "membership.jsonl").write_bytes(
+        b"".join(membership_lines)
+    )
+    (package_root / "contracts" / "supervision.jsonl").write_bytes(
+        b"".join(supervision_lines)
+    )
+    (package_root / "weights" / "yolo26s-base.pt").write_bytes(b"base")
+    manifest = P4016CudaPackageManifestV1.model_construct(
+        candidate_manifest=CanonicalRecordIdentity(sha256="d" * 64, byte_size=1),
+        partial_label_policy_sha256=(
+            build_development_v1_supervision_policy().content_digest
+        ),
+        training_samples=65,
+        validation_samples=65,
+        total_entries=266,
+        shards=(),
+    )
+    action = P4016CudaActionV1(
+        repository_commit="a" * 40,
+        package_manifest=_identity(manifest.canonical_bytes()),
+        container_build=CanonicalRecordIdentity(sha256="e" * 64, byte_size=1),
+        partial_label_policy_sha256=(
+            build_development_v1_supervision_policy().content_digest
+        ),
+    )
+    package = VerifiedCudaDataPackage(package_root, manifest, ())
+
+    report = execute_cuda_smoke_training(
+        action=action,
+        package=package,
+        seed=4_016_001,
+        attempt=1,
+        model_directory=tmp_path / "model",
+        output_directory=tmp_path / "output",
+        checkpoint_directory=tmp_path / "checkpoints",
+        trainer_type=_FakeTrainer,  # type: ignore[arg-type]
+    )
+
+    assert report.outcome is CudaRunOutcome.SUCCEEDED
+    assert report.checkpoint is not None
+    assert report.checkpoint.sha256 == hashlib.sha256(b"exact-smoke-checkpoint").hexdigest()
+    assert (tmp_path / "checkpoints" / "last.pt").read_bytes() == b"exact-smoke-checkpoint"
+    assert (tmp_path / "output" / "p4-016-run-report.json").read_bytes() == (
+        report.canonical_bytes()
+    )
+    assert report.entrypoint == _identity(P4016CudaEntrypointContractV1().canonical_bytes())

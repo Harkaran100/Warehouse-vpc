@@ -700,8 +700,12 @@ _CUDA_TRAINING_OVERRIDES: dict[str, object] = {
 }
 
 
-def validate_cuda_training_overrides(overrides: dict[str, Any]) -> None:
+def validate_cuda_training_overrides(
+    overrides: dict[str, Any], *, expected_epochs: Literal[1, 80] = 80
+) -> None:
     for key, expected in _CUDA_TRAINING_OVERRIDES.items():
+        if key == "epochs":
+            expected = expected_epochs
         value = overrides.get(key)
         if type(value) is not type(expected) or value != expected:
             raise CudaTrainingError(f"CUDA trainer override {key} is not exact")
@@ -714,12 +718,13 @@ class CudaPartialLabelDetectionTrainer(DetectionTrainer):
         self,
         *args: Any,
         supervision: dict[str, PartialLabelSampleSupervisionV1],
+        expected_epochs: Literal[1, 80] = 80,
         **kwargs: Any,
     ) -> None:
         overrides = kwargs.get("overrides")
         if not isinstance(overrides, dict):
             raise CudaTrainingError("CUDA trainer overrides are required")
-        validate_cuda_training_overrides(overrides)
+        validate_cuda_training_overrides(overrides, expected_epochs=expected_epochs)
         self._warehouse_supervision = dict(supervision)
         if not self._warehouse_supervision:
             raise CudaTrainingError("CUDA trainer supervision cannot be empty")
@@ -822,11 +827,20 @@ def _main() -> int:
     admit.add_argument("--action", type=Path, required=True)
     admit.add_argument("--package-manifest", type=Path, required=True)
     admit.add_argument("--package-root", type=Path, required=True)
+    run = subcommands.add_parser(
+        "run-training", help="run the currently admitted CUDA training purpose"
+    )
+    run.add_argument("--action", type=Path, required=True)
+    run.add_argument("--package-manifest", type=Path, required=True)
+    run.add_argument("--package-root", type=Path, required=True)
+    run.add_argument("--purpose", choices=("CUDA_SMOKE",), required=True)
+    run.add_argument("--seed", type=int, required=True)
+    run.add_argument("--attempt", type=int, required=True)
     arguments = parser.parse_args()
     try:
         if arguments.command == "build-probe":
             _build_probe()
-        else:
+        elif arguments.command == "admit-runtime":
             action = P4016CudaActionV1.from_json(arguments.action.read_bytes())
             manifest = P4016CudaPackageManifestV1.from_json(
                 arguments.package_manifest.read_bytes()
@@ -840,6 +854,28 @@ def _main() -> int:
             verify_cuda_data_package(root=arguments.package_root, manifest=manifest)
             admit_cuda_runtime(action, observe_cuda_runtime())
             print('{"event":"p4-016.cuda-runtime-admitted"}')
+        else:
+            from warehouse_vpc.modeling.cuda_execution import execute_cuda_smoke_training
+
+            action = P4016CudaActionV1.from_json(arguments.action.read_bytes())
+            manifest = P4016CudaPackageManifestV1.from_json(
+                arguments.package_manifest.read_bytes()
+            )
+            package = verify_cuda_data_package(root=arguments.package_root, manifest=manifest)
+            admit_cuda_runtime(action, observe_cuda_runtime())
+            report = execute_cuda_smoke_training(
+                action=action,
+                package=package,
+                seed=arguments.seed,
+                attempt=arguments.attempt,
+                model_directory=Path("/opt/ml/model"),
+                output_directory=Path("/opt/ml/output/data"),
+                checkpoint_directory=Path("/opt/ml/checkpoints"),
+            )
+            print(
+                '{"event":"p4-016.cuda-smoke-succeeded","report_sha256":"'
+                f"{report.content_digest}" + '"}'
+            )
     except (CudaTrainingError, OSError, ValueError):
         print('{"event":"p4-016.cuda-admission-failed"}')
         return 1

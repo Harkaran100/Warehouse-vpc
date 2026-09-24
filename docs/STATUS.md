@@ -60,17 +60,26 @@ contracts, and Git owns commit history.
   and returned `NOT_COMPARABLE`. The owner-only 1,183-byte report has SHA-256
   `dc27473d5cfb038f84c3eeeecf9a457e03dc3409f87cd662bc146fa3127552e8`.
 - P4-016 has a bounded Mac/MPS smoke implementation. Temporary-compute
-  Checkpoints 2A and 2B are locally implemented and independently reviewed;
-  Checkpoint 2C is locally implemented, container-qualified, and reviewed:
+  Checkpoints 2A–2D are locally implemented and independently reviewed; the
+  separate first-job closure now also implements the real one-epoch CUDA smoke
+  command and an immutable-staging-aware, one-job SageMaker submission
+  boundary:
   they harden framework-neutral receipt admission, retry lineage, the
   development-only gate-margin evidence, and complete checkpoint/resume state
   while adding a separate fail-closed Linux/x86_64/CUDA action, relative data-
   package boundary, pinned non-root container, and clean High/Critical image
-  scan without starting training. A separate, non-authorizing
+  scan without starting training. The smoke command deterministically selects
+  64 training and 64 validation samples while covering every available source
+  and class, executes the exact partial-label trainer, synchronizes and hashes
+  its checkpoint, and emits a canonical development-only terminal report. The
+  request boundary supports only that on-demand smoke and rejects resume and
+  candidate jobs. A separate, non-authorizing
   [temporary AWS compute proposal](architecture/PHASE_04_AWS_TRAINING_COMPUTE.md)
-  now defines the CUDA/SageMaker preparation path. No AWS resource, upload,
-  paid job or training execution is authorized; `G4-COMPUTE` and `G4-TRAIN`
-  remain separate open gates.
+  now defines the CUDA/SageMaker preparation path. The previously qualified
+  image and pending packet bind the earlier source commit and are intentionally
+  stale after this implementation change; they must be rebuilt and reissued.
+  No AWS resource, upload, paid job or training execution is authorized;
+  `G4-COMPUTE` and `G4-TRAIN` remain separate open gates.
 
 The legacy application runtime still points to `yolo11s.pt`. YOLO26s is the
 separately admitted Phase 4 training base; it does not replace the runtime model

@@ -13,8 +13,9 @@
 
 **Date:** 2026-09-23
 
-**Status:** Local Checkpoints 2A–2D complete; both `G4-TRAIN` and `G4-COMPUTE`
-remain open
+**Status:** Local Checkpoints 2A–2D and the first on-demand smoke entrypoint /
+submission boundary are complete; a fresh image and exact packets are required,
+and both `G4-TRAIN` and `G4-COMPUTE` remain open
 
 ## 1. Outcome and authority
 
@@ -524,3 +525,40 @@ fact observation is intentionally short lived; any later approval requires a
 fresh exact packet rather than mutating or relying on this stale one. No AWS
 resource, image push, data upload, paid compute or training was created by
 Checkpoint 2D.
+
+## 18. First-job local execution closure
+
+The post-Checkpoint-2D first-job boundary is locally implemented and reviewed.
+It closes only the prerequisites for the initial on-demand CUDA compatibility
+smoke:
+
+- `run-training` admits the exact action, package, Linux/x86_64 runtime and one
+  NVIDIA A10G before trainer construction; CPU/MPS fallback and any purpose
+  other than `CUDA_SMOKE` are rejected;
+- the smoke selection deterministically chooses exactly 64 training and 64
+  validation samples while covering every source and mapped positive class
+  available in each partition, without copying or mutating protected package
+  bytes;
+- the current source-aware supervision record for every selected sample is
+  loaded canonically and enforced by the partial-label trainer for exactly one
+  epoch, batch four, 640-pixel input and two workers;
+- the retained checkpoint is copied to the SageMaker checkpoint directory,
+  source and synchronized hashes must agree, and a canonical terminal report
+  remains explicitly development-only and non-promotable; and
+- the final request adapter repeats gate, staging-receipt, object-version,
+  package-control, image, source/container provenance, current-fact, cumulative
+  budget and protected-credit admission. It yields one idempotently named
+  on-demand smoke request but never calls AWS itself.
+
+This closure deliberately does not authorize or implement candidate training
+or interruption/resume qualification. Those purposes remain rejected until the
+real A10G smoke succeeds and the next bounded execution step is reviewed.
+
+The Checkpoint 2D image, CUDA action, upload manifest and pending compute packet
+above bind repository commit
+`556971086a65d5e7442bdd33279cfad1814d90b1`. They remain valid historical
+evidence, but they cannot carry this later entrypoint code. Before any upload or
+job, the new clean commit must be rebuilt, probed and scanned; its new image,
+action, upload manifest, current AWS facts and approval packets must replace
+those stale execution artifacts. The protected candidate package itself may be
+reused only if its full digest verification still passes.

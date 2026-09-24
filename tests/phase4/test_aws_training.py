@@ -13,6 +13,7 @@ from pydantic import ValidationError
 
 from scripts.phase4_prepare_aws_training import _synthesized_template
 from warehouse_vpc.contracts.canonical import canonical_bytes, parse_json_strict
+from warehouse_vpc.modeling import aws_training
 from warehouse_vpc.modeling.aws_training import (
     ApprovalDecisionV1,
     AwsCurrentFactsV1,
@@ -35,12 +36,17 @@ from warehouse_vpc.modeling.aws_training import (
     build_aws_resource_plan,
     build_compute_staging_packet,
     build_sagemaker_training_request_template,
+    build_sagemaker_training_submission,
     parse_canonical_compute_packet,
     validate_upload_manifest,
 )
+from warehouse_vpc.modeling.cuda_execution import P4016CudaEntrypointContractV1
 from warehouse_vpc.modeling.cuda_training import (
+    CudaPackageEntryV1,
+    CudaPackageRole,
     P4016CudaActionV1,
     P4016CudaContainerBuildV1,
+    P4016CudaPackageManifestV1,
 )
 from warehouse_vpc.modeling.curation import current_source_aware_curation_policy_sha256
 from warehouse_vpc.modeling.manifests import BlobIdentity, CanonicalRecordIdentity
@@ -580,13 +586,10 @@ def test_request_template_requires_both_current_gates_and_omits_side_services() 
     }
     assert request["AlgorithmSpecification"]["TrainingImage"].endswith(f"@sha256:{'d' * 64}")
     assert request["AlgorithmSpecification"]["ContainerArguments"][0] == "run-training"
-    assert packet.container_entrypoint_ready is False
+    assert packet.container_entrypoint_ready is True
     assert packet.submission_authorized is False
     assert template.submission_authorized is False
-    assert template.unresolved_prerequisites == (
-        "container-run-training-entrypoint",
-        "submittable-request-contract",
-    )
+    assert template.unresolved_prerequisites == ()
     for forbidden in (
         "VpcConfig",
         "RetryStrategy",
@@ -640,7 +643,176 @@ def test_spot_request_uses_exact_wait_and_invalid_profiles_fail_closed() -> None
     changed["next_attempt_on_demand_reservation_cents"] += 1
     with pytest.raises(ValidationError, match="full on-demand bound"):
         P4016TrainingJobPacketV1.model_validate(changed)
-    changed = packet.model_dump(mode="python")
-    changed["input_s3_uri"] = changed["input_s3_uri"].replace("e" * 64, "0" * 64)
+
+
+def test_submittable_boundary_authorizes_only_exact_staged_cuda_smoke(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    compute = _compute_packet(approved=True)
+    package = P4016CudaPackageManifestV1.model_construct(
+        candidate_manifest=_identity("1"),
+        partial_label_policy_sha256=(
+            build_development_v1_supervision_policy().content_digest
+        ),
+        training_samples=1,
+        validation_samples=1,
+        total_entries=10,
+        shards=(),
+    )
+    package_identity = CanonicalRecordIdentity(
+        sha256=hashlib.sha256(package.canonical_bytes()).hexdigest(),
+        byte_size=len(package.canonical_bytes()),
+    )
+    action = _cuda_action().model_copy(update={"package_manifest": package_identity})
+    action_identity = CanonicalRecordIdentity(
+        sha256=hashlib.sha256(action.canonical_bytes()).hexdigest(),
+        byte_size=len(action.canonical_bytes()),
+    )
+    compute = compute.model_copy(
+        update={
+            "cuda_action": action_identity,
+            "container_build": action.container_build,
+            "repository_commit": action.repository_commit,
+        }
+    )
+    compute_identity = CanonicalRecordIdentity(
+        sha256=hashlib.sha256(compute.canonical_bytes()).hexdigest(),
+        byte_size=len(compute.canonical_bytes()),
+    )
+    membership_identity = _identity("6", 11)
+    supervision_identity = _identity("7", 13)
+    entries = (
+        CudaPackageEntryV1(
+            relative_path="contracts/membership.jsonl",
+            role=CudaPackageRole.MEMBERSHIP,
+            blob=BlobIdentity(
+                sha256=membership_identity.sha256,
+                byte_size=membership_identity.byte_size,
+                media_type="application/x-ndjson",
+            ),
+        ),
+        CudaPackageEntryV1(
+            relative_path="contracts/supervision.jsonl",
+            role=CudaPackageRole.SUPERVISION,
+            blob=BlobIdentity(
+                sha256=supervision_identity.sha256,
+                byte_size=supervision_identity.byte_size,
+                media_type="application/x-ndjson",
+            ),
+        ),
+    )
+    upload = P4016UploadManifestV1.model_construct(
+        package_manifest=package_identity,
+        cuda_action=action_identity,
+        package_prefix=f"p4-016/input/{package_identity.sha256}/training/",
+        control_prefix=f"p4-016/control/{action_identity.sha256}/",
+        total_objects=1,
+        total_bytes=1,
+        shards=(),
+    )
+    plan = build_aws_resource_plan(
+        account_id=ACCOUNT, cloudformation_template=_cloudformation_template()
+    )
+    receipt = P4016StagingReceiptV1(
+        compute_packet=compute_identity,
+        upload_manifest=_identity("2"),
+        resource_plan=_identity("3"),
+        bucket_name=plan.bucket_name,
+        ecr_image_uri=(
+            f"{ACCOUNT}.dkr.ecr.us-east-1.amazonaws.com/warehouse-vpc/"
+            f"p4-016-training@sha256:{'d' * 64}"
+        ),
+        ecr_image_digest=f"sha256:{'d' * 64}",
+        staged_at=NOW + timedelta(minutes=2),
+        staged_object_count=1,
+        staged_bytes=1,
+        object_receipt_shards=(
+            UploadManifestShardReferenceV1(
+                shard_id="shard-00000", artifact=_identity("4")
+            ),
+        ),
+        observed_staging_cost_cents=0,
+    )
+    receipt_identity = CanonicalRecordIdentity(
+        sha256=hashlib.sha256(receipt.canonical_bytes()).hexdigest(),
+        byte_size=len(receipt.canonical_bytes()),
+    )
+    job_name = _training_packet().training_job_name
+    bucket = f"warehouse-vpc-p4-016-{ACCOUNT}-us-east-1"
+    packet = _training_packet().model_copy(
+        update={
+            "compute_packet": compute_identity,
+            "staging_receipt": receipt_identity,
+            "cuda_action": action_identity,
+            "package_manifest": package_identity,
+            "membership": membership_identity,
+            "supervision": supervision_identity,
+            "compute_approval": compute.approval,
+            "current_facts": compute.current_facts,
+            "protected_credit_reserve_cents": compute.protected_credit_reserve_cents,
+            "image_uri": receipt.ecr_image_uri,
+            "input_s3_uri": (
+                f"s3://{bucket}/p4-016/input/{package_identity.sha256}/training/"
+            ),
+            "control_s3_uri": (
+                f"s3://{bucket}/p4-016/control/{action_identity.sha256}/"
+            ),
+            "checkpoint_s3_uri": (
+                f"s3://{bucket}/p4-016/checkpoints/{compute_identity.sha256}/{job_name}/"
+            ),
+            "output_s3_uri": (
+                f"s3://{bucket}/p4-016/output/{compute_identity.sha256}/{job_name}/"
+            ),
+        }
+    )
+    monkeypatch.setattr(aws_training, "admit_staging_receipt", lambda **_kwargs: None)
+    monkeypatch.setattr(
+        aws_training, "validate_cuda_package_inventory", lambda *_args: entries
+    )
+
+    submission = build_sagemaker_training_submission(
+        packet=packet,
+        action=action,
+        entrypoint=P4016CudaEntrypointContractV1(),
+        compute_packet=compute,
+        resource_plan=plan,
+        upload_manifest=upload,
+        upload_shards=(),
+        staging_receipt=receipt,
+        staging_receipt_shards=(),
+        package_manifest=package,
+        package_shards=(),
+        now=NOW + timedelta(minutes=3),
+    )
+
+    assert submission.submission_authorized is True
+    assert submission.one_training_job_only is True
+    assert submission.promotion_authorized is False
+    assert submission.deployment_authorized is False
+    candidate_packet = packet.model_copy(
+        update={
+            "purpose": TrainingJobPurpose.CANDIDATE_ATTEMPT,
+            "payment_mode": PaymentMode.MANAGED_SPOT,
+        }
+    )
+    with pytest.raises(AwsTrainingBoundaryError, match="only the bounded"):
+        build_sagemaker_training_submission(
+            packet=candidate_packet,
+            action=action,
+            entrypoint=P4016CudaEntrypointContractV1(),
+            compute_packet=compute,
+            resource_plan=plan,
+            upload_manifest=upload,
+            upload_shards=(),
+            staging_receipt=receipt,
+            staging_receipt_shards=(),
+            package_manifest=package,
+            package_shards=(),
+            now=NOW + timedelta(minutes=3),
+        )
+    altered_values = packet.model_dump(mode="python")
+    altered_values["input_s3_uri"] = (
+        f"s3://{bucket}/p4-016/input/{'0' * 64}/training/"
+    )
     with pytest.raises(ValidationError, match="S3 identities changed"):
-        P4016TrainingJobPacketV1.model_validate(changed)
+        P4016TrainingJobPacketV1.model_validate(altered_values)

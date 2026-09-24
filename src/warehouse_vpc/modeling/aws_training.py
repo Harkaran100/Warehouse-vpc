@@ -14,10 +14,14 @@ from warehouse_vpc.contracts.canonical import JsonValue, canonical_bytes, parse_
 from warehouse_vpc.contracts.envelope import Sha256Digest
 from warehouse_vpc.contracts.model import ContractModel
 from warehouse_vpc.contracts.timestamps import UtcDateTime, require_utc_datetime
+from warehouse_vpc.modeling.cuda_execution import P4016CudaEntrypointContractV1
 from warehouse_vpc.modeling.cuda_training import (
     P4_016_CUDA_TRAINING_SEEDS,
+    CudaPackageRole,
+    CudaPackageShardV1,
     P4016CudaActionV1,
     P4016CudaContainerBuildV1,
+    P4016CudaPackageManifestV1,
     VerifiedCudaDataPackage,
     validate_cuda_package_inventory,
 )
@@ -558,7 +562,7 @@ class P4016TrainingJobPacketV1(ContractModel):
     blind_final_accesses: Literal[0] = 0
     promotion_authorized: Literal[False] = False
     deployment_authorized: Literal[False] = False
-    container_entrypoint_ready: Literal[False] = False
+    container_entrypoint_ready: Literal[True] = True
     submission_authorized: Literal[False] = False
 
     @field_validator(
@@ -701,11 +705,47 @@ class P4016SageMakerRequestTemplateV1(ContractModel):
     )
     training_packet: CanonicalRecordIdentity
     create_training_job: dict[str, JsonValue]
-    unresolved_prerequisites: tuple[
-        Literal["container-run-training-entrypoint"],
-        Literal["submittable-request-contract"],
-    ] = ("container-run-training-entrypoint", "submittable-request-contract")
+    unresolved_prerequisites: tuple[Literal["resolved"], ...] = ()
     submission_authorized: Literal[False] = False
+
+    @field_validator("unresolved_prerequisites")
+    @classmethod
+    def _require_resolved_prerequisites(
+        cls, value: tuple[Literal["resolved"], ...]
+    ) -> tuple[Literal["resolved"], ...]:
+        if value:
+            raise ValueError("review template prerequisites must remain resolved")
+        return value
+
+    def canonical_bytes(self) -> bytes:
+        return canonical_bytes(
+            cast(JsonValue, self.model_dump(mode="json")), max_bytes=256 * 1024
+        )
+
+    @property
+    def content_digest(self) -> str:
+        return hashlib.sha256(self.canonical_bytes()).hexdigest()
+
+
+class P4016SageMakerSubmissionV1(ContractModel):
+    """Exact one-job request authorized only after every local and staged check."""
+
+    schema_version: Literal[1] = 1
+    submission_id: Literal["p4-016-sagemaker-smoke-submission-v1"] = (
+        "p4-016-sagemaker-smoke-submission-v1"
+    )
+    training_packet: CanonicalRecordIdentity
+    compute_packet: CanonicalRecordIdentity
+    staging_receipt: CanonicalRecordIdentity
+    package_manifest: CanonicalRecordIdentity
+    cuda_action: CanonicalRecordIdentity
+    entrypoint: CanonicalRecordIdentity
+    purpose: Literal["CUDA_SMOKE"] = "CUDA_SMOKE"
+    create_training_job: dict[str, JsonValue]
+    one_training_job_only: Literal[True] = True
+    submission_authorized: Literal[True] = True
+    promotion_authorized: Literal[False] = False
+    deployment_authorized: Literal[False] = False
 
     def canonical_bytes(self) -> bytes:
         return canonical_bytes(
@@ -1312,11 +1352,11 @@ def admit_gate(approval: ApprovalDecisionV1, *, expected_gate: str, now: datetim
 def build_sagemaker_training_request_template(
     packet: P4016TrainingJobPacketV1, *, action: P4016CudaActionV1, now: datetime
 ) -> P4016SageMakerRequestTemplateV1:
-    """Render the reviewed, explicitly non-submittable CreateTrainingJob shape.
+    """Render the reviewed request shape without independently authorizing it.
 
-    Checkpoint 2D intentionally does not implement the container's training
-    entrypoint.  A later contract must prove that entrypoint, admit staging,
-    and authorize submission before exposing a submittable request adapter.
+    The container entrypoint exists, but this template alone has not admitted
+    the immutable staging receipt.  Only ``build_sagemaker_training_submission``
+    can turn the same shape into a one-job authorized smoke request.
     """
 
     admitted_at = _admission_time(now)
@@ -1407,6 +1447,134 @@ def build_sagemaker_training_request_template(
     )
 
 
+def build_sagemaker_training_submission(
+    *,
+    packet: P4016TrainingJobPacketV1,
+    action: P4016CudaActionV1,
+    entrypoint: P4016CudaEntrypointContractV1,
+    compute_packet: P4016ComputeStagingPacketV1,
+    resource_plan: AwsTrainingResourcePlanV1,
+    upload_manifest: P4016UploadManifestV1,
+    upload_shards: tuple[UploadManifestShardV1, ...],
+    staging_receipt: P4016StagingReceiptV1,
+    staging_receipt_shards: tuple[StagingReceiptShardV1, ...],
+    package_manifest: P4016CudaPackageManifestV1,
+    package_shards: tuple[CudaPackageShardV1, ...],
+    now: datetime,
+) -> P4016SageMakerSubmissionV1:
+    """Authorize one exact smoke request without calling AWS.
+
+    The returned bytes are submittable.  This function therefore repeats all
+    relevant admission checks and supports only the first on-demand smoke.  It
+    deliberately cannot authorize resume qualification or candidate training.
+    """
+
+    admitted_at = _admission_time(now)
+    if (
+        packet.purpose is not TrainingJobPurpose.CUDA_SMOKE
+        or packet.payment_mode is not PaymentMode.ON_DEMAND
+        or packet.attempt not in {1, 2}
+    ):
+        raise AwsTrainingBoundaryError("only the bounded on-demand CUDA smoke is submittable")
+    try:
+        packet = P4016TrainingJobPacketV1.model_validate(
+            packet.model_dump(mode="python")
+        )
+    except (AttributeError, TypeError, ValueError) as error:
+        raise AwsTrainingBoundaryError("training job packet is invalid") from error
+    admit_staging_receipt(
+        compute_packet=compute_packet,
+        resource_plan=resource_plan,
+        upload_manifest=upload_manifest,
+        upload_shards=upload_shards,
+        receipt=staging_receipt,
+        receipt_shards=staging_receipt_shards,
+    )
+    if admitted_at < staging_receipt.staged_at:
+        raise AwsTrainingBoundaryError("staging receipt is from the future")
+    expected_entrypoint = P4016CudaEntrypointContractV1()
+    if entrypoint != expected_entrypoint or entrypoint.supported_purposes != ("CUDA_SMOKE",):
+        raise AwsTrainingBoundaryError("container training entrypoint is not current")
+    compute_identity = _identity(compute_packet.canonical_bytes())
+    receipt_identity = _identity(staging_receipt.canonical_bytes())
+    action_identity = _identity(action.canonical_bytes())
+    package_identity = _identity(package_manifest.canonical_bytes())
+    if packet.compute_packet != compute_identity or staging_receipt.compute_packet != compute_identity:
+        raise AwsTrainingBoundaryError("training request compute packet identity changed")
+    if packet.staging_receipt != receipt_identity:
+        raise AwsTrainingBoundaryError("training request staging receipt identity changed")
+    if (
+        packet.cuda_action != action_identity
+        or upload_manifest.cuda_action != action_identity
+        or compute_packet.cuda_action != action_identity
+    ):
+        raise AwsTrainingBoundaryError("training request CUDA action identity changed")
+    if (
+        action.repository_commit != compute_packet.repository_commit
+        or action.container_build != compute_packet.container_build
+    ):
+        raise AwsTrainingBoundaryError("training request container provenance changed")
+    if (
+        packet.package_manifest != package_identity
+        or action.package_manifest != package_identity
+        or upload_manifest.package_manifest != package_identity
+    ):
+        raise AwsTrainingBoundaryError("training request package identity changed")
+    if packet.image_uri != staging_receipt.ecr_image_uri:
+        raise AwsTrainingBoundaryError("training request image is not the staged image")
+    if packet.compute_approval != compute_packet.approval:
+        raise AwsTrainingBoundaryError("training request compute approval changed")
+    if packet.protected_credit_reserve_cents != compute_packet.protected_credit_reserve_cents:
+        raise AwsTrainingBoundaryError("training request protected credit reserve changed")
+    if packet.current_facts.account_id != compute_packet.account_id:
+        raise AwsTrainingBoundaryError("training request account changed")
+    total_authorized_cost = (
+        packet.current_facts.observed_attributable_spend_cents
+        + staging_receipt.observed_staging_cost_cents
+        + packet.next_attempt_on_demand_reservation_cents
+    )
+    if total_authorized_cost > packet.cumulative_budget_ceiling_cents:
+        raise AwsTrainingBoundaryError("training request exceeds the cumulative budget")
+    credit_after_reserve = (
+        packet.current_facts.applicable_credit_remaining_cents
+        - packet.protected_credit_reserve_cents
+    )
+    if (
+        staging_receipt.observed_staging_cost_cents
+        + packet.next_attempt_on_demand_reservation_cents
+        > credit_after_reserve
+    ):
+        raise AwsTrainingBoundaryError("training request would consume protected credit")
+
+    entries = validate_cuda_package_inventory(package_manifest, package_shards)
+    entry_by_role = {item.role: item for item in entries}
+    membership = entry_by_role.get(CudaPackageRole.MEMBERSHIP)
+    supervision = entry_by_role.get(CudaPackageRole.SUPERVISION)
+    if membership is None or supervision is None:
+        raise AwsTrainingBoundaryError("training package control identities are incomplete")
+    expected_membership = CanonicalRecordIdentity(
+        sha256=membership.blob.sha256, byte_size=membership.blob.byte_size
+    )
+    expected_supervision = CanonicalRecordIdentity(
+        sha256=supervision.blob.sha256, byte_size=supervision.blob.byte_size
+    )
+    if packet.membership != expected_membership or packet.supervision != expected_supervision:
+        raise AwsTrainingBoundaryError("training package supervision identities changed")
+
+    template = build_sagemaker_training_request_template(packet, action=action, now=now)
+    if template.unresolved_prerequisites or template.submission_authorized:
+        raise AwsTrainingBoundaryError("review request template escaped its authority boundary")
+    return P4016SageMakerSubmissionV1(
+        training_packet=_identity(packet.canonical_bytes()),
+        compute_packet=compute_identity,
+        staging_receipt=receipt_identity,
+        package_manifest=package_identity,
+        cuda_action=action_identity,
+        entrypoint=_identity(entrypoint.canonical_bytes()),
+        create_training_job=template.create_training_job,
+    )
+
+
 def parse_canonical_compute_packet(raw: bytes | str) -> P4016ComputeStagingPacketV1:
     value = parse_json_strict(raw, max_bytes=256 * 1024)
     try:
@@ -1427,6 +1595,7 @@ __all__ = [
     "GateDecision",
     "P4016ComputeStagingPacketV1",
     "P4016SageMakerRequestTemplateV1",
+    "P4016SageMakerSubmissionV1",
     "P4016StagingReceiptV1",
     "P4016TrainingJobPacketV1",
     "P4016UploadManifestV1",
@@ -1443,6 +1612,7 @@ __all__ = [
     "build_aws_resource_plan",
     "build_compute_staging_packet",
     "build_sagemaker_training_request_template",
+    "build_sagemaker_training_submission",
     "build_upload_manifest",
     "parse_canonical_compute_packet",
     "validate_upload_manifest",
