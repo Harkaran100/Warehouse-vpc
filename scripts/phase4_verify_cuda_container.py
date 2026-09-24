@@ -20,6 +20,31 @@ from warehouse_vpc.modeling.cuda_training import (
 LOCAL_IMAGE = "warehouse-vpc-p4-016-cuda:checkpoint-2c"
 DOCKERFILE = Path("containers/p4-016-cuda/Dockerfile")
 
+_SECURITY_PACKAGE_VERSIONS = (
+    "bsdutils=1:2.39.3-9ubuntu6.6",
+    "coreutils=9.4-3ubuntu6.3",
+    "gzip=1.12-1ubuntu3.2",
+    "libattr1=1:2.5.2-1ubuntu0.1",
+    "libblkid1=2.39.3-9ubuntu6.6",
+    "libc-bin=2.39-0ubuntu8.9",
+    "libc6=2.39-0ubuntu8.9",
+    "libexpat1=2.6.1-2ubuntu0.5",
+    "libmount1=2.39.3-9ubuntu6.6",
+    "libpython3.12-minimal=3.12.3-1ubuntu0.17",
+    "libpython3.12-stdlib=3.12.3-1ubuntu0.17",
+    "libpython3.12t64=3.12.3-1ubuntu0.17",
+    "libsmartcols1=2.39.3-9ubuntu6.6",
+    "libssl3t64=3.0.13-0ubuntu3.15",
+    "libuuid1=2.39.3-9ubuntu6.6",
+    "mount=2.39.3-9ubuntu6.6",
+    "openssl=3.0.13-0ubuntu3.15",
+    "perl-base=5.38.2-3.2ubuntu0.6",
+    "python3.12-minimal=3.12.3-1ubuntu0.17",
+    "python3.12=3.12.3-1ubuntu0.17",
+    "util-linux=2.39.3-9ubuntu6.6",
+    "zlib1g=1:1.3.dfsg-3.1ubuntu2.2",
+)
+
 
 class CudaContainerVerificationError(RuntimeError):
     """The local CUDA image contract or verification failed."""
@@ -38,9 +63,9 @@ def verify_dockerfile(repository_root: Path) -> None:
     lower = payload.casefold()
     forbidden = (
         "\nadd ",
-        "apt-get install",
-        "apt-get update",
         "apt-get upgrade",
+        "apt-get dist-upgrade",
+        "apt-get full-upgrade",
         "curl ",
         "wget ",
         "git clone",
@@ -50,6 +75,19 @@ def verify_dockerfile(repository_root: Path) -> None:
     )
     if any(token in lower for token in forbidden):
         raise CudaContainerVerificationError("CUDA Dockerfile contains a forbidden instruction")
+    if (
+        lower.count("apt-get update") != 1
+        or lower.count("apt-get install") != 1
+        or "apt-get install --yes --no-install-recommends --only-upgrade" not in lower
+        or lower.count("apt-get purge") != 1
+        or any(
+            payload.count(f"\n        {package} \\") != 1
+            for package in _SECURITY_PACKAGE_VERSIONS
+        )
+    ):
+        raise CudaContainerVerificationError(
+            "CUDA Dockerfile security refresh is incomplete or unbounded"
+        )
     entrypoint = (
         'ENTRYPOINT ["/opt/warehouse-vpc/.venv/bin/python", "-m", '
         + '"warehouse_vpc.modeling.cuda_training"]'
@@ -59,7 +97,10 @@ def verify_dockerfile(repository_root: Path) -> None:
         "uv pip install --python .venv/bin/python --no-deps --require-hashes",
         "--reinstall-package pillow",
         "uv pip uninstall --python /usr/bin/python --break-system-packages pillow",
-        "apt-get purge --yes libc6-dev linux-libc-dev",
+        (
+            "apt-get purge --yes libc6-dev libc-dev-bin linux-libc-dev "
+            "python3-pip python3-wheel"
+        ),
         "ARG WAREHOUSE_VPC_REPOSITORY_COMMIT",
         "LABEL org.opencontainers.image.revision=$WAREHOUSE_VPC_REPOSITORY_COMMIT",
         "ENV PYTHONPATH=/opt/warehouse-vpc/src",

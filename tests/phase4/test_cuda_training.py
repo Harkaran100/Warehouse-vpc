@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 import hashlib
+import shutil
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
-from scripts.phase4_verify_cuda_container import verify_dockerfile
+from scripts.phase4_verify_cuda_container import (
+    CudaContainerVerificationError,
+    verify_dockerfile,
+)
 from warehouse_vpc import cuda_probe
 from warehouse_vpc.modeling import cuda_training
 from warehouse_vpc.modeling.cuda_training import (
@@ -371,3 +375,25 @@ def test_cuda_dockerfile_and_build_contract_are_immutable_and_offline() -> None:
     assert contract.runtime_network_allowed is False
     assert contract.automatic_downloads_allowed is False
     assert contract.aws_credentials_allowed is False
+
+
+def test_cuda_dockerfile_rejects_unbounded_or_unpinned_security_refresh(
+    tmp_path: Path,
+) -> None:
+    repository = Path(__file__).resolve().parents[2]
+    target = tmp_path / "repository"
+    dockerfile = target / "containers" / "p4-016-cuda" / "Dockerfile"
+    dockerfile.parent.mkdir(parents=True)
+    shutil.copy2(repository / "containers" / "p4-016-cuda" / "Dockerfile", dockerfile)
+    shutil.copy2(repository / "uv.lock", target / "uv.lock")
+    baseline = dockerfile.read_text(encoding="utf-8")
+
+    mutations = (
+        baseline.replace("libc6=2.39-0ubuntu8.9", "libc6", 1),
+        baseline + "\nRUN apt-get update\n",
+        baseline + "\nRUN apt-get upgrade --yes\n",
+    )
+    for payload in mutations:
+        dockerfile.write_text(payload, encoding="utf-8")
+        with pytest.raises(CudaContainerVerificationError):
+            verify_dockerfile(target)
