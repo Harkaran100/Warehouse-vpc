@@ -20,6 +20,7 @@ from warehouse_vpc.cuda_entrypoint import (
     CudaRuntimeBootstrapFailureCode,
     drop_cuda_runtime_privileges,
     prepare_cuda_runtime_environment,
+    prepare_cuda_runtime_root,
     prepare_sagemaker_managed_directories,
 )
 from warehouse_vpc.modeling import cuda_execution, cuda_training
@@ -269,6 +270,41 @@ def test_cuda_entrypoint_prepares_private_ephemeral_runtime(tmp_path: Path) -> N
         assert target.stat().st_mode & 0o777 == 0o700
 
 
+def test_cuda_entrypoint_uses_prepared_runtime_under_nonwritable_scratch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scratch_root = tmp_path / "scratch"
+    scratch_root.mkdir(mode=0o700)
+    output_data = tmp_path / "output" / "data"
+    output_data.mkdir(parents=True)
+    runtime_uid = os.geteuid()
+    runtime_gid = os.getegid()
+    monkeypatch.setattr(os, "geteuid", lambda: 0)
+
+    prepared = prepare_cuda_runtime_root(
+        scratch_root=scratch_root,
+        runtime_uid=runtime_uid,
+        runtime_gid=runtime_gid,
+    )
+
+    monkeypatch.setattr(os, "geteuid", lambda: runtime_uid)
+    scratch_root.chmod(0o500)
+    try:
+        environment = {"SM_OUTPUT_DIR": str(output_data)}
+        runtime = prepare_cuda_runtime_environment(
+            output_data_directory=output_data,
+            scratch_root=scratch_root,
+            environ=environment,
+        )
+
+        assert prepared == runtime
+        assert runtime.stat().st_uid == runtime_uid
+        assert runtime.stat().st_gid == runtime_gid
+        assert runtime.stat().st_mode & 0o777 == 0o700
+    finally:
+        scratch_root.chmod(0o700)
+
+
 def test_cuda_entrypoint_prepares_only_exact_provider_mount_roots(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -391,6 +427,7 @@ def test_cuda_entrypoint_reports_safe_failure_category(
 
     monkeypatch.setattr(cuda_entrypoint, "prepare_cuda_runtime_environment", fail_bootstrap)
     monkeypatch.setattr(cuda_entrypoint, "prepare_sagemaker_managed_directories", lambda: None)
+    monkeypatch.setattr(cuda_entrypoint, "prepare_cuda_runtime_root", lambda: Path("/tmp/runtime"))
     monkeypatch.setattr(cuda_entrypoint, "drop_cuda_runtime_privileges", lambda: None)
 
     assert cuda_entrypoint.main() == 1

@@ -61,7 +61,10 @@ class CudaRuntimeBootstrapError(RuntimeError):
 
 
 def _require_directory(
-    path: Path, *, failure_code: CudaRuntimeBootstrapFailureCode
+    path: Path,
+    *,
+    failure_code: CudaRuntimeBootstrapFailureCode,
+    writable: bool = True,
 ) -> os.stat_result:
     try:
         metadata = path.lstat()
@@ -70,7 +73,7 @@ def _require_directory(
     if (
         stat.S_ISLNK(metadata.st_mode)
         or not stat.S_ISDIR(metadata.st_mode)
-        or not os.access(path, os.W_OK | os.X_OK)
+        or not os.access(path, os.X_OK | (os.W_OK if writable else 0))
     ):
         raise CudaRuntimeBootstrapError(failure_code)
     return metadata
@@ -140,6 +143,79 @@ def prepare_sagemaker_managed_directories(
         finally:
             if descriptor is not None:
                 os.close(descriptor)
+
+
+def prepare_cuda_runtime_root(
+    *,
+    scratch_root: Path = CUDA_SCRATCH_ROOT,
+    runtime_uid: int = CUDA_RUNTIME_UID,
+    runtime_gid: int = CUDA_RUNTIME_GID,
+) -> Path:
+    """Create only the private scratch root before dropping privileges.
+
+    Managed runtimes may expose ``/tmp`` as root-owned and traversable without
+    making it writable by the bounded runtime user.  Open the exact parent
+    without following symlinks, create/open one fixed child relative to that
+    descriptor, and transfer only that child to the runtime identity.
+    """
+
+    if os.geteuid() != 0:
+        raise CudaRuntimeBootstrapError(CudaRuntimeBootstrapFailureCode.BOOTSTRAP_USER_UNSAFE)
+    try:
+        scratch_descriptor = _open_directory_without_symlinks(scratch_root)
+    except OSError as error:
+        raise CudaRuntimeBootstrapError(
+            CudaRuntimeBootstrapFailureCode.SCRATCH_DIRECTORY_UNSAFE
+        ) from error
+    runtime_descriptor: int | None = None
+    try:
+        if not stat.S_ISDIR(os.fstat(scratch_descriptor).st_mode):
+            raise CudaRuntimeBootstrapError(
+                CudaRuntimeBootstrapFailureCode.SCRATCH_DIRECTORY_UNSAFE
+            )
+        try:
+            os.mkdir(CUDA_RUNTIME_DIRECTORY_NAME, mode=0o700, dir_fd=scratch_descriptor)
+        except FileExistsError:
+            pass
+        except OSError as error:
+            raise CudaRuntimeBootstrapError(
+                CudaRuntimeBootstrapFailureCode.RUNTIME_DIRECTORY_CREATE_FAILED
+            ) from error
+        flags = os.O_RDONLY | os.O_DIRECTORY
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
+        try:
+            runtime_descriptor = os.open(
+                CUDA_RUNTIME_DIRECTORY_NAME,
+                flags,
+                dir_fd=scratch_descriptor,
+            )
+            if not stat.S_ISDIR(os.fstat(runtime_descriptor).st_mode):
+                raise CudaRuntimeBootstrapError(
+                    CudaRuntimeBootstrapFailureCode.RUNTIME_DIRECTORY_UNSAFE
+                )
+            os.fchmod(runtime_descriptor, 0o700)
+            os.fchown(runtime_descriptor, runtime_uid, runtime_gid)
+            prepared = os.fstat(runtime_descriptor)
+        except CudaRuntimeBootstrapError:
+            raise
+        except OSError as error:
+            raise CudaRuntimeBootstrapError(
+                CudaRuntimeBootstrapFailureCode.RUNTIME_DIRECTORY_UNSAFE
+            ) from error
+        if prepared.st_uid != runtime_uid or prepared.st_gid != runtime_gid:
+            raise CudaRuntimeBootstrapError(
+                CudaRuntimeBootstrapFailureCode.RUNTIME_DIRECTORY_OWNER_MISMATCH
+            )
+        if stat.S_IMODE(prepared.st_mode) != 0o700:
+            raise CudaRuntimeBootstrapError(
+                CudaRuntimeBootstrapFailureCode.RUNTIME_DIRECTORY_NOT_PRIVATE
+            )
+    finally:
+        if runtime_descriptor is not None:
+            os.close(runtime_descriptor)
+        os.close(scratch_descriptor)
+    return scratch_root / CUDA_RUNTIME_DIRECTORY_NAME
 
 
 def drop_cuda_runtime_privileges(
@@ -216,6 +292,7 @@ def prepare_cuda_runtime_environment(
     _require_directory(
         scratch_root,
         failure_code=CudaRuntimeBootstrapFailureCode.SCRATCH_DIRECTORY_UNSAFE,
+        writable=False,
     )
 
     owner = os.geteuid()
@@ -235,6 +312,7 @@ def prepare_cuda_runtime_environment(
 def main() -> int:
     try:
         prepare_sagemaker_managed_directories()
+        prepare_cuda_runtime_root()
         drop_cuda_runtime_privileges()
         prepare_cuda_runtime_environment()
         os.execv(
@@ -274,6 +352,7 @@ __all__ = [
     "CudaRuntimeBootstrapFailureCode",
     "drop_cuda_runtime_privileges",
     "prepare_cuda_runtime_environment",
+    "prepare_cuda_runtime_root",
     "prepare_sagemaker_managed_directories",
 ]
 

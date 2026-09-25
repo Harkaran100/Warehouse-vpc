@@ -296,7 +296,7 @@ def run_build_probe(repository_root: Path, *, image: str = LOCAL_IMAGE) -> None:
             "--cap-add",
             "SETUID",
             "--tmpfs",
-            "/tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777,uid=0,gid=0",
+            "/tmp:rw,noexec,nosuid,nodev,size=64m,mode=0755,uid=0,gid=0",
             "--tmpfs",
             "/opt/ml/model:rw,noexec,nosuid,nodev,size=64m,mode=700,uid=0,gid=0",
             "--tmpfs",
