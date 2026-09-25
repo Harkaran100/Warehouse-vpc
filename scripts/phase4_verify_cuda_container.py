@@ -49,10 +49,15 @@ _CUDA_OPENCV_DEPENDENCY = "opencv-python-headless==5.0.0.93"
 _CUDA_RUNTIME_IMPORT_PROBE = (
     "RUN .venv/bin/python -m warehouse_vpc.cuda_entrypoint build-probe"
 )
-_CUDA_RUNTIME_ROOT = "/opt/ml/output/.warehouse-vpc-runtime"
+_CUDA_RUNTIME_CLEANUP = (
+    "&& rm -rf /tmp/warehouse-vpc-runtime /tmp/Ultralytics"
+)
+_CUDA_RUNTIME_ROOT = "/tmp/warehouse-vpc-runtime"
+_CUDA_FALLBACK_RUNTIME_ROOT = "/tmp/Ultralytics"
 _CUDA_RUNTIME_ENVIRONMENT = {
     f"HOME={_CUDA_RUNTIME_ROOT}/home",
     f"MPLCONFIGDIR={_CUDA_RUNTIME_ROOT}/matplotlib",
+    "SM_OUTPUT_DIR=/opt/ml/output/data",
     f"TMPDIR={_CUDA_RUNTIME_ROOT}/tmp",
     f"TORCH_HOME={_CUDA_RUNTIME_ROOT}/torch",
     f"XDG_CACHE_HOME={_CUDA_RUNTIME_ROOT}/xdg-cache",
@@ -136,6 +141,7 @@ def verify_dockerfile(repository_root: Path) -> None:
         "USER 65532:65532",
         *tuple(sorted(_CUDA_RUNTIME_ENVIRONMENT)),
         _CUDA_RUNTIME_IMPORT_PROBE,
+        _CUDA_RUNTIME_CLEANUP,
         entrypoint,
         'CMD ["build-probe"]',
     )
@@ -253,6 +259,29 @@ def inspect_local_image(
 
 
 def run_build_probe(repository_root: Path, *, image: str = LOCAL_IMAGE) -> None:
+    for path in (_CUDA_RUNTIME_ROOT, _CUDA_FALLBACK_RUNTIME_ROOT):
+        baked_runtime = _run(
+            (
+                "docker",
+                "run",
+                "--rm",
+                "--network",
+                "none",
+                "--read-only",
+                "--entrypoint",
+                "/usr/bin/test",
+                image,
+                "!",
+                "-e",
+                path,
+            ),
+            cwd=repository_root,
+            timeout=60,
+        )
+        if baked_runtime.returncode != 0:
+            raise CudaContainerVerificationError(
+                "CUDA image contains build-time runtime state"
+            )
     result = _run(
         (
             "docker",
@@ -266,9 +295,12 @@ def run_build_probe(repository_root: Path, *, image: str = LOCAL_IMAGE) -> None:
             "--security-opt",
             "no-new-privileges",
             "--tmpfs",
-            "/tmp:rw,noexec,nosuid,nodev,size=64m,mode=755,uid=0,gid=0",
+            "/tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777,uid=0,gid=0",
             "--tmpfs",
-            "/opt/ml/output:rw,noexec,nosuid,nodev,size=64m,mode=1777,uid=0,gid=0",
+            (
+                "/opt/ml/output/data:rw,noexec,nosuid,nodev,size=64m,"
+                "mode=700,uid=65532,gid=65532"
+            ),
             image,
             "build-probe",
         ),

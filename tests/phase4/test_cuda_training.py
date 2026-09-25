@@ -11,10 +11,11 @@ from scripts.phase4_verify_cuda_container import (
     CudaContainerVerificationError,
     verify_dockerfile,
 )
-from warehouse_vpc import cuda_probe
+from warehouse_vpc import cuda_entrypoint, cuda_probe
 from warehouse_vpc.cuda_entrypoint import (
     CUDA_RUNTIME_DIRECTORY_NAME,
     CudaRuntimeBootstrapError,
+    CudaRuntimeBootstrapFailureCode,
     prepare_cuda_runtime_environment,
 )
 from warehouse_vpc.modeling import cuda_training
@@ -148,20 +149,25 @@ def test_cuda_build_probe_is_exact_and_fail_closed(
     )
 
 
-def test_cuda_entrypoint_prepares_private_sagemaker_runtime(tmp_path: Path) -> None:
-    output_root = tmp_path / "output"
-    output_root.mkdir()
-    output_data = output_root / "data"
-    output_data.mkdir()
-    environment = {"SM_OUTPUT_DATA_DIR": str(output_data)}
+def test_cuda_entrypoint_prepares_private_ephemeral_runtime(tmp_path: Path) -> None:
+    scratch_root = tmp_path / "scratch"
+    scratch_root.mkdir()
+    output_data = tmp_path / "output" / "data"
+    output_data.mkdir(parents=True)
+    output_marker = output_data / "existing-provider-marker"
+    output_marker.write_text("unchanged", encoding="utf-8")
+    before = tuple(output_data.iterdir())
+    environment = {"SM_OUTPUT_DIR": str(output_data)}
 
     runtime = prepare_cuda_runtime_environment(
-        output_root=output_root,
+        output_data_directory=output_data,
+        scratch_root=scratch_root,
         environ=environment,
     )
 
-    assert runtime == output_root / CUDA_RUNTIME_DIRECTORY_NAME
-    assert tuple(output_data.iterdir()) == ()
+    assert runtime == scratch_root / CUDA_RUNTIME_DIRECTORY_NAME
+    assert tuple(output_data.iterdir()) == before
+    assert output_marker.read_text(encoding="utf-8") == "unchanged"
     assert runtime.stat().st_mode & 0o777 == 0o700
     for variable in (
         "HOME",
@@ -181,24 +187,51 @@ def test_cuda_entrypoint_prepares_private_sagemaker_runtime(tmp_path: Path) -> N
 def test_cuda_entrypoint_rejects_changed_output_or_runtime_symlink(
     tmp_path: Path,
 ) -> None:
-    output_root = tmp_path / "output"
-    output_root.mkdir()
-    with pytest.raises(CudaRuntimeBootstrapError, match="output directory changed"):
+    scratch_root = tmp_path / "scratch"
+    scratch_root.mkdir()
+    output_data = tmp_path / "output" / "data"
+    output_data.mkdir(parents=True)
+    with pytest.raises(CudaRuntimeBootstrapError) as changed_output:
         prepare_cuda_runtime_environment(
-            output_root=output_root,
-            environ={"SM_OUTPUT_DATA_DIR": str(tmp_path / "other")},
+            output_data_directory=output_data,
+            scratch_root=scratch_root,
+            environ={"SM_OUTPUT_DIR": str(tmp_path / "other")},
         )
+    assert changed_output.value.code is (
+        CudaRuntimeBootstrapFailureCode.OUTPUT_DIRECTORY_CHANGED
+    )
 
     other = tmp_path / "other"
     other.mkdir()
-    (output_root / CUDA_RUNTIME_DIRECTORY_NAME).symlink_to(
+    (scratch_root / CUDA_RUNTIME_DIRECTORY_NAME).symlink_to(
         other, target_is_directory=True
     )
-    with pytest.raises(CudaRuntimeBootstrapError, match="unsafe"):
+    with pytest.raises(CudaRuntimeBootstrapError) as unsafe_runtime:
         prepare_cuda_runtime_environment(
-            output_root=output_root,
-            environ={"SM_OUTPUT_DATA_DIR": str(output_root / "data")},
+            output_data_directory=output_data,
+            scratch_root=scratch_root,
+            environ={"SM_OUTPUT_DIR": str(output_data)},
         )
+    assert unsafe_runtime.value.code is (
+        CudaRuntimeBootstrapFailureCode.RUNTIME_DIRECTORY_UNSAFE
+    )
+
+
+def test_cuda_entrypoint_reports_safe_failure_category(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def fail_bootstrap() -> Path:
+        raise CudaRuntimeBootstrapError(
+            CudaRuntimeBootstrapFailureCode.SCRATCH_DIRECTORY_UNSAFE
+        )
+
+    monkeypatch.setattr(cuda_entrypoint, "prepare_cuda_runtime_environment", fail_bootstrap)
+
+    assert cuda_entrypoint.main() == 1
+    assert capsys.readouterr().out.strip() == (
+        '{"code":"SCRATCH_DIRECTORY_UNSAFE",'
+        '"event":"p4-016.cuda-runtime-bootstrap-failed"}'
+    )
 
 
 def _shard_reference(shard: CudaPackageShardV1) -> CudaPackageShardReferenceV1:
@@ -461,7 +494,7 @@ def test_cuda_dockerfile_rejects_unbounded_or_unpinned_security_refresh(
             verify_dockerfile(target)
 
 
-def test_cuda_dockerfile_rejects_gui_opencv_or_missing_runtime_import_probe(
+def test_cuda_dockerfile_rejects_gui_opencv_or_incomplete_runtime_controls(
     tmp_path: Path,
 ) -> None:
     repository = Path(__file__).resolve().parents[2]
@@ -494,8 +527,19 @@ def test_cuda_dockerfile_rejects_gui_opencv_or_missing_runtime_import_probe(
 
     dockerfile.write_text(
         baseline.replace(
-            "YOLO_CONFIG_DIR=/opt/ml/output/.warehouse-vpc-runtime/yolo",
+            "YOLO_CONFIG_DIR=/tmp/warehouse-vpc-runtime/yolo",
             "YOLO_CONFIG_DIR=/tmp/warehouse-vpc-yolo",
+            1,
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(CudaContainerVerificationError):
+        verify_dockerfile(target)
+
+    dockerfile.write_text(
+        baseline.replace(
+            "&& rm -rf /tmp/warehouse-vpc-runtime /tmp/Ultralytics",
+            "&& true",
             1,
         ),
         encoding="utf-8",

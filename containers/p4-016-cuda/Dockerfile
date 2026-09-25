@@ -10,16 +10,17 @@ LABEL org.opencontainers.image.revision=$WAREHOUSE_VPC_REPOSITORY_COMMIT
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    HOME=/opt/ml/output/.warehouse-vpc-runtime/home \
-    MPLCONFIGDIR=/opt/ml/output/.warehouse-vpc-runtime/matplotlib \
-    TMPDIR=/opt/ml/output/.warehouse-vpc-runtime/tmp \
-    TORCH_HOME=/opt/ml/output/.warehouse-vpc-runtime/torch \
+    HOME=/tmp/warehouse-vpc-runtime/home \
+    MPLCONFIGDIR=/tmp/warehouse-vpc-runtime/matplotlib \
+    SM_OUTPUT_DIR=/opt/ml/output/data \
+    TMPDIR=/tmp/warehouse-vpc-runtime/tmp \
+    TORCH_HOME=/tmp/warehouse-vpc-runtime/torch \
     UV_CACHE_DIR=/tmp/uv-cache \
     UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
-    XDG_CACHE_HOME=/opt/ml/output/.warehouse-vpc-runtime/xdg-cache \
-    XDG_CONFIG_HOME=/opt/ml/output/.warehouse-vpc-runtime/xdg-config \
-    YOLO_CONFIG_DIR=/opt/ml/output/.warehouse-vpc-runtime/yolo \
+    XDG_CACHE_HOME=/tmp/warehouse-vpc-runtime/xdg-cache \
+    XDG_CONFIG_HOME=/tmp/warehouse-vpc-runtime/xdg-config \
+    YOLO_CONFIG_DIR=/tmp/warehouse-vpc-runtime/yolo \
     YOLO_OFFLINE=true
 
 COPY --from=uv /uv /uvx /usr/local/bin/
@@ -101,6 +102,7 @@ RUN groupadd --gid 65532 warehouse-vpc \
     && .venv/bin/python -m compileall -q src
 
 USER 65532:65532
-RUN .venv/bin/python -m warehouse_vpc.cuda_entrypoint build-probe
+RUN .venv/bin/python -m warehouse_vpc.cuda_entrypoint build-probe \
+    && rm -rf /tmp/warehouse-vpc-runtime /tmp/Ultralytics
 ENTRYPOINT ["/opt/warehouse-vpc/.venv/bin/python", "-m", "warehouse_vpc.cuda_entrypoint"]
 CMD ["build-probe"]
