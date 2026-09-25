@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -16,9 +18,11 @@ from warehouse_vpc.cuda_entrypoint import (
     CUDA_RUNTIME_DIRECTORY_NAME,
     CudaRuntimeBootstrapError,
     CudaRuntimeBootstrapFailureCode,
+    drop_cuda_runtime_privileges,
     prepare_cuda_runtime_environment,
+    prepare_sagemaker_managed_directories,
 )
-from warehouse_vpc.modeling import cuda_training
+from warehouse_vpc.modeling import cuda_execution, cuda_training
 from warehouse_vpc.modeling.cuda_training import (
     CudaPackageEntryV1,
     CudaPackageRole,
@@ -57,9 +61,7 @@ def _action() -> P4016CudaActionV1:
         repository_commit="a" * 40,
         package_manifest=CanonicalRecordIdentity(sha256="b" * 64, byte_size=1),
         container_build=CanonicalRecordIdentity(sha256="c" * 64, byte_size=1),
-        partial_label_policy_sha256=(
-            build_development_v1_supervision_policy().content_digest
-        ),
+        partial_label_policy_sha256=(build_development_v1_supervision_policy().content_digest),
     )
 
 
@@ -134,9 +136,7 @@ def test_cuda_build_probe_is_exact_and_fail_closed(
     )
 
     assert cuda_probe.main() == 0
-    assert capsys.readouterr().out.strip() == (
-        '{"event":"p4-016.cuda-build-probe-passed"}'
-    )
+    assert capsys.readouterr().out.strip() == ('{"event":"p4-016.cuda-build-probe-passed"}')
 
     monkeypatch.setattr(
         cuda_probe,
@@ -144,9 +144,94 @@ def test_cuda_build_probe_is_exact_and_fail_closed(
         lambda: ("linux", "arm64", "3.12.3", "2.13.0", "13.0", "8.4.114"),
     )
     assert cuda_probe.main() == 1
-    assert capsys.readouterr().out.strip() == (
-        '{"event":"p4-016.cuda-build-probe-failed"}'
+    assert capsys.readouterr().out.strip() == ('{"event":"p4-016.cuda-build-probe-failed"}')
+
+
+def test_sagemaker_preflight_cli_never_enters_training(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    manifest = P4016CudaPackageManifestV1.model_construct(
+        candidate_manifest=CanonicalRecordIdentity(sha256="1" * 64, byte_size=1),
+        partial_label_policy_sha256=(build_development_v1_supervision_policy().content_digest),
+        training_samples=1,
+        validation_samples=1,
+        total_entries=1,
+        shards=(),
     )
+    manifest_path = tmp_path / "package-manifest.json"
+    manifest_path.write_bytes(manifest.canonical_bytes())
+    action = _action().model_copy(
+        update={
+            "package_manifest": CanonicalRecordIdentity(
+                sha256=hashlib.sha256(manifest.canonical_bytes()).hexdigest(),
+                byte_size=len(manifest.canonical_bytes()),
+            )
+        }
+    )
+    action_path = tmp_path / "cuda-action.json"
+    action_path.write_bytes(action.canonical_bytes())
+    events: list[str] = []
+    monkeypatch.setattr(
+        cuda_training.P4016CudaActionV1,
+        "from_json",
+        classmethod(lambda _cls, _raw: action),
+    )
+    monkeypatch.setattr(
+        cuda_training.P4016CudaPackageManifestV1,
+        "from_json",
+        classmethod(lambda _cls, _raw: manifest),
+    )
+    monkeypatch.setattr(cuda_training, "_build_probe", lambda: events.append("build"))
+    monkeypatch.setattr(
+        cuda_training,
+        "_require_sagemaker_runtime_contract",
+        lambda: events.append("runtime"),
+    )
+    monkeypatch.setattr(
+        cuda_training,
+        "verify_cuda_data_package",
+        lambda **_kwargs: events.append("package"),
+    )
+    monkeypatch.setattr(
+        cuda_training,
+        "observe_cuda_runtime",
+        lambda: _runtime(),
+    )
+    monkeypatch.setattr(
+        cuda_training,
+        "admit_cuda_runtime",
+        lambda *_args: events.append("gpu"),
+    )
+    monkeypatch.setattr(
+        cuda_training,
+        "_write_sagemaker_preflight_receipt",
+        lambda: events.append("receipt"),
+    )
+
+    def reject_training(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("preflight entered model training")
+
+    monkeypatch.setattr(cuda_execution, "execute_cuda_smoke_training", reject_training)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "cuda-training",
+            "sagemaker-preflight",
+            "--action",
+            str(action_path),
+            "--package-manifest",
+            str(manifest_path),
+            "--package-root",
+            str(tmp_path),
+        ],
+    )
+
+    assert cuda_training._main() == 0
+    assert events == ["build", "runtime", "package", "gpu", "receipt"]
+    assert capsys.readouterr().out.strip() == ('{"event":"p4-016.sagemaker-preflight-passed"}')
 
 
 def test_cuda_entrypoint_prepares_private_ephemeral_runtime(tmp_path: Path) -> None:
@@ -184,6 +269,93 @@ def test_cuda_entrypoint_prepares_private_ephemeral_runtime(tmp_path: Path) -> N
         assert target.stat().st_mode & 0o777 == 0o700
 
 
+def test_cuda_entrypoint_prepares_only_exact_provider_mount_roots(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model = tmp_path / "model"
+    output = tmp_path / "output"
+    checkpoints = tmp_path / "checkpoints"
+    for path in (model, output, checkpoints):
+        path.mkdir(mode=0o755)
+    retained = output / "retained-provider-object"
+    retained.write_bytes(b"unchanged")
+    retained_mode = retained.stat().st_mode
+    monkeypatch.setattr(cuda_entrypoint.os, "geteuid", lambda: 0)
+
+    prepare_sagemaker_managed_directories(
+        directories=(model, output, checkpoints),
+        runtime_uid=retained.stat().st_uid,
+        runtime_gid=retained.stat().st_gid,
+    )
+
+    assert all(path.stat().st_mode & 0o777 == 0o700 for path in (model, output, checkpoints))
+    assert retained.read_bytes() == b"unchanged"
+    assert retained.stat().st_mode == retained_mode
+
+
+def test_cuda_entrypoint_privilege_drop_is_ordered_and_verified(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[str, object]] = []
+    monkeypatch.setattr(cuda_entrypoint.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(
+        cuda_entrypoint.os,
+        "getresuid",
+        lambda: (65532, 65532, 65532),
+        raising=False,
+    )
+    monkeypatch.setattr(
+        cuda_entrypoint.os,
+        "getresgid",
+        lambda: (65532, 65532, 65532),
+        raising=False,
+    )
+    monkeypatch.setattr(
+        cuda_entrypoint.os, "setgroups", lambda value: calls.append(("groups", value))
+    )
+    monkeypatch.setattr(cuda_entrypoint.os, "setgid", lambda value: calls.append(("gid", value)))
+    monkeypatch.setattr(cuda_entrypoint.os, "setuid", lambda value: calls.append(("uid", value)))
+    monkeypatch.setattr(cuda_entrypoint.os, "umask", lambda value: calls.append(("umask", value)))
+    monkeypatch.setattr(
+        cuda_entrypoint.ctypes,
+        "CDLL",
+        lambda *_args, **_kwargs: type(
+            "LibC", (), {"prctl": lambda self, *_values: calls.append(("nnp", 1)) or 0}
+        )(),
+    )
+
+    drop_cuda_runtime_privileges()
+
+    assert calls == [
+        ("groups", []),
+        ("gid", 65532),
+        ("uid", 65532),
+        ("nnp", 1),
+        ("umask", 0o077),
+    ]
+
+
+def test_cuda_entrypoint_rejects_intermediate_managed_path_symlink(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = tmp_path / "actual"
+    actual.mkdir(mode=0o755)
+    (tmp_path / "redirect").symlink_to(actual, target_is_directory=True)
+    managed = tmp_path / "redirect" / "managed"
+    (actual / "managed").mkdir(mode=0o755)
+    monkeypatch.setattr(cuda_entrypoint.os, "geteuid", lambda: 0)
+
+    with pytest.raises(CudaRuntimeBootstrapError) as failure:
+        prepare_sagemaker_managed_directories(
+            directories=(managed,),
+            runtime_uid=os.geteuid(),
+            runtime_gid=os.getegid(),
+        )
+
+    assert failure.value.code is (CudaRuntimeBootstrapFailureCode.MANAGED_DIRECTORY_PREPARE_FAILED)
+    assert (actual / "managed").stat().st_mode & 0o777 == 0o755
+
+
 def test_cuda_entrypoint_rejects_changed_output_or_runtime_symlink(
     tmp_path: Path,
 ) -> None:
@@ -197,40 +369,33 @@ def test_cuda_entrypoint_rejects_changed_output_or_runtime_symlink(
             scratch_root=scratch_root,
             environ={"SM_OUTPUT_DIR": str(tmp_path / "other")},
         )
-    assert changed_output.value.code is (
-        CudaRuntimeBootstrapFailureCode.OUTPUT_DIRECTORY_CHANGED
-    )
+    assert changed_output.value.code is (CudaRuntimeBootstrapFailureCode.OUTPUT_DIRECTORY_CHANGED)
 
     other = tmp_path / "other"
     other.mkdir()
-    (scratch_root / CUDA_RUNTIME_DIRECTORY_NAME).symlink_to(
-        other, target_is_directory=True
-    )
+    (scratch_root / CUDA_RUNTIME_DIRECTORY_NAME).symlink_to(other, target_is_directory=True)
     with pytest.raises(CudaRuntimeBootstrapError) as unsafe_runtime:
         prepare_cuda_runtime_environment(
             output_data_directory=output_data,
             scratch_root=scratch_root,
             environ={"SM_OUTPUT_DIR": str(output_data)},
         )
-    assert unsafe_runtime.value.code is (
-        CudaRuntimeBootstrapFailureCode.RUNTIME_DIRECTORY_UNSAFE
-    )
+    assert unsafe_runtime.value.code is (CudaRuntimeBootstrapFailureCode.RUNTIME_DIRECTORY_UNSAFE)
 
 
 def test_cuda_entrypoint_reports_safe_failure_category(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     def fail_bootstrap() -> Path:
-        raise CudaRuntimeBootstrapError(
-            CudaRuntimeBootstrapFailureCode.SCRATCH_DIRECTORY_UNSAFE
-        )
+        raise CudaRuntimeBootstrapError(CudaRuntimeBootstrapFailureCode.SCRATCH_DIRECTORY_UNSAFE)
 
     monkeypatch.setattr(cuda_entrypoint, "prepare_cuda_runtime_environment", fail_bootstrap)
+    monkeypatch.setattr(cuda_entrypoint, "prepare_sagemaker_managed_directories", lambda: None)
+    monkeypatch.setattr(cuda_entrypoint, "drop_cuda_runtime_privileges", lambda: None)
 
     assert cuda_entrypoint.main() == 1
     assert capsys.readouterr().out.strip() == (
-        '{"code":"SCRATCH_DIRECTORY_UNSAFE",'
-        '"event":"p4-016.cuda-runtime-bootstrap-failed"}'
+        '{"code":"SCRATCH_DIRECTORY_UNSAFE","event":"p4-016.cuda-runtime-bootstrap-failed"}'
     )
 
 
@@ -365,9 +530,7 @@ def test_cuda_full_manifest_requires_every_disjoint_candidate_pair() -> None:
             sha256=P4_016_CANDIDATE_SHA256,
             byte_size=P4_016_CANDIDATE_BYTES,
         ),
-        partial_label_policy_sha256=(
-            build_development_v1_supervision_policy().content_digest
-        ),
+        partial_label_policy_sha256=(build_development_v1_supervision_policy().content_digest),
         training_samples=17_869,
         validation_samples=1,
         total_entries=len(entries),
@@ -462,6 +625,7 @@ def test_cuda_dockerfile_and_build_contract_are_immutable_and_offline() -> None:
     assert "@sha256:" in contract.scanner_image
     assert contract.target_os == "linux"
     assert contract.target_architecture == "x86_64"
+    assert contract.bootstrap_user == "0:0"
     assert contract.runtime_user == "65532:65532"
     assert contract.entrypoint == (
         "/opt/warehouse-vpc/.venv/bin/python -m warehouse_vpc.cuda_entrypoint"
@@ -560,9 +724,7 @@ def test_cuda_dockerfile_rejects_gui_opencv_or_incomplete_runtime_controls(
     shutil.copy2(repository / "containers" / "p4-016-cuda" / "Dockerfile", dockerfile)
     pyproject = (target / "pyproject.toml").read_text(encoding="utf-8")
     (target / "pyproject.toml").write_text(
-        pyproject.replace(
-            "opencv-python-headless==5.0.0.93", "opencv-python==5.0.0.93", 1
-        ),
+        pyproject.replace("opencv-python-headless==5.0.0.93", "opencv-python==5.0.0.93", 1),
         encoding="utf-8",
     )
     with pytest.raises(CudaContainerVerificationError):

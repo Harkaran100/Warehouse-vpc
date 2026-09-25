@@ -288,6 +288,15 @@ data. Retain every seed, failure, checkpoint decision, and resource observation.
 The D4-023 run is a development V1 and cannot be promoted. Start local-first;
 paid compute requires `G4-COMPUTE`.
 
+Before retrying the CUDA smoke after a provider-startup failure, qualify the
+same final image against the managed-runtime compatibility boundary in
+`PHASE_04_AWS_TRAINING_COMPUTE.md`: realistic root-owned local mounts first,
+then one bounded SageMaker preflight that performs no training. Do not use a
+successful image-time ownership check as evidence about runtime-mounted
+`/opt/ml` paths. The preflight has its own compute-only canonical packet and
+submission record, invokes only `sagemaker-preflight`, is capped at ten
+minutes, and cannot authorize or enter the trainer.
+
 **Acceptance:** every planned run has an immutable terminal record and selected
 checkpoints are validation-chosen; the blind final test remains inaccessible.
 

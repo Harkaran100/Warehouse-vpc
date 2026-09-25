@@ -209,9 +209,7 @@ class P4016CudaPackageManifestV1(ContractModel):
 
     schema_version: Literal[1] = 1
     package_id: Literal["p4-016-candidate-data-v1"] = "p4-016-candidate-data-v1"
-    claim_boundary: Literal["relative-candidate-inputs-only"] = (
-        "relative-candidate-inputs-only"
-    )
+    claim_boundary: Literal["relative-candidate-inputs-only"] = "relative-candidate-inputs-only"
     candidate_manifest: CanonicalRecordIdentity
     partial_label_policy_sha256: Sha256Digest
     training_samples: PositiveInt
@@ -299,10 +297,11 @@ class P4016CudaContainerBuildV1(ContractModel):
     ] = "aquasec/trivy@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969"
     dockerfile: BlobIdentity
     dependency_lock: BlobIdentity
+    bootstrap_user: Literal["0:0"] = "0:0"
     runtime_user: Literal["65532:65532"] = "65532:65532"
-    entrypoint: Literal[
+    entrypoint: Literal["/opt/warehouse-vpc/.venv/bin/python -m warehouse_vpc.cuda_entrypoint"] = (
         "/opt/warehouse-vpc/.venv/bin/python -m warehouse_vpc.cuda_entrypoint"
-    ] = "/opt/warehouse-vpc/.venv/bin/python -m warehouse_vpc.cuda_entrypoint"
+    )
     runtime_network_allowed: Literal[False] = False
     automatic_downloads_allowed: Literal[False] = False
     aws_credentials_allowed: Literal[False] = False
@@ -402,9 +401,7 @@ class P4016CudaActionV1(ContractModel):
 
     @field_validator("training_seeds", mode="after")
     @classmethod
-    def _bind_training_seeds(
-        cls, value: tuple[int, int, int]
-    ) -> tuple[int, int, int]:
+    def _bind_training_seeds(cls, value: tuple[int, int, int]) -> tuple[int, int, int]:
         if value != P4_016_CUDA_TRAINING_SEEDS:
             raise ValueError("CUDA action training seeds changed")
         return value
@@ -492,9 +489,7 @@ def observe_cuda_runtime() -> CudaRuntimeObservationV1:
     )
 
 
-def admit_cuda_runtime(
-    action: P4016CudaActionV1, observation: CudaRuntimeObservationV1
-) -> None:
+def admit_cuda_runtime(action: P4016CudaActionV1, observation: CudaRuntimeObservationV1) -> None:
     expected = (
         action.platform_os,
         action.platform_architecture,
@@ -553,9 +548,7 @@ def validate_cuda_package_inventory(
     manifest: P4016CudaPackageManifestV1,
     shards: tuple[CudaPackageShardV1, ...],
 ) -> tuple[CudaPackageEntryV1, ...]:
-    if tuple(item.shard_id for item in shards) != tuple(
-        item.shard_id for item in manifest.shards
-    ):
+    if tuple(item.shard_id for item in shards) != tuple(item.shard_id for item in manifest.shards):
         raise CudaTrainingError("CUDA package shard inventory changed")
     entries = tuple(entry for shard in shards for entry in shard.entries)
     if len(entries) != manifest.total_entries or len(entries) > P4_016_CUDA_PACKAGE_MAX_ENTRIES:
@@ -594,14 +587,10 @@ def validate_cuda_package_inventory(
         ),
     ):
         media = {
-            PurePosixPath(item.relative_path).stem
-            for item in entries
-            if item.role is media_role
+            PurePosixPath(item.relative_path).stem for item in entries if item.role is media_role
         }
         labels = {
-            PurePosixPath(item.relative_path).stem
-            for item in entries
-            if item.role is label_role
+            PurePosixPath(item.relative_path).stem for item in entries if item.role is label_role
         }
         if len(media) != expected_count or media != labels:
             raise CudaTrainingError(f"CUDA package {partition} sample pairs are incomplete")
@@ -753,9 +742,7 @@ class CudaPartialLabelDetectionTrainer(DetectionTrainer):
         )
 
 
-def build_cuda_container_contract(
-    *, repository_root: Path
-) -> P4016CudaContainerBuildV1:
+def build_cuda_container_contract(*, repository_root: Path) -> P4016CudaContainerBuildV1:
     dockerfile = repository_root / "containers" / "p4-016-cuda" / "Dockerfile"
     lockfile = repository_root / "uv.lock"
     entries: list[BlobIdentity] = []
@@ -824,10 +811,99 @@ def _build_probe() -> None:
     print('{"event":"p4-016.cuda-build-probe-passed"}')
 
 
+def _require_sagemaker_runtime_contract() -> None:
+    """Probe the provider boundary after the entrypoint drops privileges."""
+
+    if os.getresuid() != (65532, 65532, 65532) or os.getresgid() != (65532, 65532, 65532):
+        raise CudaTrainingError("CUDA runtime identity is not bounded")
+    try:
+        status = Path("/proc/self/status").read_text(encoding="utf-8")
+        values = {
+            key: value.strip()
+            for line in status.splitlines()
+            if ":" in line
+            for key, value in (line.split(":", 1),)
+        }
+        capabilities = tuple(values[key] for key in ("CapPrm", "CapEff", "CapAmb"))
+        no_new_privileges = values["NoNewPrivs"]
+    except (KeyError, OSError, ValueError) as error:
+        raise CudaTrainingError("CUDA runtime capability state is unavailable") from error
+    if any(int(value, 16) != 0 for value in capabilities) or no_new_privileges != "1":
+        raise CudaTrainingError("CUDA runtime retained a privilege boundary")
+
+    expected_environment = {
+        "SM_MODEL_DIR": "/opt/ml/model",
+        "SM_OUTPUT_DIR": "/opt/ml/output/data",
+    }
+    if any(os.environ.get(key) != value for key, value in expected_environment.items()):
+        raise CudaTrainingError("SageMaker managed path environment changed")
+
+    for path in (
+        Path("/opt/ml/input/data/training"),
+        Path("/opt/ml/input/data/control"),
+    ):
+        if path.is_symlink() or not path.is_dir() or not os.access(path, os.R_OK | os.X_OK):
+            raise CudaTrainingError("SageMaker input channel is unavailable")
+
+    for path in (
+        Path("/opt/ml/model"),
+        Path("/opt/ml/output/data"),
+        Path("/opt/ml/checkpoints"),
+    ):
+        if path.is_symlink() or not path.is_dir():
+            raise CudaTrainingError("SageMaker managed output path is unsafe")
+        descriptor: int | None = None
+        marker = ".warehouse-vpc-runtime-probe"
+        try:
+            directory = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                descriptor = os.open(
+                    marker,
+                    os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                    0o600,
+                    dir_fd=directory,
+                )
+                if os.write(descriptor, b"p4-016\n") != 7:
+                    raise CudaTrainingError("SageMaker managed output probe was incomplete")
+                os.fsync(descriptor)
+                os.close(descriptor)
+                descriptor = None
+                os.unlink(marker, dir_fd=directory)
+            finally:
+                os.close(directory)
+        except (CudaTrainingError, OSError) as error:
+            if descriptor is not None:
+                os.close(descriptor)
+            raise CudaTrainingError("SageMaker managed output path is not writable") from error
+
+
+def _write_sagemaker_preflight_receipt() -> None:
+    payload = b'{"event":"p4-016.sagemaker-preflight-passed"}\n'
+    destination = Path("/opt/ml/output/data/p4-016-sagemaker-preflight.json")
+    try:
+        descriptor = os.open(
+            destination,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+            0o600,
+        )
+        try:
+            if os.write(descriptor, payload) != len(payload):
+                raise CudaTrainingError("SageMaker preflight receipt was incomplete")
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+    except OSError as error:
+        raise CudaTrainingError("SageMaker preflight receipt could not be retained") from error
+
+
 def _main() -> int:
     parser = argparse.ArgumentParser(description="P4-016 CUDA package admission")
     subcommands = parser.add_subparsers(dest="command", required=True)
     subcommands.add_parser("build-probe", help="verify immutable build-time identities")
+    subcommands.add_parser(
+        "runtime-contract-probe",
+        help="verify the local SageMaker mount and privilege contract",
+    )
     admit = subcommands.add_parser("admit-runtime", help="admit exact GPU and package inputs")
     admit.add_argument("--action", type=Path, required=True)
     admit.add_argument("--package-manifest", type=Path, required=True)
@@ -841,15 +917,25 @@ def _main() -> int:
     run.add_argument("--purpose", choices=("CUDA_SMOKE",), required=True)
     run.add_argument("--seed", type=int, required=True)
     run.add_argument("--attempt", type=int, required=True)
+    preflight = subcommands.add_parser(
+        "sagemaker-preflight",
+        help="verify exact provider, GPU and package compatibility without training",
+    )
+    preflight.add_argument("--action", type=Path, required=True)
+    preflight.add_argument("--package-manifest", type=Path, required=True)
+    preflight.add_argument("--package-root", type=Path, required=True)
     arguments = parser.parse_args()
     try:
         if arguments.command == "build-probe":
             _build_probe()
+        elif arguments.command == "runtime-contract-probe":
+            _build_probe()
+            _require_sagemaker_runtime_contract()
+            print('{"event":"p4-016.cuda-runtime-contract-passed"}')
         elif arguments.command == "admit-runtime":
+            _require_sagemaker_runtime_contract()
             action = P4016CudaActionV1.from_json(arguments.action.read_bytes())
-            manifest = P4016CudaPackageManifestV1.from_json(
-                arguments.package_manifest.read_bytes()
-            )
+            manifest = P4016CudaPackageManifestV1.from_json(arguments.package_manifest.read_bytes())
             manifest_bytes = manifest.canonical_bytes()
             if action.package_manifest != CanonicalRecordIdentity(
                 sha256=hashlib.sha256(manifest_bytes).hexdigest(),
@@ -859,13 +945,27 @@ def _main() -> int:
             verify_cuda_data_package(root=arguments.package_root, manifest=manifest)
             admit_cuda_runtime(action, observe_cuda_runtime())
             print('{"event":"p4-016.cuda-runtime-admitted"}')
+        elif arguments.command == "sagemaker-preflight":
+            _build_probe()
+            _require_sagemaker_runtime_contract()
+            action = P4016CudaActionV1.from_json(arguments.action.read_bytes())
+            manifest = P4016CudaPackageManifestV1.from_json(arguments.package_manifest.read_bytes())
+            manifest_bytes = manifest.canonical_bytes()
+            if action.package_manifest != CanonicalRecordIdentity(
+                sha256=hashlib.sha256(manifest_bytes).hexdigest(),
+                byte_size=len(manifest_bytes),
+            ):
+                raise CudaTrainingError("CUDA action and package manifest disagree")
+            verify_cuda_data_package(root=arguments.package_root, manifest=manifest)
+            admit_cuda_runtime(action, observe_cuda_runtime())
+            _write_sagemaker_preflight_receipt()
+            print('{"event":"p4-016.sagemaker-preflight-passed"}')
         else:
             from warehouse_vpc.modeling.cuda_execution import execute_cuda_smoke_training
 
+            _require_sagemaker_runtime_contract()
             action = P4016CudaActionV1.from_json(arguments.action.read_bytes())
-            manifest = P4016CudaPackageManifestV1.from_json(
-                arguments.package_manifest.read_bytes()
-            )
+            manifest = P4016CudaPackageManifestV1.from_json(arguments.package_manifest.read_bytes())
             package = verify_cuda_data_package(root=arguments.package_root, manifest=manifest)
             admit_cuda_runtime(action, observe_cuda_runtime())
             report = execute_cuda_smoke_training(

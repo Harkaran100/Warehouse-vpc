@@ -44,22 +44,26 @@ type PositiveInt = Annotated[int, Strict(), Field(ge=1, le=(2**53) - 1)]
 type NonNegativeInt = Annotated[int, Strict(), Field(ge=0, le=(2**53) - 1)]
 type AwsName = Annotated[
     str,
-    StringConstraints(strict=True, min_length=1, max_length=128, pattern=r"^[A-Za-z0-9][A-Za-z0-9._/-]*$"),
+    StringConstraints(
+        strict=True, min_length=1, max_length=128, pattern=r"^[A-Za-z0-9][A-Za-z0-9._/-]*$"
+    ),
 ]
 type S3Key = Annotated[
     str,
-    StringConstraints(strict=True, min_length=1, max_length=1024, pattern=r"^[a-z0-9][a-z0-9._/-]*$"),
+    StringConstraints(
+        strict=True, min_length=1, max_length=1024, pattern=r"^[a-z0-9][a-z0-9._/-]*$"
+    ),
 ]
 type RelativeSourcePath = Annotated[
     str,
-    StringConstraints(strict=True, min_length=1, max_length=512, pattern=r"^[a-z0-9][a-z0-9._/-]*$"),
+    StringConstraints(
+        strict=True, min_length=1, max_length=512, pattern=r"^[a-z0-9][a-z0-9._/-]*$"
+    ),
 ]
 type EcrDigest = Annotated[str, StringConstraints(strict=True, pattern=r"^sha256:[0-9a-f]{64}$")]
 type S3VersionId = Annotated[
     str,
-    StringConstraints(
-        strict=True, min_length=1, max_length=1024, pattern=r"^[A-Za-z0-9._~+/=-]+$"
-    ),
+    StringConstraints(strict=True, min_length=1, max_length=1024, pattern=r"^[A-Za-z0-9._~+/=-]+$"),
 ]
 
 
@@ -97,7 +101,9 @@ class ApprovalDecisionV1(ContractModel):
     expires_at: UtcDateTime | None = None
     approval_reference: Annotated[
         str | None,
-        StringConstraints(strict=True, min_length=1, max_length=128, pattern=r"^[a-z0-9][a-z0-9._-]*$"),
+        StringConstraints(
+            strict=True, min_length=1, max_length=128, pattern=r"^[a-z0-9][a-z0-9._-]*$"
+        ),
     ] = None
 
     @model_validator(mode="after")
@@ -120,14 +126,14 @@ class AwsCurrentFactsV1(ContractModel):
     account_id: AwsAccountId
     region: Literal["us-east-1"] = "us-east-1"
     observed_at: UtcDateTime
-    quota_name: Literal[
+    quota_name: Literal["ml.g5.2xlarge for training job usage"] = (
         "ml.g5.2xlarge for training job usage"
-    ] = "ml.g5.2xlarge for training job usage"
+    )
     quota_code: Literal["L-2D6DEB3C"] = "L-2D6DEB3C"
     quota_value: Literal[1] = 1
-    managed_spot_quota_name: Literal[
+    managed_spot_quota_name: Literal["ml.g5.2xlarge for spot training job usage"] = (
         "ml.g5.2xlarge for spot training job usage"
-    ] = "ml.g5.2xlarge for spot training job usage"
+    )
     managed_spot_quota_code: Literal["L-CAEE7DB7"] = "L-CAEE7DB7"
     managed_spot_quota_value: Literal[1] = 1
     quota_source: Literal["aws-service-quotas-api"] = "aws-service-quotas-api"
@@ -157,23 +163,17 @@ class AwsCurrentFactsV1(ContractModel):
 
 class AwsTrainingResourcePlanV1(ContractModel):
     schema_version: Literal[1] = 1
-    plan_id: Literal["p4-016-aws-training-resources-v1"] = (
-        "p4-016-aws-training-resources-v1"
-    )
+    plan_id: Literal["p4-016-aws-training-resources-v1"] = "p4-016-aws-training-resources-v1"
     account_id: AwsAccountId
     region: Literal["us-east-1"] = "us-east-1"
     stack_name: Literal["WarehouseVpcP4016Training"] = "WarehouseVpcP4016Training"
     cloudformation_template: CanonicalRecordIdentity
     bucket_name: AwsName
-    ecr_repository_name: Literal["warehouse-vpc/p4-016-training"] = (
-        "warehouse-vpc/p4-016-training"
-    )
+    ecr_repository_name: Literal["warehouse-vpc/p4-016-training"] = "warehouse-vpc/p4-016-training"
     execution_role_name: Literal["warehouse-vpc-p4-016-sagemaker-training"] = (
         "warehouse-vpc-p4-016-sagemaker-training"
     )
-    log_group_name: Literal["/aws/sagemaker/TrainingJobs"] = (
-        "/aws/sagemaker/TrainingJobs"
-    )
+    log_group_name: Literal["/aws/sagemaker/TrainingJobs"] = "/aws/sagemaker/TrainingJobs"
     input_prefix: Literal["p4-016/input/"] = "p4-016/input/"
     control_prefix: Literal["p4-016/control/"] = "p4-016/control/"
     checkpoint_prefix: Literal["p4-016/checkpoints/"] = "p4-016/checkpoints/"
@@ -216,7 +216,9 @@ class UploadObjectV1(ContractModel):
 
     @model_validator(mode="after")
     def _validate_source(self) -> UploadObjectV1:
-        if self.source_relative_path.startswith("/") or ".." in self.source_relative_path.split("/"):
+        if self.source_relative_path.startswith("/") or ".." in self.source_relative_path.split(
+            "/"
+        ):
             raise ValueError("upload source must remain relative")
         forbidden = {"blind-final", "credentials", "source-archives", "review-exports", "retired"}
         if forbidden & set(self.source_relative_path.split("/")):
@@ -283,9 +285,7 @@ class P4016UploadManifestV1(ContractModel):
 
     @model_validator(mode="after")
     def _bind_prefixes(self) -> P4016UploadManifestV1:
-        if self.package_prefix != (
-            f"p4-016/input/{self.package_manifest.sha256}/training/"
-        ):
+        if self.package_prefix != (f"p4-016/input/{self.package_manifest.sha256}/training/"):
             raise ValueError("upload package prefix is not content addressed")
         if self.control_prefix != f"p4-016/control/{self.cuda_action.sha256}/":
             raise ValueError("upload control prefix is not content addressed")
@@ -370,22 +370,24 @@ class P4016ComputeStagingPacketV1(ContractModel):
         if self.approval.decision is GateDecision.APPROVED:
             assert self.approval.decided_at is not None
             assert self.approval.expires_at is not None
-            if not (
-                self.approval.decided_at <= self.prepared_at < self.approval.expires_at
-            ):
+            if not (self.approval.decided_at <= self.prepared_at < self.approval.expires_at):
                 raise ValueError("compute packet approval is not current at preparation")
         if self.maximum_retained_bytes != self.staged_input_bytes + self.maximum_output_bytes:
             raise ValueError("compute packet retained-byte ceiling is not exact")
-        if self.current_facts.observed_attributable_spend_cents > self.cumulative_budget_ceiling_cents:
+        if (
+            self.current_facts.observed_attributable_spend_cents
+            > self.cumulative_budget_ceiling_cents
+        ):
             raise ValueError("observed attributable spend already exceeds the proposal")
-        if self.protected_credit_reserve_cents > self.current_facts.applicable_credit_remaining_cents:
+        if (
+            self.protected_credit_reserve_cents
+            > self.current_facts.applicable_credit_remaining_cents
+        ):
             raise ValueError("protected credit reserve exceeds applicable credit")
         return self
 
     def canonical_bytes(self) -> bytes:
-        return canonical_bytes(
-            cast(JsonValue, self.model_dump(mode="json")), max_bytes=256 * 1024
-        )
+        return canonical_bytes(cast(JsonValue, self.model_dump(mode="json")), max_bytes=256 * 1024)
 
     @property
     def content_digest(self) -> str:
@@ -464,9 +466,7 @@ class P4016StagingReceiptV1(ContractModel):
         return self
 
     def canonical_bytes(self) -> bytes:
-        return canonical_bytes(
-            cast(JsonValue, self.model_dump(mode="json")), max_bytes=256 * 1024
-        )
+        return canonical_bytes(cast(JsonValue, self.model_dump(mode="json")), max_bytes=256 * 1024)
 
     @property
     def content_digest(self) -> str:
@@ -511,10 +511,30 @@ class P4016TrainingJobPacketV1(ContractModel):
             pattern=r"^[0-9]{12}\.dkr\.ecr\.us-east-1\.amazonaws\.com/warehouse-vpc/p4-016-training@sha256:[0-9a-f]{64}$",
         ),
     ]
-    input_s3_uri: Annotated[str, StringConstraints(strict=True, pattern=r"^s3://[a-z0-9.-]+/p4-016/input/[0-9a-f]{64}/training/$")]
-    control_s3_uri: Annotated[str, StringConstraints(strict=True, pattern=r"^s3://[a-z0-9.-]+/p4-016/control/[0-9a-f]{64}/$")]
-    checkpoint_s3_uri: Annotated[str, StringConstraints(strict=True, pattern=r"^s3://[a-z0-9.-]+/p4-016/checkpoints/[0-9a-f]{64}/warehouse-vpc-p4-016-[a-z0-9-]{1,35}/$")]
-    output_s3_uri: Annotated[str, StringConstraints(strict=True, pattern=r"^s3://[a-z0-9.-]+/p4-016/output/[0-9a-f]{64}/warehouse-vpc-p4-016-[a-z0-9-]{1,35}/$")]
+    input_s3_uri: Annotated[
+        str,
+        StringConstraints(
+            strict=True, pattern=r"^s3://[a-z0-9.-]+/p4-016/input/[0-9a-f]{64}/training/$"
+        ),
+    ]
+    control_s3_uri: Annotated[
+        str,
+        StringConstraints(strict=True, pattern=r"^s3://[a-z0-9.-]+/p4-016/control/[0-9a-f]{64}/$"),
+    ]
+    checkpoint_s3_uri: Annotated[
+        str,
+        StringConstraints(
+            strict=True,
+            pattern=r"^s3://[a-z0-9.-]+/p4-016/checkpoints/[0-9a-f]{64}/warehouse-vpc-p4-016-[a-z0-9-]{1,35}/$",
+        ),
+    ]
+    output_s3_uri: Annotated[
+        str,
+        StringConstraints(
+            strict=True,
+            pattern=r"^s3://[a-z0-9.-]+/p4-016/output/[0-9a-f]{64}/warehouse-vpc-p4-016-[a-z0-9-]{1,35}/$",
+        ),
+    ]
     instance_type: Literal["ml.g5.2xlarge"] = "ml.g5.2xlarge"
     instance_count: Literal[1] = 1
     volume_size_gib: Literal[50] = 50
@@ -605,10 +625,7 @@ class P4016TrainingJobPacketV1(ContractModel):
             f"{self.current_facts.account_id}."
         ):
             raise ValueError("training packet provider identities disagree with current facts")
-        bucket = (
-            f"warehouse-vpc-p4-016-{self.current_facts.account_id}-"
-            f"{self.current_facts.region}"
-        )
+        bucket = f"warehouse-vpc-p4-016-{self.current_facts.account_id}-{self.current_facts.region}"
         expected_uris = (
             (
                 self.input_s3_uri,
@@ -665,8 +682,7 @@ class P4016TrainingJobPacketV1(ContractModel):
         if self.next_attempt_on_demand_reservation_cents > self.remaining_authorized_cents:
             raise ValueError("the next attempt exceeds remaining authorized spend")
         expected_reservation = (
-            self.current_facts.on_demand_price_micro_usd_per_hour
-            * self.maximum_runtime_seconds
+            self.current_facts.on_demand_price_micro_usd_per_hour * self.maximum_runtime_seconds
             + 36_000_000
             - 1
         ) // 36_000_000
@@ -687,9 +703,152 @@ class P4016TrainingJobPacketV1(ContractModel):
         return self
 
     def canonical_bytes(self) -> bytes:
-        return canonical_bytes(
-            cast(JsonValue, self.model_dump(mode="json")), max_bytes=256 * 1024
+        return canonical_bytes(cast(JsonValue, self.model_dump(mode="json")), max_bytes=256 * 1024)
+
+    @property
+    def content_digest(self) -> str:
+        return hashlib.sha256(self.canonical_bytes()).hexdigest()
+
+
+class P4016SageMakerPreflightPacketV1(ContractModel):
+    """Bounded paid-compute authority that cannot authorize model training."""
+
+    schema_version: Literal[1] = 1
+    packet_id: Literal["p4-016-sagemaker-preflight-v1"] = "p4-016-sagemaker-preflight-v1"
+    compute_packet: CanonicalRecordIdentity
+    staging_receipt: CanonicalRecordIdentity
+    cuda_action: CanonicalRecordIdentity
+    package_manifest: CanonicalRecordIdentity
+    compute_approval: ApprovalDecisionV1
+    current_facts: AwsCurrentFactsV1
+    training_job_name: Annotated[
+        str,
+        StringConstraints(strict=True, pattern=r"^warehouse-vpc-p4-016-preflight-[0-9]{3}$"),
+    ]
+    role_arn: Annotated[
+        str,
+        StringConstraints(
+            strict=True,
+            pattern=r"^arn:aws:iam::[0-9]{12}:role/warehouse-vpc-p4-016-sagemaker-training$",
+        ),
+    ]
+    image_uri: Annotated[
+        str,
+        StringConstraints(
+            strict=True,
+            pattern=r"^[0-9]{12}\.dkr\.ecr\.us-east-1\.amazonaws\.com/warehouse-vpc/p4-016-training@sha256:[0-9a-f]{64}$",
+        ),
+    ]
+    input_s3_uri: Annotated[
+        str,
+        StringConstraints(
+            strict=True,
+            pattern=r"^s3://[a-z0-9.-]+/p4-016/input/[0-9a-f]{64}/training/$",
+        ),
+    ]
+    control_s3_uri: Annotated[
+        str,
+        StringConstraints(
+            strict=True,
+            pattern=r"^s3://[a-z0-9.-]+/p4-016/control/[0-9a-f]{64}/$",
+        ),
+    ]
+    checkpoint_s3_uri: Annotated[
+        str,
+        StringConstraints(
+            strict=True,
+            pattern=r"^s3://[a-z0-9.-]+/p4-016/checkpoints/[0-9a-f]{64}/warehouse-vpc-p4-016-preflight-[0-9]{3}/$",
+        ),
+    ]
+    output_s3_uri: Annotated[
+        str,
+        StringConstraints(
+            strict=True,
+            pattern=r"^s3://[a-z0-9.-]+/p4-016/output/[0-9a-f]{64}/warehouse-vpc-p4-016-preflight-[0-9]{3}/$",
+        ),
+    ]
+    instance_type: Literal["ml.g5.2xlarge"] = "ml.g5.2xlarge"
+    instance_count: Literal[1] = 1
+    volume_size_gib: Literal[50] = 50
+    maximum_runtime_seconds: Literal[600] = 600
+    next_job_on_demand_reservation_cents: PositiveInt
+    remaining_authorized_cents: NonNegativeInt
+    cumulative_budget_ceiling_cents: Literal[6_000] = 6_000
+    protected_credit_reserve_cents: NonNegativeInt
+    facts_max_age_seconds: Literal[3_600] = 3_600
+    network_isolation: Literal[True] = True
+    input_mode: Literal["File"] = "File"
+    data_distribution: Literal["FullyReplicated"] = "FullyReplicated"
+    no_training: Literal[True] = True
+    training_authorized: Literal[False] = False
+    promotion_authorized: Literal[False] = False
+    deployment_authorized: Literal[False] = False
+
+    @field_validator(
+        "instance_count",
+        "volume_size_gib",
+        "maximum_runtime_seconds",
+        "cumulative_budget_ceiling_cents",
+        "facts_max_age_seconds",
+        mode="before",
+    )
+    @classmethod
+    def _require_exact_integers(cls, value: object) -> object:
+        if type(value) is not int:
+            raise ValueError("preflight packet integer fields must be exact")
+        return value
+
+    @model_validator(mode="after")
+    def _validate_preflight(self) -> P4016SageMakerPreflightPacketV1:
+        if self.compute_approval.gate != "G4-COMPUTE":
+            raise ValueError("preflight packet requires exact compute approval")
+        account = self.current_facts.account_id
+        if account not in self.role_arn or not self.image_uri.startswith(f"{account}."):
+            raise ValueError("preflight provider identities disagree with current facts")
+        bucket = f"warehouse-vpc-p4-016-{account}-{self.current_facts.region}"
+        expected_uris = (
+            (
+                self.input_s3_uri,
+                f"s3://{bucket}/p4-016/input/{self.package_manifest.sha256}/training/",
+            ),
+            (
+                self.control_s3_uri,
+                f"s3://{bucket}/p4-016/control/{self.cuda_action.sha256}/",
+            ),
+            (
+                self.checkpoint_s3_uri,
+                f"s3://{bucket}/p4-016/checkpoints/{self.compute_packet.sha256}/{self.training_job_name}/",
+            ),
+            (
+                self.output_s3_uri,
+                f"s3://{bucket}/p4-016/output/{self.compute_packet.sha256}/{self.training_job_name}/",
+            ),
         )
+        if any(actual != expected for actual, expected in expected_uris):
+            raise ValueError("preflight packet S3 identities changed")
+        expected_reservation = (
+            self.current_facts.on_demand_price_micro_usd_per_hour * self.maximum_runtime_seconds
+            + 36_000_000
+            - 1
+        ) // 36_000_000
+        if self.next_job_on_demand_reservation_cents != expected_reservation:
+            raise ValueError("preflight reservation is not the full on-demand bound")
+        expected_remaining = (
+            self.cumulative_budget_ceiling_cents
+            - self.current_facts.observed_attributable_spend_cents
+        )
+        if self.remaining_authorized_cents != expected_remaining:
+            raise ValueError("preflight remaining authorized spend is not exact")
+        if (
+            self.current_facts.applicable_credit_remaining_cents
+            - self.protected_credit_reserve_cents
+            < self.next_job_on_demand_reservation_cents
+        ):
+            raise ValueError("preflight would consume protected credit")
+        return self
+
+    def canonical_bytes(self) -> bytes:
+        return canonical_bytes(cast(JsonValue, self.model_dump(mode="json")), max_bytes=256 * 1024)
 
     @property
     def content_digest(self) -> str:
@@ -718,9 +877,7 @@ class P4016SageMakerRequestTemplateV1(ContractModel):
         return value
 
     def canonical_bytes(self) -> bytes:
-        return canonical_bytes(
-            cast(JsonValue, self.model_dump(mode="json")), max_bytes=256 * 1024
-        )
+        return canonical_bytes(cast(JsonValue, self.model_dump(mode="json")), max_bytes=256 * 1024)
 
     @property
     def content_digest(self) -> str:
@@ -748,9 +905,65 @@ class P4016SageMakerSubmissionV1(ContractModel):
     deployment_authorized: Literal[False] = False
 
     def canonical_bytes(self) -> bytes:
-        return canonical_bytes(
-            cast(JsonValue, self.model_dump(mode="json")), max_bytes=256 * 1024
+        return canonical_bytes(cast(JsonValue, self.model_dump(mode="json")), max_bytes=256 * 1024)
+
+    @property
+    def content_digest(self) -> str:
+        return hashlib.sha256(self.canonical_bytes()).hexdigest()
+
+
+class P4016SageMakerPreflightSubmissionV1(ContractModel):
+    """Exact one-job SageMaker request that is structurally unable to train."""
+
+    schema_version: Literal[1] = 1
+    submission_id: Literal["p4-016-sagemaker-preflight-submission-v1"] = (
+        "p4-016-sagemaker-preflight-submission-v1"
+    )
+    preflight_packet: CanonicalRecordIdentity
+    compute_packet: CanonicalRecordIdentity
+    staging_receipt: CanonicalRecordIdentity
+    package_manifest: CanonicalRecordIdentity
+    cuda_action: CanonicalRecordIdentity
+    preflight_packet_record: P4016SageMakerPreflightPacketV1
+    staging_receipt_record: P4016StagingReceiptV1
+    purpose: Literal["SAGEMAKER_PREFLIGHT"] = "SAGEMAKER_PREFLIGHT"
+    one_training_job_only: Literal[True] = True
+    no_training: Literal[True] = True
+    submission_authorized: Literal[True] = True
+    training_authorized: Literal[False] = False
+    promotion_authorized: Literal[False] = False
+    deployment_authorized: Literal[False] = False
+
+    @model_validator(mode="after")
+    def _bind_request_authority(self) -> P4016SageMakerPreflightSubmissionV1:
+        if self.preflight_packet_record.image_uri != self.staging_receipt_record.ecr_image_uri:
+            raise ValueError("preflight request staged image identity changed")
+        if _identity(self.preflight_packet_record.canonical_bytes()) != self.preflight_packet:
+            raise ValueError("preflight request packet identity changed")
+        if _identity(self.staging_receipt_record.canonical_bytes()) != self.staging_receipt:
+            raise ValueError("preflight request staging receipt identity changed")
+        if self.preflight_packet_record.compute_packet != self.compute_packet:
+            raise ValueError("preflight request compute identity changed")
+        if self.staging_receipt_record.compute_packet != self.compute_packet:
+            raise ValueError("preflight staging receipt compute identity changed")
+        if self.preflight_packet_record.staging_receipt != self.staging_receipt:
+            raise ValueError("preflight packet staging receipt identity changed")
+        if self.preflight_packet_record.package_manifest != self.package_manifest:
+            raise ValueError("preflight request package identity changed")
+        if self.preflight_packet_record.cuda_action != self.cuda_action:
+            raise ValueError("preflight request action identity changed")
+        return self
+
+    def to_aws_request(self) -> dict[str, JsonValue]:
+        admitted = type(self).model_validate(self.model_dump(mode="python"))
+        return _materialize_preflight_request(
+            packet=admitted.preflight_packet_record,
+            compute_packet_sha256=admitted.compute_packet.sha256,
+            preflight_packet_sha256=admitted.preflight_packet.sha256,
         )
+
+    def canonical_bytes(self) -> bytes:
+        return canonical_bytes(cast(JsonValue, self.model_dump(mode="json")), max_bytes=256 * 1024)
 
     @property
     def content_digest(self) -> str:
@@ -758,7 +971,82 @@ class P4016SageMakerSubmissionV1(ContractModel):
 
 
 def _identity(payload: bytes) -> CanonicalRecordIdentity:
-    return CanonicalRecordIdentity(sha256=hashlib.sha256(payload).hexdigest(), byte_size=len(payload))
+    return CanonicalRecordIdentity(
+        sha256=hashlib.sha256(payload).hexdigest(), byte_size=len(payload)
+    )
+
+
+def _materialize_preflight_request(
+    *,
+    packet: P4016SageMakerPreflightPacketV1,
+    compute_packet_sha256: Sha256Digest,
+    preflight_packet_sha256: Sha256Digest,
+) -> dict[str, JsonValue]:
+    """Build the only AWS request shape allowed by compute-only authority."""
+
+    request: dict[str, Any] = {
+        "TrainingJobName": packet.training_job_name,
+        "AlgorithmSpecification": {
+            "TrainingImage": packet.image_uri,
+            "TrainingInputMode": packet.input_mode,
+            "ContainerArguments": [
+                "sagemaker-preflight",
+                "--action",
+                "/opt/ml/input/data/control/cuda-action.json",
+                "--package-manifest",
+                "/opt/ml/input/data/control/package-manifest.json",
+                "--package-root",
+                "/opt/ml/input/data/training",
+            ],
+        },
+        "RoleArn": packet.role_arn,
+        "InputDataConfig": [
+            {
+                "ChannelName": "training",
+                "DataSource": {
+                    "S3DataSource": {
+                        "S3DataType": "S3Prefix",
+                        "S3Uri": packet.input_s3_uri,
+                        "S3DataDistributionType": packet.data_distribution,
+                    }
+                },
+                "InputMode": packet.input_mode,
+            },
+            {
+                "ChannelName": "control",
+                "DataSource": {
+                    "S3DataSource": {
+                        "S3DataType": "S3Prefix",
+                        "S3Uri": packet.control_s3_uri,
+                        "S3DataDistributionType": packet.data_distribution,
+                    }
+                },
+                "InputMode": packet.input_mode,
+            },
+        ],
+        "OutputDataConfig": {"S3OutputPath": packet.output_s3_uri},
+        "ResourceConfig": {
+            "InstanceType": packet.instance_type,
+            "InstanceCount": packet.instance_count,
+            "VolumeSizeInGB": packet.volume_size_gib,
+        },
+        "StoppingCondition": {"MaxRuntimeInSeconds": packet.maximum_runtime_seconds},
+        "EnableNetworkIsolation": packet.network_isolation,
+        "EnableInterContainerTrafficEncryption": True,
+        "EnableManagedSpotTraining": False,
+        "CheckpointConfig": {
+            "S3Uri": packet.checkpoint_s3_uri,
+            "LocalPath": "/opt/ml/checkpoints",
+        },
+        "Tags": [
+            {"Key": "warehouse-vpc:phase", "Value": "phase-4"},
+            {"Key": "warehouse-vpc:ticket", "Value": "p4-016"},
+            {"Key": "warehouse-vpc:operation", "Value": "sagemaker-preflight"},
+            {"Key": "warehouse-vpc:compute-packet", "Value": compute_packet_sha256},
+            {"Key": "warehouse-vpc:preflight-packet", "Value": preflight_packet_sha256},
+        ],
+    }
+    return cast(dict[str, JsonValue], request)
 
 
 def admit_cloudformation_template(*, account_id: str, template: bytes) -> bytes:
@@ -916,9 +1204,7 @@ def admit_cloudformation_template(*, account_id: str, template: bytes) -> bytes:
         or log_group.get("UpdateReplacePolicy") != "Retain"
     ):
         raise AwsTrainingBoundaryError("CloudFormation log retention changed")
-    _, role = next(
-        item for item in typed_resources if item[1]["Type"] == "AWS::IAM::Role"
-    )
+    _, role = next(item for item in typed_resources if item[1]["Type"] == "AWS::IAM::Role")
     if role.get("Properties") != {
         "AssumeRolePolicyDocument": {
             "Statement": [
@@ -936,11 +1222,11 @@ def admit_cloudformation_template(*, account_id: str, template: bytes) -> bytes:
         "Tags": exact_tags,
     }:
         raise AwsTrainingBoundaryError("CloudFormation execution-role trust changed")
-    _, iam_policy = next(
-        item for item in typed_resources if item[1]["Type"] == "AWS::IAM::Policy"
-    )
+    _, iam_policy = next(item for item in typed_resources if item[1]["Type"] == "AWS::IAM::Policy")
     policy_properties = iam_policy.get("Properties")
-    document = policy_properties.get("PolicyDocument") if isinstance(policy_properties, dict) else None
+    document = (
+        policy_properties.get("PolicyDocument") if isinstance(policy_properties, dict) else None
+    )
     statements = document.get("Statement") if isinstance(document, dict) else None
     if not isinstance(statements, list):
         raise AwsTrainingBoundaryError("CloudFormation IAM policy is malformed")
@@ -952,10 +1238,7 @@ def admit_cloudformation_template(*, account_id: str, template: bytes) -> bytes:
             [
                 "arn:",
                 {"Ref": "AWS::Partition"},
-                (
-                    ":logs:us-east-1:"
-                    f"{account_id}:log-group:/aws/sagemaker/TrainingJobs"
-                ),
+                (f":logs:us-east-1:{account_id}:log-group:/aws/sagemaker/TrainingJobs"),
             ],
         ]
     }
@@ -965,10 +1248,7 @@ def admit_cloudformation_template(*, account_id: str, template: bytes) -> bytes:
             [
                 "arn:",
                 {"Ref": "AWS::Partition"},
-                (
-                    ":logs:us-east-1:"
-                    f"{account_id}:log-group:/aws/sagemaker/TrainingJobs:*"
-                ),
+                (f":logs:us-east-1:{account_id}:log-group:/aws/sagemaker/TrainingJobs:*"),
             ],
         ]
     }
@@ -976,9 +1256,7 @@ def admit_cloudformation_template(*, account_id: str, template: bytes) -> bytes:
     def digest_path(prefix: str, parameter: str, suffix: str) -> dict[str, JsonValue]:
         return {"Fn::Join": ["", [prefix, {"Ref": parameter}, suffix]]}
 
-    def bucket_object(
-        prefix: str, parameter: str, suffix: str
-    ) -> dict[str, JsonValue]:
+    def bucket_object(prefix: str, parameter: str, suffix: str) -> dict[str, JsonValue]:
         return {
             "Fn::Join": [
                 "",
@@ -1226,9 +1504,7 @@ def build_compute_staging_packet(
 def validate_upload_manifest(
     manifest: P4016UploadManifestV1, shards: tuple[UploadManifestShardV1, ...]
 ) -> tuple[UploadObjectV1, ...]:
-    if tuple(item.shard_id for item in shards) != tuple(
-        item.shard_id for item in manifest.shards
-    ):
+    if tuple(item.shard_id for item in shards) != tuple(item.shard_id for item in manifest.shards):
         raise AwsTrainingBoundaryError("upload manifest shard ordering changed")
     for shard, reference in zip(shards, manifest.shards, strict=True):
         payload = shard.canonical_bytes()
@@ -1353,8 +1629,7 @@ def admit_staging_receipt(
     if set(expected_by_key) != set(actual_by_key) or len(actual) != len(actual_by_key):
         raise AwsTrainingBoundaryError("staging receipt keys do not match the upload manifest")
     if any(
-        actual_by_key[key].bucket != resource_plan.bucket_name
-        or actual_by_key[key].blob != blob
+        actual_by_key[key].bucket != resource_plan.bucket_name or actual_by_key[key].blob != blob
         for key, blob in expected_by_key.items()
     ):
         raise AwsTrainingBoundaryError("staging receipt object version changed")
@@ -1393,9 +1668,11 @@ def build_sagemaker_training_request_template(
     admitted_at = _admission_time(now)
     admit_gate(packet.compute_approval, expected_gate="G4-COMPUTE", now=now)
     admit_gate(packet.training_approval, expected_gate="G4-TRAIN", now=now)
-    if admitted_at < packet.current_facts.observed_at or (
-        admitted_at - packet.current_facts.observed_at
-    ).total_seconds() > packet.facts_max_age_seconds:
+    if (
+        admitted_at < packet.current_facts.observed_at
+        or (admitted_at - packet.current_facts.observed_at).total_seconds()
+        > packet.facts_max_age_seconds
+    ):
         raise AwsTrainingBoundaryError("AWS price, quota, credit, or spend facts are stale")
     action_bytes = action.canonical_bytes()
     if _identity(action_bytes) != packet.cuda_action:
@@ -1508,9 +1785,7 @@ def build_sagemaker_training_submission(
     ):
         raise AwsTrainingBoundaryError("only the bounded on-demand CUDA smoke is submittable")
     try:
-        packet = P4016TrainingJobPacketV1.model_validate(
-            packet.model_dump(mode="python")
-        )
+        packet = P4016TrainingJobPacketV1.model_validate(packet.model_dump(mode="python"))
     except (AttributeError, TypeError, ValueError) as error:
         raise AwsTrainingBoundaryError("training job packet is invalid") from error
     admit_staging_receipt(
@@ -1530,7 +1805,10 @@ def build_sagemaker_training_submission(
     receipt_identity = _identity(staging_receipt.canonical_bytes())
     action_identity = _identity(action.canonical_bytes())
     package_identity = _identity(package_manifest.canonical_bytes())
-    if packet.compute_packet != compute_identity or staging_receipt.compute_packet != compute_identity:
+    if (
+        packet.compute_packet != compute_identity
+        or staging_receipt.compute_packet != compute_identity
+    ):
         raise AwsTrainingBoundaryError("training request compute packet identity changed")
     if packet.staging_receipt != receipt_identity:
         raise AwsTrainingBoundaryError("training request staging receipt identity changed")
@@ -1606,6 +1884,108 @@ def build_sagemaker_training_submission(
     )
 
 
+def build_sagemaker_preflight_submission(
+    *,
+    packet: P4016SageMakerPreflightPacketV1,
+    action: P4016CudaActionV1,
+    compute_packet: P4016ComputeStagingPacketV1,
+    resource_plan: AwsTrainingResourcePlanV1,
+    upload_manifest: P4016UploadManifestV1,
+    upload_shards: tuple[UploadManifestShardV1, ...],
+    staging_receipt: P4016StagingReceiptV1,
+    staging_receipt_shards: tuple[StagingReceiptShardV1, ...],
+    package_manifest: P4016CudaPackageManifestV1,
+    package_shards: tuple[CudaPackageShardV1, ...],
+    now: datetime,
+) -> P4016SageMakerPreflightSubmissionV1:
+    """Authorize one exact no-training managed-runtime compatibility job."""
+
+    admitted_at = _admission_time(now)
+    try:
+        packet = P4016SageMakerPreflightPacketV1.model_validate(packet.model_dump(mode="python"))
+    except (AttributeError, TypeError, ValueError) as error:
+        raise AwsTrainingBoundaryError("SageMaker preflight packet is invalid") from error
+    admit_gate(packet.compute_approval, expected_gate="G4-COMPUTE", now=now)
+    if (
+        admitted_at < packet.current_facts.observed_at
+        or (admitted_at - packet.current_facts.observed_at).total_seconds()
+        > packet.facts_max_age_seconds
+    ):
+        raise AwsTrainingBoundaryError("AWS price, quota, credit, or spend facts are stale")
+    admit_staging_receipt(
+        compute_packet=compute_packet,
+        resource_plan=resource_plan,
+        upload_manifest=upload_manifest,
+        upload_shards=upload_shards,
+        receipt=staging_receipt,
+        receipt_shards=staging_receipt_shards,
+    )
+    if admitted_at < staging_receipt.staged_at:
+        raise AwsTrainingBoundaryError("staging receipt is from the future")
+
+    compute_identity = _identity(compute_packet.canonical_bytes())
+    receipt_identity = _identity(staging_receipt.canonical_bytes())
+    action_identity = _identity(action.canonical_bytes())
+    package_identity = _identity(package_manifest.canonical_bytes())
+    if (
+        packet.compute_packet != compute_identity
+        or staging_receipt.compute_packet != compute_identity
+    ):
+        raise AwsTrainingBoundaryError("preflight compute packet identity changed")
+    if packet.staging_receipt != receipt_identity:
+        raise AwsTrainingBoundaryError("preflight staging receipt identity changed")
+    if (
+        packet.cuda_action != action_identity
+        or upload_manifest.cuda_action != action_identity
+        or compute_packet.cuda_action != action_identity
+    ):
+        raise AwsTrainingBoundaryError("preflight CUDA action identity changed")
+    if (
+        action.repository_commit != compute_packet.repository_commit
+        or action.container_build != compute_packet.container_build
+    ):
+        raise AwsTrainingBoundaryError("preflight container provenance changed")
+    if (
+        packet.package_manifest != package_identity
+        or action.package_manifest != package_identity
+        or upload_manifest.package_manifest != package_identity
+    ):
+        raise AwsTrainingBoundaryError("preflight package identity changed")
+    if packet.image_uri != staging_receipt.ecr_image_uri:
+        raise AwsTrainingBoundaryError("preflight image is not the staged image")
+    if packet.compute_approval != compute_packet.approval:
+        raise AwsTrainingBoundaryError("preflight compute approval changed")
+    if packet.protected_credit_reserve_cents != compute_packet.protected_credit_reserve_cents:
+        raise AwsTrainingBoundaryError("preflight protected credit reserve changed")
+    if packet.current_facts.account_id != compute_packet.account_id:
+        raise AwsTrainingBoundaryError("preflight account changed")
+    if (
+        packet.current_facts.observed_attributable_spend_cents
+        + staging_receipt.observed_staging_cost_cents
+        + packet.next_job_on_demand_reservation_cents
+        > packet.cumulative_budget_ceiling_cents
+    ):
+        raise AwsTrainingBoundaryError("preflight exceeds the cumulative budget")
+    if (
+        staging_receipt.observed_staging_cost_cents + packet.next_job_on_demand_reservation_cents
+        > packet.current_facts.applicable_credit_remaining_cents
+        - packet.protected_credit_reserve_cents
+    ):
+        raise AwsTrainingBoundaryError("preflight would consume protected credit")
+    validate_cuda_package_inventory(package_manifest, package_shards)
+
+    preflight_identity = _identity(packet.canonical_bytes())
+    return P4016SageMakerPreflightSubmissionV1(
+        preflight_packet=preflight_identity,
+        compute_packet=compute_identity,
+        staging_receipt=receipt_identity,
+        package_manifest=package_identity,
+        cuda_action=action_identity,
+        preflight_packet_record=packet,
+        staging_receipt_record=staging_receipt,
+    )
+
+
 def parse_canonical_compute_packet(raw: bytes | str) -> P4016ComputeStagingPacketV1:
     value = parse_json_strict(raw, max_bytes=256 * 1024)
     try:
@@ -1625,6 +2005,8 @@ __all__ = [
     "AwsTrainingResourcePlanV1",
     "GateDecision",
     "P4016ComputeStagingPacketV1",
+    "P4016SageMakerPreflightPacketV1",
+    "P4016SageMakerPreflightSubmissionV1",
     "P4016SageMakerRequestTemplateV1",
     "P4016SageMakerSubmissionV1",
     "P4016StagingReceiptV1",
@@ -1642,6 +2024,7 @@ __all__ = [
     "admit_staging_receipt",
     "build_aws_resource_plan",
     "build_compute_staging_packet",
+    "build_sagemaker_preflight_submission",
     "build_sagemaker_training_request_template",
     "build_sagemaker_training_submission",
     "build_upload_manifest",

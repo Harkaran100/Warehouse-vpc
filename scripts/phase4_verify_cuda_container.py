@@ -46,17 +46,14 @@ _SECURITY_PACKAGE_VERSIONS = (
     "zlib1g=1:1.3.dfsg-3.1ubuntu2.2",
 )
 _CUDA_OPENCV_DEPENDENCY = "opencv-python-headless==5.0.0.93"
-_CUDA_RUNTIME_IMPORT_PROBE = (
-    "RUN .venv/bin/python -m warehouse_vpc.cuda_entrypoint build-probe"
-)
-_CUDA_RUNTIME_CLEANUP = (
-    "&& rm -rf /tmp/warehouse-vpc-runtime /tmp/Ultralytics"
-)
+_CUDA_RUNTIME_IMPORT_PROBE = "RUN .venv/bin/python -m warehouse_vpc.cuda_entrypoint build-probe"
+_CUDA_RUNTIME_CLEANUP = "&& rm -rf /tmp/warehouse-vpc-runtime /tmp/Ultralytics"
 _CUDA_RUNTIME_ROOT = "/tmp/warehouse-vpc-runtime"
 _CUDA_FALLBACK_RUNTIME_ROOT = "/tmp/Ultralytics"
 _CUDA_RUNTIME_ENVIRONMENT = {
     f"HOME={_CUDA_RUNTIME_ROOT}/home",
     f"MPLCONFIGDIR={_CUDA_RUNTIME_ROOT}/matplotlib",
+    "SM_MODEL_DIR=/opt/ml/model",
     "SM_OUTPUT_DIR=/opt/ml/output/data",
     f"TMPDIR={_CUDA_RUNTIME_ROOT}/tmp",
     f"TORCH_HOME={_CUDA_RUNTIME_ROOT}/torch",
@@ -73,16 +70,10 @@ class CudaContainerVerificationError(RuntimeError):
 def verify_dockerfile(repository_root: Path) -> None:
     contract = build_cuda_container_contract(repository_root=repository_root)
     payload = (repository_root / DOCKERFILE).read_text(encoding="utf-8")
-    project = tomllib.loads(
-        (repository_root / "pyproject.toml").read_text(encoding="utf-8")
-    )
-    cuda_dependencies = project.get("project", {}).get("optional-dependencies", {}).get(
-        "cuda"
-    )
+    project = tomllib.loads((repository_root / "pyproject.toml").read_text(encoding="utf-8"))
+    cuda_dependencies = project.get("project", {}).get("optional-dependencies", {}).get("cuda")
     if cuda_dependencies != [_CUDA_OPENCV_DEPENDENCY]:
-        raise CudaContainerVerificationError(
-            "CUDA image headless OpenCV dependency is not exact"
-        )
+        raise CudaContainerVerificationError("CUDA image headless OpenCV dependency is not exact")
     lines = tuple(line.strip() for line in payload.splitlines() if line.strip())
     from_lines = tuple(line for line in lines if line.casefold().startswith("from "))
     if from_lines != (
@@ -111,8 +102,7 @@ def verify_dockerfile(repository_root: Path) -> None:
         or "apt-get install --yes --no-install-recommends --only-upgrade" not in lower
         or lower.count("apt-get purge") != 1
         or any(
-            payload.count(f"\n        {package} \\") != 1
-            for package in _SECURITY_PACKAGE_VERSIONS
+            payload.count(f"\n        {package} \\") != 1 for package in _SECURITY_PACKAGE_VERSIONS
         )
     ):
         raise CudaContainerVerificationError(
@@ -131,14 +121,11 @@ def verify_dockerfile(repository_root: Path) -> None:
         "uv pip install --python .venv/bin/python --no-deps --require-hashes",
         "--reinstall-package pillow",
         "uv pip uninstall --python /usr/bin/python --break-system-packages pillow",
-        (
-            "apt-get purge --yes libc6-dev libc-dev-bin linux-libc-dev "
-            "python3-pip python3-wheel"
-        ),
+        ("apt-get purge --yes libc6-dev libc-dev-bin linux-libc-dev python3-pip python3-wheel"),
         "ARG WAREHOUSE_VPC_REPOSITORY_COMMIT",
         "LABEL org.opencontainers.image.revision=$WAREHOUSE_VPC_REPOSITORY_COMMIT",
         "ENV PYTHONPATH=/opt/warehouse-vpc/src",
-        "USER 65532:65532",
+        "USER 0:0",
         *tuple(sorted(_CUDA_RUNTIME_ENVIRONMENT)),
         _CUDA_RUNTIME_IMPORT_PROBE,
         _CUDA_RUNTIME_CLEANUP,
@@ -235,7 +222,7 @@ def inspect_local_image(
         or any(character not in "0123456789abcdef" for character in image_id[7:])
         or item.get("Os") != "linux"
         or item.get("Architecture") != "amd64"
-        or config.get("User") != "65532:65532"
+        or config.get("User") != "0:0"
         or config.get("Entrypoint")
         != [
             "/opt/warehouse-vpc/.venv/bin/python",
@@ -249,11 +236,14 @@ def inspect_local_image(
     ):
         raise CudaContainerVerificationError("local CUDA image configuration changed")
     environment = set(config.get("Env") or ())
-    if not (_CUDA_RUNTIME_ENVIRONMENT | {
-        "PYTHONDONTWRITEBYTECODE=1",
-        "PYTHONUNBUFFERED=1",
-        "YOLO_OFFLINE=true",
-    }).issubset(environment):
+    if not (
+        _CUDA_RUNTIME_ENVIRONMENT
+        | {
+            "PYTHONDONTWRITEBYTECODE=1",
+            "PYTHONUNBUFFERED=1",
+            "YOLO_OFFLINE=true",
+        }
+    ).issubset(environment):
         raise CudaContainerVerificationError("local CUDA image offline settings are incomplete")
     return image_id
 
@@ -279,11 +269,14 @@ def run_build_probe(repository_root: Path, *, image: str = LOCAL_IMAGE) -> None:
             timeout=60,
         )
         if baked_runtime.returncode != 0:
-            raise CudaContainerVerificationError(
-                "CUDA image contains build-time runtime state"
-            )
-    result = _run(
-        (
+            raise CudaContainerVerificationError("CUDA image contains build-time runtime state")
+    with tempfile.TemporaryDirectory(prefix="warehouse-vpc-p4-016-input-") as raw:
+        input_root = Path(raw)
+        training = input_root / "training"
+        control = input_root / "control"
+        training.mkdir(mode=0o755)
+        control.mkdir(mode=0o755)
+        common = (
             "docker",
             "run",
             "--rm",
@@ -292,25 +285,59 @@ def run_build_probe(repository_root: Path, *, image: str = LOCAL_IMAGE) -> None:
             "--read-only",
             "--cap-drop",
             "ALL",
-            "--security-opt",
-            "no-new-privileges",
+            "--cap-add",
+            "CHOWN",
+            "--cap-add",
+            "DAC_OVERRIDE",
+            "--cap-add",
+            "FOWNER",
+            "--cap-add",
+            "SETGID",
+            "--cap-add",
+            "SETUID",
             "--tmpfs",
             "/tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777,uid=0,gid=0",
             "--tmpfs",
-            (
-                "/opt/ml/output/data:rw,noexec,nosuid,nodev,size=64m,"
-                "mode=700,uid=65532,gid=65532"
-            ),
-            image,
-            "build-probe",
-        ),
-        cwd=repository_root,
-        timeout=300,
-    )
-    expected = '{"event":"p4-016.cuda-build-probe-passed"}'
-    lines = tuple(line.strip() for line in result.stdout.splitlines() if line.strip())
-    if result.returncode != 0 or not lines or lines[-1] != expected or lines.count(expected) != 1:
-        raise CudaContainerVerificationError("local CUDA image build probe failed")
+            "/opt/ml/model:rw,noexec,nosuid,nodev,size=64m,mode=700,uid=0,gid=0",
+            "--tmpfs",
+            ("/opt/ml/output/data:rw,noexec,nosuid,nodev,size=64m,mode=700,uid=0,gid=0"),
+            "--tmpfs",
+            ("/opt/ml/checkpoints:rw,noexec,nosuid,nodev,size=64m,mode=700,uid=0,gid=0"),
+            "--mount",
+            f"type=bind,src={training},dst=/opt/ml/input/data/training,readonly",
+            "--mount",
+            f"type=bind,src={control},dst=/opt/ml/input/data/control,readonly",
+        )
+        result = _run(
+            (*common, image, "runtime-contract-probe"),
+            cwd=repository_root,
+            timeout=300,
+        )
+        expected = (
+            '{"event":"p4-016.cuda-build-probe-passed"}',
+            '{"event":"p4-016.cuda-runtime-contract-passed"}',
+        )
+        lines = tuple(line.strip() for line in result.stdout.splitlines() if line.strip())
+        if result.returncode != 0 or lines[-2:] != expected:
+            raise CudaContainerVerificationError(
+                "local SageMaker-compatible CUDA runtime probe failed"
+            )
+
+        rejected = _run(
+            (*common, "--user", "65532:65532", image, "runtime-contract-probe"),
+            cwd=repository_root,
+            timeout=300,
+        )
+        diagnostic = (
+            '{"code":"BOOTSTRAP_USER_UNSAFE","event":"p4-016.cuda-runtime-bootstrap-failed"}'
+        )
+        rejected_lines = tuple(
+            line.strip() for line in rejected.stdout.splitlines() if line.strip()
+        )
+        if rejected.returncode == 0 or rejected_lines[-1:] != (diagnostic,):
+            raise CudaContainerVerificationError(
+                "local verifier did not reject the former non-root bootstrap"
+            )
 
 
 def scan_local_image(repository_root: Path, *, image: str = LOCAL_IMAGE) -> None:

@@ -18,8 +18,10 @@ from warehouse_vpc.modeling.aws_training import (
     ApprovalDecisionV1,
     AwsCurrentFactsV1,
     AwsTrainingBoundaryError,
+    AwsTrainingResourcePlanV1,
     GateDecision,
     P4016ComputeStagingPacketV1,
+    P4016SageMakerPreflightPacketV1,
     P4016StagingReceiptV1,
     P4016TrainingJobPacketV1,
     P4016UploadManifestV1,
@@ -35,6 +37,7 @@ from warehouse_vpc.modeling.aws_training import (
     admit_staging_receipt,
     build_aws_resource_plan,
     build_compute_staging_packet,
+    build_sagemaker_preflight_submission,
     build_sagemaker_training_request_template,
     build_sagemaker_training_submission,
     parse_canonical_compute_packet,
@@ -141,9 +144,7 @@ def _training_packet(
         package_manifest=action.package_manifest,
         membership=_identity("6"),
         supervision=_identity("7"),
-        partial_label_policy_sha256=(
-            build_development_v1_supervision_policy().content_digest
-        ),
+        partial_label_policy_sha256=(build_development_v1_supervision_policy().content_digest),
         curation_policy_sha256=current_source_aware_curation_policy_sha256(),
         compute_approval=_approval("G4-COMPUTE", approved=approved),
         training_approval=_approval("G4-TRAIN", approved=approved),
@@ -179,9 +180,7 @@ def _cuda_action() -> P4016CudaActionV1:
         repository_commit="a" * 40,
         package_manifest=_identity("e"),
         container_build=_identity("f"),
-        partial_label_policy_sha256=(
-            build_development_v1_supervision_policy().content_digest
-        ),
+        partial_label_policy_sha256=(build_development_v1_supervision_policy().content_digest),
     )
 
 
@@ -250,8 +249,7 @@ def test_resource_plan_rejects_malformed_training_log_scope() -> None:
     log_write = next(
         statement
         for statement in statements
-        if isinstance(statement, dict)
-        and statement.get("Sid") == "WriteOnlyTrainingLogs"
+        if isinstance(statement, dict) and statement.get("Sid") == "WriteOnlyTrainingLogs"
     )
     log_write["Resource"] = {
         "Fn::Join": [
@@ -259,19 +257,14 @@ def test_resource_plan_rejects_malformed_training_log_scope() -> None:
             [
                 "arn:",
                 {"Ref": "AWS::Partition"},
-                (
-                    f":logs:us-east-1:{ACCOUNT}:log-group:"
-                    "/aws/sagemaker/TrainingJobs:*:log-stream:*"
-                ),
+                (f":logs:us-east-1:{ACCOUNT}:log-group:/aws/sagemaker/TrainingJobs:*:log-stream:*"),
             ],
         ]
     }
     with pytest.raises(AwsTrainingBoundaryError, match="execution policy changed"):
         build_aws_resource_plan(
             account_id=ACCOUNT,
-            cloudformation_template=canonical_bytes(
-                changed, max_bytes=2 * 1024 * 1024
-            ),
+            cloudformation_template=canonical_bytes(changed, max_bytes=2 * 1024 * 1024),
         )
 
 
@@ -294,17 +287,12 @@ def test_resource_plan_rejects_missing_training_log_group_create_permission() ->
     document["Statement"] = [
         statement
         for statement in statements
-        if not (
-            isinstance(statement, dict)
-            and statement.get("Sid") == "EnsureTrainingLogGroup"
-        )
+        if not (isinstance(statement, dict) and statement.get("Sid") == "EnsureTrainingLogGroup")
     ]
     with pytest.raises(AwsTrainingBoundaryError, match="execution policy changed"):
         build_aws_resource_plan(
             account_id=ACCOUNT,
-            cloudformation_template=canonical_bytes(
-                changed, max_bytes=2 * 1024 * 1024
-            ),
+            cloudformation_template=canonical_bytes(changed, max_bytes=2 * 1024 * 1024),
         )
 
 
@@ -332,12 +320,8 @@ def test_compute_packet_is_canonical_non_authorizing_until_exact_gate() -> None:
 
 def test_compute_packet_builder_binds_plan_upload_action_image_and_credit_reserve() -> None:
     container = P4016CudaContainerBuildV1(
-        dockerfile=BlobIdentity(
-            sha256="8" * 64, byte_size=10, media_type="text/x-dockerfile"
-        ),
-        dependency_lock=BlobIdentity(
-            sha256="9" * 64, byte_size=11, media_type="application/toml"
-        ),
+        dockerfile=BlobIdentity(sha256="8" * 64, byte_size=10, media_type="text/x-dockerfile"),
+        dependency_lock=BlobIdentity(sha256="9" * 64, byte_size=11, media_type="application/toml"),
     )
     container_bytes = container.canonical_bytes()
     package = _identity("e")
@@ -348,9 +332,7 @@ def test_compute_packet_builder_binds_plan_upload_action_image_and_credit_reserv
             sha256=hashlib.sha256(container_bytes).hexdigest(),
             byte_size=len(container_bytes),
         ),
-        partial_label_policy_sha256=(
-            build_development_v1_supervision_policy().content_digest
-        ),
+        partial_label_policy_sha256=(build_development_v1_supervision_policy().content_digest),
     )
     action_bytes = action.canonical_bytes()
     upload = P4016UploadManifestV1(
@@ -362,11 +344,7 @@ def test_compute_packet_builder_binds_plan_upload_action_image_and_credit_reserv
         control_prefix=f"p4-016/control/{action.content_digest}/",
         total_objects=2,
         total_bytes=24,
-        shards=(
-            UploadManifestShardReferenceV1(
-                shard_id="shard-00000", artifact=_identity("1")
-            ),
-        ),
+        shards=(UploadManifestShardReferenceV1(shard_id="shard-00000", artifact=_identity("1")),),
     )
     plan = build_aws_resource_plan(
         account_id=ACCOUNT, cloudformation_template=_cloudformation_template()
@@ -486,9 +464,7 @@ def test_staging_receipt_requires_versioned_objects_and_digest_image() -> None:
         staged_object_count=2,
         staged_bytes=24,
         object_receipt_shards=(
-            UploadManifestShardReferenceV1(
-                shard_id="shard-00000", artifact=_identity("e")
-            ),
+            UploadManifestShardReferenceV1(shard_id="shard-00000", artifact=_identity("e")),
         ),
         observed_staging_cost_cents=1,
     )
@@ -648,9 +624,9 @@ def test_request_template_requires_both_current_gates_and_omits_side_services() 
     )
     request = cast(dict[str, Any], template.create_training_job)
 
-    input_shape = Session().get_service_model("sagemaker").operation_model(
-        "CreateTrainingJob"
-    ).input_shape
+    input_shape = (
+        Session().get_service_model("sagemaker").operation_model("CreateTrainingJob").input_shape
+    )
     assert input_shape is not None
     validation = ParamValidator().validate(request, input_shape)
     assert not validation.has_errors(), validation.generate_report()
@@ -687,9 +663,7 @@ def test_request_template_requires_both_current_gates_and_omits_side_services() 
         build_sagemaker_training_request_template(
             packet, action=_cuda_action(), now=NOW + timedelta(minutes=61)
         )
-    wrong_action = _cuda_action().model_copy(
-        update={"repository_commit": "b" * 40}
-    )
+    wrong_action = _cuda_action().model_copy(update={"repository_commit": "b" * 40})
     with pytest.raises(AwsTrainingBoundaryError, match="action identity changed"):
         build_sagemaker_training_request_template(
             packet, action=wrong_action, now=NOW + timedelta(minutes=1)
@@ -728,9 +702,7 @@ def test_submittable_boundary_authorizes_only_exact_staged_cuda_smoke(
     compute = _compute_packet(approved=True)
     package = P4016CudaPackageManifestV1.model_construct(
         candidate_manifest=_identity("1"),
-        partial_label_policy_sha256=(
-            build_development_v1_supervision_policy().content_digest
-        ),
+        partial_label_policy_sha256=(build_development_v1_supervision_policy().content_digest),
         training_samples=1,
         validation_samples=1,
         total_entries=10,
@@ -787,8 +759,10 @@ def test_submittable_boundary_authorizes_only_exact_staged_cuda_smoke(
         total_bytes=1,
         shards=(),
     )
-    plan = build_aws_resource_plan(
-        account_id=ACCOUNT, cloudformation_template=_cloudformation_template()
+    plan = AwsTrainingResourcePlanV1.model_construct(
+        account_id=ACCOUNT,
+        cloudformation_template=_identity("3"),
+        bucket_name=f"warehouse-vpc-p4-016-{ACCOUNT}-us-east-1",
     )
     receipt = P4016StagingReceiptV1(
         compute_packet=compute_identity,
@@ -804,9 +778,7 @@ def test_submittable_boundary_authorizes_only_exact_staged_cuda_smoke(
         staged_object_count=1,
         staged_bytes=1,
         object_receipt_shards=(
-            UploadManifestShardReferenceV1(
-                shard_id="shard-00000", artifact=_identity("4")
-            ),
+            UploadManifestShardReferenceV1(shard_id="shard-00000", artifact=_identity("4")),
         ),
         observed_staging_cost_cents=0,
     )
@@ -828,24 +800,16 @@ def test_submittable_boundary_authorizes_only_exact_staged_cuda_smoke(
             "current_facts": compute.current_facts,
             "protected_credit_reserve_cents": compute.protected_credit_reserve_cents,
             "image_uri": receipt.ecr_image_uri,
-            "input_s3_uri": (
-                f"s3://{bucket}/p4-016/input/{package_identity.sha256}/training/"
-            ),
-            "control_s3_uri": (
-                f"s3://{bucket}/p4-016/control/{action_identity.sha256}/"
-            ),
+            "input_s3_uri": (f"s3://{bucket}/p4-016/input/{package_identity.sha256}/training/"),
+            "control_s3_uri": (f"s3://{bucket}/p4-016/control/{action_identity.sha256}/"),
             "checkpoint_s3_uri": (
                 f"s3://{bucket}/p4-016/checkpoints/{compute_identity.sha256}/{job_name}/"
             ),
-            "output_s3_uri": (
-                f"s3://{bucket}/p4-016/output/{compute_identity.sha256}/{job_name}/"
-            ),
+            "output_s3_uri": (f"s3://{bucket}/p4-016/output/{compute_identity.sha256}/{job_name}/"),
         }
     )
     monkeypatch.setattr(aws_training, "admit_staging_receipt", lambda **_kwargs: None)
-    monkeypatch.setattr(
-        aws_training, "validate_cuda_package_inventory", lambda *_args: entries
-    )
+    monkeypatch.setattr(aws_training, "validate_cuda_package_inventory", lambda *_args: entries)
 
     submission = build_sagemaker_training_submission(
         packet=packet,
@@ -888,8 +852,102 @@ def test_submittable_boundary_authorizes_only_exact_staged_cuda_smoke(
             now=NOW + timedelta(minutes=3),
         )
     altered_values = packet.model_dump(mode="python")
-    altered_values["input_s3_uri"] = (
-        f"s3://{bucket}/p4-016/input/{'0' * 64}/training/"
-    )
+    altered_values["input_s3_uri"] = f"s3://{bucket}/p4-016/input/{'0' * 64}/training/"
     with pytest.raises(ValidationError, match="S3 identities changed"):
         P4016TrainingJobPacketV1.model_validate(altered_values)
+
+    preflight_job_name = "warehouse-vpc-p4-016-preflight-001"
+    reservation = (
+        compute.current_facts.on_demand_price_micro_usd_per_hour * 600 + 36_000_000 - 1
+    ) // 36_000_000
+    preflight = P4016SageMakerPreflightPacketV1(
+        compute_packet=compute_identity,
+        staging_receipt=receipt_identity,
+        cuda_action=action_identity,
+        package_manifest=package_identity,
+        compute_approval=compute.approval,
+        current_facts=compute.current_facts,
+        training_job_name=preflight_job_name,
+        role_arn=f"arn:aws:iam::{ACCOUNT}:role/warehouse-vpc-p4-016-sagemaker-training",
+        image_uri=receipt.ecr_image_uri,
+        input_s3_uri=(f"s3://{bucket}/p4-016/input/{package_identity.sha256}/training/"),
+        control_s3_uri=(f"s3://{bucket}/p4-016/control/{action_identity.sha256}/"),
+        checkpoint_s3_uri=(
+            f"s3://{bucket}/p4-016/checkpoints/{compute_identity.sha256}/{preflight_job_name}/"
+        ),
+        output_s3_uri=(
+            f"s3://{bucket}/p4-016/output/{compute_identity.sha256}/{preflight_job_name}/"
+        ),
+        next_job_on_demand_reservation_cents=reservation,
+        remaining_authorized_cents=(
+            6_000 - compute.current_facts.observed_attributable_spend_cents
+        ),
+        protected_credit_reserve_cents=compute.protected_credit_reserve_cents,
+    )
+    preflight_submission = build_sagemaker_preflight_submission(
+        packet=preflight,
+        action=action,
+        compute_packet=compute,
+        resource_plan=plan,
+        upload_manifest=upload,
+        upload_shards=(),
+        staging_receipt=receipt,
+        staging_receipt_shards=(),
+        package_manifest=package,
+        package_shards=(),
+        now=NOW + timedelta(minutes=3),
+    )
+    preflight_request = cast(dict[str, Any], preflight_submission.to_aws_request())
+    input_shape = (
+        Session().get_service_model("sagemaker").operation_model("CreateTrainingJob").input_shape
+    )
+    assert input_shape is not None
+    validation = ParamValidator().validate(preflight_request, input_shape)
+    assert not validation.has_errors(), validation.generate_report()
+    assert preflight_submission.no_training is True
+    assert preflight_submission.training_authorized is False
+    assert preflight_request["AlgorithmSpecification"]["ContainerArguments"] == [
+        "sagemaker-preflight",
+        "--action",
+        "/opt/ml/input/data/control/cuda-action.json",
+        "--package-manifest",
+        "/opt/ml/input/data/control/package-manifest.json",
+        "--package-root",
+        "/opt/ml/input/data/training",
+    ]
+    assert preflight_request["StoppingCondition"] == {"MaxRuntimeInSeconds": 600}
+    assert preflight_request["EnableManagedSpotTraining"] is False
+
+    forged_command = preflight_submission.model_copy(update={"container_command": "run-training"})
+    assert forged_command.to_aws_request()["AlgorithmSpecification"]["ContainerArguments"][0] == (
+        "sagemaker-preflight"
+    )
+
+    unsafe_packet = preflight_submission.preflight_packet_record.model_copy(
+        update={"training_authorized": True}
+    )
+    unsafe_submission = preflight_submission.model_copy(
+        update={"preflight_packet_record": unsafe_packet}
+    )
+    with pytest.raises(ValidationError, match="training_authorized"):
+        unsafe_submission.to_aws_request()
+
+    alternate_image_packet = preflight_submission.preflight_packet_record.model_copy(
+        update={
+            "image_uri": (
+                f"{ACCOUNT}.dkr.ecr.us-east-1.amazonaws.com/warehouse-vpc/"
+                f"p4-016-training@sha256:{'e' * 64}"
+            )
+        }
+    )
+    alternate_image_submission = preflight_submission.model_copy(
+        update={"preflight_packet_record": alternate_image_packet}
+    )
+    with pytest.raises(ValidationError, match="staged image identity changed"):
+        alternate_image_submission.to_aws_request()
+
+    preflight_request["AlgorithmSpecification"]["ContainerArguments"][0] = "run-training"
+    assert (
+        preflight_submission.to_aws_request()["AlgorithmSpecification"]["ContainerArguments"][0]
+        == "sagemaker-preflight"
+    )

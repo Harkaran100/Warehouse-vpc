@@ -562,3 +562,43 @@ job, the new clean commit must be rebuilt, probed and scanned; its new image,
 action, upload manifest, current AWS facts and approval packets must replace
 those stale execution artifacts. The protected candidate package itself may be
 reused only if its full digest verification still passes.
+
+## 19. Managed-runtime compatibility boundary
+
+The retained failed compatibility jobs demonstrated that an image-time owner
+on `/opt/ml` is not evidence about the SageMaker runtime. SageMaker overlays
+its input, model, output and checkpoint locations after the image is built.
+The former local probe mounted `/opt/ml/output/data` already owned by
+`65532:65532`; it therefore could not reproduce a provider-owned mount and did
+not detect the `OUTPUT_DIRECTORY_UNSAFE` failure.
+
+Before another training attempt, the exact image must pass two separate
+boundaries:
+
+1. The local provider-contract probe uses root-owned model, output and
+   checkpoint mounts, read-only training/control inputs, a read-only container
+   filesystem, no network and only the capabilities needed to prepare the
+   exact mount roots and drop privileges. It proves the process reaches
+   `65532:65532` across its real, effective and saved IDs, has no permitted,
+   effective or ambient Linux capabilities, sets Linux `no_new_privs`, can
+   read both input channels, can create and remove a private probe in all three
+   writable locations, and rejects the former direct non-root startup.
+2. A bounded real SageMaker preflight runs the same final digest with network
+   isolation. It admits the exact A10G, dependency versions, action, package
+   manifest and full staged package; probes the actual managed paths; writes
+   one safe preflight receipt; and exits without constructing a trainer or
+   running an epoch. Its separate canonical packet and submission retain and
+   revalidate the exact staged receipt, image digest and packet before every
+   materialization. No command is retained as mutable state: materialization
+   hard-codes `sagemaker-preflight` for at most ten minutes and keeps training
+   authorization false. Mutating a returned AWS request cannot alter the
+   retained authority or a later request.
+
+The bootstrap never walks or changes an input channel and never recursively
+changes provider data. It opens each exact writable path component without
+following symbolic links, changes only the three mount-root descriptors, then
+drops supplementary groups, group ID and user ID before the CUDA module is
+imported, then sets `no_new_privs` before executing it. A local pass alone is
+not a managed-service claim, and a preflight
+pass is not model training or evidence that the one-epoch smoke will succeed.
+It closes the provider-startup boundary that the prior verifier omitted.

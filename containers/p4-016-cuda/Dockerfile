@@ -12,6 +12,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     HOME=/tmp/warehouse-vpc-runtime/home \
     MPLCONFIGDIR=/tmp/warehouse-vpc-runtime/matplotlib \
+    SM_MODEL_DIR=/opt/ml/model \
     SM_OUTPUT_DIR=/opt/ml/output/data \
     TMPDIR=/tmp/warehouse-vpc-runtime/tmp \
     TORCH_HOME=/tmp/warehouse-vpc-runtime/torch \
@@ -101,7 +102,7 @@ RUN groupadd --gid 65532 warehouse-vpc \
     && chmod -R go-rwx /opt/ml \
     && .venv/bin/python -m compileall -q src
 
-USER 65532:65532
+USER 0:0
 RUN .venv/bin/python -m warehouse_vpc.cuda_entrypoint build-probe \
     && rm -rf /tmp/warehouse-vpc-runtime /tmp/Ultralytics
 ENTRYPOINT ["/opt/warehouse-vpc/.venv/bin/python", "-m", "warehouse_vpc.cuda_entrypoint"]

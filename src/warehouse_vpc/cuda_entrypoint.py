@@ -1,7 +1,8 @@
-"""Prepare a private writable runtime before importing CUDA dependencies."""
+"""Prepare SageMaker-owned paths and a private runtime before CUDA imports."""
 
 from __future__ import annotations
 
+import ctypes
 import os
 import stat
 import sys
@@ -10,8 +11,17 @@ from enum import StrEnum
 from pathlib import Path
 
 CUDA_OUTPUT_DATA_DIRECTORY = Path("/opt/ml/output/data")
+CUDA_MODEL_DIRECTORY = Path("/opt/ml/model")
+CUDA_CHECKPOINT_DIRECTORY = Path("/opt/ml/checkpoints")
 CUDA_SCRATCH_ROOT = Path("/tmp")
 CUDA_RUNTIME_DIRECTORY_NAME = "warehouse-vpc-runtime"
+CUDA_RUNTIME_UID = 65532
+CUDA_RUNTIME_GID = 65532
+CUDA_MANAGED_WRITE_DIRECTORIES = (
+    CUDA_MODEL_DIRECTORY,
+    CUDA_OUTPUT_DATA_DIRECTORY,
+    CUDA_CHECKPOINT_DIRECTORY,
+)
 _RUNTIME_ENVIRONMENT_PATHS = {
     "HOME": "home",
     "MPLCONFIGDIR": "matplotlib",
@@ -21,6 +31,7 @@ _RUNTIME_ENVIRONMENT_PATHS = {
     "XDG_CONFIG_HOME": "xdg-config",
     "YOLO_CONFIG_DIR": "yolo",
 }
+_PR_SET_NO_NEW_PRIVS = 38
 
 
 class CudaRuntimeBootstrapFailureCode(StrEnum):
@@ -28,6 +39,10 @@ class CudaRuntimeBootstrapFailureCode(StrEnum):
 
     OUTPUT_DIRECTORY_CHANGED = "OUTPUT_DIRECTORY_CHANGED"
     OUTPUT_DIRECTORY_UNSAFE = "OUTPUT_DIRECTORY_UNSAFE"
+    BOOTSTRAP_USER_UNSAFE = "BOOTSTRAP_USER_UNSAFE"
+    MANAGED_DIRECTORY_UNSAFE = "MANAGED_DIRECTORY_UNSAFE"
+    MANAGED_DIRECTORY_PREPARE_FAILED = "MANAGED_DIRECTORY_PREPARE_FAILED"
+    PRIVILEGE_DROP_FAILED = "PRIVILEGE_DROP_FAILED"
     SCRATCH_DIRECTORY_UNSAFE = "SCRATCH_DIRECTORY_UNSAFE"
     RUNTIME_DIRECTORY_CREATE_FAILED = "RUNTIME_DIRECTORY_CREATE_FAILED"
     RUNTIME_DIRECTORY_UNSAFE = "RUNTIME_DIRECTORY_UNSAFE"
@@ -59,6 +74,99 @@ def _require_directory(
     ):
         raise CudaRuntimeBootstrapError(failure_code)
     return metadata
+
+
+def _open_directory_without_symlinks(path: Path) -> int:
+    if not path.is_absolute():
+        raise OSError("managed directory is not absolute")
+    flags = os.O_RDONLY | os.O_DIRECTORY
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    descriptor = os.open("/", flags)
+    try:
+        for component in path.parts[1:]:
+            child = os.open(component, flags, dir_fd=descriptor)
+            os.close(descriptor)
+            descriptor = child
+    except OSError:
+        os.close(descriptor)
+        raise
+    return descriptor
+
+
+def prepare_sagemaker_managed_directories(
+    *,
+    directories: tuple[Path, ...] = CUDA_MANAGED_WRITE_DIRECTORIES,
+    runtime_uid: int = CUDA_RUNTIME_UID,
+    runtime_gid: int = CUDA_RUNTIME_GID,
+) -> None:
+    """Prepare only the exact SageMaker-managed writable mount roots.
+
+    SageMaker mounts these paths after image construction, so Dockerfile
+    ownership cannot be relied upon.  The entrypoint starts as container root,
+    opens each exact directory without following a final symlink, makes that
+    directory private and transfers ownership to the bounded runtime user.
+    It never walks, creates, or changes the input channels.
+    """
+
+    if os.geteuid() != 0:
+        raise CudaRuntimeBootstrapError(CudaRuntimeBootstrapFailureCode.BOOTSTRAP_USER_UNSAFE)
+    for path in directories:
+        descriptor: int | None = None
+        try:
+            descriptor = _open_directory_without_symlinks(path)
+            metadata = os.fstat(descriptor)
+            if not stat.S_ISDIR(metadata.st_mode):
+                raise CudaRuntimeBootstrapError(
+                    CudaRuntimeBootstrapFailureCode.MANAGED_DIRECTORY_UNSAFE
+                )
+            os.fchmod(descriptor, 0o700)
+            os.fchown(descriptor, runtime_uid, runtime_gid)
+            prepared = os.fstat(descriptor)
+            if (
+                prepared.st_uid != runtime_uid
+                or prepared.st_gid != runtime_gid
+                or stat.S_IMODE(prepared.st_mode) != 0o700
+            ):
+                raise CudaRuntimeBootstrapError(
+                    CudaRuntimeBootstrapFailureCode.MANAGED_DIRECTORY_PREPARE_FAILED
+                )
+        except CudaRuntimeBootstrapError:
+            raise
+        except OSError as error:
+            raise CudaRuntimeBootstrapError(
+                CudaRuntimeBootstrapFailureCode.MANAGED_DIRECTORY_PREPARE_FAILED
+            ) from error
+        finally:
+            if descriptor is not None:
+                os.close(descriptor)
+
+
+def drop_cuda_runtime_privileges(
+    *, runtime_uid: int = CUDA_RUNTIME_UID, runtime_gid: int = CUDA_RUNTIME_GID
+) -> None:
+    """Irreversibly enter the bounded training identity before CUDA imports."""
+
+    if os.geteuid() != 0:
+        raise CudaRuntimeBootstrapError(CudaRuntimeBootstrapFailureCode.BOOTSTRAP_USER_UNSAFE)
+    try:
+        os.setgroups([])
+        os.setgid(runtime_gid)
+        os.setuid(runtime_uid)
+        libc = ctypes.CDLL(None, use_errno=True)
+        if libc.prctl(_PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0:
+            raise OSError(ctypes.get_errno(), "prctl(PR_SET_NO_NEW_PRIVS) failed")
+        os.umask(0o077)
+    except OSError as error:
+        raise CudaRuntimeBootstrapError(
+            CudaRuntimeBootstrapFailureCode.PRIVILEGE_DROP_FAILED
+        ) from error
+    if os.getresuid() != (runtime_uid, runtime_uid, runtime_uid) or os.getresgid() != (
+        runtime_gid,
+        runtime_gid,
+        runtime_gid,
+    ):
+        raise CudaRuntimeBootstrapError(CudaRuntimeBootstrapFailureCode.PRIVILEGE_DROP_FAILED)
 
 
 def _require_private_directory(path: Path, *, owner: int) -> None:
@@ -100,9 +208,7 @@ def prepare_cuda_runtime_environment(
     configured_output = environment.get("SM_OUTPUT_DIR")
     expected_output = os.fspath(output_data_directory)
     if configured_output is not None and configured_output != expected_output:
-        raise CudaRuntimeBootstrapError(
-            CudaRuntimeBootstrapFailureCode.OUTPUT_DIRECTORY_CHANGED
-        )
+        raise CudaRuntimeBootstrapError(CudaRuntimeBootstrapFailureCode.OUTPUT_DIRECTORY_CHANGED)
     _require_directory(
         output_data_directory,
         failure_code=CudaRuntimeBootstrapFailureCode.OUTPUT_DIRECTORY_UNSAFE,
@@ -120,9 +226,7 @@ def prepare_cuda_runtime_environment(
         expected = os.fspath(target)
         configured = environment.get(variable)
         if configured is not None and configured != expected:
-            raise CudaRuntimeBootstrapError(
-                CudaRuntimeBootstrapFailureCode.ENVIRONMENT_CHANGED
-            )
+            raise CudaRuntimeBootstrapError(CudaRuntimeBootstrapFailureCode.ENVIRONMENT_CHANGED)
         _create_private_directory(target, owner=owner)
         environment[variable] = expected
     return runtime_root
@@ -130,6 +234,8 @@ def prepare_cuda_runtime_environment(
 
 def main() -> int:
     try:
+        prepare_sagemaker_managed_directories()
+        drop_cuda_runtime_privileges()
         prepare_cuda_runtime_environment()
         os.execv(
             sys.executable,
@@ -142,16 +248,13 @@ def main() -> int:
         )
     except CudaRuntimeBootstrapError as error:
         print(
-            '{"code":"'
-            + error.code.value
-            + '","event":"p4-016.cuda-runtime-bootstrap-failed"}',
+            '{"code":"' + error.code.value + '","event":"p4-016.cuda-runtime-bootstrap-failed"}',
             flush=True,
         )
         return 1
     except OSError:
         print(
-            '{"code":"EXEC_FAILED",'
-            '"event":"p4-016.cuda-runtime-bootstrap-failed"}',
+            '{"code":"EXEC_FAILED","event":"p4-016.cuda-runtime-bootstrap-failed"}',
             flush=True,
         )
         return 1
@@ -159,12 +262,19 @@ def main() -> int:
 
 
 __all__ = [
+    "CUDA_CHECKPOINT_DIRECTORY",
+    "CUDA_MANAGED_WRITE_DIRECTORIES",
+    "CUDA_MODEL_DIRECTORY",
     "CUDA_OUTPUT_DATA_DIRECTORY",
     "CUDA_RUNTIME_DIRECTORY_NAME",
+    "CUDA_RUNTIME_GID",
+    "CUDA_RUNTIME_UID",
     "CUDA_SCRATCH_ROOT",
     "CudaRuntimeBootstrapError",
     "CudaRuntimeBootstrapFailureCode",
+    "drop_cuda_runtime_privileges",
     "prepare_cuda_runtime_environment",
+    "prepare_sagemaker_managed_directories",
 ]
 
 
