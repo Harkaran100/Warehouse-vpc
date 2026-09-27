@@ -7,9 +7,16 @@ import argparse
 import os
 import stat
 import subprocess
+import sys
 import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
+
+# Direct execution places only ``scripts/`` on ``sys.path``. Add the exact
+# repository root before importing the sibling script namespace; module
+# execution already has the correct import boundary and needs no adjustment.
+if __package__ in {None, ""}:
+    sys.path.insert(0, os.fspath(Path(__file__).resolve().parents[1]))
 
 from pydantic import ValidationError
 

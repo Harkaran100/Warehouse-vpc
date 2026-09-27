@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import hashlib
+import subprocess
+import sys
 from datetime import UTC, datetime, timedelta
 from functools import cache
 from pathlib import Path
@@ -62,6 +64,25 @@ NOW = datetime(2026, 9, 23, 17, 0, tzinfo=UTC)
 @cache
 def _cloudformation_template() -> bytes:
     return _synthesized_template(Path(__file__).resolve().parents[2], account_id=ACCOUNT)
+
+
+def test_prepare_aws_training_supports_direct_cli_execution() -> None:
+    repository = Path(__file__).resolve().parents[2]
+    result = subprocess.run(
+        (
+            sys.executable,
+            repository / "scripts" / "phase4_prepare_aws_training.py",
+            "--help",
+        ),
+        cwd=repository,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+    assert result.returncode == 0
+    assert "Non-mutating P4-016 AWS training preparation" in result.stdout
 
 
 def _identity(marker: str = "a", byte_size: int = 1) -> CanonicalRecordIdentity:

@@ -1,6 +1,6 @@
 # Current Project Status
 
-**As of:** 2026-09-23
+**As of:** 2026-09-27
 
 This is the only document that tracks live phase progress, current ticket
 state, and presently granted execution authority. The roadmap owns phase
@@ -15,7 +15,7 @@ contracts, and Git owns commit history.
 | 1 — platform foundation | Complete | Edge/cloud contracts, identity, administration, evidence, recovery, and security foundations are implemented. |
 | 2 — one-camera live slice | Qualified complete | The authorized iPhone/Mac/AWS exercise proved the bounded live workflow. The fixed-camera duration exercise remains unpassed and is carried to the Phase 8 pre-pilot gate. |
 | 3 — warehouse capability definition | Complete | Ten initial presets, their capability needs, the starting model/data direction, and the offline evaluation protocol are approved. |
-| 4 — warehouse model development | Active | P4-014B's source-aware loss adapter is locally verified. P4-015 correctly returned `NOT_COMPARABLE` without model execution because no qualified comparison boundary exists. Training and model promotion have not begun. |
+| 4 — warehouse model development | Active | P4-016's bounded CUDA/SageMaker implementation has completed local pre-merge review. Its final landed commit still requires fresh commit-bound artifacts and both cloud gates. Training and model promotion have not begun. |
 | 5–13 | Planned | Detailed implementation remains gated by the roadmap and the preceding phase exits. |
 
 ## Phase 4 completed boundary
@@ -80,6 +80,21 @@ contracts, and Git owns commit history.
   stale after this implementation change; they must be rebuilt and reissued.
   No AWS resource, upload, paid job or training execution is authorized;
   `G4-COMPUTE` and `G4-TRAIN` remain separate open gates.
+- The 2026-09-27 pre-merge review moved active development from the macOS
+  File Provider-managed Desktop clone to a clean local clone; that relocation
+  changed no tracked path or repository content. On intermediate commit
+  `9dae80d`, all 708 Phase 4 Python tests, all 33 infrastructure tests, Python
+  and TypeScript lint, Linux/macOS strict typing, and Python/npm dependency
+  audits passed. The exact Linux/amd64 image
+  `sha256:d2679d29973accd559bcdc8fb33777a2c59763babb4161c6eefa915d9b8abddf`
+  passed its offline build/runtime probes and High/Critical scan. Its protected
+  package was separately read back as 35,746 entries and 35 shards; the
+  35-shard, 35,783-object upload manifest covered 1,306,228,723 bytes at
+  SHA-256 `1732cb4377d08f0faa595bbd86e2a42eea2dabdfb0b3406c3407895f950748a0`.
+  A subsequent direct-CLI review fix and this status update intentionally make
+  those artifacts intermediate verification evidence, not executable cloud
+  authority. The exact landed commit must be rebuilt, re-probed, re-scanned
+  and re-packaged before a current compute packet can be reviewed.
 
 The legacy application runtime still points to `yolo11s.pt`. YOLO26s is the
 separately admitted Phase 4 training base; it does not replace the runtime model
@@ -109,9 +124,11 @@ qualification lane:
 3. **P4-015:** the current-data baseline is dispositioned `NOT_COMPARABLE`;
    running inference would require missing complete evaluation evidence and
    would create misleading performance numbers.
-4. **P4-016:** prepare the exact bounded current-data training action, obtain
-   `G4-TRAIN`, and train the unified YOLO26s development V1. Every result
-   remains explicitly unqualified.
+4. **P4-016:** land the reviewed CUDA/SageMaker boundary, rebuild the exact
+   commit-bound image and package, obtain `G4-COMPUTE`, pass the no-training
+   managed-runtime preflight, obtain the separate `G4-TRAIN`, and only then
+   run the unified YOLO26s development V1 smoke. Every result remains
+   explicitly unqualified.
 5. **P4-016A/P4-017:** adapt and measure the development candidate so we can
    learn what the current data supports. A separate PPE specialist remains
    conditional on measured unified-model failure.
