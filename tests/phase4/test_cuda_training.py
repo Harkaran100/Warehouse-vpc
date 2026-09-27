@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import os
 import shutil
@@ -316,7 +317,7 @@ def test_cuda_entrypoint_prepares_only_exact_provider_mount_roots(
     retained = output / "retained-provider-object"
     retained.write_bytes(b"unchanged")
     retained_mode = retained.stat().st_mode
-    monkeypatch.setattr(cuda_entrypoint.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(os, "geteuid", lambda: 0)
 
     prepare_sagemaker_managed_directories(
         directories=(model, output, checkpoints),
@@ -333,31 +334,32 @@ def test_cuda_entrypoint_privilege_drop_is_ordered_and_verified(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls: list[tuple[str, object]] = []
-    monkeypatch.setattr(cuda_entrypoint.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(os, "geteuid", lambda: 0)
     monkeypatch.setattr(
-        cuda_entrypoint.os,
+        os,
         "getresuid",
         lambda: (65532, 65532, 65532),
         raising=False,
     )
     monkeypatch.setattr(
-        cuda_entrypoint.os,
+        os,
         "getresgid",
         lambda: (65532, 65532, 65532),
         raising=False,
     )
+    monkeypatch.setattr(os, "setgroups", lambda value: calls.append(("groups", value)))
+    monkeypatch.setattr(os, "setgid", lambda value: calls.append(("gid", value)))
+    monkeypatch.setattr(os, "setuid", lambda value: calls.append(("uid", value)))
+    monkeypatch.setattr(os, "umask", lambda value: calls.append(("umask", value)))
+
+    def record_no_new_privileges(_self: object, *_values: object) -> int:
+        calls.append(("nnp", 1))
+        return 0
+
     monkeypatch.setattr(
-        cuda_entrypoint.os, "setgroups", lambda value: calls.append(("groups", value))
-    )
-    monkeypatch.setattr(cuda_entrypoint.os, "setgid", lambda value: calls.append(("gid", value)))
-    monkeypatch.setattr(cuda_entrypoint.os, "setuid", lambda value: calls.append(("uid", value)))
-    monkeypatch.setattr(cuda_entrypoint.os, "umask", lambda value: calls.append(("umask", value)))
-    monkeypatch.setattr(
-        cuda_entrypoint.ctypes,
+        ctypes,
         "CDLL",
-        lambda *_args, **_kwargs: type(
-            "LibC", (), {"prctl": lambda self, *_values: calls.append(("nnp", 1)) or 0}
-        )(),
+        lambda *_args, **_kwargs: type("LibC", (), {"prctl": record_no_new_privileges})(),
     )
 
     drop_cuda_runtime_privileges()
@@ -379,7 +381,7 @@ def test_cuda_entrypoint_rejects_intermediate_managed_path_symlink(
     (tmp_path / "redirect").symlink_to(actual, target_is_directory=True)
     managed = tmp_path / "redirect" / "managed"
     (actual / "managed").mkdir(mode=0o755)
-    monkeypatch.setattr(cuda_entrypoint.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(os, "geteuid", lambda: 0)
 
     with pytest.raises(CudaRuntimeBootstrapError) as failure:
         prepare_sagemaker_managed_directories(

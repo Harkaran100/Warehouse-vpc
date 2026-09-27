@@ -814,7 +814,14 @@ def _build_probe() -> None:
 def _require_sagemaker_runtime_contract() -> None:
     """Probe the provider boundary after the entrypoint drops privileges."""
 
-    if os.getresuid() != (65532, 65532, 65532) or os.getresgid() != (65532, 65532, 65532):
+    getresuid = getattr(os, "getresuid", None)
+    getresgid = getattr(os, "getresgid", None)
+    if (
+        getresuid is None
+        or getresgid is None
+        or getresuid() != (65532, 65532, 65532)
+        or getresgid() != (65532, 65532, 65532)
+    ):
         raise CudaTrainingError("CUDA runtime identity is not bounded")
     try:
         status = Path("/proc/self/status").read_text(encoding="utf-8")

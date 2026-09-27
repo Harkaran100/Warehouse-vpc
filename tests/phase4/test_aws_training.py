@@ -919,7 +919,8 @@ def test_submittable_boundary_authorizes_only_exact_staged_cuda_smoke(
     assert preflight_request["EnableManagedSpotTraining"] is False
 
     forged_command = preflight_submission.model_copy(update={"container_command": "run-training"})
-    assert forged_command.to_aws_request()["AlgorithmSpecification"]["ContainerArguments"][0] == (
+    forged_request = cast(dict[str, Any], forged_command.to_aws_request())
+    assert forged_request["AlgorithmSpecification"]["ContainerArguments"][0] == (
         "sagemaker-preflight"
     )
 
@@ -947,7 +948,7 @@ def test_submittable_boundary_authorizes_only_exact_staged_cuda_smoke(
         alternate_image_submission.to_aws_request()
 
     preflight_request["AlgorithmSpecification"]["ContainerArguments"][0] = "run-training"
-    assert (
-        preflight_submission.to_aws_request()["AlgorithmSpecification"]["ContainerArguments"][0]
-        == "sagemaker-preflight"
+    fresh_preflight_request = cast(dict[str, Any], preflight_submission.to_aws_request())
+    assert fresh_preflight_request["AlgorithmSpecification"]["ContainerArguments"][0] == (
+        "sagemaker-preflight"
     )
