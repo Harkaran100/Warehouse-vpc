@@ -13,6 +13,7 @@ from warehouse_vpc.modeling.cuda_execution import (
     CudaRunFailureCode,
     CudaRunOutcome,
     P4016CudaEntrypointContractV1,
+    P4016CudaResumeQualificationReportV1,
     P4016CudaRunReportV1,
     execute_cuda_smoke_training,
     select_cuda_smoke_membership,
@@ -24,11 +25,17 @@ from warehouse_vpc.modeling.cuda_training import (
     P4016CudaPackageManifestV1,
     VerifiedCudaDataPackage,
 )
-from warehouse_vpc.modeling.manifests import CanonicalRecordIdentity
+from warehouse_vpc.modeling.manifests import BlobIdentity, CanonicalRecordIdentity
 from warehouse_vpc.modeling.partial_label import (
     PartialLabelSampleSupervisionV1,
     build_development_v1_sample_supervision,
     build_development_v1_supervision_policy,
+)
+from warehouse_vpc.modeling.training_checkpoint import (
+    EarlyStoppingStateV1,
+    ResumeEquivalenceObservationV1,
+    ResumeQualificationOutcome,
+    TrainingProgressStateV1,
 )
 
 
@@ -36,6 +43,86 @@ def _identity(payload: bytes) -> CanonicalRecordIdentity:
     return CanonicalRecordIdentity(
         sha256=hashlib.sha256(payload).hexdigest(), byte_size=len(payload)
     )
+
+
+def _blob(payload: bytes) -> BlobIdentity:
+    return BlobIdentity(
+        sha256=hashlib.sha256(payload).hexdigest(),
+        byte_size=len(payload),
+        media_type="application/octet-stream",
+    )
+
+
+def _resume_observation(*, scheduler: bytes = b"scheduler") -> ResumeEquivalenceObservationV1:
+    return ResumeEquivalenceObservationV1(
+        progress=TrainingProgressStateV1(
+            completed_epochs=2,
+            active_epoch=3,
+            next_batch_index=0,
+            global_step=32,
+            samples_consumed=128,
+        ),
+        early_stopping=EarlyStoppingStateV1(
+            metric_id="trainer-fitness",
+            direction="MAXIMIZE",
+            best_metric=0.25,
+            best_epoch=2,
+            patience_epochs=15,
+            epochs_without_improvement=0,
+        ),
+        model_state=_blob(b"model"),
+        ema_state=_blob(b"ema"),
+        optimizer_state=_blob(b"optimizer"),
+        scheduler_state=_blob(scheduler),
+        scaler_state=_blob(b"scaler"),
+        rng_state=_identity(b"rng"),
+        data_order_state=_identity(b"data-order"),
+        sample_order=_identity(b"sample-order"),
+        metric_trace=_identity(b"metric-trace"),
+        selected_checkpoint=_blob(b"selected-checkpoint"),
+    )
+
+
+def test_cuda_resume_qualification_requires_exact_terminal_equivalence() -> None:
+    observation = _resume_observation()
+    report = P4016CudaResumeQualificationReportV1(
+        action=_identity(b"action"),
+        package_manifest=_identity(b"package"),
+        entrypoint=_identity(b"entrypoint"),
+        seed=4_016_001,
+        interruption_checkpoint=_blob(b"interruption-checkpoint"),
+        interruption_resume_bundle=_identity(b"resume-bundle"),
+        control=observation,
+        interrupted_then_resumed=observation,
+        outcome=ResumeQualificationOutcome.EQUIVALENT,
+        mismatch_fields=(),
+        managed_spot_eligibility_proven=True,
+    )
+
+    assert report.content_digest == hashlib.sha256(report.canonical_bytes()).hexdigest()
+    assert report.training_authorized is False
+    assert report.promotion_authorized is False
+    assert report.deployment_authorized is False
+
+    changed = _resume_observation(scheduler=b"changed-scheduler")
+    with pytest.raises(ValidationError, match="outcome and mismatches disagree"):
+        P4016CudaResumeQualificationReportV1(
+            **{
+                **report.model_dump(mode="python"),
+                "interrupted_then_resumed": changed,
+            }
+        )
+
+    mismatch = P4016CudaResumeQualificationReportV1(
+        **{
+            **report.model_dump(mode="python"),
+            "interrupted_then_resumed": changed,
+            "outcome": ResumeQualificationOutcome.NOT_EQUIVALENT,
+            "mismatch_fields": ("scheduler_state",),
+            "managed_spot_eligibility_proven": False,
+        }
+    )
+    assert mismatch.outcome is ResumeQualificationOutcome.NOT_EQUIVALENT
 
 
 def _records() -> CudaExecutionRecords:

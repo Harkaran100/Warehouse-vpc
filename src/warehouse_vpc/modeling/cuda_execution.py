@@ -29,6 +29,10 @@ from warehouse_vpc.modeling.partial_label import (
     P4_014B_CLASS_ORDER,
     PartialLabelSampleSupervisionV1,
 )
+from warehouse_vpc.modeling.training_checkpoint import (
+    ResumeEquivalenceObservationV1,
+    ResumeQualificationOutcome,
+)
 
 P4_016_CUDA_SMOKE_SAMPLES_PER_PARTITION = 64
 P4_016_CUDA_RUN_REPORT_MAX_BYTES = 64 * 1024
@@ -110,6 +114,113 @@ class P4016CudaRunReportV1(ContractModel):
             raise ValueError("CUDA run outcome and failure code disagree")
         if succeeded != (self.checkpoint is not None) or self.epochs_completed != int(succeeded):
             raise ValueError("CUDA run outcome and retained checkpoint disagree")
+        return self
+
+    def canonical_bytes(self) -> bytes:
+        return canonical_bytes(
+            cast(JsonValue, self.model_dump(mode="json")),
+            max_bytes=P4_016_CUDA_RUN_REPORT_MAX_BYTES,
+        )
+
+    @property
+    def content_digest(self) -> str:
+        return hashlib.sha256(self.canonical_bytes()).hexdigest()
+
+
+_RESUME_OBSERVATION_FIELDS = (
+    "progress",
+    "early_stopping",
+    "model_state",
+    "ema_state",
+    "optimizer_state",
+    "scheduler_state",
+    "scaler_state",
+    "rng_state",
+    "data_order_state",
+    "sample_order",
+    "metric_trace",
+    "selected_checkpoint",
+)
+
+
+class P4016CudaResumeQualificationReportV1(ContractModel):
+    """Exact A10G control-versus-resume comparison without training authority."""
+
+    schema_version: Literal[1] = 1
+    report_id: Literal["p4-016-cuda-resume-qualification-v1"] = (
+        "p4-016-cuda-resume-qualification-v1"
+    )
+    claim_boundary: Literal["a10g-ultralytics-smoke-resume-equivalence-only"] = (
+        "a10g-ultralytics-smoke-resume-equivalence-only"
+    )
+    action: CanonicalRecordIdentity
+    package_manifest: CanonicalRecordIdentity
+    entrypoint: CanonicalRecordIdentity
+    seed: Annotated[int, Strict(), Field(ge=4_016_001, le=4_016_003)]
+    control_epochs: Literal[2] = 2
+    interruption_completed_epochs: Literal[1] = 1
+    target_completed_epochs: Literal[2] = 2
+    training_samples: Literal[64] = 64
+    validation_samples: Literal[64] = 64
+    interruption_checkpoint: BlobIdentity
+    interruption_resume_bundle: CanonicalRecordIdentity
+    control: ResumeEquivalenceObservationV1
+    interrupted_then_resumed: ResumeEquivalenceObservationV1
+    outcome: ResumeQualificationOutcome
+    mismatch_fields: tuple[str, ...] = Field(max_length=len(_RESUME_OBSERVATION_FIELDS))
+    managed_spot_eligibility_proven: bool
+    training_authorized: Literal[False] = False
+    promotion_authorized: Literal[False] = False
+    deployment_authorized: Literal[False] = False
+
+    @field_validator("seed", mode="before")
+    @classmethod
+    def _require_exact_seed(cls, value: object) -> object:
+        if type(value) is not int:
+            raise ValueError("resume qualification seed must be an exact integer")
+        return value
+
+    @field_validator("managed_spot_eligibility_proven", mode="before")
+    @classmethod
+    def _require_exact_eligibility(cls, value: object) -> object:
+        if type(value) is not bool:
+            raise ValueError("resume qualification eligibility must be a boolean")
+        return value
+
+    @field_validator("mismatch_fields")
+    @classmethod
+    def _canonicalize_mismatches(cls, values: tuple[str, ...]) -> tuple[str, ...]:
+        if any(value not in _RESUME_OBSERVATION_FIELDS for value in values):
+            raise ValueError("resume qualification mismatch field is unsupported")
+        ordered = tuple(sorted(values))
+        if len(set(ordered)) != len(ordered):
+            raise ValueError("resume qualification mismatch fields must be unique")
+        return ordered
+
+    @model_validator(mode="after")
+    def _validate_equivalence(self) -> P4016CudaResumeQualificationReportV1:
+        if (
+            self.control.progress.completed_epochs != self.target_completed_epochs
+            or self.interrupted_then_resumed.progress.completed_epochs
+            != self.target_completed_epochs
+        ):
+            raise ValueError("CUDA resume observations must reach the exact target horizon")
+        expected_mismatches = tuple(
+            sorted(
+                field
+                for field in _RESUME_OBSERVATION_FIELDS
+                if getattr(self.control, field) != getattr(self.interrupted_then_resumed, field)
+            )
+        )
+        expected_outcome = (
+            ResumeQualificationOutcome.NOT_EQUIVALENT
+            if expected_mismatches
+            else ResumeQualificationOutcome.EQUIVALENT
+        )
+        if self.mismatch_fields != expected_mismatches or self.outcome is not expected_outcome:
+            raise ValueError("CUDA resume qualification outcome and mismatches disagree")
+        if self.managed_spot_eligibility_proven != (not expected_mismatches):
+            raise ValueError("CUDA resume qualification eligibility and evidence disagree")
         return self
 
     def canonical_bytes(self) -> bytes:
@@ -501,6 +612,7 @@ __all__ = [
     "CudaRunOutcome",
     "CudaRunPurpose",
     "P4016CudaEntrypointContractV1",
+    "P4016CudaResumeQualificationReportV1",
     "P4016CudaRunReportV1",
     "execute_cuda_smoke_training",
     "load_cuda_execution_records",
