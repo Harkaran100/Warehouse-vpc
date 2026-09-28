@@ -349,6 +349,28 @@ def _prepare_writable_directory(path: Path, *, require_empty: bool) -> None:
         raise CudaTrainingError("CUDA output directory is not empty and exact")
 
 
+def _write_failed_run_report(
+    *,
+    action: CanonicalRecordIdentity,
+    package_manifest: CanonicalRecordIdentity,
+    entrypoint: CanonicalRecordIdentity,
+    seed: int,
+    attempt: int,
+    output_directory: Path,
+) -> None:
+    report = P4016CudaRunReportV1(
+        action=action,
+        package_manifest=package_manifest,
+        entrypoint=entrypoint,
+        seed=seed,
+        attempt=attempt,
+        outcome=CudaRunOutcome.FAILED,
+        failure_code=CudaRunFailureCode.TRAINER_FAILED,
+        epochs_completed=0,
+    )
+    _write_exact(output_directory / "p4-016-run-report.json", report.canonical_bytes())
+
+
 def execute_cuda_smoke_training(
     *,
     action: P4016CudaActionV1,
@@ -388,63 +410,77 @@ def execute_cuda_smoke_training(
     selected_supervision = {
         item.record_id: records.supervision[item.record_id] for item in selected
     }
-    trainer = trainer_type(
-        overrides={
-            "model": str(package.root / "weights" / "yolo26s-base.pt"),
-            "data": str(data_yaml),
-            "epochs": 1,
-            "batch": action.batch_size,
-            "imgsz": action.image_size,
-            "device": 0,
-            "workers": action.effective_workers,
-            "cache": action.cache,
-            "mosaic": action.mosaic,
-            "mixup": action.mixup,
-            "cutmix": action.cutmix,
-            "copy_paste": action.copy_paste,
-            "augmentations": None,
-            "seed": seed,
-            "deterministic": True,
-            "project": str(model_directory),
-            "name": "training",
-            "exist_ok": False,
-            "save": True,
-            "save_period": action.checkpoint_every_epochs,
-            "val": True,
-            "patience": action.early_stopping_patience_epochs,
-            "pretrained": True,
-            "resume": False,
-            "amp": False,
-            "plots": False,
-            "profile": False,
-            "verbose": False,
-            "close_mosaic": 0,
-            "multi_scale": 0.0,
-            "fraction": 1.0,
-        },
-        supervision=selected_supervision,
-        expected_epochs=1,
-    )
-    trainer.add_callback(
-        "on_model_save", lambda current: _sync_checkpoint(current, checkpoint_directory)
-    )
     try:
-        trainer.train()  # type: ignore[no-untyped-call]
-        _sync_checkpoint(trainer, checkpoint_directory)
-        checkpoint = _hash_checkpoint(Path(trainer.last))
+        trainer = trainer_type(
+            overrides={
+                "model": str(package.root / "weights" / "yolo26s-base.pt"),
+                "data": str(data_yaml),
+                "epochs": 1,
+                "batch": action.batch_size,
+                "imgsz": action.image_size,
+                "device": 0,
+                "workers": action.effective_workers,
+                "cache": action.cache,
+                "mosaic": action.mosaic,
+                "mixup": action.mixup,
+                "cutmix": action.cutmix,
+                "copy_paste": action.copy_paste,
+                "augmentations": None,
+                "seed": seed,
+                "deterministic": True,
+                "project": str(model_directory),
+                "name": "training",
+                "exist_ok": False,
+                "save": True,
+                "save_period": action.checkpoint_every_epochs,
+                "val": True,
+                "patience": action.early_stopping_patience_epochs,
+                "pretrained": True,
+                "resume": False,
+                "amp": False,
+                "plots": False,
+                "profile": False,
+                "verbose": False,
+                "close_mosaic": 0,
+                "multi_scale": 0.0,
+                "fraction": 1.0,
+            },
+            supervision=selected_supervision,
+            expected_epochs=1,
+        )
+        trainer.add_callback(
+            "on_model_save", lambda current: _sync_checkpoint(current, checkpoint_directory)
+        )
     except Exception as error:
-        report = P4016CudaRunReportV1(
+        _write_failed_run_report(
             action=action_identity,
             package_manifest=manifest_identity,
             entrypoint=entrypoint_identity,
             seed=seed,
             attempt=attempt,
-            outcome=CudaRunOutcome.FAILED,
-            failure_code=CudaRunFailureCode.TRAINER_FAILED,
-            epochs_completed=0,
+            output_directory=output_directory,
         )
-        _write_exact(output_directory / "p4-016-run-report.json", report.canonical_bytes())
-        raise CudaTrainingError("CUDA smoke trainer failed") from error
+        raise CudaTrainingError(
+            "CUDA smoke trainer initialization failed",
+            event="p4-016.cuda-trainer-initialization-failed",
+        ) from error
+    try:
+        trainer.train()  # type: ignore[no-untyped-call]
+        _sync_checkpoint(trainer, checkpoint_directory)
+        checkpoint = _hash_checkpoint(Path(trainer.last))
+    except Exception as error:
+        _write_failed_run_report(
+            action=action_identity,
+            package_manifest=manifest_identity,
+            entrypoint=entrypoint_identity,
+            seed=seed,
+            attempt=attempt,
+            output_directory=output_directory,
+        )
+        raise CudaTrainingError(
+            "CUDA smoke trainer failed",
+            event="p4-016.cuda-trainer-failed",
+        ) from error
     report = P4016CudaRunReportV1(
         action=action_identity,
         package_manifest=manifest_identity,

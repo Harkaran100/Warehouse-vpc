@@ -19,6 +19,7 @@ from warehouse_vpc.modeling.cuda_execution import (
 )
 from warehouse_vpc.modeling.cuda_package import CudaPackageMembershipV1
 from warehouse_vpc.modeling.cuda_training import (
+    CudaTrainingError,
     P4016CudaActionV1,
     P4016CudaPackageManifestV1,
     VerifiedCudaDataPackage,
@@ -121,7 +122,12 @@ class _FakeTrainer:
             callback(self)
 
 
-def test_cuda_smoke_execution_emits_exact_terminal_report(tmp_path: Path) -> None:
+class _FailingInitializationTrainer:
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("sensitive provider detail")
+
+
+def _smoke_package(tmp_path: Path) -> tuple[P4016CudaActionV1, VerifiedCudaDataPackage]:
     records = _records()
     package_root = tmp_path / "package"
     (package_root / "contracts").mkdir(parents=True)
@@ -160,6 +166,11 @@ def test_cuda_smoke_execution_emits_exact_terminal_report(tmp_path: Path) -> Non
         ),
     )
     package = VerifiedCudaDataPackage(package_root, manifest, ())
+    return action, package
+
+
+def test_cuda_smoke_execution_emits_exact_terminal_report(tmp_path: Path) -> None:
+    action, package = _smoke_package(tmp_path)
 
     report = execute_cuda_smoke_training(
         action=action,
@@ -180,3 +191,29 @@ def test_cuda_smoke_execution_emits_exact_terminal_report(tmp_path: Path) -> Non
         report.canonical_bytes()
     )
     assert report.entrypoint == _identity(P4016CudaEntrypointContractV1().canonical_bytes())
+
+
+def test_cuda_smoke_initialization_failure_emits_safe_terminal_report(tmp_path: Path) -> None:
+    action, package = _smoke_package(tmp_path)
+    output_directory = tmp_path / "output"
+
+    with pytest.raises(CudaTrainingError, match="trainer initialization failed") as error:
+        execute_cuda_smoke_training(
+            action=action,
+            package=package,
+            seed=4_016_001,
+            attempt=1,
+            model_directory=tmp_path / "model",
+            output_directory=output_directory,
+            checkpoint_directory=tmp_path / "checkpoints",
+            trainer_type=_FailingInitializationTrainer,  # type: ignore[arg-type]
+        )
+
+    assert error.value.event == "p4-016.cuda-trainer-initialization-failed"
+    report = P4016CudaRunReportV1.model_validate_json(
+        (output_directory / "p4-016-run-report.json").read_bytes()
+    )
+    assert report.outcome is CudaRunOutcome.FAILED
+    assert report.failure_code is CudaRunFailureCode.TRAINER_FAILED
+    assert report.epochs_completed == 0
+    assert report.checkpoint is None

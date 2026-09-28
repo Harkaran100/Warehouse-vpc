@@ -6,9 +6,11 @@ import os
 import shutil
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
+from ultralytics.models.yolo.detect import DetectionTrainer
 
 from scripts.phase4_verify_cuda_container import (
     CudaContainerVerificationError,
@@ -652,6 +654,40 @@ def test_cuda_training_overrides_are_exact() -> None:
         changed[key] = value
         with pytest.raises(CudaTrainingError, match=key):
             validate_cuda_training_overrides(changed)
+
+
+def test_cuda_trainer_accepts_locked_ultralytics_device_normalization(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def initialize_locked_base(trainer: object, *_args: object, **_kwargs: object) -> None:
+        trainer.args = SimpleNamespace(workers=2, device="0")  # type: ignore[attr-defined]
+        trainer.device = SimpleNamespace(type="cuda", index=0)  # type: ignore[attr-defined]
+
+    monkeypatch.setattr(DetectionTrainer, "__init__", initialize_locked_base)
+    overrides = {
+        "batch": 4,
+        "cache": False,
+        "copy_paste": 0.0,
+        "cutmix": 0.0,
+        "device": 0,
+        "epochs": 1,
+        "imgsz": 640,
+        "mixup": 0.0,
+        "mosaic": 0.0,
+        "patience": 15,
+        "save_period": 1,
+        "workers": 2,
+    }
+
+    trainer = cuda_training.CudaPartialLabelDetectionTrainer(
+        overrides=overrides,
+        supervision={"sample": object()},  # type: ignore[dict-item]
+        expected_epochs=1,
+    )
+
+    assert trainer.args.device == "0"
+    assert trainer.device.type == "cuda"
+    assert trainer.device.index == 0
 
 
 def test_cuda_dockerfile_and_build_contract_are_immutable_and_offline() -> None:

@@ -72,6 +72,15 @@ type RelativePackagePath = Annotated[
 class CudaTrainingError(ValueError):
     """The CUDA package, action, trainer, or runtime is unsafe to use."""
 
+    def __init__(
+        self,
+        message: str,
+        *,
+        event: str = "p4-016.cuda-admission-failed",
+    ) -> None:
+        super().__init__(message)
+        self.event = event
+
 
 class CudaPackageRole(StrEnum):
     DATA_CONFIG = "DATA_CONFIG"
@@ -718,7 +727,12 @@ class CudaPartialLabelDetectionTrainer(DetectionTrainer):
         if not self._warehouse_supervision:
             raise CudaTrainingError("CUDA trainer supervision cannot be empty")
         super().__init__(*args, **kwargs)
-        if self.args.workers != 2 or self.args.device != 0:
+        if (
+            self.args.workers != 2
+            or self.args.device != "0"
+            or self.device.type != "cuda"
+            or self.device.index != 0
+        ):
             raise CudaTrainingError("CUDA trainer effective device or workers changed")
 
     def set_model_attributes(self) -> None:
@@ -988,7 +1002,10 @@ def _main() -> int:
                 '{"event":"p4-016.cuda-smoke-succeeded","report_sha256":"'
                 f"{report.content_digest}" + '"}'
             )
-    except (CudaTrainingError, OSError, ValueError):
+    except CudaTrainingError as error:
+        print('{"event":"' + error.event + '"}')
+        return 1
+    except (OSError, ValueError):
         print('{"event":"p4-016.cuda-admission-failed"}')
         return 1
     return 0
