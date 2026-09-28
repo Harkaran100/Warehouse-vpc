@@ -1,14 +1,21 @@
 from __future__ import annotations
 
 import hashlib
+from copy import deepcopy
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
+import numpy as np
 import pytest
+import torch
 
 from warehouse_vpc.modeling.contracts import CanonicalClass
 from warehouse_vpc.modeling.cuda_resume import (
     CudaResumeArchiveError,
+    capture_cuda_trainer_state,
     load_cuda_resume_archive,
+    restore_cuda_trainer_state,
     write_cuda_resume_archive,
 )
 from warehouse_vpc.modeling.manifests import BlobIdentity, CanonicalRecordIdentity, SeedSet
@@ -42,6 +49,7 @@ def _archive_fixture() -> tuple[
 ]:
     kinds = (
         CheckpointComponentKind.MODEL_WEIGHTS,
+        CheckpointComponentKind.MODEL_GRADIENTS,
         CheckpointComponentKind.EMA_WEIGHTS,
         CheckpointComponentKind.OPTIMIZER_STATE,
         CheckpointComponentKind.LR_SCHEDULER_STATE,
@@ -51,6 +59,8 @@ def _archive_fixture() -> tuple[
         CheckpointComponentKind.TORCH_CPU_RNG_STATE,
         CheckpointComponentKind.DATA_SAMPLER_STATE,
         CheckpointComponentKind.DATALOADER_GENERATOR_STATE,
+        CheckpointComponentKind.GRADIENT_ACCUMULATION_STATE,
+        CheckpointComponentKind.TRAINING_TRACE_STATE,
     )
     payloads = {(kind, None): f"payload:{kind.value}".encode() for kind in kinds}
     payloads[(CheckpointComponentKind.TORCH_CUDA_RNG_STATE, 0)] = b"payload:cuda:0"
@@ -135,3 +145,117 @@ def test_cuda_resume_archive_rejects_incomplete_payload_inventory(tmp_path: Path
     payloads.pop(next(iter(payloads)))
     with pytest.raises(CudaResumeArchiveError, match="component set is incomplete"):
         write_cuda_resume_archive(root=tmp_path / "resume", bundle=bundle, component_payloads=payloads)
+
+
+def _fake_trainer() -> Any:
+    model = torch.nn.Linear(2, 1)
+    optimizer = torch.optim.SGD(model.parameters(), lr=0.1, momentum=0.9)
+    loss = model(torch.tensor([[1.0, 2.0]])).sum()
+    loss.backward()
+    optimizer.step()
+    scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=lambda _: 1.0)
+    generator = torch.Generator().manual_seed(17)
+    sampler_generator = torch.Generator().manual_seed(19)
+    return SimpleNamespace(
+        device=torch.device("cuda:0"),
+        model=model,
+        ema=SimpleNamespace(ema=deepcopy(model)),
+        optimizer=optimizer,
+        scheduler=scheduler,
+        scaler=torch.amp.GradScaler("cuda", enabled=False),
+        train_loader=SimpleNamespace(
+            generator=generator,
+            sampler=SimpleNamespace(generator=sampler_generator),
+        ),
+        stopper=SimpleNamespace(
+            best_fitness=0.25,
+            best_epoch=1,
+            patience=15,
+            possible_stop=False,
+        ),
+        start_epoch=1,
+    )
+
+
+def _bundle_from_snapshot(snapshot: Any) -> TrainingCheckpointBundleV1:
+    return TrainingCheckpointBundleV1(
+        plan=_record(b"plan"),
+        source_request=_record(b"request"),
+        run_id="cuda-resume-qualification",
+        source_attempt=1,
+        checkpoint_artifact_id="interruption-epoch-1",
+        checkpoint_step=1,
+        checkpoint_blob=checkpoint_component_aggregate_blob(snapshot.components),
+        seeds=SeedSet(python=4_016_001, numpy=4_016_001, framework=4_016_001, data_order=4_016_001),
+        training_membership=_record(b"training-membership"),
+        validation_membership=_record(b"validation-membership"),
+        partial_label_policy_sha256=hashlib.sha256(b"policy").hexdigest(),
+        class_order=(CanonicalClass.PERSON, CanonicalClass.FORKLIFT),
+        training_parameters=_record(b"parameters"),
+        execution_environment=_record(b"environment"),
+        container_image=_record(b"container-image"),
+        accelerator=CheckpointAccelerator.CUDA,
+        ema_enabled=True,
+        gradient_scaler_enabled=False,
+        cuda_device_count=1,
+        progress=snapshot.observation.progress,
+        early_stopping=snapshot.observation.early_stopping,
+        selection_metric=CheckpointSelectionMetricV1(
+            metric_id="trainer-fitness",
+            metric_value=0.25,
+        ),
+        components=snapshot.components,
+    )
+
+
+def test_cuda_trainer_state_capture_and_restore_is_exact(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cuda_state = {"value": torch.tensor([7, 8, 9], dtype=torch.uint8)}
+    monkeypatch.setattr(torch.cuda, "device_count", lambda: 1)
+    monkeypatch.setattr(torch.cuda, "get_rng_state_all", lambda: [cuda_state["value"].clone()])
+    monkeypatch.setattr(
+        torch.cuda,
+        "set_rng_state",
+        lambda value, device=0: cuda_state.update(value=value.clone()),
+    )
+    np.random.seed(23)
+    torch.manual_seed(29)
+    trainer = _fake_trainer()
+    checkpoint = tmp_path / "last.pt"
+    checkpoint.write_bytes(b"exact-full-checkpoint")
+    sample_order = tuple(f"sample-{index:03d}" for index in range(64))
+    metric_trace = ({"fitness": 0.25, "map50": 0.1},)
+    snapshot = capture_cuda_trainer_state(
+        trainer=trainer,
+        completed_epochs=1,
+        global_step=16,
+        samples_consumed=64,
+        last_optimizer_step=15,
+        sample_order=sample_order,
+        metric_trace=metric_trace,
+        selected_checkpoint=checkpoint,
+    )
+    bundle = _bundle_from_snapshot(snapshot)
+    archive = write_cuda_resume_archive(
+        root=tmp_path / "resume",
+        bundle=bundle,
+        component_payloads=snapshot.component_payloads,
+    )
+
+    resumed = _fake_trainer()
+    restored = restore_cuda_trainer_state(trainer=resumed, archive=archive)
+    assert restored.last_optimizer_step == 15
+    assert restored.sample_order == sample_order
+    assert restored.metric_trace == metric_trace
+    recaptured = capture_cuda_trainer_state(
+        trainer=resumed,
+        completed_epochs=1,
+        global_step=16,
+        samples_consumed=64,
+        last_optimizer_step=restored.last_optimizer_step,
+        sample_order=restored.sample_order,
+        metric_trace=restored.metric_trace,
+        selected_checkpoint=checkpoint,
+    )
+    assert recaptured.observation == snapshot.observation

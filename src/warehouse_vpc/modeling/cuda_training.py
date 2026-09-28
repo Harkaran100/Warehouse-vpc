@@ -6,19 +6,29 @@ import argparse
 import hashlib
 import hmac
 import importlib.metadata
+import math
 import os
 import platform
 import stat
+import time
+import warnings
 from copy import copy
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path, PurePosixPath
-from typing import Annotated, Any, Literal, cast
+from typing import Annotated, Any, Literal, cast, no_type_check
 
+import numpy as np
 import torch
 from pydantic import Field, Strict, StringConstraints, field_validator, model_validator
+from torch import distributed as dist
 from torch import nn
+from torch.utils.data import DataLoader
+from ultralytics.data.build import seed_worker
 from ultralytics.models.yolo.detect import DetectionTrainer
+from ultralytics.utils import LOGGER, RANK, colorstr
+from ultralytics.utils.torch_utils import autocast, unset_deterministic, unwrap_model
+from ultralytics.utils.tqdm import TQDM
 
 from warehouse_vpc.contracts.canonical import JsonValue, canonical_bytes, parse_json_strict
 from warehouse_vpc.contracts.envelope import Sha256Digest
@@ -699,7 +709,7 @@ _CUDA_TRAINING_OVERRIDES: dict[str, object] = {
 
 
 def validate_cuda_training_overrides(
-    overrides: dict[str, Any], *, expected_epochs: Literal[1, 80] = 80
+    overrides: dict[str, Any], *, expected_epochs: Literal[1, 2, 80] = 80
 ) -> None:
     for key, expected in _CUDA_TRAINING_OVERRIDES.items():
         if key == "epochs":
@@ -716,7 +726,7 @@ class CudaPartialLabelDetectionTrainer(DetectionTrainer):
         self,
         *args: Any,
         supervision: dict[str, PartialLabelSampleSupervisionV1],
-        expected_epochs: Literal[1, 80] = 80,
+        expected_epochs: Literal[1, 2, 80] = 80,
         **kwargs: Any,
     ) -> None:
         overrides = kwargs.get("overrides")
@@ -754,6 +764,372 @@ class CudaPartialLabelDetectionTrainer(DetectionTrainer):
             _callbacks=self.callbacks,
             supervision=self._warehouse_supervision,
         )
+
+
+class CudaResumablePartialLabelDetectionTrainer(CudaPartialLabelDetectionTrainer):
+    """CUDA trainer with epoch-bounded worker lifetime and restorable data order."""
+
+    _warehouse_last_optimizer_step: int
+
+    def __init__(
+        self,
+        *args: Any,
+        sample_id_by_media_path: dict[str, str],
+        resume_archive: object | None = None,
+        trace_prefix: tuple[tuple[str, ...], tuple[dict[str, float], ...]] = ((), ()),
+        **kwargs: Any,
+    ) -> None:
+        if not sample_id_by_media_path or len(sample_id_by_media_path) != len(
+            set(sample_id_by_media_path.values())
+        ):
+            raise CudaTrainingError("resumable CUDA sample identity mapping is invalid")
+        self._warehouse_sample_id_by_media_path = dict(sample_id_by_media_path)
+        self._warehouse_resume_archive = resume_archive
+        self._warehouse_sample_order = list(trace_prefix[0])
+        self._warehouse_metric_trace = [dict(item) for item in trace_prefix[1]]
+        self._warehouse_last_optimizer_step = -1
+        super().__init__(*args, **kwargs)
+
+    def _setup_train(self) -> None:
+        super()._setup_train()  # type: ignore[no-untyped-call]
+        if self._warehouse_resume_archive is not None:
+            from warehouse_vpc.modeling.cuda_resume import (
+                VerifiedCudaResumeArchive,
+                restore_cuda_trainer_state,
+            )
+
+            if not isinstance(self._warehouse_resume_archive, VerifiedCudaResumeArchive):
+                raise CudaTrainingError("resumable CUDA archive type changed")
+            restored = restore_cuda_trainer_state(
+                trainer=self,
+                archive=self._warehouse_resume_archive,
+            )
+            if self._warehouse_sample_order and tuple(self._warehouse_sample_order) != (
+                restored.sample_order
+            ):
+                raise CudaTrainingError("resumable CUDA sample trace prefix changed")
+            if self._warehouse_metric_trace and tuple(self._warehouse_metric_trace) != (
+                restored.metric_trace
+            ):
+                raise CudaTrainingError("resumable CUDA metric trace prefix changed")
+            self._warehouse_sample_order = list(restored.sample_order)
+            self._warehouse_metric_trace = [dict(item) for item in restored.metric_trace]
+            self._warehouse_last_optimizer_step = restored.last_optimizer_step
+
+    @no_type_check
+    def _do_train(self) -> None:
+        """Perform the full training loop including setup, epoch iteration, validation, and final evaluation."""
+        if self.world_size > 1:
+            self._setup_ddp()
+        self._setup_train()
+
+        nb = len(self.train_loader)  # number of batches
+        nw = self._get_warmup_iterations(nb)
+        last_opt_step = self._warehouse_last_optimizer_step
+        self.epoch_time = None
+        self.epoch_time_start = time.time()
+        self.train_time_start = time.time()
+        self.run_callbacks("on_train_start")
+        LOGGER.info(
+            f"Image sizes {self.args.imgsz} train, {self.args.imgsz} val\n"
+            f"Using {self.train_loader.num_workers * (self.world_size or 1)} dataloader workers\n"
+            f"Logging results to {colorstr('bold', self.save_dir)}\n"
+            f"Starting training for " + (f"{self.args.time} hours..." if self.args.time else f"{self.epochs} epochs...")
+        )
+        if self.args.close_mosaic:
+            base_idx = (self.epochs - self.args.close_mosaic) * nb
+            self.plot_idx.extend([base_idx, base_idx + 1, base_idx + 2])
+        epoch = self.start_epoch
+        if self.start_epoch == 0:
+            self.optimizer.zero_grad()
+        self._oom_retries = 0  # OOM auto-reduce counter for first epoch
+        while True:
+            self.epoch = epoch
+            self.run_callbacks("on_train_epoch_start")
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")  # suppress 'Detected lr_scheduler.step() before optimizer.step()'
+                self.scheduler.step()
+
+            self._model_train()
+            if RANK != -1:
+                self.train_loader.sampler.set_epoch(epoch)
+            pbar = enumerate(self.train_loader)
+            # Update dataloader attributes (optional)
+            if epoch == (self.epochs - self.args.close_mosaic):
+                self._close_dataloader_mosaic()
+                self.train_loader.reset()
+
+            if RANK in {-1, 0}:
+                if self.loss_names:
+                    LOGGER.info(self.progress_string())
+                pbar = TQDM(enumerate(self.train_loader), total=nb)
+            self.tloss = None
+            for i, batch in pbar:
+                self.run_callbacks("on_train_batch_start")
+                # Warmup
+                ni = i + nb * epoch
+                if ni < nw:
+                    xi = [0, nw]  # x interp
+                    self.accumulate = max(1, int(np.interp(ni, xi, [1, self.args.nbs / self.batch_size]).round()))
+                    for x in self.optimizer.param_groups:
+                        # Bias lr falls from 0.1 to lr0, all other lrs rise from 0.0 to lr0
+                        x["lr"] = float(
+                            np.interp(
+                                ni,
+                                xi,
+                                [
+                                    self.args.warmup_bias_lr if x.get("param_group") == "bias" else 0.0,
+                                    x["initial_lr"] * self.lf(epoch),
+                                ],
+                            )
+                        )
+                        if "momentum" in x:
+                            x["momentum"] = float(np.interp(ni, xi, [self.args.warmup_momentum, self.args.momentum]))
+
+                # Forward
+                try:
+                    with autocast(self.amp, device=self.device.type):
+                        batch = self.preprocess_batch(batch)
+                        if self.args.compile:
+                            # Decouple inference and loss calculations for improved compile performance
+                            preds = self.model(batch["img"])
+                            loss, self.loss_items = unwrap_model(self.model).loss(batch, preds)
+                        else:
+                            loss, self.loss_items = self.model(batch)
+                        self.loss = loss.sum()
+                        if RANK != -1:
+                            self.loss *= self.world_size
+                        if not self.loss_names:  # derive loss names from the criterion's loss dict on first batch
+                            self.loss_names = tuple(self.loss_items)
+                            if RANK in {-1, 0}:
+                                LOGGER.info(self.progress_string())
+                                self.metrics.update(dict.fromkeys(self.label_loss_items(prefix="val"), 0.0))
+                        self.tloss = (
+                            self.loss_items
+                            if self.tloss is None
+                            else {k: (self.tloss[k] * i + v) / (i + 1) for k, v in self.loss_items.items()}
+                        )
+
+                    # Backward
+                    self.scaler.scale(self.loss).backward()
+                except RuntimeError as e:
+                    is_oom = "out of memory" in str(e).lower()  # torch.cuda.OutOfMemoryError requires torch>=1.13
+                    if not is_oom and not any(
+                        s in str(e)
+                        for s in (
+                            "CUBLAS_STATUS_ALLOC_FAILED",
+                            "CUDNN_STATUS_INTERNAL_ERROR",
+                            "unable to find an engine",
+                        )
+                    ):
+                        raise
+                    if epoch > self.start_epoch or self._oom_retries >= 3 or RANK != -1:
+                        raise  # only auto-reduce during first epoch on single GPU, max 3 retries
+                    self._oom_retries += 1
+                    old_batch = self.batch_size
+                    self.args.batch = self.batch_size = max(self.batch_size // 2, 1)
+                    error = f"{self.device.type.upper()} out of memory" if is_oom else "CUDA backend memory error"
+                    LOGGER.warning(
+                        f"{error} with batch={old_batch}. "
+                        f"Reducing to batch={self.batch_size} and retrying ({self._oom_retries}/3)."
+                    )
+                    batch = loss = preds = None
+                    self.loss = self.loss_items = self.tloss = None
+                    self._clear_memory()
+                    self._build_train_pipeline()  # rebuild dataloaders, optimizer, scheduler
+                    self.scheduler.last_epoch = self.start_epoch - 1
+                    nb = len(self.train_loader)
+                    nw = self._get_warmup_iterations(nb)
+                    last_opt_step = -1
+                    self._warehouse_last_optimizer_step = -1
+                    self.optimizer.zero_grad()
+                    break  # restart epoch loop with reduced batch size
+                if ni - last_opt_step >= self.accumulate:
+                    self.optimizer_step()
+                    last_opt_step = ni
+                    self._warehouse_last_optimizer_step = ni
+
+                    # Timed stopping
+                    if self.args.time:
+                        self.stop = (time.time() - self.train_time_start) > (self.args.time * 3600)
+                        if RANK != -1:  # if DDP training
+                            broadcast_list = [self.stop if RANK == 0 else None]
+                            dist.broadcast_object_list(broadcast_list, 0)  # broadcast 'stop' to all ranks
+                            self.stop = broadcast_list[0]
+                        if self.stop:  # training time exceeded
+                            break
+
+                # Log
+                if RANK in {-1, 0}:
+                    loss_length = len(self.tloss)
+                    pbar.set_description(
+                        ("%11s" * 2 + "%11.4g" * (2 + loss_length))
+                        % (
+                            f"{epoch + 1}/{self.epochs}",
+                            f"{self._get_memory():.3g}G",  # (GB) GPU memory util
+                            *self.tloss.values(),  # losses
+                            batch.get("cls", batch["img"]).shape[0],  # no. of instances
+                            batch["img"].shape[-1],  # imgsz, i.e 640
+                        )
+                    )
+                    self.run_callbacks("on_batch_end")
+                    if self.args.plots and ni in self.plot_idx:
+                        self.plot_training_samples(batch, ni)
+
+                self.run_callbacks("on_train_batch_end")
+                if self.stop:
+                    break  # allow external stop (e.g. platform cancellation) between batches
+            else:
+                # for/else: this block runs only when the for loop completes without break (no OOM retry)
+                self._oom_retries = 0  # reset OOM counter after successful first epoch
+
+            if self._oom_retries and not self.stop:
+                continue  # OOM recovery broke the for loop, restart with reduced batch size
+
+            if hasattr(unwrap_model(self.model).criterion, "update"):
+                unwrap_model(self.model).criterion.update()
+
+            self.lr = {f"lr/pg{ir}": x["lr"] for ir, x in enumerate(self.optimizer.param_groups)}  # for loggers
+
+            self.run_callbacks("on_train_epoch_end")
+            if RANK in {-1, 0}:
+                self.ema.update_attr(self.model, include=["yaml", "nc", "args", "names", "stride", "class_weights"])
+
+            # Validation
+            final_epoch = epoch + 1 >= self.epochs
+            if self.args.val or final_epoch or self.stopper.possible_stop or self.stop:
+                self._clear_memory(None if self.device.type == "mps" else 0.5)  # prevent VRAM spike
+                self.metrics, self.fitness = self.validate()
+
+            # NaN recovery
+            if self._handle_nan_recovery(epoch):
+                continue
+
+            self.nan_recovery_attempts = 0
+            if RANK in {-1, 0}:
+                self.save_metrics(metrics={**self.label_loss_items(self.tloss), **self.metrics, **self.lr})
+                self.stop |= self.stopper(epoch + 1, self.fitness) or final_epoch
+                if self.args.time:
+                    self.stop |= (time.time() - self.train_time_start) > (self.args.time * 3600)
+
+                # Save model
+                if (self.args.save or final_epoch) and self.save_model():
+                    self.run_callbacks("on_model_save")
+
+            # Scheduler
+            t = time.time()
+            self.epoch_time = t - self.epoch_time_start
+            self.epoch_time_start = t
+            if self.args.time:
+                mean_epoch_time = (t - self.train_time_start) / (epoch - self.start_epoch + 1)
+                self.epochs = self.args.epochs = math.ceil(self.args.time * 3600 / mean_epoch_time)
+                nw = self._get_warmup_iterations(nb)
+                self._setup_scheduler()
+                self.scheduler.last_epoch = self.epoch  # do not move
+                self.stop |= epoch >= self.epochs  # stop if exceeded epochs
+            self.run_callbacks("on_fit_epoch_end")
+            # clear if memory utilization > 50%; always clear on MPS due to leak https://github.com/ultralytics/ultralytics/issues/22621
+            self._clear_memory(None if self.device.type == "mps" else 0.5)
+
+            # Early Stopping
+            if RANK != -1:  # if DDP training
+                broadcast_list = [self.stop if RANK == 0 else None]
+                dist.broadcast_object_list(broadcast_list, 0)  # broadcast 'stop' to all ranks
+                self.stop = broadcast_list[0]
+            if self.stop:
+                break  # must break all DDP ranks
+            epoch += 1
+
+        seconds = time.time() - self.train_time_start
+        LOGGER.info(f"\n{epoch - self.start_epoch + 1} epochs completed in {seconds / 3600:.3f} hours.")
+        # Do final val with best.pt
+        self.final_eval()
+        if RANK in {-1, 0}:
+            if self.args.plots:
+                self.plot_metrics()
+            self.run_callbacks("on_train_end")
+        self._clear_memory()
+        for loader in (self.train_loader, self.test_loader):
+            if hasattr(loader, "close"):
+                loader.close()  # shut down persistent dataloader workers so none survive to interpreter exit
+        unset_deterministic()
+        self.run_callbacks("teardown")
+
+    def preprocess_batch(self, batch: dict[str, Any]) -> dict[str, Any]:
+        image_paths = batch.get("im_file")
+        if not isinstance(image_paths, (list, tuple)) or not all(
+            isinstance(value, str) for value in image_paths
+        ):
+            raise CudaTrainingError("resumable CUDA batch sample identities are unavailable")
+        try:
+            self._warehouse_sample_order.extend(
+                self._warehouse_sample_id_by_media_path[value] for value in image_paths
+            )
+        except KeyError as error:
+            raise CudaTrainingError("resumable CUDA batch escaped admitted membership") from error
+        return super().preprocess_batch(batch)
+
+    def capture_resume_snapshot(self) -> object:
+        """Capture the just-saved full checkpoint before final stripping."""
+
+        from warehouse_vpc.modeling.cuda_resume import capture_cuda_trainer_state
+
+        completed_epochs = self.epoch + 1
+        current_metrics = cast(dict[str, Any], self.metrics)
+        fitness = cast(float, self.fitness)
+        metrics = {
+            key: float(value)
+            for key, value in sorted({**current_metrics, "fitness": fitness}.items())
+        }
+        if len(self._warehouse_metric_trace) == completed_epochs - 1:
+            self._warehouse_metric_trace.append(metrics)
+        elif len(self._warehouse_metric_trace) != completed_epochs:
+            raise CudaTrainingError("resumable CUDA metric trace position changed")
+        return capture_cuda_trainer_state(
+            trainer=self,
+            completed_epochs=completed_epochs,
+            global_step=completed_epochs * len(self.train_loader),
+            samples_consumed=len(self._warehouse_sample_order),
+            last_optimizer_step=self._warehouse_last_optimizer_step,
+            sample_order=tuple(self._warehouse_sample_order),
+            metric_trace=tuple(self._warehouse_metric_trace),
+            selected_checkpoint=Path(self.last),
+        )
+
+    def get_dataloader(
+        self,
+        dataset_path: str,
+        batch_size: int = 16,
+        rank: int = -1,
+        mode: str = "train",
+    ) -> DataLoader[Any]:
+        if rank != -1 or mode not in {"train", "val"}:
+            raise CudaTrainingError("resumable CUDA dataloader scope changed")
+        dataset = self.build_dataset(dataset_path, mode, batch_size)
+        shuffle = mode == "train"
+        if getattr(dataset, "rect", False) and shuffle:
+            raise CudaTrainingError("resumable CUDA training dataset became rectangular")
+        workers = self.args.workers if mode == "train" else self.args.workers * 2
+        batches = (len(dataset) + batch_size - 1) // batch_size
+        workers = min(os.cpu_count() or 1, workers, 0 if batches <= 1 else batches)
+        generator = torch.Generator()
+        generator.manual_seed(6_148_914_691_236_517_205)
+        loader = DataLoader(
+            dataset=dataset,
+            batch_size=min(batch_size, len(dataset)),
+            shuffle=shuffle,
+            num_workers=workers,
+            prefetch_factor=4 if workers > 0 else None,
+            pin_memory=self.device.type == "cuda" and torch.cuda.is_available(),
+            collate_fn=getattr(dataset, "collate_fn", None),
+            worker_init_fn=seed_worker,
+            generator=generator,
+            drop_last=bool(self.args.compile and mode == "train"),
+            persistent_workers=False,
+        )
+        if loader.generator is not generator or getattr(loader.sampler, "generator", None) is not generator:
+            raise CudaTrainingError("resumable CUDA data-order generator changed")
+        return loader
 
 
 def build_cuda_container_contract(*, repository_root: Path) -> P4016CudaContainerBuildV1:
@@ -1017,6 +1393,7 @@ __all__ = [
     "CudaPackageShardReferenceV1",
     "CudaPackageShardV1",
     "CudaPartialLabelDetectionTrainer",
+    "CudaResumablePartialLabelDetectionTrainer",
     "CudaRuntimeObservationV1",
     "CudaTrainingError",
     "P4016CudaActionV1",

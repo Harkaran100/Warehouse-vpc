@@ -2,14 +2,18 @@ from __future__ import annotations
 
 import ctypes
 import hashlib
+import inspect
 import os
 import shutil
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
+import torch
 from pydantic import ValidationError
+from ultralytics.engine.trainer import BaseTrainer
 from ultralytics.models.yolo.detect import DetectionTrainer
 
 from scripts.phase4_verify_cuda_container import (
@@ -32,6 +36,7 @@ from warehouse_vpc.modeling.cuda_training import (
     CudaPackageRole,
     CudaPackageShardReferenceV1,
     CudaPackageShardV1,
+    CudaResumablePartialLabelDetectionTrainer,
     CudaRuntimeObservationV1,
     CudaTrainingError,
     P4016CudaActionV1,
@@ -688,6 +693,59 @@ def test_cuda_trainer_accepts_locked_ultralytics_device_normalization(
     assert trainer.args.device == "0"
     assert trainer.device.type == "cuda"
     assert trainer.device.index == 0
+
+
+def test_resumable_cuda_loader_restores_next_epoch_order_exactly() -> None:
+    dataset = torch.utils.data.TensorDataset(torch.arange(16))
+
+    def loader() -> torch.utils.data.DataLoader[Any]:
+        trainer = object.__new__(CudaResumablePartialLabelDetectionTrainer)
+        trainer.args = SimpleNamespace(workers=0, compile=False)
+        trainer.device = torch.device("cuda:0")
+        trainer.build_dataset = lambda *_args, **_kwargs: dataset
+        return trainer.get_dataloader("unused", batch_size=4, rank=-1, mode="train")
+
+    control = loader()
+    first_epoch = tuple(int(value) for batch in control for value in batch[0])
+    state_after_first = control.generator.get_state()
+    second_epoch = tuple(int(value) for batch in control for value in batch[0])
+
+    resumed = loader()
+    resumed.generator.set_state(state_after_first)
+    resumed_epoch = tuple(int(value) for batch in resumed for value in batch[0])
+
+    assert len(first_epoch) == len(second_epoch) == 16
+    assert first_epoch != second_epoch
+    assert resumed_epoch == second_epoch
+
+
+def test_resumable_cuda_loop_matches_locked_upstream_except_resume_state() -> None:
+    source = inspect.getsource(CudaResumablePartialLabelDetectionTrainer._do_train)
+    source = source.replace("    @no_type_check\n", "", 1)
+    source = source.replace("    def _do_train(self) -> None:", "    def _do_train(self):", 1)
+    source = source.replace(
+        "        last_opt_step = self._warehouse_last_optimizer_step",
+        "        last_opt_step = -1",
+        1,
+    )
+    source = source.replace(
+        "                    self._warehouse_last_optimizer_step = -1\n",
+        "",
+        1,
+    )
+    source = source.replace(
+        "                    self._warehouse_last_optimizer_step = ni\n",
+        "",
+        1,
+    )
+    source = source.replace(
+        "        if self.start_epoch == 0:\n            self.optimizer.zero_grad()",
+        "        self.optimizer.zero_grad()  # zero any resumed gradients to ensure stability on train start",
+        1,
+    )
+
+    assert source == inspect.getsource(BaseTrainer._do_train)
+    assert cuda_training.CudaPartialLabelDetectionTrainer._do_train is BaseTrainer._do_train
 
 
 def test_cuda_dockerfile_and_build_contract_are_immutable_and_offline() -> None:

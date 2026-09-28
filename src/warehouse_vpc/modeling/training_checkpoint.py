@@ -45,6 +45,7 @@ class CheckpointAccelerator(StrEnum):
 
 class CheckpointComponentKind(StrEnum):
     MODEL_WEIGHTS = "MODEL_WEIGHTS"
+    MODEL_GRADIENTS = "MODEL_GRADIENTS"
     EMA_WEIGHTS = "EMA_WEIGHTS"
     OPTIMIZER_STATE = "OPTIMIZER_STATE"
     LR_SCHEDULER_STATE = "LR_SCHEDULER_STATE"
@@ -56,6 +57,8 @@ class CheckpointComponentKind(StrEnum):
     TORCH_CUDA_RNG_STATE = "TORCH_CUDA_RNG_STATE"
     DATA_SAMPLER_STATE = "DATA_SAMPLER_STATE"
     DATALOADER_GENERATOR_STATE = "DATALOADER_GENERATOR_STATE"
+    GRADIENT_ACCUMULATION_STATE = "GRADIENT_ACCUMULATION_STATE"
+    TRAINING_TRACE_STATE = "TRAINING_TRACE_STATE"
 
 
 class ResumeQualificationOutcome(StrEnum):
@@ -301,9 +304,12 @@ class TrainingCheckpointBundleV1(_CheckpointSchemaV1):
             CheckpointComponentKind.DATALOADER_GENERATOR_STATE,
         }
         singular = required | {
+            CheckpointComponentKind.MODEL_GRADIENTS,
             CheckpointComponentKind.EMA_WEIGHTS,
             CheckpointComponentKind.GRADIENT_SCALER_STATE,
             CheckpointComponentKind.TORCH_MPS_RNG_STATE,
+            CheckpointComponentKind.GRADIENT_ACCUMULATION_STATE,
+            CheckpointComponentKind.TRAINING_TRACE_STATE,
         }
         if any(kinds.count(kind) > 1 for kind in singular):
             raise ValueError("checkpoint singular components may appear only once")

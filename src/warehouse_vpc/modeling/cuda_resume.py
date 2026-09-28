@@ -4,16 +4,28 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import io
 import os
+import random
 import stat
+from base64 import b64decode, b64encode
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, cast
 
+import numpy as np
+import torch
+
+from warehouse_vpc.contracts.canonical import JsonValue, canonical_bytes, parse_json_strict
+from warehouse_vpc.modeling.manifests import BlobIdentity, CanonicalRecordIdentity
 from warehouse_vpc.modeling.training_checkpoint import (
     CheckpointComponentKind,
     CheckpointStateComponentV1,
+    EarlyStoppingStateV1,
+    ResumeEquivalenceObservationV1,
     TrainingCheckpointArtifact,
     TrainingCheckpointBundleV1,
+    TrainingProgressStateV1,
     freeze_training_checkpoint_bundle,
     load_training_checkpoint_bundle,
 )
@@ -21,6 +33,23 @@ from warehouse_vpc.modeling.training_checkpoint import (
 CUDA_RESUME_BUNDLE_NAME = "resume-bundle.json"
 CUDA_RESUME_COMPONENT_DIRECTORY = "components"
 CUDA_RESUME_COMPONENT_MAX_BYTES = 2 * 1024 * 1024 * 1024
+P4_016_CUDA_REQUIRED_RESUME_COMPONENTS = frozenset(
+    {
+        (CheckpointComponentKind.MODEL_WEIGHTS, None),
+        (CheckpointComponentKind.MODEL_GRADIENTS, None),
+        (CheckpointComponentKind.EMA_WEIGHTS, None),
+        (CheckpointComponentKind.OPTIMIZER_STATE, None),
+        (CheckpointComponentKind.LR_SCHEDULER_STATE, None),
+        (CheckpointComponentKind.PYTHON_RNG_STATE, None),
+        (CheckpointComponentKind.NUMPY_RNG_STATE, None),
+        (CheckpointComponentKind.TORCH_CPU_RNG_STATE, None),
+        (CheckpointComponentKind.TORCH_CUDA_RNG_STATE, 0),
+        (CheckpointComponentKind.DATA_SAMPLER_STATE, None),
+        (CheckpointComponentKind.DATALOADER_GENERATOR_STATE, None),
+        (CheckpointComponentKind.GRADIENT_ACCUMULATION_STATE, None),
+        (CheckpointComponentKind.TRAINING_TRACE_STATE, None),
+    }
+)
 
 
 class CudaResumeArchiveError(ValueError):
@@ -34,6 +63,20 @@ class VerifiedCudaResumeArchive:
     component_paths: dict[tuple[CheckpointComponentKind, int | None], Path]
 
 
+@dataclass(frozen=True, slots=True)
+class CudaTrainerStateSnapshot:
+    components: tuple[CheckpointStateComponentV1, ...]
+    component_payloads: dict[tuple[CheckpointComponentKind, int | None], bytes]
+    observation: ResumeEquivalenceObservationV1
+
+
+@dataclass(frozen=True, slots=True)
+class RestoredCudaTrainerState:
+    last_optimizer_step: int
+    sample_order: tuple[str, ...]
+    metric_trace: tuple[dict[str, float], ...]
+
+
 def _component_key(component: CheckpointStateComponentV1) -> tuple[CheckpointComponentKind, int | None]:
     return component.kind, component.replica_index
 
@@ -41,6 +84,132 @@ def _component_key(component: CheckpointStateComponentV1) -> tuple[CheckpointCom
 def _component_name(component: CheckpointStateComponentV1) -> str:
     suffix = "" if component.replica_index is None else f"-{component.replica_index:02d}"
     return f"{component.kind.value.lower().replace('_', '-')}{suffix}.bin"
+
+
+def _blob(payload: bytes, *, media_type: str) -> BlobIdentity:
+    return BlobIdentity(
+        sha256=hashlib.sha256(payload).hexdigest(),
+        byte_size=len(payload),
+        media_type=media_type,
+    )
+
+
+def _identity(payload: bytes) -> CanonicalRecordIdentity:
+    return CanonicalRecordIdentity(
+        sha256=hashlib.sha256(payload).hexdigest(),
+        byte_size=len(payload),
+    )
+
+
+def _freeze_torch_state(value: object) -> bytes:
+    buffer = io.BytesIO()
+    try:
+        torch.save(value, buffer)
+    except Exception as error:
+        raise CudaResumeArchiveError("CUDA trainer state could not be serialized") from error
+    payload = buffer.getvalue()
+    if not payload or len(payload) > CUDA_RESUME_COMPONENT_MAX_BYTES:
+        raise CudaResumeArchiveError("CUDA trainer state serialization is invalid")
+    return payload
+
+
+def _load_torch_state(path: Path) -> object:
+    try:
+        return torch.load(path, map_location="cpu", weights_only=True)
+    except Exception as error:
+        raise CudaResumeArchiveError("CUDA trainer state could not be restored safely") from error
+
+
+def _tensor_bytes(value: torch.Tensor) -> str:
+    tensor = value.detach().cpu().contiguous().view(torch.uint8)
+    return b64encode(bytes(tensor.tolist())).decode("ascii")
+
+
+def _state_tensor(value: object, *, label: str) -> torch.Tensor:
+    if not isinstance(value, str):
+        raise CudaResumeArchiveError(f"CUDA {label} state is invalid")
+    try:
+        payload = b64decode(value, validate=True)
+    except ValueError as error:
+        raise CudaResumeArchiveError(f"CUDA {label} state is invalid") from error
+    if not payload:
+        raise CudaResumeArchiveError(f"CUDA {label} state is empty")
+    return torch.tensor(tuple(payload), dtype=torch.uint8)
+
+
+def _python_rng_payload() -> bytes:
+    version, state, gauss_next = random.getstate()
+    return canonical_bytes(
+        cast(
+            JsonValue,
+            {"gauss_next": gauss_next, "state": list(state), "version": version},
+        )
+    )
+
+
+def _numpy_rng_payload() -> bytes:
+    algorithm, keys, position, has_gauss, cached_gaussian = np.random.get_state()
+    return canonical_bytes(
+        cast(
+            JsonValue,
+            {
+                "algorithm": algorithm,
+                "cached_gaussian": float(cached_gaussian),
+                "has_gauss": int(has_gauss),
+                "keys": [int(value) for value in keys],
+                "position": int(position),
+            },
+        )
+    )
+
+
+def _rng_tensor_payload(value: torch.Tensor) -> bytes:
+    return canonical_bytes(cast(JsonValue, {"state_base64": _tensor_bytes(value)}))
+
+
+def _parse_object(payload: bytes, *, label: str) -> dict[str, JsonValue]:
+    try:
+        value = parse_json_strict(payload, max_bytes=CUDA_RESUME_COMPONENT_MAX_BYTES)
+    except (TypeError, ValueError) as error:
+        raise CudaResumeArchiveError(f"CUDA {label} state is invalid") from error
+    if not isinstance(value, dict):
+        raise CudaResumeArchiveError(f"CUDA {label} state is invalid")
+    return value
+
+
+def _hash_file(path: Path) -> BlobIdentity:
+    try:
+        metadata = path.stat(follow_symlinks=False)
+    except OSError as error:
+        raise CudaResumeArchiveError("CUDA selected checkpoint is unavailable") from error
+    if (
+        path.is_symlink()
+        or not stat.S_ISREG(metadata.st_mode)
+        or metadata.st_size < 1
+        or metadata.st_size > CUDA_RESUME_COMPONENT_MAX_BYTES
+    ):
+        raise CudaResumeArchiveError("CUDA selected checkpoint is not exact")
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        while chunk := handle.read(1024 * 1024):
+            digest.update(chunk)
+    return BlobIdentity(
+        sha256=digest.hexdigest(),
+        byte_size=metadata.st_size,
+        media_type="application/vnd.pytorch",
+    )
+
+
+def _aggregate_blob(
+    values: tuple[tuple[str, BlobIdentity], ...], *, media_type: str
+) -> BlobIdentity:
+    payload = canonical_bytes(
+        cast(
+            JsonValue,
+            {"components": {name: blob.model_dump(mode="json") for name, blob in values}},
+        )
+    )
+    return _blob(payload, media_type=media_type)
 
 
 def _write_exact(path: Path, payload: bytes) -> None:
@@ -70,6 +239,11 @@ def write_cuda_resume_archive(
         raise CudaResumeArchiveError("CUDA resume archive destination already exists")
     frozen = freeze_training_checkpoint_bundle(bundle)
     expected = {_component_key(component): component for component in bundle.components}
+    required = set(P4_016_CUDA_REQUIRED_RESUME_COMPONENTS)
+    if bundle.gradient_scaler_enabled:
+        required.add((CheckpointComponentKind.GRADIENT_SCALER_STATE, None))
+    if not required.issubset(expected):
+        raise CudaResumeArchiveError("CUDA resume bundle omits required continuation state")
     if set(component_payloads) != set(expected):
         raise CudaResumeArchiveError("CUDA resume component set is incomplete")
     for key, payload in component_payloads.items():
@@ -172,14 +346,357 @@ def load_cuda_resume_archive(*, root: Path) -> VerifiedCudaResumeArchive:
         ):
             raise CudaResumeArchiveError("CUDA resume component identity changed")
         component_paths[_component_key(component)] = path
+    required = set(P4_016_CUDA_REQUIRED_RESUME_COMPONENTS)
+    if bundle.gradient_scaler_enabled:
+        required.add((CheckpointComponentKind.GRADIENT_SCALER_STATE, None))
+    if not required.issubset(component_paths):
+        raise CudaResumeArchiveError("CUDA resume bundle omits required continuation state")
     return VerifiedCudaResumeArchive(root=root, bundle=bundle, component_paths=component_paths)
+
+
+def capture_cuda_trainer_state(
+    *,
+    trainer: Any,
+    completed_epochs: int,
+    global_step: int,
+    samples_consumed: int,
+    last_optimizer_step: int,
+    sample_order: tuple[str, ...],
+    metric_trace: tuple[dict[str, float], ...],
+    selected_checkpoint: Path,
+) -> CudaTrainerStateSnapshot:
+    """Freeze every state category required to continue one CUDA trainer exactly."""
+
+    from ultralytics.utils.torch_utils import unwrap_model
+
+    if (
+        type(completed_epochs) is not int
+        or completed_epochs < 1
+        or type(global_step) is not int
+        or global_step < 1
+        or type(samples_consumed) is not int
+        or samples_consumed < 1
+        or type(last_optimizer_step) is not int
+        or last_optimizer_step < -1
+        or len(sample_order) != completed_epochs * 64
+        or len(metric_trace) != completed_epochs
+        or getattr(trainer, "device", None) != torch.device("cuda:0")
+        or torch.cuda.device_count() != 1
+    ):
+        raise CudaResumeArchiveError("CUDA trainer continuation position is invalid")
+    loader_generator = getattr(trainer.train_loader, "generator", None)
+    sampler_generator = getattr(trainer.train_loader.sampler, "generator", None)
+    if not isinstance(loader_generator, torch.Generator) or not isinstance(
+        sampler_generator, torch.Generator
+    ):
+        raise CudaResumeArchiveError("CUDA trainer data-order generators are unavailable")
+
+    model = unwrap_model(trainer.model)
+    ema = unwrap_model(trainer.ema.ema)
+    model_payload = _freeze_torch_state(model.state_dict())
+    gradient_payload = _freeze_torch_state(
+        {
+            name: None if parameter.grad is None else parameter.grad.detach().cpu()
+            for name, parameter in model.named_parameters()
+        }
+    )
+    ema_payload = _freeze_torch_state(ema.state_dict())
+    optimizer_payload = _freeze_torch_state(trainer.optimizer.state_dict())
+    scheduler_payload = _freeze_torch_state(trainer.scheduler.state_dict())
+    scaler_enabled = bool(trainer.scaler.is_enabled())
+    scaler_payload = _freeze_torch_state(trainer.scaler.state_dict()) if scaler_enabled else None
+    python_rng_payload = _python_rng_payload()
+    numpy_rng_payload = _numpy_rng_payload()
+    torch_rng_payload = _rng_tensor_payload(torch.get_rng_state())
+    cuda_states = tuple(torch.cuda.get_rng_state_all())
+    if len(cuda_states) != 1:
+        raise CudaResumeArchiveError("CUDA trainer RNG device count changed")
+    cuda_rng_payload = _rng_tensor_payload(cuda_states[0])
+    sampler_payload = _rng_tensor_payload(sampler_generator.get_state())
+    loader_payload = _rng_tensor_payload(loader_generator.get_state())
+    accumulation_payload = canonical_bytes(
+        cast(JsonValue, {"last_optimizer_step": last_optimizer_step})
+    )
+    trace_payload = canonical_bytes(
+        cast(
+            JsonValue,
+            {
+                "metric_trace": list(metric_trace),
+                "sample_order": list(sample_order),
+            },
+        )
+    )
+    payloads: dict[tuple[CheckpointComponentKind, int | None], bytes] = {
+        (CheckpointComponentKind.MODEL_WEIGHTS, None): model_payload,
+        (CheckpointComponentKind.MODEL_GRADIENTS, None): gradient_payload,
+        (CheckpointComponentKind.EMA_WEIGHTS, None): ema_payload,
+        (CheckpointComponentKind.OPTIMIZER_STATE, None): optimizer_payload,
+        (CheckpointComponentKind.LR_SCHEDULER_STATE, None): scheduler_payload,
+        (CheckpointComponentKind.PYTHON_RNG_STATE, None): python_rng_payload,
+        (CheckpointComponentKind.NUMPY_RNG_STATE, None): numpy_rng_payload,
+        (CheckpointComponentKind.TORCH_CPU_RNG_STATE, None): torch_rng_payload,
+        (CheckpointComponentKind.TORCH_CUDA_RNG_STATE, 0): cuda_rng_payload,
+        (CheckpointComponentKind.DATA_SAMPLER_STATE, None): sampler_payload,
+        (CheckpointComponentKind.DATALOADER_GENERATOR_STATE, None): loader_payload,
+        (CheckpointComponentKind.GRADIENT_ACCUMULATION_STATE, None): accumulation_payload,
+        (CheckpointComponentKind.TRAINING_TRACE_STATE, None): trace_payload,
+    }
+    if scaler_payload is not None:
+        payloads[(CheckpointComponentKind.GRADIENT_SCALER_STATE, None)] = scaler_payload
+    torch_kinds = {
+        CheckpointComponentKind.MODEL_WEIGHTS,
+        CheckpointComponentKind.MODEL_GRADIENTS,
+        CheckpointComponentKind.EMA_WEIGHTS,
+        CheckpointComponentKind.OPTIMIZER_STATE,
+        CheckpointComponentKind.LR_SCHEDULER_STATE,
+        CheckpointComponentKind.GRADIENT_SCALER_STATE,
+    }
+    components = tuple(
+        CheckpointStateComponentV1(
+            kind=kind,
+            replica_index=replica,
+            blob=_blob(
+                payload,
+                media_type=(
+                    "application/vnd.pytorch"
+                    if kind in torch_kinds
+                    else "application/json"
+                ),
+            ),
+        )
+        for (kind, replica), payload in payloads.items()
+    )
+    by_key = {_component_key(component): component for component in components}
+    stopper = trainer.stopper
+    best_epoch = int(stopper.best_epoch)
+    early_stopping = EarlyStoppingStateV1(
+        metric_id="trainer-fitness",
+        direction="MAXIMIZE",
+        best_metric=float(stopper.best_fitness),
+        best_epoch=best_epoch,
+        patience_epochs=int(stopper.patience),
+        epochs_without_improvement=max(completed_epochs - best_epoch, 0),
+    )
+    model_state = _aggregate_blob(
+        (
+            ("gradients", by_key[(CheckpointComponentKind.MODEL_GRADIENTS, None)].blob),
+            ("weights", by_key[(CheckpointComponentKind.MODEL_WEIGHTS, None)].blob),
+        ),
+        media_type="application/vnd.warehouse-vpc.model-state+json",
+    )
+    rng_keys = (
+        (CheckpointComponentKind.PYTHON_RNG_STATE, None),
+        (CheckpointComponentKind.NUMPY_RNG_STATE, None),
+        (CheckpointComponentKind.TORCH_CPU_RNG_STATE, None),
+        (CheckpointComponentKind.TORCH_CUDA_RNG_STATE, 0),
+    )
+    rng_payload = canonical_bytes(
+        cast(
+            JsonValue,
+            {
+                "components": [
+                    by_key[key].model_dump(mode="json") for key in rng_keys
+                ]
+            },
+        )
+    )
+    order_keys = (
+        (CheckpointComponentKind.DATA_SAMPLER_STATE, None),
+        (CheckpointComponentKind.DATALOADER_GENERATOR_STATE, None),
+        (CheckpointComponentKind.GRADIENT_ACCUMULATION_STATE, None),
+    )
+    order_payload = canonical_bytes(
+        cast(
+            JsonValue,
+            {
+                "components": [
+                    by_key[key].model_dump(mode="json") for key in order_keys
+                ]
+            },
+        )
+    )
+    observation = ResumeEquivalenceObservationV1(
+        progress=TrainingProgressStateV1(
+            completed_epochs=completed_epochs,
+            active_epoch=completed_epochs + 1,
+            next_batch_index=0,
+            global_step=global_step,
+            samples_consumed=samples_consumed,
+        ),
+        early_stopping=early_stopping,
+        model_state=model_state,
+        ema_state=by_key[(CheckpointComponentKind.EMA_WEIGHTS, None)].blob,
+        optimizer_state=by_key[(CheckpointComponentKind.OPTIMIZER_STATE, None)].blob,
+        scheduler_state=by_key[(CheckpointComponentKind.LR_SCHEDULER_STATE, None)].blob,
+        scaler_state=(
+            by_key[(CheckpointComponentKind.GRADIENT_SCALER_STATE, None)].blob
+            if scaler_enabled
+            else None
+        ),
+        rng_state=_identity(rng_payload),
+        data_order_state=_identity(order_payload),
+        sample_order=_identity(canonical_bytes(cast(JsonValue, list(sample_order)))),
+        metric_trace=_identity(canonical_bytes(cast(JsonValue, list(metric_trace)))),
+        selected_checkpoint=_hash_file(selected_checkpoint),
+    )
+    return CudaTrainerStateSnapshot(
+        components=components,
+        component_payloads=payloads,
+        observation=observation,
+    )
+
+
+def restore_cuda_trainer_state(
+    *, trainer: Any, archive: VerifiedCudaResumeArchive
+) -> RestoredCudaTrainerState:
+    """Restore a re-admitted archive into a newly initialized CUDA trainer."""
+
+    from ultralytics.utils.torch_utils import unwrap_model
+
+    admitted = load_cuda_resume_archive(root=archive.root)
+    if (
+        getattr(trainer, "device", None) != torch.device("cuda:0")
+        or torch.cuda.device_count() != 1
+        or trainer.start_epoch != admitted.bundle.progress.completed_epochs
+    ):
+        raise CudaResumeArchiveError("CUDA resume trainer and bundle position disagree")
+
+    def path(kind: CheckpointComponentKind, replica: int | None = None) -> Path:
+        try:
+            return admitted.component_paths[(kind, replica)]
+        except KeyError as error:
+            raise CudaResumeArchiveError("CUDA resume component is unavailable") from error
+
+    model = unwrap_model(trainer.model)
+    model.load_state_dict(cast(dict[str, Any], _load_torch_state(path(CheckpointComponentKind.MODEL_WEIGHTS))), strict=True)
+    gradients = cast(
+        dict[str, torch.Tensor | None],
+        _load_torch_state(path(CheckpointComponentKind.MODEL_GRADIENTS)),
+    )
+    parameters = dict(model.named_parameters())
+    if set(gradients) != set(parameters):
+        raise CudaResumeArchiveError("CUDA resume gradient inventory changed")
+    for name, parameter in parameters.items():
+        gradient = gradients[name]
+        parameter.grad = None if gradient is None else gradient.to(parameter.device)
+    unwrap_model(trainer.ema.ema).load_state_dict(
+        cast(dict[str, Any], _load_torch_state(path(CheckpointComponentKind.EMA_WEIGHTS))),
+        strict=True,
+    )
+    trainer.optimizer.load_state_dict(
+        cast(dict[str, Any], _load_torch_state(path(CheckpointComponentKind.OPTIMIZER_STATE)))
+    )
+    trainer.scheduler.load_state_dict(
+        cast(dict[str, Any], _load_torch_state(path(CheckpointComponentKind.LR_SCHEDULER_STATE)))
+    )
+    if admitted.bundle.gradient_scaler_enabled:
+        trainer.scaler.load_state_dict(
+            cast(
+                dict[str, Any],
+                _load_torch_state(path(CheckpointComponentKind.GRADIENT_SCALER_STATE)),
+            )
+        )
+
+    python_state = _parse_object(path(CheckpointComponentKind.PYTHON_RNG_STATE).read_bytes(), label="Python RNG")
+    version = python_state.get("version")
+    state = python_state.get("state")
+    if type(version) is not int or not isinstance(state, list) or not all(type(v) is int for v in state):
+        raise CudaResumeArchiveError("CUDA Python RNG state is invalid")
+    random.setstate((version, tuple(state), python_state.get("gauss_next")))
+    numpy_state = _parse_object(path(CheckpointComponentKind.NUMPY_RNG_STATE).read_bytes(), label="NumPy RNG")
+    algorithm = numpy_state.get("algorithm")
+    keys = numpy_state.get("keys")
+    position = numpy_state.get("position")
+    has_gauss = numpy_state.get("has_gauss")
+    cached_gaussian = numpy_state.get("cached_gaussian")
+    if (
+        not isinstance(algorithm, str)
+        or not isinstance(keys, list)
+        or not all(type(value) is int for value in keys)
+        or type(position) is not int
+        or type(has_gauss) is not int
+        or type(cached_gaussian) not in {int, float}
+    ):
+        raise CudaResumeArchiveError("CUDA NumPy RNG state is invalid")
+    np.random.set_state(
+        (
+            algorithm,
+            np.asarray(keys, dtype=np.uint32),
+            position,
+            has_gauss,
+            float(cast(int | float, cached_gaussian)),
+        )
+    )
+
+    def restore_rng(kind: CheckpointComponentKind, *, replica: int | None = None) -> torch.Tensor:
+        value = _parse_object(path(kind, replica).read_bytes(), label=kind.value)
+        return _state_tensor(value.get("state_base64"), label=kind.value)
+
+    torch.set_rng_state(restore_rng(CheckpointComponentKind.TORCH_CPU_RNG_STATE))
+    torch.cuda.set_rng_state(
+        restore_rng(CheckpointComponentKind.TORCH_CUDA_RNG_STATE, replica=0), device=0
+    )
+    sampler_generator = getattr(trainer.train_loader.sampler, "generator", None)
+    loader_generator = getattr(trainer.train_loader, "generator", None)
+    if not isinstance(sampler_generator, torch.Generator) or not isinstance(
+        loader_generator, torch.Generator
+    ):
+        raise CudaResumeArchiveError("CUDA resume data-order generators are unavailable")
+    sampler_generator.set_state(restore_rng(CheckpointComponentKind.DATA_SAMPLER_STATE))
+    loader_generator.set_state(restore_rng(CheckpointComponentKind.DATALOADER_GENERATOR_STATE))
+
+    trainer.stopper.best_fitness = admitted.bundle.early_stopping.best_metric
+    trainer.stopper.best_epoch = admitted.bundle.early_stopping.best_epoch
+    trainer.stopper.patience = admitted.bundle.early_stopping.patience_epochs
+    trainer.stopper.possible_stop = (
+        admitted.bundle.early_stopping.epochs_without_improvement
+        >= admitted.bundle.early_stopping.patience_epochs - 1
+    )
+    accumulation = _parse_object(
+        path(CheckpointComponentKind.GRADIENT_ACCUMULATION_STATE).read_bytes(),
+        label="gradient accumulation",
+    )
+    last_optimizer_step = accumulation.get("last_optimizer_step")
+    if type(last_optimizer_step) is not int or last_optimizer_step < -1:
+        raise CudaResumeArchiveError("CUDA gradient accumulation state is invalid")
+    trace = _parse_object(
+        path(CheckpointComponentKind.TRAINING_TRACE_STATE).read_bytes(),
+        label="training trace",
+    )
+    raw_samples = trace.get("sample_order")
+    raw_metrics = trace.get("metric_trace")
+    if (
+        not isinstance(raw_samples, list)
+        or not all(isinstance(value, str) for value in raw_samples)
+        or not isinstance(raw_metrics, list)
+        or not all(
+            isinstance(item, dict)
+            and all(isinstance(key, str) and type(value) in {int, float} for key, value in item.items())
+            for item in raw_metrics
+        )
+    ):
+        raise CudaResumeArchiveError("CUDA training trace state is invalid")
+    sample_values = cast(list[str], raw_samples)
+    metric_values = cast(list[dict[str, int | float]], raw_metrics)
+    return RestoredCudaTrainerState(
+        last_optimizer_step=last_optimizer_step,
+        sample_order=tuple(sample_values),
+        metric_trace=tuple(
+            {key: float(value) for key, value in item.items()} for item in metric_values
+        ),
+    )
 
 
 __all__ = [
     "CUDA_RESUME_BUNDLE_NAME",
     "CUDA_RESUME_COMPONENT_DIRECTORY",
+    "P4_016_CUDA_REQUIRED_RESUME_COMPONENTS",
     "CudaResumeArchiveError",
+    "CudaTrainerStateSnapshot",
+    "RestoredCudaTrainerState",
     "VerifiedCudaResumeArchive",
+    "capture_cuda_trainer_state",
     "load_cuda_resume_archive",
+    "restore_cuda_trainer_state",
     "write_cuda_resume_archive",
 ]
