@@ -75,6 +75,7 @@ class RestoredCudaTrainerState:
     last_optimizer_step: int
     sample_order: tuple[str, ...]
     metric_trace: tuple[dict[str, float], ...]
+    selected_checkpoint: BlobIdentity
 
 
 def _component_key(component: CheckpointStateComponentV1) -> tuple[CheckpointComponentKind, int | None]:
@@ -384,6 +385,7 @@ def capture_cuda_trainer_state(
         or torch.cuda.device_count() != 1
     ):
         raise CudaResumeArchiveError("CUDA trainer continuation position is invalid")
+    _hash_file(selected_checkpoint)  # Require the framework artifact without hashing its timestamp metadata.
     loader_generator = getattr(trainer.train_loader, "generator", None)
     sampler_generator = getattr(trainer.train_loader.sampler, "generator", None)
     if not isinstance(loader_generator, torch.Generator) or not isinstance(
@@ -537,7 +539,7 @@ def capture_cuda_trainer_state(
         data_order_state=_identity(order_payload),
         sample_order=_identity(canonical_bytes(cast(JsonValue, list(sample_order)))),
         metric_trace=_identity(canonical_bytes(cast(JsonValue, list(metric_trace)))),
-        selected_checkpoint=_hash_file(selected_checkpoint),
+        selected_checkpoint=by_key[(CheckpointComponentKind.EMA_WEIGHTS, None)].blob,
     )
     return CudaTrainerStateSnapshot(
         components=components,
@@ -554,6 +556,9 @@ def restore_cuda_trainer_state(
     from ultralytics.utils.torch_utils import unwrap_model
 
     admitted = load_cuda_resume_archive(root=archive.root)
+    admitted_components = {
+        _component_key(component): component for component in admitted.bundle.components
+    }
     if (
         getattr(trainer, "device", None) != torch.device("cuda:0")
         or torch.cuda.device_count() != 1
@@ -684,6 +689,9 @@ def restore_cuda_trainer_state(
         metric_trace=tuple(
             {key: float(value) for key, value in item.items()} for item in metric_values
         ),
+        selected_checkpoint=admitted_components[
+            (CheckpointComponentKind.EMA_WEIGHTS, None)
+        ].blob,
     )
 
 

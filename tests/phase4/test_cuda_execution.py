@@ -10,12 +10,15 @@ from pydantic import ValidationError
 from warehouse_vpc.contracts.canonical import canonical_bytes
 from warehouse_vpc.modeling.cuda_execution import (
     CudaExecutionRecords,
+    CudaResumeQualificationStage,
     CudaRunFailureCode,
     CudaRunOutcome,
     P4016CudaEntrypointContractV1,
     P4016CudaResumeQualificationReportV1,
+    P4016CudaResumeStageReportV1,
     P4016CudaRunReportV1,
     execute_cuda_smoke_training,
+    run_cuda_resume_qualification_processes,
     select_cuda_smoke_membership,
 )
 from warehouse_vpc.modeling.cuda_package import CudaPackageMembershipV1
@@ -53,20 +56,22 @@ def _blob(payload: bytes) -> BlobIdentity:
     )
 
 
-def _resume_observation(*, scheduler: bytes = b"scheduler") -> ResumeEquivalenceObservationV1:
+def _resume_observation(
+    *, scheduler: bytes = b"scheduler", completed_epochs: int = 2
+) -> ResumeEquivalenceObservationV1:
     return ResumeEquivalenceObservationV1(
         progress=TrainingProgressStateV1(
-            completed_epochs=2,
-            active_epoch=3,
+            completed_epochs=completed_epochs,
+            active_epoch=completed_epochs + 1,
             next_batch_index=0,
-            global_step=32,
-            samples_consumed=128,
+            global_step=16 * completed_epochs,
+            samples_consumed=64 * completed_epochs,
         ),
         early_stopping=EarlyStoppingStateV1(
             metric_id="trainer-fitness",
             direction="MAXIMIZE",
             best_metric=0.25,
-            best_epoch=2,
+            best_epoch=completed_epochs,
             patience_epochs=15,
             epochs_without_improvement=0,
         ),
@@ -123,6 +128,92 @@ def test_cuda_resume_qualification_requires_exact_terminal_equivalence() -> None
         }
     )
     assert mismatch.outcome is ResumeQualificationOutcome.NOT_EQUIVALENT
+
+
+def test_cuda_resume_qualification_runs_three_isolated_processes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    action, package = _smoke_package(tmp_path)
+    action_path = tmp_path / "cuda-action.json"
+    manifest_path = tmp_path / "package-manifest.json"
+    action_path.write_bytes(action.canonical_bytes())
+    manifest_path.write_bytes(package.manifest.canonical_bytes())
+    workspace = tmp_path / "qualification"
+    action_identity = _identity(action.canonical_bytes())
+    package_identity = _identity(package.manifest.canonical_bytes())
+    entrypoint_identity = _identity(P4016CudaEntrypointContractV1().canonical_bytes())
+    terminal = _resume_observation()
+    interruption = _resume_observation(completed_epochs=1)
+    commands: list[tuple[str, ...]] = []
+
+    def child(command: tuple[str, ...], **_kwargs: Any) -> Any:
+        commands.append(command)
+        stage = CudaResumeQualificationStage(command[command.index("--stage") + 1])
+        stage_root = workspace / stage.value.lower()
+        stage_root.mkdir()
+        report = P4016CudaResumeStageReportV1(
+            action=action_identity,
+            package_manifest=package_identity,
+            entrypoint=entrypoint_identity,
+            seed=4_016_001,
+            stage=stage,
+            completed_epochs=(
+                1 if stage is CudaResumeQualificationStage.INTERRUPTION else 2
+            ),
+            observation=(
+                interruption
+                if stage is CudaResumeQualificationStage.INTERRUPTION
+                else terminal
+            ),
+            checkpoint=(
+                interruption.selected_checkpoint
+                if stage is CudaResumeQualificationStage.INTERRUPTION
+                else terminal.selected_checkpoint
+            ),
+            resume_bundle=(
+                _identity(b"resume-bundle")
+                if stage is CudaResumeQualificationStage.INTERRUPTION
+                else None
+            ),
+        )
+        (stage_root / "stage-report.json").write_bytes(report.canonical_bytes())
+        return __import__("subprocess").CompletedProcess(command, 0, b"", b"")
+
+    monkeypatch.setattr("warehouse_vpc.modeling.cuda_execution.subprocess.run", child)
+    report = run_cuda_resume_qualification_processes(
+        action_path=action_path,
+        package_manifest_path=manifest_path,
+        package_root=package.root,
+        workspace_root=workspace,
+        seed=4_016_001,
+        interpreter=Path("/bounded/python"),
+    )
+
+    assert [command[command.index("--stage") + 1] for command in commands] == [
+        "CONTROL",
+        "INTERRUPTION",
+        "RESUME",
+    ]
+    assert len({id(command) for command in commands}) == 3
+    assert report.outcome is ResumeQualificationOutcome.EQUIVALENT
+    assert report.managed_spot_eligibility_proven is True
+    assert report.training_authorized is False
+    assert (workspace / "qualification-report.json").read_bytes() == report.canonical_bytes()
+
+
+def test_cuda_resume_stage_report_rejects_cross_stage_artifacts() -> None:
+    with pytest.raises(ValidationError, match="stage artifacts disagree"):
+        P4016CudaResumeStageReportV1(
+            action=_identity(b"action"),
+            package_manifest=_identity(b"package"),
+            entrypoint=_identity(b"entrypoint"),
+            seed=4_016_001,
+            stage=CudaResumeQualificationStage.CONTROL,
+            completed_epochs=2,
+            observation=_resume_observation(),
+            checkpoint=_resume_observation().selected_checkpoint,
+            resume_bundle=_identity(b"not-allowed"),
+        )
 
 
 def _records() -> CudaExecutionRecords:

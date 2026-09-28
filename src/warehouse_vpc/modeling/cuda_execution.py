@@ -6,6 +6,8 @@ import hashlib
 import hmac
 import os
 import shutil
+import subprocess
+import sys
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -20,18 +22,24 @@ from warehouse_vpc.modeling.contracts import CanonicalClass
 from warehouse_vpc.modeling.cuda_package import CudaPackageMembershipV1
 from warehouse_vpc.modeling.cuda_training import (
     CudaPartialLabelDetectionTrainer,
+    CudaResumablePartialLabelDetectionTrainer,
     CudaTrainingError,
     P4016CudaActionV1,
     VerifiedCudaDataPackage,
 )
-from warehouse_vpc.modeling.manifests import BlobIdentity, CanonicalRecordIdentity
+from warehouse_vpc.modeling.manifests import BlobIdentity, CanonicalRecordIdentity, SeedSet
 from warehouse_vpc.modeling.partial_label import (
     P4_014B_CLASS_ORDER,
     PartialLabelSampleSupervisionV1,
 )
 from warehouse_vpc.modeling.training_checkpoint import (
+    CheckpointAccelerator,
+    CheckpointComponentKind,
+    CheckpointSelectionMetricV1,
     ResumeEquivalenceObservationV1,
     ResumeQualificationOutcome,
+    TrainingCheckpointBundleV1,
+    checkpoint_component_aggregate_blob,
 )
 
 P4_016_CUDA_SMOKE_SAMPLES_PER_PARTITION = 64
@@ -42,6 +50,13 @@ type PositiveInt = Annotated[int, Strict(), Field(ge=1, le=(2**53) - 1)]
 
 class CudaRunPurpose(StrEnum):
     CUDA_SMOKE = "CUDA_SMOKE"
+    CUDA_RESUME_QUALIFICATION = "CUDA_RESUME_QUALIFICATION"
+
+
+class CudaResumeQualificationStage(StrEnum):
+    CONTROL = "CONTROL"
+    INTERRUPTION = "INTERRUPTION"
+    RESUME = "RESUME"
 
 
 class CudaRunOutcome(StrEnum):
@@ -61,13 +76,15 @@ class P4016CudaEntrypointContractV1(ContractModel):
     schema_version: Literal[1] = 1
     contract_id: Literal["p4-016-cuda-entrypoint-v1"] = "p4-016-cuda-entrypoint-v1"
     command: Literal["run-training"] = "run-training"
-    supported_purposes: tuple[Literal["CUDA_SMOKE"], ...] = ("CUDA_SMOKE",)
+    supported_purposes: tuple[
+        Literal["CUDA_SMOKE", "CUDA_RESUME_QUALIFICATION"], ...
+    ] = ("CUDA_SMOKE", "CUDA_RESUME_QUALIFICATION")
     smoke_training_samples: Literal[64] = 64
     smoke_validation_samples: Literal[64] = 64
     smoke_epochs: Literal[1] = 1
     terminal_report_required: Literal[True] = True
     candidate_training_supported: Literal[False] = False
-    resume_qualification_supported: Literal[False] = False
+    resume_qualification_supported: Literal[True] = True
     promotion_authorized: Literal[False] = False
     deployment_authorized: Literal[False] = False
 
@@ -234,6 +251,70 @@ class P4016CudaResumeQualificationReportV1(ContractModel):
         return hashlib.sha256(self.canonical_bytes()).hexdigest()
 
 
+class P4016CudaResumeStageReportV1(ContractModel):
+    """Canonical handoff emitted by exactly one qualification child process."""
+
+    schema_version: Literal[1] = 1
+    report_id: Literal["p4-016-cuda-resume-stage-v1"] = "p4-016-cuda-resume-stage-v1"
+    action: CanonicalRecordIdentity
+    package_manifest: CanonicalRecordIdentity
+    entrypoint: CanonicalRecordIdentity
+    seed: Annotated[int, Strict(), Field(ge=4_016_001, le=4_016_003)]
+    attempt: Literal[1] = 1
+    stage: CudaResumeQualificationStage
+    completed_epochs: Annotated[int, Strict(), Field(ge=1, le=2)]
+    observation: ResumeEquivalenceObservationV1
+    checkpoint: BlobIdentity
+    resume_bundle: CanonicalRecordIdentity | None = None
+    training_authorized: Literal[False] = False
+    promotion_authorized: Literal[False] = False
+    deployment_authorized: Literal[False] = False
+
+    @field_validator("seed", "attempt", "completed_epochs", mode="before")
+    @classmethod
+    def _require_exact_stage_integers(cls, value: object) -> object:
+        if type(value) is not int:
+            raise ValueError("resume stage integers must be exact")
+        return value
+
+    @model_validator(mode="after")
+    def _bind_stage_artifacts(self) -> P4016CudaResumeStageReportV1:
+        expected_epochs = (
+            1 if self.stage is CudaResumeQualificationStage.INTERRUPTION else 2
+        )
+        if (
+            self.completed_epochs != expected_epochs
+            or self.observation.progress.completed_epochs != expected_epochs
+            or self.checkpoint != self.observation.selected_checkpoint
+            or (self.resume_bundle is not None)
+            != (self.stage is CudaResumeQualificationStage.INTERRUPTION)
+        ):
+            raise ValueError("CUDA resume stage artifacts disagree")
+        return self
+
+    def canonical_bytes(self) -> bytes:
+        return canonical_bytes(
+            cast(JsonValue, self.model_dump(mode="json")),
+            max_bytes=P4_016_CUDA_RUN_REPORT_MAX_BYTES,
+        )
+
+    @property
+    def content_digest(self) -> str:
+        return hashlib.sha256(self.canonical_bytes()).hexdigest()
+
+    @classmethod
+    def from_json(cls, raw: bytes | str) -> P4016CudaResumeStageReportV1:
+        try:
+            value = parse_json_strict(raw, max_bytes=P4_016_CUDA_RUN_REPORT_MAX_BYTES)
+            report = cls.model_validate(value)
+        except (TypeError, ValueError) as error:
+            raise CudaTrainingError("CUDA resume stage report is invalid") from error
+        payload = raw.encode() if isinstance(raw, str) else raw
+        if not hmac.compare_digest(payload, report.canonical_bytes()):
+            raise CudaTrainingError("CUDA resume stage report is not canonical")
+        return report
+
+
 @dataclass(frozen=True, slots=True)
 class CudaExecutionRecords:
     membership: tuple[CudaPackageMembershipV1, ...]
@@ -388,6 +469,36 @@ def _write_exact(path: Path, payload: bytes) -> None:
         handle.write(payload)
         handle.flush()
         os.fsync(handle.fileno())
+
+
+def _read_exact_report(path: Path) -> bytes:
+    if path.is_symlink() or not path.is_file():
+        raise CudaTrainingError("CUDA resume qualification child report is unavailable")
+    try:
+        before = path.stat(follow_symlinks=False)
+        payload = path.read_bytes()
+        after = path.stat(follow_symlinks=False)
+    except OSError as error:
+        raise CudaTrainingError(
+            "CUDA resume qualification child report is unavailable"
+        ) from error
+    before_identity = (
+        before.st_dev,
+        before.st_ino,
+        before.st_mode,
+        before.st_size,
+        before.st_mtime_ns,
+    )
+    after_identity = (
+        after.st_dev,
+        after.st_ino,
+        after.st_mode,
+        after.st_size,
+        after.st_mtime_ns,
+    )
+    if before_identity != after_identity or before.st_size != len(payload):
+        raise CudaTrainingError("CUDA resume qualification child report changed while read")
+    return payload
 
 
 def materialize_cuda_smoke_yaml(
@@ -606,16 +717,341 @@ def execute_cuda_smoke_training(
     return report
 
 
+def _resume_identity(value: JsonValue) -> CanonicalRecordIdentity:
+    return _identity(canonical_bytes(value))
+
+
+def _resume_bundle(
+    *,
+    action: P4016CudaActionV1,
+    selected: tuple[CudaPackageMembershipV1, ...],
+    seed: int,
+    attempt: int,
+    snapshot: Any,
+    entrypoint_identity: CanonicalRecordIdentity,
+) -> TrainingCheckpointBundleV1:
+    training_membership = [
+        item.model_dump(mode="json") for item in selected if item.partition == "train"
+    ]
+    validation_membership = [
+        item.model_dump(mode="json") for item in selected if item.partition == "validation"
+    ]
+    parameters: JsonValue = {
+        "batch_size": action.batch_size,
+        "deterministic": True,
+        "epochs": 2,
+        "image_size": action.image_size,
+        "purpose": CudaRunPurpose.CUDA_RESUME_QUALIFICATION.value,
+        "workers": action.effective_workers,
+    }
+    environment: JsonValue = {
+        "accelerator_model": action.accelerator_model,
+        "cuda_device_count": action.cuda_device_count,
+        "platform_architecture": action.platform_architecture,
+        "platform_os": action.platform_os,
+        "python_version": action.python_version,
+        "torch_cuda_version": action.torch_cuda_version,
+        "torch_version": action.torch_version,
+        "ultralytics_version": action.ultralytics_version,
+    }
+    scaler_enabled = any(
+        component.kind is CheckpointComponentKind.GRADIENT_SCALER_STATE
+        for component in snapshot.components
+    )
+    return TrainingCheckpointBundleV1(
+        plan=entrypoint_identity,
+        source_request=_identity(action.canonical_bytes()),
+        run_id="p4-016-cuda-resume-qualification",
+        source_attempt=attempt,
+        checkpoint_artifact_id="interruption-epoch-1",
+        checkpoint_step=1,
+        checkpoint_blob=checkpoint_component_aggregate_blob(snapshot.components),
+        seeds=SeedSet(python=seed, numpy=seed, framework=seed, data_order=seed),
+        training_membership=_resume_identity(cast(JsonValue, training_membership)),
+        validation_membership=_resume_identity(cast(JsonValue, validation_membership)),
+        partial_label_policy_sha256=action.partial_label_policy_sha256,
+        class_order=P4_014B_CLASS_ORDER,
+        training_parameters=_resume_identity(parameters),
+        execution_environment=_resume_identity(environment),
+        container_image=action.container_build,
+        accelerator=CheckpointAccelerator.CUDA,
+        ema_enabled=True,
+        gradient_scaler_enabled=scaler_enabled,
+        cuda_device_count=1,
+        progress=snapshot.observation.progress,
+        early_stopping=snapshot.observation.early_stopping,
+        selection_metric=CheckpointSelectionMetricV1(
+            metric_id="trainer-fitness",
+            metric_value=snapshot.observation.early_stopping.best_metric,
+        ),
+        components=snapshot.components,
+    )
+
+
+def execute_cuda_resume_qualification_stage(
+    *,
+    action: P4016CudaActionV1,
+    package: VerifiedCudaDataPackage,
+    seed: int,
+    attempt: int,
+    stage: CudaResumeQualificationStage,
+    workspace_root: Path,
+    trainer_type: type[CudaResumablePartialLabelDetectionTrainer] = (
+        CudaResumablePartialLabelDetectionTrainer
+    ),
+) -> P4016CudaResumeStageReportV1:
+    """Execute one isolated control, interruption, or resume child stage."""
+
+    from warehouse_vpc.modeling.cuda_resume import (
+        CudaTrainerStateSnapshot,
+        load_cuda_resume_archive,
+        write_cuda_resume_archive,
+    )
+
+    action_identity = _identity(action.canonical_bytes())
+    manifest_identity = _identity(package.manifest.canonical_bytes())
+    entrypoint_identity = _identity(P4016CudaEntrypointContractV1().canonical_bytes())
+    if (
+        type(seed) is not int
+        or seed not in action.training_seeds
+        or type(attempt) is not int
+        or attempt != 1
+        or action.package_manifest != manifest_identity
+        or workspace_root.is_symlink()
+        or not workspace_root.is_dir()
+    ):
+        raise CudaTrainingError("CUDA resume qualification stage is outside its boundary")
+    stage_root = workspace_root / stage.value.lower()
+    if stage_root.exists() or stage_root.is_symlink():
+        raise CudaTrainingError("CUDA resume qualification stage already exists")
+    stage_root.mkdir(mode=0o700)
+
+    records = load_cuda_execution_records(package)
+    selected = select_cuda_smoke_membership(records, split_seed=action.split_seed)
+    data_yaml = materialize_cuda_smoke_yaml(
+        package=package,
+        selected=selected,
+        root=stage_root / "input",
+    )
+    supervision = {item.record_id: records.supervision[item.record_id] for item in selected}
+    sample_ids = {
+        str(package.root / item.media_relative_path): item.record_id
+        for item in selected
+        if item.partition == "train"
+    }
+    target_epochs = 1 if stage is CudaResumeQualificationStage.INTERRUPTION else 2
+    resume_archive = (
+        load_cuda_resume_archive(root=workspace_root / "interruption" / "resume-archive")
+        if stage is CudaResumeQualificationStage.RESUME
+        else None
+    )
+    model_root = stage_root / "model"
+    _prepare_writable_directory(model_root, require_empty=True)
+    snapshots: list[CudaTrainerStateSnapshot] = []
+    try:
+        trainer = trainer_type(
+            overrides={
+                "model": str(package.root / "weights" / "yolo26s-base.pt"),
+                "data": str(data_yaml),
+                "epochs": target_epochs,
+                "batch": action.batch_size,
+                "imgsz": action.image_size,
+                "device": 0,
+                "workers": action.effective_workers,
+                "cache": action.cache,
+                "mosaic": action.mosaic,
+                "mixup": action.mixup,
+                "cutmix": action.cutmix,
+                "copy_paste": action.copy_paste,
+                "augmentations": None,
+                "seed": seed,
+                "deterministic": True,
+                "project": str(model_root),
+                "name": "training",
+                "exist_ok": False,
+                "save": True,
+                "save_period": 1,
+                "val": True,
+                "patience": action.early_stopping_patience_epochs,
+                "pretrained": True,
+                "resume": False,
+                "amp": False,
+                "plots": False,
+                "profile": False,
+                "verbose": False,
+                "close_mosaic": 0,
+                "multi_scale": 0.0,
+                "fraction": 1.0,
+            },
+            supervision=supervision,
+            expected_epochs=target_epochs,
+            sample_id_by_media_path=sample_ids,
+            resume_archive=resume_archive,
+        )
+
+        def capture(current: Any) -> None:
+            value = current.capture_resume_snapshot()
+            if not isinstance(value, CudaTrainerStateSnapshot):
+                raise CudaTrainingError("CUDA resume snapshot type changed")
+            snapshots.append(value)
+
+        trainer.add_callback("on_fit_epoch_end", capture)
+        trainer.train()  # type: ignore[no-untyped-call]
+    except CudaTrainingError:
+        raise
+    except Exception as error:
+        raise CudaTrainingError(
+            "CUDA resume qualification trainer failed",
+            event="p4-016.cuda-resume-qualification-failed",
+        ) from error
+    if not snapshots or snapshots[-1].observation.progress.completed_epochs != target_epochs:
+        raise CudaTrainingError("CUDA resume qualification did not reach its stage horizon")
+    snapshot = snapshots[-1]
+    resume_bundle_identity: CanonicalRecordIdentity | None = None
+    if stage is CudaResumeQualificationStage.INTERRUPTION:
+        bundle = _resume_bundle(
+            action=action,
+            selected=selected,
+            seed=seed,
+            attempt=attempt,
+            snapshot=snapshot,
+            entrypoint_identity=entrypoint_identity,
+        )
+        archive = write_cuda_resume_archive(
+            root=stage_root / "resume-archive",
+            bundle=bundle,
+            component_payloads=snapshot.component_payloads,
+        )
+        resume_bundle_identity = _identity(archive.bundle.canonical_bytes())
+    stage_report = P4016CudaResumeStageReportV1(
+        action=action_identity,
+        package_manifest=manifest_identity,
+        entrypoint=entrypoint_identity,
+        seed=seed,
+        attempt=cast(Literal[1], attempt),
+        stage=stage,
+        completed_epochs=target_epochs,
+        observation=snapshot.observation,
+        checkpoint=snapshot.observation.selected_checkpoint,
+        resume_bundle=resume_bundle_identity,
+    )
+    _write_exact(stage_root / "stage-report.json", stage_report.canonical_bytes())
+    return stage_report
+
+
+def run_cuda_resume_qualification_processes(
+    *,
+    action_path: Path,
+    package_manifest_path: Path,
+    package_root: Path,
+    workspace_root: Path,
+    seed: int,
+    attempt: int = 1,
+    interpreter: Path | None = None,
+) -> P4016CudaResumeQualificationReportV1:
+    """Run the qualification in three fresh interpreters and compare exact state."""
+
+    if workspace_root.exists() or workspace_root.is_symlink():
+        raise CudaTrainingError("CUDA resume qualification workspace already exists")
+    workspace_root.mkdir(mode=0o700, parents=False)
+    executable = interpreter or Path(sys.executable).resolve(strict=True)
+    reports: dict[CudaResumeQualificationStage, P4016CudaResumeStageReportV1] = {}
+    for stage in CudaResumeQualificationStage:
+        command = (
+            str(executable),
+            "-m",
+            "warehouse_vpc.modeling.cuda_training",
+            "resume-qualification-stage",
+            "--action",
+            str(action_path),
+            "--package-manifest",
+            str(package_manifest_path),
+            "--package-root",
+            str(package_root),
+            "--workspace-root",
+            str(workspace_root),
+            "--stage",
+            stage.value,
+            "--seed",
+            str(seed),
+            "--attempt",
+            str(attempt),
+        )
+        try:
+            completed = subprocess.run(
+                command,
+                check=False,
+                capture_output=True,
+                timeout=7_200,
+            )
+        except (OSError, subprocess.SubprocessError) as error:
+            raise CudaTrainingError("CUDA resume qualification child did not complete") from error
+        if completed.returncode != 0:
+            raise CudaTrainingError("CUDA resume qualification child failed")
+        path = workspace_root / stage.value.lower() / "stage-report.json"
+        child_report = P4016CudaResumeStageReportV1.from_json(_read_exact_report(path))
+        if (
+            child_report.stage is not stage
+            or child_report.seed != seed
+            or child_report.attempt != attempt
+        ):
+            raise CudaTrainingError("CUDA resume qualification child report changed identity")
+        reports[stage] = child_report
+
+    control = reports[CudaResumeQualificationStage.CONTROL]
+    interrupted = reports[CudaResumeQualificationStage.INTERRUPTION]
+    resumed = reports[CudaResumeQualificationStage.RESUME]
+    shared = (control.action, control.package_manifest, control.entrypoint)
+    if any(
+        (report.action, report.package_manifest, report.entrypoint) != shared
+        for report in reports.values()
+    ) or interrupted.resume_bundle is None:
+        raise CudaTrainingError("CUDA resume qualification child identities disagree")
+    mismatches = tuple(
+        sorted(
+            field
+            for field in _RESUME_OBSERVATION_FIELDS
+            if getattr(control.observation, field) != getattr(resumed.observation, field)
+        )
+    )
+    qualification_report = P4016CudaResumeQualificationReportV1(
+        action=control.action,
+        package_manifest=control.package_manifest,
+        entrypoint=control.entrypoint,
+        seed=seed,
+        interruption_checkpoint=interrupted.checkpoint,
+        interruption_resume_bundle=interrupted.resume_bundle,
+        control=control.observation,
+        interrupted_then_resumed=resumed.observation,
+        outcome=(
+            ResumeQualificationOutcome.NOT_EQUIVALENT
+            if mismatches
+            else ResumeQualificationOutcome.EQUIVALENT
+        ),
+        mismatch_fields=mismatches,
+        managed_spot_eligibility_proven=not mismatches,
+    )
+    _write_exact(
+        workspace_root / "qualification-report.json",
+        qualification_report.canonical_bytes(),
+    )
+    return qualification_report
+
+
 __all__ = [
     "CudaExecutionRecords",
+    "CudaResumeQualificationStage",
     "CudaRunFailureCode",
     "CudaRunOutcome",
     "CudaRunPurpose",
     "P4016CudaEntrypointContractV1",
     "P4016CudaResumeQualificationReportV1",
+    "P4016CudaResumeStageReportV1",
     "P4016CudaRunReportV1",
+    "execute_cuda_resume_qualification_stage",
     "execute_cuda_smoke_training",
     "load_cuda_execution_records",
     "materialize_cuda_smoke_yaml",
+    "run_cuda_resume_qualification_processes",
     "select_cuda_smoke_membership",
 ]

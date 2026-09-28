@@ -1799,7 +1799,11 @@ def build_sagemaker_training_submission(
     if admitted_at < staging_receipt.staged_at:
         raise AwsTrainingBoundaryError("staging receipt is from the future")
     expected_entrypoint = P4016CudaEntrypointContractV1()
-    if entrypoint != expected_entrypoint or entrypoint.supported_purposes != ("CUDA_SMOKE",):
+    if (
+        entrypoint != expected_entrypoint
+        or "CUDA_SMOKE" not in entrypoint.supported_purposes
+        or entrypoint.candidate_training_supported
+    ):
         raise AwsTrainingBoundaryError("container training entrypoint is not current")
     compute_identity = _identity(compute_packet.canonical_bytes())
     receipt_identity = _identity(staging_receipt.canonical_bytes())

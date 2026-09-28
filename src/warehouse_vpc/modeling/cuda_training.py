@@ -770,6 +770,7 @@ class CudaResumablePartialLabelDetectionTrainer(CudaPartialLabelDetectionTrainer
     """CUDA trainer with epoch-bounded worker lifetime and restorable data order."""
 
     _warehouse_last_optimizer_step: int
+    _warehouse_selected_checkpoint: BlobIdentity | None
 
     def __init__(
         self,
@@ -788,6 +789,7 @@ class CudaResumablePartialLabelDetectionTrainer(CudaPartialLabelDetectionTrainer
         self._warehouse_sample_order = list(trace_prefix[0])
         self._warehouse_metric_trace = [dict(item) for item in trace_prefix[1]]
         self._warehouse_last_optimizer_step = -1
+        self._warehouse_selected_checkpoint = None
         super().__init__(*args, **kwargs)
 
     def _setup_train(self) -> None:
@@ -800,6 +802,10 @@ class CudaResumablePartialLabelDetectionTrainer(CudaPartialLabelDetectionTrainer
 
             if not isinstance(self._warehouse_resume_archive, VerifiedCudaResumeArchive):
                 raise CudaTrainingError("resumable CUDA archive type changed")
+            completed_epochs = self._warehouse_resume_archive.bundle.progress.completed_epochs
+            if completed_epochs < 1 or completed_epochs >= self.epochs:
+                raise CudaTrainingError("resumable CUDA archive horizon changed")
+            self.start_epoch = completed_epochs
             restored = restore_cuda_trainer_state(
                 trainer=self,
                 archive=self._warehouse_resume_archive,
@@ -815,6 +821,7 @@ class CudaResumablePartialLabelDetectionTrainer(CudaPartialLabelDetectionTrainer
             self._warehouse_sample_order = list(restored.sample_order)
             self._warehouse_metric_trace = [dict(item) for item in restored.metric_trace]
             self._warehouse_last_optimizer_step = restored.last_optimizer_step
+            self._warehouse_selected_checkpoint = restored.selected_checkpoint
 
     @no_type_check
     def _do_train(self) -> None:
@@ -1072,7 +1079,10 @@ class CudaResumablePartialLabelDetectionTrainer(CudaPartialLabelDetectionTrainer
     def capture_resume_snapshot(self) -> object:
         """Capture the just-saved full checkpoint before final stripping."""
 
-        from warehouse_vpc.modeling.cuda_resume import capture_cuda_trainer_state
+        from warehouse_vpc.modeling.cuda_resume import (
+            CudaTrainerStateSnapshot,
+            capture_cuda_trainer_state,
+        )
 
         completed_epochs = self.epoch + 1
         current_metrics = cast(dict[str, Any], self.metrics)
@@ -1085,7 +1095,7 @@ class CudaResumablePartialLabelDetectionTrainer(CudaPartialLabelDetectionTrainer
             self._warehouse_metric_trace.append(metrics)
         elif len(self._warehouse_metric_trace) != completed_epochs:
             raise CudaTrainingError("resumable CUDA metric trace position changed")
-        return capture_cuda_trainer_state(
+        snapshot = capture_cuda_trainer_state(
             trainer=self,
             completed_epochs=completed_epochs,
             global_step=completed_epochs * len(self.train_loader),
@@ -1094,6 +1104,15 @@ class CudaResumablePartialLabelDetectionTrainer(CudaPartialLabelDetectionTrainer
             sample_order=tuple(self._warehouse_sample_order),
             metric_trace=tuple(self._warehouse_metric_trace),
             selected_checkpoint=Path(self.last),
+        )
+        if self._warehouse_selected_checkpoint is None or self.best_fitness == self.fitness:
+            self._warehouse_selected_checkpoint = snapshot.observation.ema_state
+        return CudaTrainerStateSnapshot(
+            components=snapshot.components,
+            component_payloads=snapshot.component_payloads,
+            observation=snapshot.observation.model_copy(
+                update={"selected_checkpoint": self._warehouse_selected_checkpoint}
+            ),
         )
 
     def get_dataloader(
@@ -1311,9 +1330,26 @@ def _main() -> int:
     run.add_argument("--action", type=Path, required=True)
     run.add_argument("--package-manifest", type=Path, required=True)
     run.add_argument("--package-root", type=Path, required=True)
-    run.add_argument("--purpose", choices=("CUDA_SMOKE",), required=True)
+    run.add_argument(
+        "--purpose",
+        choices=("CUDA_SMOKE", "CUDA_RESUME_QUALIFICATION"),
+        required=True,
+    )
     run.add_argument("--seed", type=int, required=True)
     run.add_argument("--attempt", type=int, required=True)
+    resume_stage = subcommands.add_parser(
+        "resume-qualification-stage",
+        help="run one isolated CUDA resume-qualification child stage",
+    )
+    resume_stage.add_argument("--action", type=Path, required=True)
+    resume_stage.add_argument("--package-manifest", type=Path, required=True)
+    resume_stage.add_argument("--package-root", type=Path, required=True)
+    resume_stage.add_argument("--workspace-root", type=Path, required=True)
+    resume_stage.add_argument(
+        "--stage", choices=("CONTROL", "INTERRUPTION", "RESUME"), required=True
+    )
+    resume_stage.add_argument("--seed", type=int, required=True)
+    resume_stage.add_argument("--attempt", type=int, required=True)
     preflight = subcommands.add_parser(
         "sagemaker-preflight",
         help="verify exact provider, GPU and package compatibility without training",
@@ -1357,27 +1393,67 @@ def _main() -> int:
             admit_cuda_runtime(action, observe_cuda_runtime())
             _write_sagemaker_preflight_receipt()
             print('{"event":"p4-016.sagemaker-preflight-passed"}')
-        else:
-            from warehouse_vpc.modeling.cuda_execution import execute_cuda_smoke_training
+        elif arguments.command == "resume-qualification-stage":
+            from warehouse_vpc.modeling.cuda_execution import (
+                CudaResumeQualificationStage,
+                execute_cuda_resume_qualification_stage,
+            )
 
             _require_sagemaker_runtime_contract()
             action = P4016CudaActionV1.from_json(arguments.action.read_bytes())
             manifest = P4016CudaPackageManifestV1.from_json(arguments.package_manifest.read_bytes())
             package = verify_cuda_data_package(root=arguments.package_root, manifest=manifest)
             admit_cuda_runtime(action, observe_cuda_runtime())
-            report = execute_cuda_smoke_training(
+            stage_report = execute_cuda_resume_qualification_stage(
                 action=action,
                 package=package,
                 seed=arguments.seed,
                 attempt=arguments.attempt,
-                model_directory=Path("/opt/ml/model"),
-                output_directory=Path("/opt/ml/output/data"),
-                checkpoint_directory=Path("/opt/ml/checkpoints"),
+                stage=CudaResumeQualificationStage(arguments.stage),
+                workspace_root=arguments.workspace_root,
             )
             print(
-                '{"event":"p4-016.cuda-smoke-succeeded","report_sha256":"'
-                f"{report.content_digest}" + '"}'
+                '{"event":"p4-016.cuda-resume-stage-succeeded","report_sha256":"'
+                f"{stage_report.content_digest}" + '"}'
             )
+        else:
+            from warehouse_vpc.modeling.cuda_execution import (
+                execute_cuda_smoke_training,
+                run_cuda_resume_qualification_processes,
+            )
+
+            _require_sagemaker_runtime_contract()
+            action = P4016CudaActionV1.from_json(arguments.action.read_bytes())
+            manifest = P4016CudaPackageManifestV1.from_json(arguments.package_manifest.read_bytes())
+            package = verify_cuda_data_package(root=arguments.package_root, manifest=manifest)
+            admit_cuda_runtime(action, observe_cuda_runtime())
+            if arguments.purpose == "CUDA_SMOKE":
+                smoke_report = execute_cuda_smoke_training(
+                    action=action,
+                    package=package,
+                    seed=arguments.seed,
+                    attempt=arguments.attempt,
+                    model_directory=Path("/opt/ml/model"),
+                    output_directory=Path("/opt/ml/output/data"),
+                    checkpoint_directory=Path("/opt/ml/checkpoints"),
+                )
+                print(
+                    '{"event":"p4-016.cuda-smoke-succeeded","report_sha256":"'
+                    f"{smoke_report.content_digest}" + '"}'
+                )
+            else:
+                qualification_report = run_cuda_resume_qualification_processes(
+                    action_path=arguments.action,
+                    package_manifest_path=arguments.package_manifest,
+                    package_root=arguments.package_root,
+                    workspace_root=Path("/opt/ml/output/data/resume-qualification"),
+                    seed=arguments.seed,
+                    attempt=arguments.attempt,
+                )
+                print(
+                    '{"event":"p4-016.cuda-resume-qualification-succeeded",'
+                    '"report_sha256":"' + qualification_report.content_digest + '"}'
+                )
     except CudaTrainingError as error:
         print('{"event":"' + error.event + '"}')
         return 1

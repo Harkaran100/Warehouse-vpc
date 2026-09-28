@@ -62,7 +62,9 @@ def _archive_fixture() -> tuple[
         CheckpointComponentKind.GRADIENT_ACCUMULATION_STATE,
         CheckpointComponentKind.TRAINING_TRACE_STATE,
     )
-    payloads = {(kind, None): f"payload:{kind.value}".encode() for kind in kinds}
+    payloads: dict[tuple[CheckpointComponentKind, int | None], bytes] = {
+        (kind, None): f"payload:{kind.value}".encode() for kind in kinds
+    }
     payloads[(CheckpointComponentKind.TORCH_CUDA_RNG_STATE, 0)] = b"payload:cuda:0"
     components = tuple(
         CheckpointStateComponentV1(kind=kind, replica_index=replica, blob=_blob(payload))
@@ -248,6 +250,8 @@ def test_cuda_trainer_state_capture_and_restore_is_exact(
     assert restored.last_optimizer_step == 15
     assert restored.sample_order == sample_order
     assert restored.metric_trace == metric_trace
+    assert restored.selected_checkpoint == snapshot.observation.ema_state
+    checkpoint.write_bytes(b"same-state-different-wall-clock-metadata")
     recaptured = capture_cuda_trainer_state(
         trainer=resumed,
         completed_epochs=1,

@@ -8,7 +8,7 @@ import shutil
 import sys
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 import torch
@@ -30,7 +30,7 @@ from warehouse_vpc.cuda_entrypoint import (
     prepare_cuda_runtime_root,
     prepare_sagemaker_managed_directories,
 )
-from warehouse_vpc.modeling import cuda_execution, cuda_training
+from warehouse_vpc.modeling import cuda_execution, cuda_resume, cuda_training
 from warehouse_vpc.modeling.cuda_training import (
     CudaPackageEntryV1,
     CudaPackageRole,
@@ -241,6 +241,83 @@ def test_sagemaker_preflight_cli_never_enters_training(
     assert cuda_training._main() == 0
     assert events == ["build", "runtime", "package", "gpu", "receipt"]
     assert capsys.readouterr().out.strip() == ('{"event":"p4-016.sagemaker-preflight-passed"}')
+
+
+def test_cuda_cli_dispatches_resume_qualification_without_smoke_training(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    action = _action()
+    manifest = P4016CudaPackageManifestV1.model_construct(
+        candidate_manifest=CanonicalRecordIdentity(sha256="1" * 64, byte_size=1),
+        partial_label_policy_sha256=build_development_v1_supervision_policy().content_digest,
+        training_samples=1,
+        validation_samples=1,
+        total_entries=1,
+        shards=(),
+    )
+    action_path = tmp_path / "action.json"
+    manifest_path = tmp_path / "manifest.json"
+    action_path.write_bytes(action.canonical_bytes())
+    manifest_path.write_bytes(manifest.canonical_bytes())
+    package = SimpleNamespace(root=tmp_path, manifest=manifest)
+    events: list[object] = []
+    monkeypatch.setattr(cuda_training, "_require_sagemaker_runtime_contract", lambda: None)
+    monkeypatch.setattr(
+        cuda_training.P4016CudaActionV1,
+        "from_json",
+        classmethod(lambda _cls, _raw: action),
+    )
+    monkeypatch.setattr(
+        cuda_training.P4016CudaPackageManifestV1,
+        "from_json",
+        classmethod(lambda _cls, _raw: manifest),
+    )
+    monkeypatch.setattr(cuda_training, "verify_cuda_data_package", lambda **_kwargs: package)
+    monkeypatch.setattr(cuda_training, "observe_cuda_runtime", _runtime)
+    monkeypatch.setattr(cuda_training, "admit_cuda_runtime", lambda *_args: None)
+    monkeypatch.setattr(
+        cuda_execution,
+        "execute_cuda_smoke_training",
+        lambda **_kwargs: (_ for _ in ()).throw(AssertionError("smoke path selected")),
+    )
+
+    def qualify(**kwargs: object) -> object:
+        events.append(kwargs)
+        return SimpleNamespace(content_digest="f" * 64)
+
+    monkeypatch.setattr(cuda_execution, "run_cuda_resume_qualification_processes", qualify)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "cuda-training",
+            "run-training",
+            "--action",
+            str(action_path),
+            "--package-manifest",
+            str(manifest_path),
+            "--package-root",
+            str(tmp_path),
+            "--purpose",
+            "CUDA_RESUME_QUALIFICATION",
+            "--seed",
+            "4016001",
+            "--attempt",
+            "1",
+        ],
+    )
+
+    assert cuda_training._main() == 0
+    assert len(events) == 1
+    assert cast(dict[str, object], events[0])["workspace_root"] == Path(
+        "/opt/ml/output/data/resume-qualification"
+    )
+    assert capsys.readouterr().out.strip() == (
+        '{"event":"p4-016.cuda-resume-qualification-succeeded",'
+        '"report_sha256":"' + "f" * 64 + '"}'
+    )
 
 
 def test_cuda_entrypoint_prepares_private_ephemeral_runtime(tmp_path: Path) -> None:
@@ -702,7 +779,7 @@ def test_resumable_cuda_loader_restores_next_epoch_order_exactly() -> None:
         trainer = object.__new__(CudaResumablePartialLabelDetectionTrainer)
         trainer.args = SimpleNamespace(workers=0, compile=False)
         trainer.device = torch.device("cuda:0")
-        trainer.build_dataset = lambda *_args, **_kwargs: dataset
+        cast(Any, trainer).build_dataset = lambda *_args, **_kwargs: dataset
         return trainer.get_dataloader("unused", batch_size=4, rank=-1, mode="train")
 
     control = loader()
@@ -717,6 +794,46 @@ def test_resumable_cuda_loader_restores_next_epoch_order_exactly() -> None:
     assert len(first_epoch) == len(second_epoch) == 16
     assert first_epoch != second_epoch
     assert resumed_epoch == second_epoch
+
+
+def test_resumable_cuda_setup_starts_at_admitted_archive_epoch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    archive = cuda_resume.VerifiedCudaResumeArchive(
+        root=tmp_path / "resume",
+        bundle=SimpleNamespace(progress=SimpleNamespace(completed_epochs=1)),  # type: ignore[arg-type]
+        component_paths={},
+    )
+    trainer = object.__new__(CudaResumablePartialLabelDetectionTrainer)
+    trainer._warehouse_resume_archive = archive
+    trainer._warehouse_sample_order = []
+    trainer._warehouse_metric_trace = []
+    trainer._warehouse_last_optimizer_step = -1
+    trainer._warehouse_selected_checkpoint = None
+    trainer.start_epoch = 0
+    trainer.epochs = 2
+    monkeypatch.setattr(
+        cuda_training.CudaPartialLabelDetectionTrainer,
+        "_setup_train",
+        lambda _self: None,
+    )
+    monkeypatch.setattr(
+        cuda_resume,
+        "restore_cuda_trainer_state",
+        lambda **_kwargs: SimpleNamespace(
+            last_optimizer_step=15,
+            sample_order=tuple(f"sample-{index:03d}" for index in range(64)),
+            metric_trace=({"fitness": 0.25},),
+            selected_checkpoint=_blob(b"selected-epoch-1"),
+        ),
+    )
+
+    trainer._setup_train()
+
+    assert trainer.start_epoch == 1
+    assert trainer._warehouse_last_optimizer_step == 15
+    assert len(trainer._warehouse_sample_order) == 64
+    assert trainer._warehouse_selected_checkpoint == _blob(b"selected-epoch-1")
 
 
 def test_resumable_cuda_loop_matches_locked_upstream_except_resume_state() -> None:
