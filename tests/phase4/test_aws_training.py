@@ -86,6 +86,25 @@ def test_prepare_aws_training_supports_direct_cli_execution() -> None:
     assert "Non-mutating P4-016 AWS training preparation" in result.stdout
 
 
+def test_prepare_resume_qualification_supports_direct_cli_execution() -> None:
+    repository = Path(__file__).resolve().parents[2]
+    result = subprocess.run(
+        (
+            sys.executable,
+            repository / "scripts" / "phase4_prepare_resume_qualification.py",
+            "--help",
+        ),
+        cwd=repository,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+    assert result.returncode == 0
+    assert "Non-mutating P4-016 CUDA resume-qualification preparation" in result.stdout
+
+
 def _identity(marker: str = "a", byte_size: int = 1) -> CanonicalRecordIdentity:
     return CanonicalRecordIdentity(sha256=marker * 64, byte_size=byte_size)
 
