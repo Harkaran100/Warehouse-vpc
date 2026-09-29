@@ -912,6 +912,35 @@ class P4016SageMakerSubmissionV1(ContractModel):
         return hashlib.sha256(self.canonical_bytes()).hexdigest()
 
 
+class P4016SageMakerResumeQualificationSubmissionV1(ContractModel):
+    """Exact one-job request authorized only for CUDA resume qualification."""
+
+    schema_version: Literal[1] = 1
+    submission_id: Literal["p4-016-sagemaker-resume-qualification-submission-v1"] = (
+        "p4-016-sagemaker-resume-qualification-submission-v1"
+    )
+    training_packet: CanonicalRecordIdentity
+    compute_packet: CanonicalRecordIdentity
+    staging_receipt: CanonicalRecordIdentity
+    package_manifest: CanonicalRecordIdentity
+    cuda_action: CanonicalRecordIdentity
+    entrypoint: CanonicalRecordIdentity
+    purpose: Literal["RESUME_QUALIFICATION"] = "RESUME_QUALIFICATION"
+    create_training_job: dict[str, JsonValue]
+    one_training_job_only: Literal[True] = True
+    submission_authorized: Literal[True] = True
+    candidate_training_authorized: Literal[False] = False
+    promotion_authorized: Literal[False] = False
+    deployment_authorized: Literal[False] = False
+
+    def canonical_bytes(self) -> bytes:
+        return canonical_bytes(cast(JsonValue, self.model_dump(mode="json")), max_bytes=256 * 1024)
+
+    @property
+    def content_digest(self) -> str:
+        return hashlib.sha256(self.canonical_bytes()).hexdigest()
+
+
 class P4016SageMakerPreflightSubmissionV1(ContractModel):
     """Exact one-job SageMaker request that is structurally unable to train."""
 
@@ -1661,8 +1690,8 @@ def build_sagemaker_training_request_template(
     """Render the reviewed request shape without independently authorizing it.
 
     The container entrypoint exists, but this template alone has not admitted
-    the immutable staging receipt.  Only ``build_sagemaker_training_submission``
-    can turn the same shape into a one-job authorized smoke request.
+    the immutable staging receipt.  Only a purpose-specific submission builder
+    can turn the same shape into a one-job authorized request.
     """
 
     admitted_at = _admission_time(now)
@@ -1683,6 +1712,11 @@ def build_sagemaker_training_request_template(
         action.partial_label_policy_sha256, packet.partial_label_policy_sha256
     ):
         raise AwsTrainingBoundaryError("training packet and CUDA policy disagree")
+    container_purpose = (
+        "CUDA_RESUME_QUALIFICATION"
+        if packet.purpose is TrainingJobPurpose.RESUME_QUALIFICATION
+        else packet.purpose.value
+    )
     request: dict[str, Any] = {
         "TrainingJobName": packet.training_job_name,
         "AlgorithmSpecification": {
@@ -1697,7 +1731,7 @@ def build_sagemaker_training_request_template(
                 "--package-root",
                 "/opt/ml/input/data/training",
                 "--purpose",
-                packet.purpose.value,
+                container_purpose,
                 "--seed",
                 str(packet.seed),
                 "--attempt",
@@ -1755,7 +1789,7 @@ def build_sagemaker_training_request_template(
     )
 
 
-def build_sagemaker_training_submission(
+def _admit_sagemaker_training_submission(
     *,
     packet: P4016TrainingJobPacketV1,
     action: P4016CudaActionV1,
@@ -1769,21 +1803,26 @@ def build_sagemaker_training_submission(
     package_manifest: P4016CudaPackageManifestV1,
     package_shards: tuple[CudaPackageShardV1, ...],
     now: datetime,
-) -> P4016SageMakerSubmissionV1:
-    """Authorize one exact smoke request without calling AWS.
-
-    The returned bytes are submittable.  This function therefore repeats all
-    relevant admission checks and supports only the first on-demand smoke.  It
-    deliberately cannot authorize resume qualification or candidate training.
-    """
+    expected_purpose: TrainingJobPurpose,
+    allowed_attempts: frozenset[int],
+) -> tuple[
+    P4016SageMakerRequestTemplateV1,
+    CanonicalRecordIdentity,
+    CanonicalRecordIdentity,
+    CanonicalRecordIdentity,
+    CanonicalRecordIdentity,
+]:
+    """Repeat the shared checks required by an exact training submission."""
 
     admitted_at = _admission_time(now)
     if (
-        packet.purpose is not TrainingJobPurpose.CUDA_SMOKE
+        packet.purpose is not expected_purpose
         or packet.payment_mode is not PaymentMode.ON_DEMAND
-        or packet.attempt not in {1, 2}
+        or packet.attempt not in allowed_attempts
     ):
-        raise AwsTrainingBoundaryError("only the bounded on-demand CUDA smoke is submittable")
+        raise AwsTrainingBoundaryError(
+            f"only the bounded on-demand {expected_purpose.value} request is submittable"
+        )
     try:
         packet = P4016TrainingJobPacketV1.model_validate(packet.model_dump(mode="python"))
     except (AttributeError, TypeError, ValueError) as error:
@@ -1799,9 +1838,14 @@ def build_sagemaker_training_submission(
     if admitted_at < staging_receipt.staged_at:
         raise AwsTrainingBoundaryError("staging receipt is from the future")
     expected_entrypoint = P4016CudaEntrypointContractV1()
+    expected_container_purpose = (
+        "CUDA_RESUME_QUALIFICATION"
+        if expected_purpose is TrainingJobPurpose.RESUME_QUALIFICATION
+        else expected_purpose.value
+    )
     if (
         entrypoint != expected_entrypoint
-        or "CUDA_SMOKE" not in entrypoint.supported_purposes
+        or expected_container_purpose not in entrypoint.supported_purposes
         or entrypoint.candidate_training_supported
     ):
         raise AwsTrainingBoundaryError("container training entrypoint is not current")
@@ -1877,7 +1921,91 @@ def build_sagemaker_training_submission(
     template = build_sagemaker_training_request_template(packet, action=action, now=now)
     if template.unresolved_prerequisites or template.submission_authorized:
         raise AwsTrainingBoundaryError("review request template escaped its authority boundary")
+    return template, compute_identity, receipt_identity, package_identity, action_identity
+
+
+def build_sagemaker_training_submission(
+    *,
+    packet: P4016TrainingJobPacketV1,
+    action: P4016CudaActionV1,
+    entrypoint: P4016CudaEntrypointContractV1,
+    compute_packet: P4016ComputeStagingPacketV1,
+    resource_plan: AwsTrainingResourcePlanV1,
+    upload_manifest: P4016UploadManifestV1,
+    upload_shards: tuple[UploadManifestShardV1, ...],
+    staging_receipt: P4016StagingReceiptV1,
+    staging_receipt_shards: tuple[StagingReceiptShardV1, ...],
+    package_manifest: P4016CudaPackageManifestV1,
+    package_shards: tuple[CudaPackageShardV1, ...],
+    now: datetime,
+) -> P4016SageMakerSubmissionV1:
+    """Authorize one exact smoke request without calling AWS."""
+
+    template, compute_identity, receipt_identity, package_identity, action_identity = (
+        _admit_sagemaker_training_submission(
+            packet=packet,
+            action=action,
+            entrypoint=entrypoint,
+            compute_packet=compute_packet,
+            resource_plan=resource_plan,
+            upload_manifest=upload_manifest,
+            upload_shards=upload_shards,
+            staging_receipt=staging_receipt,
+            staging_receipt_shards=staging_receipt_shards,
+            package_manifest=package_manifest,
+            package_shards=package_shards,
+            now=now,
+            expected_purpose=TrainingJobPurpose.CUDA_SMOKE,
+            allowed_attempts=frozenset({1, 2}),
+        )
+    )
     return P4016SageMakerSubmissionV1(
+        training_packet=_identity(packet.canonical_bytes()),
+        compute_packet=compute_identity,
+        staging_receipt=receipt_identity,
+        package_manifest=package_identity,
+        cuda_action=action_identity,
+        entrypoint=_identity(entrypoint.canonical_bytes()),
+        create_training_job=template.create_training_job,
+    )
+
+
+def build_sagemaker_resume_qualification_submission(
+    *,
+    packet: P4016TrainingJobPacketV1,
+    action: P4016CudaActionV1,
+    entrypoint: P4016CudaEntrypointContractV1,
+    compute_packet: P4016ComputeStagingPacketV1,
+    resource_plan: AwsTrainingResourcePlanV1,
+    upload_manifest: P4016UploadManifestV1,
+    upload_shards: tuple[UploadManifestShardV1, ...],
+    staging_receipt: P4016StagingReceiptV1,
+    staging_receipt_shards: tuple[StagingReceiptShardV1, ...],
+    package_manifest: P4016CudaPackageManifestV1,
+    package_shards: tuple[CudaPackageShardV1, ...],
+    now: datetime,
+) -> P4016SageMakerResumeQualificationSubmissionV1:
+    """Authorize one exact resume-qualification request without calling AWS."""
+
+    template, compute_identity, receipt_identity, package_identity, action_identity = (
+        _admit_sagemaker_training_submission(
+            packet=packet,
+            action=action,
+            entrypoint=entrypoint,
+            compute_packet=compute_packet,
+            resource_plan=resource_plan,
+            upload_manifest=upload_manifest,
+            upload_shards=upload_shards,
+            staging_receipt=staging_receipt,
+            staging_receipt_shards=staging_receipt_shards,
+            package_manifest=package_manifest,
+            package_shards=package_shards,
+            now=now,
+            expected_purpose=TrainingJobPurpose.RESUME_QUALIFICATION,
+            allowed_attempts=frozenset({1}),
+        )
+    )
+    return P4016SageMakerResumeQualificationSubmissionV1(
         training_packet=_identity(packet.canonical_bytes()),
         compute_packet=compute_identity,
         staging_receipt=receipt_identity,
@@ -2012,6 +2140,7 @@ __all__ = [
     "P4016SageMakerPreflightPacketV1",
     "P4016SageMakerPreflightSubmissionV1",
     "P4016SageMakerRequestTemplateV1",
+    "P4016SageMakerResumeQualificationSubmissionV1",
     "P4016SageMakerSubmissionV1",
     "P4016StagingReceiptV1",
     "P4016TrainingJobPacketV1",
@@ -2029,6 +2158,7 @@ __all__ = [
     "build_aws_resource_plan",
     "build_compute_staging_packet",
     "build_sagemaker_preflight_submission",
+    "build_sagemaker_resume_qualification_submission",
     "build_sagemaker_training_request_template",
     "build_sagemaker_training_submission",
     "build_upload_manifest",

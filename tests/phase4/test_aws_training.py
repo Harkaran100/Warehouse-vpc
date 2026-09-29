@@ -40,6 +40,7 @@ from warehouse_vpc.modeling.aws_training import (
     build_aws_resource_plan,
     build_compute_staging_packet,
     build_sagemaker_preflight_submission,
+    build_sagemaker_resume_qualification_submission,
     build_sagemaker_training_request_template,
     build_sagemaker_training_submission,
     parse_canonical_compute_packet,
@@ -717,7 +718,7 @@ def test_spot_request_uses_exact_wait_and_invalid_profiles_fail_closed() -> None
         P4016TrainingJobPacketV1.model_validate(changed)
 
 
-def test_submittable_boundary_authorizes_only_exact_staged_cuda_smoke(
+def test_submittable_boundaries_authorize_only_exact_staged_cuda_qualifications(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     compute = _compute_packet(approved=True)
@@ -851,6 +852,97 @@ def test_submittable_boundary_authorizes_only_exact_staged_cuda_smoke(
     assert submission.one_training_job_only is True
     assert submission.promotion_authorized is False
     assert submission.deployment_authorized is False
+
+    resume_job_name = "warehouse-vpc-p4-016-resume-001"
+    resume_packet = packet.model_copy(
+        update={
+            "purpose": TrainingJobPurpose.RESUME_QUALIFICATION,
+            "training_job_name": resume_job_name,
+            "checkpoint_s3_uri": (
+                f"s3://{bucket}/p4-016/checkpoints/{compute_identity.sha256}/"
+                f"{resume_job_name}/"
+            ),
+            "output_s3_uri": (
+                f"s3://{bucket}/p4-016/output/{compute_identity.sha256}/{resume_job_name}/"
+            ),
+        }
+    )
+    resume_submission = build_sagemaker_resume_qualification_submission(
+        packet=resume_packet,
+        action=action,
+        entrypoint=P4016CudaEntrypointContractV1(),
+        compute_packet=compute,
+        resource_plan=plan,
+        upload_manifest=upload,
+        upload_shards=(),
+        staging_receipt=receipt,
+        staging_receipt_shards=(),
+        package_manifest=package,
+        package_shards=(),
+        now=NOW + timedelta(minutes=3),
+    )
+    resume_request = cast(dict[str, Any], resume_submission.create_training_job)
+    input_shape = Session().get_service_model("sagemaker").operation_model(
+        "CreateTrainingJob"
+    ).input_shape
+    assert input_shape is not None
+    validation = ParamValidator().validate(resume_request, input_shape)
+    assert not validation.has_errors(), validation.generate_report()
+    assert resume_submission.purpose == "RESUME_QUALIFICATION"
+    assert resume_submission.submission_authorized is True
+    assert resume_submission.one_training_job_only is True
+    assert resume_submission.candidate_training_authorized is False
+    assert resume_submission.promotion_authorized is False
+    assert resume_submission.deployment_authorized is False
+    assert resume_request["TrainingJobName"] == resume_job_name
+    assert resume_request["EnableManagedSpotTraining"] is False
+    assert resume_request["StoppingCondition"] == {"MaxRuntimeInSeconds": 1_200}
+    assert resume_request["AlgorithmSpecification"]["ContainerArguments"] == [
+        "run-training",
+        "--action",
+        "/opt/ml/input/data/control/cuda-action.json",
+        "--package-manifest",
+        "/opt/ml/input/data/control/package-manifest.json",
+        "--package-root",
+        "/opt/ml/input/data/training",
+        "--purpose",
+        "CUDA_RESUME_QUALIFICATION",
+        "--seed",
+        "4016001",
+        "--attempt",
+        "1",
+    ]
+
+    with pytest.raises(AwsTrainingBoundaryError, match="CUDA_SMOKE request"):
+        build_sagemaker_training_submission(
+            packet=resume_packet,
+            action=action,
+            entrypoint=P4016CudaEntrypointContractV1(),
+            compute_packet=compute,
+            resource_plan=plan,
+            upload_manifest=upload,
+            upload_shards=(),
+            staging_receipt=receipt,
+            staging_receipt_shards=(),
+            package_manifest=package,
+            package_shards=(),
+            now=NOW + timedelta(minutes=3),
+        )
+    with pytest.raises(AwsTrainingBoundaryError, match="RESUME_QUALIFICATION request"):
+        build_sagemaker_resume_qualification_submission(
+            packet=packet,
+            action=action,
+            entrypoint=P4016CudaEntrypointContractV1(),
+            compute_packet=compute,
+            resource_plan=plan,
+            upload_manifest=upload,
+            upload_shards=(),
+            staging_receipt=receipt,
+            staging_receipt_shards=(),
+            package_manifest=package,
+            package_shards=(),
+            now=NOW + timedelta(minutes=3),
+        )
     candidate_packet = packet.model_copy(
         update={
             "purpose": TrainingJobPurpose.CANDIDATE_ATTEMPT,
