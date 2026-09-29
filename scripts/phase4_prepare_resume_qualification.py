@@ -15,6 +15,7 @@ if __package__ in {None, ""}:
 from scripts.phase4_prepare_aws_training import _persist_once, _read_canonical
 from warehouse_vpc.modeling.aws_training import (
     ApprovalDecisionV1,
+    AwsCurrentFactsV1,
     AwsTrainingResourcePlanV1,
     GateDecision,
     P4016ComputeStagingPacketV1,
@@ -26,6 +27,7 @@ from warehouse_vpc.modeling.aws_training import (
     StagingReceiptShardV1,
     TrainingJobPurpose,
     UploadManifestShardV1,
+    build_compute_staging_packet,
     build_sagemaker_resume_qualification_submission,
 )
 from warehouse_vpc.modeling.cuda_execution import P4016CudaEntrypointContractV1
@@ -33,6 +35,7 @@ from warehouse_vpc.modeling.cuda_training import (
     CudaPackageRole,
     CudaPackageShardV1,
     P4016CudaActionV1,
+    P4016CudaContainerBuildV1,
     P4016CudaPackageManifestV1,
     validate_cuda_package_inventory,
 )
@@ -47,6 +50,8 @@ def _arguments() -> argparse.Namespace:
     parser.add_argument("--preparation-root", type=Path, required=True)
     parser.add_argument("--package-root", type=Path, required=True)
     parser.add_argument("--training-approval-reference", required=True)
+    parser.add_argument("--facts", type=Path)
+    parser.add_argument("--compute-approval-reference")
     return parser.parse_args()
 
 
@@ -62,7 +67,18 @@ def _prepare(
     package_root: Path,
     training_approval_reference: str,
     now: datetime,
-) -> tuple[P4016TrainingJobPacketV1, P4016SageMakerResumeQualificationSubmissionV1]:
+    facts_path: Path | None = None,
+    compute_approval_reference: str | None = None,
+) -> tuple[
+    P4016ComputeStagingPacketV1,
+    P4016StagingReceiptV1,
+    P4016TrainingJobPacketV1,
+    P4016SageMakerResumeQualificationSubmissionV1,
+]:
+    if (facts_path is None) != (compute_approval_reference is None):
+        raise SystemExit(
+            "Fresh facts and a compute approval reference must be supplied together."
+        )
     action = _read_canonical(
         preparation_root / "cuda-action.json", P4016CudaActionV1, max_bytes=128 * 1024
     )
@@ -84,7 +100,7 @@ def _prepare(
     membership = entries_by_role[CudaPackageRole.MEMBERSHIP].blob
     supervision = entries_by_role[CudaPackageRole.SUPERVISION].blob
 
-    compute = _read_canonical(
+    prior_compute = _read_canonical(
         preparation_root / "compute-staging-approved.json",
         P4016ComputeStagingPacketV1,
         max_bytes=256 * 1024,
@@ -107,7 +123,7 @@ def _prepare(
         )
         for reference in upload.shards
     )
-    receipt = _read_canonical(
+    prior_receipt = _read_canonical(
         preparation_root / "staging-receipt.json",
         P4016StagingReceiptV1,
         max_bytes=256 * 1024,
@@ -120,8 +136,42 @@ def _prepare(
             StagingReceiptShardV1,
             max_bytes=1024 * 1024,
         )
-        for reference in receipt.object_receipt_shards
+        for reference in prior_receipt.object_receipt_shards
     )
+
+    if facts_path is None:
+        compute = prior_compute
+        receipt = prior_receipt
+    else:
+        facts = _read_canonical(facts_path, AwsCurrentFactsV1, max_bytes=64 * 1024)
+        container = _read_canonical(
+            preparation_root / "container-build.json",
+            P4016CudaContainerBuildV1,
+            max_bytes=128 * 1024,
+        )
+        compute_approval = ApprovalDecisionV1(
+            gate="G4-COMPUTE",
+            decision=GateDecision.APPROVED,
+            decided_at=now,
+            expires_at=now + timedelta(hours=2),
+            approval_reference=compute_approval_reference,
+        )
+        compute = build_compute_staging_packet(
+            repository_commit=prior_compute.repository_commit,
+            resource_plan=resource_plan,
+            upload_manifest=upload,
+            action=action,
+            container_build=container,
+            local_image_id=prior_compute.local_image_id,
+            current_facts=facts,
+            protected_credit_reserve_cents=prior_compute.protected_credit_reserve_cents,
+            prepared_at=now,
+            approval=compute_approval,
+        )
+        receipt_values = prior_receipt.model_dump(mode="python")
+        receipt_values["compute_packet"] = _identity(compute.canonical_bytes())
+        receipt_values["staged_at"] = now
+        receipt = P4016StagingReceiptV1.model_validate(receipt_values)
 
     compute_identity = _identity(compute.canonical_bytes())
     receipt_identity = _identity(receipt.canonical_bytes())
@@ -198,7 +248,7 @@ def _prepare(
         package_shards=package_shards,
         now=now,
     )
-    return packet, submission
+    return compute, receipt, packet, submission
 
 
 def main() -> int:
@@ -206,14 +256,24 @@ def main() -> int:
     preparation_root = arguments.preparation_root.resolve(strict=True)
     package_root = arguments.package_root.resolve(strict=True)
     now = datetime.now(UTC)
-    packet, submission = _prepare(
+    facts_path = arguments.facts.resolve(strict=True) if arguments.facts else None
+    compute, receipt, packet, submission = _prepare(
         preparation_root=preparation_root,
         package_root=package_root,
         training_approval_reference=arguments.training_approval_reference,
         now=now,
+        facts_path=facts_path,
+        compute_approval_reference=arguments.compute_approval_reference,
     )
-    _persist_once(preparation_root, "resume-training-packet.json", packet.canonical_bytes())
-    _persist_once(preparation_root, "resume-submission.json", submission.canonical_bytes())
+    output_root = preparation_root
+    if facts_path is not None:
+        output_root = preparation_root / f"resume-renewal-{now.strftime('%Y%m%dT%H%M%SZ')}"
+        output_root.mkdir(mode=0o700)
+        _persist_once(output_root, "aws-facts-current.json", facts_path.read_bytes())
+        _persist_once(output_root, "compute-staging-approved.json", compute.canonical_bytes())
+        _persist_once(output_root, "staging-receipt.json", receipt.canonical_bytes())
+    _persist_once(output_root, "resume-training-packet.json", packet.canonical_bytes())
+    _persist_once(output_root, "resume-submission.json", submission.canonical_bytes())
     print(
         "P4-016 resume qualification prepared without AWS submission: "
         f"{submission.content_digest}"
