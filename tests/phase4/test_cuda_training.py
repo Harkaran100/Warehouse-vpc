@@ -276,7 +276,13 @@ def test_cuda_cli_dispatches_resume_qualification_without_smoke_training(
     )
     monkeypatch.setattr(cuda_training, "verify_cuda_data_package", lambda **_kwargs: package)
     monkeypatch.setattr(cuda_training, "observe_cuda_runtime", _runtime)
-    monkeypatch.setattr(cuda_training, "admit_cuda_runtime", lambda *_args: None)
+    monkeypatch.setattr(
+        cuda_training,
+        "admit_cuda_runtime",
+        lambda *_args: (_ for _ in ()).throw(
+            AssertionError("resume parent acquired a CUDA context")
+        ),
+    )
     monkeypatch.setattr(
         cuda_execution,
         "execute_cuda_smoke_training",

@@ -48,6 +48,20 @@ P4_016_CUDA_RUN_REPORT_MAX_BYTES = 64 * 1024
 type PositiveInt = Annotated[int, Strict(), Field(ge=1, le=(2**53) - 1)]
 
 
+_CUDA_RESUME_CHILD_EVENTS = frozenset(
+    {
+        "p4-016.cuda-admission-failed",
+        "p4-016.cuda-resume-child-action-admitted",
+        "p4-016.cuda-resume-child-cuda-admitted",
+        "p4-016.cuda-resume-child-manifest-admitted",
+        "p4-016.cuda-resume-child-package-verified",
+        "p4-016.cuda-resume-child-runtime-admitted",
+        "p4-016.cuda-resume-child-started",
+        "p4-016.cuda-resume-qualification-failed",
+    }
+)
+
+
 class CudaRunPurpose(StrEnum):
     CUDA_SMOKE = "CUDA_SMOKE"
     CUDA_RESUME_QUALIFICATION = "CUDA_RESUME_QUALIFICATION"
@@ -313,6 +327,41 @@ class P4016CudaResumeStageReportV1(ContractModel):
         if not hmac.compare_digest(payload, report.canonical_bytes()):
             raise CudaTrainingError("CUDA resume stage report is not canonical")
         return report
+
+
+class P4016CudaResumeChildFailureV1(ContractModel):
+    """Safe retained diagnostics for one failed isolated qualification child."""
+
+    schema_version: Literal[1] = 1
+    report_id: Literal["p4-016-cuda-resume-child-failure-v1"] = (
+        "p4-016-cuda-resume-child-failure-v1"
+    )
+    stage: CudaResumeQualificationStage
+    return_code: Annotated[int, Strict(), Field(ge=-255, le=255)]
+    child_events: tuple[str, ...] = Field(min_length=1, max_length=16)
+    training_authorized: Literal[False] = False
+    promotion_authorized: Literal[False] = False
+    deployment_authorized: Literal[False] = False
+
+    @field_validator("return_code", mode="before")
+    @classmethod
+    def _require_exact_return_code(cls, value: object) -> object:
+        if type(value) is not int or value == 0:
+            raise ValueError("resume child return code must be an exact nonzero integer")
+        return value
+
+    @field_validator("child_events")
+    @classmethod
+    def _require_safe_events(cls, values: tuple[str, ...]) -> tuple[str, ...]:
+        if any(value not in _CUDA_RESUME_CHILD_EVENTS for value in values):
+            raise ValueError("resume child diagnostic event is unsafe")
+        return values
+
+    def canonical_bytes(self) -> bytes:
+        return canonical_bytes(
+            cast(JsonValue, self.model_dump(mode="json")),
+            max_bytes=P4_016_CUDA_RUN_REPORT_MAX_BYTES,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -987,7 +1036,45 @@ def run_cuda_resume_qualification_processes(
         except (OSError, subprocess.SubprocessError) as error:
             raise CudaTrainingError("CUDA resume qualification child did not complete") from error
         if completed.returncode != 0:
-            raise CudaTrainingError("CUDA resume qualification child failed")
+            child_events: list[str] = []
+            if len(completed.stdout) <= P4_016_CUDA_RUN_REPORT_MAX_BYTES:
+                for line in completed.stdout.splitlines():
+                    if len(line) > 512:
+                        continue
+                    try:
+                        value = parse_json_strict(line, max_bytes=512)
+                    except (TypeError, ValueError):
+                        continue
+                    if (
+                        isinstance(value, dict)
+                        and set(value) == {"event"}
+                        and isinstance(value["event"], str)
+                        and value["event"] in _CUDA_RESUME_CHILD_EVENTS
+                    ):
+                        child_events.append(value["event"])
+            if not child_events:
+                child_events.append("p4-016.cuda-admission-failed")
+            failure = P4016CudaResumeChildFailureV1(
+                stage=stage,
+                return_code=completed.returncode,
+                child_events=tuple(child_events),
+            )
+            _write_exact(workspace_root / "resume-child-failure.json", failure.canonical_bytes())
+            for event in child_events:
+                print(
+                    canonical_bytes(
+                        {
+                            "child_event": event,
+                            "event": "p4-016.cuda-resume-child-diagnostic",
+                            "stage": stage.value,
+                        }
+                    ).decode("utf-8"),
+                    flush=True,
+                )
+            raise CudaTrainingError(
+                "CUDA resume qualification child failed",
+                event="p4-016.cuda-resume-child-failed",
+            )
         path = workspace_root / stage.value.lower() / "stage-report.json"
         child_report = P4016CudaResumeStageReportV1.from_json(_read_exact_report(path))
         if (
@@ -1045,6 +1132,7 @@ __all__ = [
     "CudaRunOutcome",
     "CudaRunPurpose",
     "P4016CudaEntrypointContractV1",
+    "P4016CudaResumeChildFailureV1",
     "P4016CudaResumeQualificationReportV1",
     "P4016CudaResumeStageReportV1",
     "P4016CudaRunReportV1",

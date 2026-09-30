@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from warehouse_vpc.contracts.canonical import canonical_bytes
+from warehouse_vpc.contracts.canonical import canonical_bytes, parse_json_strict
 from warehouse_vpc.modeling.cuda_execution import (
     CudaExecutionRecords,
     CudaResumeQualificationStage,
@@ -199,6 +199,62 @@ def test_cuda_resume_qualification_runs_three_isolated_processes(
     assert report.managed_spot_eligibility_proven is True
     assert report.training_authorized is False
     assert (workspace / "qualification-report.json").read_bytes() == report.canonical_bytes()
+
+
+def test_cuda_resume_qualification_retains_only_safe_child_failure_events(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    workspace = tmp_path / "qualification"
+    completed = __import__("subprocess").CompletedProcess(
+        ("child",),
+        1,
+        (
+            b'{"event":"p4-016.cuda-resume-child-started"}\n'
+            b"untrusted trainer output /private/path\n"
+            b'{"event":"not-allowed"}\n'
+            b'{"event":"p4-016.cuda-resume-child-runtime-admitted"}\n'
+            b'{"event":"p4-016.cuda-admission-failed"}\n'
+        ),
+        b"secret stderr",
+    )
+    monkeypatch.setattr(
+        "warehouse_vpc.modeling.cuda_execution.subprocess.run",
+        lambda *_args, **_kwargs: completed,
+    )
+
+    with pytest.raises(CudaTrainingError, match="child failed") as raised:
+        run_cuda_resume_qualification_processes(
+            action_path=tmp_path / "action.json",
+            package_manifest_path=tmp_path / "manifest.json",
+            package_root=tmp_path,
+            workspace_root=workspace,
+            seed=4_016_001,
+            interpreter=Path("/bounded/python"),
+        )
+
+    assert raised.value.event == "p4-016.cuda-resume-child-failed"
+    failure = parse_json_strict(
+        (workspace / "resume-child-failure.json").read_bytes(), max_bytes=64 * 1024
+    )
+    assert failure == {
+        "child_events": [
+            "p4-016.cuda-resume-child-started",
+            "p4-016.cuda-resume-child-runtime-admitted",
+            "p4-016.cuda-admission-failed",
+        ],
+        "deployment_authorized": False,
+        "promotion_authorized": False,
+        "report_id": "p4-016-cuda-resume-child-failure-v1",
+        "return_code": 1,
+        "schema_version": 1,
+        "stage": "CONTROL",
+        "training_authorized": False,
+    }
+    output = capsys.readouterr().out
+    assert "untrusted" not in output
+    assert "not-allowed" not in output
+    assert "secret" not in output
+    assert output.count("p4-016.cuda-resume-child-diagnostic") == 3
 
 
 def test_cuda_resume_stage_report_rejects_cross_stage_artifacts() -> None:

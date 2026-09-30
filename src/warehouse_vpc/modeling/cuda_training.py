@@ -1399,11 +1399,17 @@ def _main() -> int:
                 execute_cuda_resume_qualification_stage,
             )
 
+            print('{"event":"p4-016.cuda-resume-child-started"}', flush=True)
             _require_sagemaker_runtime_contract()
+            print('{"event":"p4-016.cuda-resume-child-runtime-admitted"}', flush=True)
             action = P4016CudaActionV1.from_json(arguments.action.read_bytes())
+            print('{"event":"p4-016.cuda-resume-child-action-admitted"}', flush=True)
             manifest = P4016CudaPackageManifestV1.from_json(arguments.package_manifest.read_bytes())
+            print('{"event":"p4-016.cuda-resume-child-manifest-admitted"}', flush=True)
             package = verify_cuda_data_package(root=arguments.package_root, manifest=manifest)
+            print('{"event":"p4-016.cuda-resume-child-package-verified"}', flush=True)
             admit_cuda_runtime(action, observe_cuda_runtime())
+            print('{"event":"p4-016.cuda-resume-child-cuda-admitted"}', flush=True)
             stage_report = execute_cuda_resume_qualification_stage(
                 action=action,
                 package=package,
@@ -1426,8 +1432,8 @@ def _main() -> int:
             action = P4016CudaActionV1.from_json(arguments.action.read_bytes())
             manifest = P4016CudaPackageManifestV1.from_json(arguments.package_manifest.read_bytes())
             package = verify_cuda_data_package(root=arguments.package_root, manifest=manifest)
-            admit_cuda_runtime(action, observe_cuda_runtime())
             if arguments.purpose == "CUDA_SMOKE":
+                admit_cuda_runtime(action, observe_cuda_runtime())
                 smoke_report = execute_cuda_smoke_training(
                     action=action,
                     package=package,
@@ -1442,6 +1448,9 @@ def _main() -> int:
                     f"{smoke_report.content_digest}" + '"}'
                 )
             else:
+                # Each qualification stage must own the only live CUDA context.
+                # Initializing CUDA in this long-lived parent can prevent a fresh
+                # managed-runtime child from admitting the same exclusive device.
                 qualification_report = run_cuda_resume_qualification_processes(
                     action_path=arguments.action,
                     package_manifest_path=arguments.package_manifest,
