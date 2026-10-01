@@ -4,12 +4,14 @@ import ctypes
 import hashlib
 import inspect
 import os
+import random
 import shutil
 import sys
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
+import numpy as np
 import pytest
 import torch
 from pydantic import ValidationError
@@ -793,6 +795,7 @@ def test_cuda_trainer_accepts_locked_ultralytics_device_normalization(
 
 def test_resumable_cuda_loader_restores_next_epoch_order_exactly() -> None:
     dataset = torch.utils.data.TensorDataset(torch.arange(16))
+    cast(Any, dataset).set_warehouse_epoch = lambda _epoch: None
 
     def loader() -> torch.utils.data.DataLoader[Any]:
         trainer = object.__new__(CudaResumablePartialLabelDetectionTrainer)
@@ -819,6 +822,43 @@ def test_resumable_cuda_loader_restores_next_epoch_order_exactly() -> None:
     assert first_epoch != second_epoch
     assert resumed_epoch == second_epoch
     assert resumed.generator is not cast(Any, resumed.sampler).generator
+
+
+def test_resumable_cuda_dataset_augmentation_is_epoch_sample_deterministic(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    dataset = object.__new__(cuda_training._CudaIsolatedYOLODataset)
+    dataset._warehouse_epoch = None
+    monkeypatch.setattr(
+        "ultralytics.data.dataset.YOLODataset.__getitem__",
+        lambda _self, _index: {
+            "numpy": float(np.random.random()),
+            "python": random.random(),
+            "torch": float(torch.rand(())),
+        },
+    )
+    random.seed(11)
+    np.random.seed(13)
+    torch.manual_seed(17)
+
+    dataset.set_warehouse_epoch(1)
+    first = dataset[7]
+    random.seed(23)
+    np.random.seed(29)
+    torch.manual_seed(31)
+    expected_next = (random.random(), float(np.random.random()), float(torch.rand(())))
+    random.seed(23)
+    np.random.seed(29)
+    torch.manual_seed(31)
+    dataset.set_warehouse_epoch(1)
+    repeated = dataset[7]
+    actual_next = (random.random(), float(np.random.random()), float(torch.rand(())))
+    dataset.set_warehouse_epoch(2)
+    next_epoch = dataset[7]
+
+    assert first == repeated
+    assert next_epoch != first
+    assert actual_next == expected_next
 
 
 def test_resumable_cuda_validation_loader_does_not_require_random_sampler() -> None:

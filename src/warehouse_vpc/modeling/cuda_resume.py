@@ -445,8 +445,19 @@ def capture_cuda_trainer_state(
     if len(cuda_states) != 1:
         raise CudaResumeArchiveError("CUDA trainer RNG device count changed")
     cuda_rng_payload = _rng_tensor_payload(cuda_states[0])
-    sampler_payload = _rng_tensor_payload(sampler_generator.get_state())
-    loader_payload = _rng_tensor_payload(loader_generator.get_state())
+    from warehouse_vpc.modeling.cuda_training import (
+        P4_016_CUDA_LOADER_SEED,
+        P4_016_CUDA_SAMPLER_SEED,
+    )
+
+    next_sampler = torch.Generator().manual_seed(
+        P4_016_CUDA_SAMPLER_SEED + 2 * completed_epochs
+    )
+    next_loader = torch.Generator().manual_seed(
+        P4_016_CUDA_LOADER_SEED + 2 * completed_epochs
+    )
+    sampler_payload = _rng_tensor_payload(next_sampler.get_state())
+    loader_payload = _rng_tensor_payload(next_loader.get_state())
     accumulation_payload = canonical_bytes(
         cast(JsonValue, {"last_optimizer_step": last_optimizer_step})
     )

@@ -9,6 +9,7 @@ import importlib.metadata
 import math
 import os
 import platform
+import random
 import stat
 import time
 import warnings
@@ -66,6 +67,8 @@ P4_016_CUDA_SCANNER_IMAGE = (
     "aquasec/trivy@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969"
 )
 P4_016_CUDA_TRAINING_SEEDS = (4_016_001, 4_016_002, 4_016_003)
+P4_016_CUDA_LOADER_SEED = 6_148_914_691_236_517_205
+P4_016_CUDA_SAMPLER_SEED = 6_148_914_691_236_517_206
 _CUDA_RESUME_SAFE_FAILURE_EVENTS = frozenset(
     {
         "p4-016.cuda-resume-child-trainer-construction-failed",
@@ -779,12 +782,37 @@ class _CudaIsolatedYOLODataset(YOLODataset):
 
     def __init__(self, *args: Any, warehouse_cache_root: Path, **kwargs: Any) -> None:
         self._warehouse_cache_root = warehouse_cache_root
+        self._warehouse_epoch: int | None = None
         if self._warehouse_cache_root.exists() or self._warehouse_cache_root.is_symlink():
             if self._warehouse_cache_root.is_symlink() or not self._warehouse_cache_root.is_dir():
                 raise CudaTrainingError("CUDA dataset cache root is unsafe")
         else:
             self._warehouse_cache_root.mkdir(mode=0o700)
         super().__init__(*args, **kwargs)
+
+    def set_warehouse_epoch(self, epoch: int) -> None:
+        if type(epoch) is not int or epoch < 0:
+            raise CudaTrainingError("CUDA dataset epoch is invalid")
+        self._warehouse_epoch = epoch
+
+    def __getitem__(self, index: int) -> dict[str, Any]:
+        """Make every stochastic transform a pure function of epoch and sample index."""
+
+        if self._warehouse_epoch is None:
+            return super().__getitem__(index)
+        seed = (4_016_001 + self._warehouse_epoch * 1_000_003 + index) % (2**32)
+        python_state = random.getstate()
+        numpy_state = np.random.get_state()
+        torch_state = torch.get_rng_state()
+        try:
+            random.seed(seed)
+            np.random.seed(seed)
+            torch.manual_seed(seed)
+            return super().__getitem__(index)
+        finally:
+            random.setstate(python_state)
+            np.random.set_state(numpy_state)
+            torch.set_rng_state(torch_state)
 
     def _load_or_scan_cache(
         self, cache_path: Path, cache_hash: str
@@ -812,8 +840,12 @@ class CudaResumablePartialLabelDetectionTrainer(CudaPartialLabelDetectionTrainer
             or loader_generator is sampler_generator
         ):
             raise CudaTrainingError("resumable CUDA epoch generators changed")
-        loader_generator.manual_seed(6_148_914_691_236_517_205 + 2 * epoch)
-        sampler_generator.manual_seed(6_148_914_691_236_517_206 + 2 * epoch)
+        set_epoch = getattr(self.train_loader.dataset, "set_warehouse_epoch", None)
+        if not callable(set_epoch):
+            raise CudaTrainingError("resumable CUDA dataset epoch control changed")
+        set_epoch(epoch)
+        loader_generator.manual_seed(P4_016_CUDA_LOADER_SEED + 2 * epoch)
+        sampler_generator.manual_seed(P4_016_CUDA_SAMPLER_SEED + 2 * epoch)
 
     def __init__(
         self,
@@ -1176,7 +1208,7 @@ class CudaResumablePartialLabelDetectionTrainer(CudaPartialLabelDetectionTrainer
         batches = (len(dataset) + batch_size - 1) // batch_size
         workers = min(os.cpu_count() or 1, workers, 0 if batches <= 1 else batches)
         loader_generator = torch.Generator()
-        loader_generator.manual_seed(6_148_914_691_236_517_205)
+        loader_generator.manual_seed(P4_016_CUDA_LOADER_SEED)
         loader = DataLoader(
             dataset=dataset,
             batch_size=min(batch_size, len(dataset)),
@@ -1193,7 +1225,7 @@ class CudaResumablePartialLabelDetectionTrainer(CudaPartialLabelDetectionTrainer
         sampler_generator = getattr(loader.sampler, "generator", None)
         if shuffle:
             sampler_generator = torch.Generator()
-            sampler_generator.manual_seed(6_148_914_691_236_517_206)
+            sampler_generator.manual_seed(P4_016_CUDA_SAMPLER_SEED)
             cast(Any, loader.sampler).generator = sampler_generator
         if loader.generator is not loader_generator or (
             shuffle
