@@ -20,6 +20,7 @@ from warehouse_vpc.contracts.canonical import JsonValue, canonical_bytes, parse_
 from warehouse_vpc.contracts.model import ContractModel
 from warehouse_vpc.modeling.contracts import CanonicalClass
 from warehouse_vpc.modeling.cuda_package import CudaPackageMembershipV1
+from warehouse_vpc.modeling.cuda_resume import CudaTrainerStateSnapshot
 from warehouse_vpc.modeling.cuda_training import (
     CudaPartialLabelDetectionTrainer,
     CudaResumablePartialLabelDetectionTrainer,
@@ -844,6 +845,25 @@ def _resume_bundle(
     )
 
 
+def _capture_training_epoch_snapshot(
+    current: Any,
+    *,
+    target_epochs: int,
+    snapshots: list[CudaTrainerStateSnapshot],
+) -> None:
+    """Capture real training epochs while ignoring Ultralytics' final-eval callback."""
+
+    # Ultralytics emits on_fit_epoch_end once more from final_eval() after
+    # temporarily incrementing trainer.epoch. That callback validates the
+    # selected checkpoint but does not consume another training epoch.
+    if current.epoch + 1 > target_epochs:
+        return
+    value = current.capture_resume_snapshot()
+    if not isinstance(value, CudaTrainerStateSnapshot):
+        raise CudaTrainingError("CUDA resume snapshot type changed")
+    snapshots.append(value)
+
+
 def execute_cuda_resume_qualification_stage(
     *,
     action: P4016CudaActionV1,
@@ -859,7 +879,6 @@ def execute_cuda_resume_qualification_stage(
     """Execute one isolated control, interruption, or resume child stage."""
 
     from warehouse_vpc.modeling.cuda_resume import (
-        CudaTrainerStateSnapshot,
         load_cuda_resume_archive,
         write_cuda_resume_archive,
     )
@@ -955,10 +974,11 @@ def execute_cuda_resume_qualification_stage(
 
     try:
         def capture(current: Any) -> None:
-            value = current.capture_resume_snapshot()
-            if not isinstance(value, CudaTrainerStateSnapshot):
-                raise CudaTrainingError("CUDA resume snapshot type changed")
-            snapshots.append(value)
+            _capture_training_epoch_snapshot(
+                current,
+                target_epochs=target_epochs,
+                snapshots=snapshots,
+            )
 
         trainer.add_callback("on_fit_epoch_end", capture)
         print('{"event":"p4-016.cuda-resume-child-training-started"}', flush=True)

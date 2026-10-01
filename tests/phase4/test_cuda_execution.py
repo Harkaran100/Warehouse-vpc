@@ -17,11 +17,13 @@ from warehouse_vpc.modeling.cuda_execution import (
     P4016CudaResumeQualificationReportV1,
     P4016CudaResumeStageReportV1,
     P4016CudaRunReportV1,
+    _capture_training_epoch_snapshot,
     execute_cuda_smoke_training,
     run_cuda_resume_qualification_processes,
     select_cuda_smoke_membership,
 )
 from warehouse_vpc.modeling.cuda_package import CudaPackageMembershipV1
+from warehouse_vpc.modeling.cuda_resume import CudaTrainerStateSnapshot
 from warehouse_vpc.modeling.cuda_training import (
     CudaTrainingError,
     P4016CudaActionV1,
@@ -86,6 +88,35 @@ def _resume_observation(
         metric_trace=_identity(b"metric-trace"),
         selected_checkpoint=_blob(b"selected-checkpoint"),
     )
+
+
+def test_cuda_resume_snapshot_ignores_ultralytics_final_evaluation_callback() -> None:
+    snapshot = CudaTrainerStateSnapshot(
+        components=(),
+        component_payloads={},
+        observation=_resume_observation(),
+    )
+
+    class Trainer:
+        epoch = 0
+        capture_calls = 0
+
+        def capture_resume_snapshot(self) -> CudaTrainerStateSnapshot:
+            self.capture_calls += 1
+            return snapshot
+
+    trainer = Trainer()
+    snapshots: list[CudaTrainerStateSnapshot] = []
+    for epoch in range(3):
+        trainer.epoch = epoch
+        _capture_training_epoch_snapshot(
+            trainer,
+            target_epochs=2,
+            snapshots=snapshots,
+        )
+
+    assert trainer.capture_calls == 2
+    assert snapshots == [snapshot, snapshot]
 
 
 def test_cuda_resume_qualification_requires_exact_terminal_equivalence() -> None:
