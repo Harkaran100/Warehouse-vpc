@@ -60,6 +60,7 @@ def _archive_fixture() -> tuple[
         CheckpointComponentKind.DATA_SAMPLER_STATE,
         CheckpointComponentKind.DATALOADER_GENERATOR_STATE,
         CheckpointComponentKind.GRADIENT_ACCUMULATION_STATE,
+        CheckpointComponentKind.TRAINER_STATE,
         CheckpointComponentKind.TRAINING_TRACE_STATE,
     )
     payloads: dict[tuple[CheckpointComponentKind, int | None], bytes] = {
@@ -116,19 +117,21 @@ def _archive_fixture() -> tuple[
 
 def test_cuda_resume_archive_round_trips_only_exact_component_bytes(tmp_path: Path) -> None:
     bundle, payloads = _archive_fixture()
-    archive = write_cuda_resume_archive(root=tmp_path / "resume", bundle=bundle, component_payloads=payloads)
+    archive = write_cuda_resume_archive(
+        root=tmp_path / "resume", bundle=bundle, component_payloads=payloads
+    )
 
     assert archive.bundle == bundle
     assert set(archive.component_paths) == set(payloads)
-    assert {
-        key: path.read_bytes() for key, path in archive.component_paths.items()
-    } == payloads
+    assert {key: path.read_bytes() for key, path in archive.component_paths.items()} == payloads
     assert load_cuda_resume_archive(root=archive.root).bundle == bundle
 
 
 def test_cuda_resume_archive_rejects_mutation_and_extra_entries(tmp_path: Path) -> None:
     bundle, payloads = _archive_fixture()
-    archive = write_cuda_resume_archive(root=tmp_path / "resume", bundle=bundle, component_payloads=payloads)
+    archive = write_cuda_resume_archive(
+        root=tmp_path / "resume", bundle=bundle, component_payloads=payloads
+    )
     model_path = archive.component_paths[(CheckpointComponentKind.MODEL_WEIGHTS, None)]
     model_path.write_bytes(b"changed")
     with pytest.raises(CudaResumeArchiveError, match="identity changed"):
@@ -146,11 +149,14 @@ def test_cuda_resume_archive_rejects_incomplete_payload_inventory(tmp_path: Path
     bundle, payloads = _archive_fixture()
     payloads.pop(next(iter(payloads)))
     with pytest.raises(CudaResumeArchiveError, match="component set is incomplete"):
-        write_cuda_resume_archive(root=tmp_path / "resume", bundle=bundle, component_payloads=payloads)
+        write_cuda_resume_archive(
+            root=tmp_path / "resume", bundle=bundle, component_payloads=payloads
+        )
 
 
 def _fake_trainer() -> Any:
     model = torch.nn.Linear(2, 1)
+    model.criterion = SimpleNamespace(updates=1, o2m=0.45, o2o=0.55)  # type: ignore[assignment]
     optimizer = torch.optim.SGD(model.parameters(), lr=0.1, momentum=0.9)
     loss = model(torch.tensor([[1.0, 2.0]])).sum()
     loss.backward()
@@ -161,7 +167,7 @@ def _fake_trainer() -> Any:
     return SimpleNamespace(
         device=torch.device("cuda:0"),
         model=model,
-        ema=SimpleNamespace(ema=deepcopy(model)),
+        ema=SimpleNamespace(ema=deepcopy(model), updates=7),
         optimizer=optimizer,
         scheduler=scheduler,
         scaler=torch.amp.GradScaler("cuda", enabled=False),
@@ -175,6 +181,8 @@ def _fake_trainer() -> Any:
             patience=15,
             possible_stop=False,
         ),
+        best_fitness=0.25,
+        fitness=0.25,
         start_epoch=1,
     )
 
@@ -246,11 +254,23 @@ def test_cuda_trainer_state_capture_and_restore_is_exact(
     )
 
     resumed = _fake_trainer()
+    resumed.ema.updates = 0
+    resumed.best_fitness = -1.0
+    resumed.fitness = -1.0
+    resumed.model.criterion.updates = 0
+    resumed.model.criterion.o2m = 0.8
+    resumed.model.criterion.o2o = 0.2
     restored = restore_cuda_trainer_state(trainer=resumed, archive=archive)
     assert restored.last_optimizer_step == 15
     assert restored.sample_order == sample_order
     assert restored.metric_trace == metric_trace
     assert restored.selected_checkpoint == snapshot.observation.ema_state
+    assert resumed.ema.updates == 7
+    assert resumed.best_fitness == 0.25
+    assert resumed.fitness == 0.25
+    assert resumed.model.criterion.updates == 1
+    assert resumed.model.criterion.o2m == 0.45
+    assert resumed.model.criterion.o2o == 0.55
     checkpoint.write_bytes(b"same-state-different-wall-clock-metadata")
     recaptured = capture_cuda_trainer_state(
         trainer=resumed,

@@ -58,6 +58,7 @@ class CheckpointComponentKind(StrEnum):
     DATA_SAMPLER_STATE = "DATA_SAMPLER_STATE"
     DATALOADER_GENERATOR_STATE = "DATALOADER_GENERATOR_STATE"
     GRADIENT_ACCUMULATION_STATE = "GRADIENT_ACCUMULATION_STATE"
+    TRAINER_STATE = "TRAINER_STATE"
     TRAINING_TRACE_STATE = "TRAINING_TRACE_STATE"
 
 
@@ -309,6 +310,7 @@ class TrainingCheckpointBundleV1(_CheckpointSchemaV1):
             CheckpointComponentKind.GRADIENT_SCALER_STATE,
             CheckpointComponentKind.TORCH_MPS_RNG_STATE,
             CheckpointComponentKind.GRADIENT_ACCUMULATION_STATE,
+            CheckpointComponentKind.TRAINER_STATE,
             CheckpointComponentKind.TRAINING_TRACE_STATE,
         }
         if any(kinds.count(kind) > 1 for kind in singular):

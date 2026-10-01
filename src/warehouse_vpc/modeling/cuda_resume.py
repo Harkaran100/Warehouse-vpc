@@ -5,13 +5,14 @@ from __future__ import annotations
 import hashlib
 import hmac
 import io
+import math
 import os
 import random
 import stat
 from base64 import b64decode, b64encode
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, TypeGuard, cast
 
 import numpy as np
 import torch
@@ -47,6 +48,7 @@ P4_016_CUDA_REQUIRED_RESUME_COMPONENTS = frozenset(
         (CheckpointComponentKind.DATA_SAMPLER_STATE, None),
         (CheckpointComponentKind.DATALOADER_GENERATOR_STATE, None),
         (CheckpointComponentKind.GRADIENT_ACCUMULATION_STATE, None),
+        (CheckpointComponentKind.TRAINER_STATE, None),
         (CheckpointComponentKind.TRAINING_TRACE_STATE, None),
     }
 )
@@ -78,7 +80,9 @@ class RestoredCudaTrainerState:
     selected_checkpoint: BlobIdentity
 
 
-def _component_key(component: CheckpointStateComponentV1) -> tuple[CheckpointComponentKind, int | None]:
+def _component_key(
+    component: CheckpointStateComponentV1,
+) -> tuple[CheckpointComponentKind, int | None]:
     return component.kind, component.replica_index
 
 
@@ -100,6 +104,10 @@ def _identity(payload: bytes) -> CanonicalRecordIdentity:
         sha256=hashlib.sha256(payload).hexdigest(),
         byte_size=len(payload),
     )
+
+
+def _is_finite_number(value: object) -> TypeGuard[int | float]:
+    return type(value) in {int, float} and math.isfinite(float(cast(int | float, value)))
 
 
 def _freeze_torch_state(value: object) -> bytes:
@@ -248,12 +256,15 @@ def write_cuda_resume_archive(
     if set(component_payloads) != set(expected):
         raise CudaResumeArchiveError("CUDA resume component set is incomplete")
     for key, payload in component_payloads.items():
-        if type(payload) is not bytes or not payload or len(payload) > CUDA_RESUME_COMPONENT_MAX_BYTES:
+        if (
+            type(payload) is not bytes
+            or not payload
+            or len(payload) > CUDA_RESUME_COMPONENT_MAX_BYTES
+        ):
             raise CudaResumeArchiveError("CUDA resume component payload is invalid")
         component = expected[key]
-        if (
-            len(payload) != component.blob.byte_size
-            or not hmac.compare_digest(hashlib.sha256(payload).hexdigest(), component.blob.sha256)
+        if len(payload) != component.blob.byte_size or not hmac.compare_digest(
+            hashlib.sha256(payload).hexdigest(), component.blob.sha256
         ):
             raise CudaResumeArchiveError("CUDA resume component identity changed")
 
@@ -341,9 +352,8 @@ def load_cuda_resume_archive(*, root: Path) -> VerifiedCudaResumeArchive:
     for component in bundle.components:
         path = components_root / _component_name(component)
         payload = _read_regular_file(path, maximum_bytes=CUDA_RESUME_COMPONENT_MAX_BYTES)
-        if (
-            len(payload) != component.blob.byte_size
-            or not hmac.compare_digest(hashlib.sha256(payload).hexdigest(), component.blob.sha256)
+        if len(payload) != component.blob.byte_size or not hmac.compare_digest(
+            hashlib.sha256(payload).hexdigest(), component.blob.sha256
         ):
             raise CudaResumeArchiveError("CUDA resume component identity changed")
         component_paths[_component_key(component)] = path
@@ -385,7 +395,9 @@ def capture_cuda_trainer_state(
         or torch.cuda.device_count() != 1
     ):
         raise CudaResumeArchiveError("CUDA trainer continuation position is invalid")
-    _hash_file(selected_checkpoint)  # Require the framework artifact without hashing its timestamp metadata.
+    _hash_file(
+        selected_checkpoint
+    )  # Require the framework artifact without hashing its timestamp metadata.
     loader_generator = getattr(trainer.train_loader, "generator", None)
     sampler_generator = getattr(trainer.train_loader.sampler, "generator", None)
     if not isinstance(loader_generator, torch.Generator) or not isinstance(
@@ -395,6 +407,25 @@ def capture_cuda_trainer_state(
 
     model = unwrap_model(trainer.model)
     ema = unwrap_model(trainer.ema.ema)
+    criterion = getattr(model, "criterion", None)
+    criterion_updates = getattr(criterion, "updates", None)
+    criterion_o2m = getattr(criterion, "o2m", None)
+    criterion_o2o = getattr(criterion, "o2o", None)
+    ema_updates = getattr(trainer.ema, "updates", None)
+    best_fitness = getattr(trainer, "best_fitness", None)
+    fitness = getattr(trainer, "fitness", None)
+    if (
+        criterion is None
+        or type(criterion_updates) is not int
+        or criterion_updates < 0
+        or not _is_finite_number(criterion_o2m)
+        or not _is_finite_number(criterion_o2o)
+        or type(ema_updates) is not int
+        or ema_updates < 0
+        or not _is_finite_number(best_fitness)
+        or not _is_finite_number(fitness)
+    ):
+        raise CudaResumeArchiveError("CUDA trainer scalar continuation state is invalid")
     model_payload = _freeze_torch_state(model.state_dict())
     gradient_payload = _freeze_torch_state(
         {
@@ -419,6 +450,22 @@ def capture_cuda_trainer_state(
     accumulation_payload = canonical_bytes(
         cast(JsonValue, {"last_optimizer_step": last_optimizer_step})
     )
+    trainer_payload = canonical_bytes(
+        cast(
+            JsonValue,
+            {
+                "best_fitness": float(best_fitness),
+                "criterion": {
+                    "o2m": float(criterion_o2m),
+                    "o2o": float(criterion_o2o),
+                    "type": f"{type(criterion).__module__}.{type(criterion).__qualname__}",
+                    "updates": criterion_updates,
+                },
+                "ema_updates": ema_updates,
+                "fitness": float(fitness),
+            },
+        )
+    )
     trace_payload = canonical_bytes(
         cast(
             JsonValue,
@@ -441,6 +488,7 @@ def capture_cuda_trainer_state(
         (CheckpointComponentKind.DATA_SAMPLER_STATE, None): sampler_payload,
         (CheckpointComponentKind.DATALOADER_GENERATOR_STATE, None): loader_payload,
         (CheckpointComponentKind.GRADIENT_ACCUMULATION_STATE, None): accumulation_payload,
+        (CheckpointComponentKind.TRAINER_STATE, None): trainer_payload,
         (CheckpointComponentKind.TRAINING_TRACE_STATE, None): trace_payload,
     }
     if scaler_payload is not None:
@@ -460,9 +508,7 @@ def capture_cuda_trainer_state(
             blob=_blob(
                 payload,
                 media_type=(
-                    "application/vnd.pytorch"
-                    if kind in torch_kinds
-                    else "application/json"
+                    "application/vnd.pytorch" if kind in torch_kinds else "application/json"
                 ),
             ),
         )
@@ -495,11 +541,7 @@ def capture_cuda_trainer_state(
     rng_payload = canonical_bytes(
         cast(
             JsonValue,
-            {
-                "components": [
-                    by_key[key].model_dump(mode="json") for key in rng_keys
-                ]
-            },
+            {"components": [by_key[key].model_dump(mode="json") for key in rng_keys]},
         )
     )
     order_keys = (
@@ -510,11 +552,7 @@ def capture_cuda_trainer_state(
     order_payload = canonical_bytes(
         cast(
             JsonValue,
-            {
-                "components": [
-                    by_key[key].model_dump(mode="json") for key in order_keys
-                ]
-            },
+            {"components": [by_key[key].model_dump(mode="json") for key in order_keys]},
         )
     )
     observation = ResumeEquivalenceObservationV1(
@@ -573,7 +611,10 @@ def restore_cuda_trainer_state(
             raise CudaResumeArchiveError("CUDA resume component is unavailable") from error
 
     model = unwrap_model(trainer.model)
-    model.load_state_dict(cast(dict[str, Any], _load_torch_state(path(CheckpointComponentKind.MODEL_WEIGHTS))), strict=True)
+    model.load_state_dict(
+        cast(dict[str, Any], _load_torch_state(path(CheckpointComponentKind.MODEL_WEIGHTS))),
+        strict=True,
+    )
     gradients = cast(
         dict[str, torch.Tensor | None],
         _load_torch_state(path(CheckpointComponentKind.MODEL_GRADIENTS)),
@@ -602,13 +643,21 @@ def restore_cuda_trainer_state(
             )
         )
 
-    python_state = _parse_object(path(CheckpointComponentKind.PYTHON_RNG_STATE).read_bytes(), label="Python RNG")
+    python_state = _parse_object(
+        path(CheckpointComponentKind.PYTHON_RNG_STATE).read_bytes(), label="Python RNG"
+    )
     version = python_state.get("version")
     state = python_state.get("state")
-    if type(version) is not int or not isinstance(state, list) or not all(type(v) is int for v in state):
+    if (
+        type(version) is not int
+        or not isinstance(state, list)
+        or not all(type(v) is int for v in state)
+    ):
         raise CudaResumeArchiveError("CUDA Python RNG state is invalid")
     random.setstate((version, tuple(state), python_state.get("gauss_next")))
-    numpy_state = _parse_object(path(CheckpointComponentKind.NUMPY_RNG_STATE).read_bytes(), label="NumPy RNG")
+    numpy_state = _parse_object(
+        path(CheckpointComponentKind.NUMPY_RNG_STATE).read_bytes(), label="NumPy RNG"
+    )
     algorithm = numpy_state.get("algorithm")
     keys = numpy_state.get("keys")
     position = numpy_state.get("position")
@@ -657,6 +706,48 @@ def restore_cuda_trainer_state(
         admitted.bundle.early_stopping.epochs_without_improvement
         >= admitted.bundle.early_stopping.patience_epochs - 1
     )
+    trainer_state = _parse_object(
+        path(CheckpointComponentKind.TRAINER_STATE).read_bytes(),
+        label="trainer state",
+    )
+    ema_updates = trainer_state.get("ema_updates")
+    best_fitness = trainer_state.get("best_fitness")
+    fitness = trainer_state.get("fitness")
+    criterion_state = trainer_state.get("criterion")
+    if (
+        type(ema_updates) is not int
+        or ema_updates < 0
+        or not _is_finite_number(best_fitness)
+        or not _is_finite_number(fitness)
+        or not isinstance(criterion_state, dict)
+    ):
+        raise CudaResumeArchiveError("CUDA trainer scalar continuation state is invalid")
+    criterion = getattr(model, "criterion", None)
+    if criterion is None:
+        init_criterion = getattr(model, "init_criterion", None)
+        if not callable(init_criterion):
+            raise CudaResumeArchiveError("CUDA resume loss criterion is unavailable")
+        criterion = init_criterion()
+        model.criterion = criterion
+    criterion_type = criterion_state.get("type")
+    criterion_updates = criterion_state.get("updates")
+    criterion_o2m = criterion_state.get("o2m")
+    criterion_o2o = criterion_state.get("o2o")
+    if (
+        criterion_type != f"{type(criterion).__module__}.{type(criterion).__qualname__}"
+        or type(criterion_updates) is not int
+        or criterion_updates < 0
+        or not _is_finite_number(criterion_o2m)
+        or not _is_finite_number(criterion_o2o)
+        or not all(hasattr(criterion, name) for name in ("updates", "o2m", "o2o"))
+    ):
+        raise CudaResumeArchiveError("CUDA resume loss criterion state is invalid")
+    trainer.ema.updates = ema_updates
+    trainer.best_fitness = float(best_fitness)
+    trainer.fitness = float(fitness)
+    criterion.updates = criterion_updates
+    criterion.o2m = float(criterion_o2m)
+    criterion.o2o = float(criterion_o2o)
     accumulation = _parse_object(
         path(CheckpointComponentKind.GRADIENT_ACCUMULATION_STATE).read_bytes(),
         label="gradient accumulation",
@@ -676,7 +767,9 @@ def restore_cuda_trainer_state(
         or not isinstance(raw_metrics, list)
         or not all(
             isinstance(item, dict)
-            and all(isinstance(key, str) and type(value) in {int, float} for key, value in item.items())
+            and all(
+                isinstance(key, str) and type(value) in {int, float} for key, value in item.items()
+            )
             for item in raw_metrics
         )
     ):
@@ -689,9 +782,7 @@ def restore_cuda_trainer_state(
         metric_trace=tuple(
             {key: float(value) for key, value in item.items()} for item in metric_values
         ),
-        selected_checkpoint=admitted_components[
-            (CheckpointComponentKind.EMA_WEIGHTS, None)
-        ].blob,
+        selected_checkpoint=admitted_components[(CheckpointComponentKind.EMA_WEIGHTS, None)].blob,
     )
 
 
