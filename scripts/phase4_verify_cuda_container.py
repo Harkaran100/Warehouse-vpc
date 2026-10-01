@@ -120,7 +120,7 @@ def verify_dockerfile(repository_root: Path) -> None:
         "--no-emit-package opencv-python",
         "uv pip install --python .venv/bin/python --no-deps --require-hashes",
         "--reinstall-package pillow",
-        "uv pip uninstall --python /usr/bin/python --break-system-packages pillow",
+        "uv pip uninstall --python /usr/bin/python --break-system-packages pillow pyjwt urllib3",
         ("apt-get purge --yes libc6-dev libc-dev-bin linux-libc-dev python3-pip python3-wheel"),
         "ARG WAREHOUSE_VPC_REPOSITORY_COMMIT",
         "LABEL org.opencontainers.image.revision=$WAREHOUSE_VPC_REPOSITORY_COMMIT",

@@ -50,7 +50,7 @@ RUN uv venv --system-site-packages --python /usr/bin/python .venv \
         --no-emit-package nvidia-nvtx \
         --output-file /tmp/requirements.txt \
     && uv pip install --python .venv/bin/python --no-deps --require-hashes --reinstall-package pillow --requirement /tmp/requirements.txt \
-    && uv pip uninstall --python /usr/bin/python --break-system-packages pillow \
+    && uv pip uninstall --python /usr/bin/python --break-system-packages pillow pyjwt urllib3 \
     && rm -f /tmp/requirements.txt /usr/local/bin/uv /usr/local/bin/uvx \
     && rm -rf /tmp/uv-cache \
     && test "$(.venv/bin/python -c 'import platform; print(platform.python_version())')" = "3.12.3" \
