@@ -802,17 +802,23 @@ def test_resumable_cuda_loader_restores_next_epoch_order_exactly() -> None:
         return trainer.get_dataloader("unused", batch_size=4, rank=-1, mode="train")
 
     control = loader()
+    control_trainer = object.__new__(CudaResumablePartialLabelDetectionTrainer)
+    control_trainer.train_loader = control
+    control_trainer._prepare_epoch_data_order(0)
     first_epoch = tuple(int(value) for batch in control for value in batch[0])
-    state_after_first = control.generator.get_state()
+    control_trainer._prepare_epoch_data_order(1)
     second_epoch = tuple(int(value) for batch in control for value in batch[0])
 
     resumed = loader()
-    resumed.generator.set_state(state_after_first)
+    resumed_trainer = object.__new__(CudaResumablePartialLabelDetectionTrainer)
+    resumed_trainer.train_loader = resumed
+    resumed_trainer._prepare_epoch_data_order(1)
     resumed_epoch = tuple(int(value) for batch in resumed for value in batch[0])
 
     assert len(first_epoch) == len(second_epoch) == 16
     assert first_epoch != second_epoch
     assert resumed_epoch == second_epoch
+    assert resumed.generator is not cast(Any, resumed.sampler).generator
 
 
 def test_resumable_cuda_validation_loader_does_not_require_random_sampler() -> None:
@@ -898,6 +904,11 @@ def test_resumable_cuda_loop_matches_locked_upstream_except_resume_state() -> No
     source = inspect.getsource(CudaResumablePartialLabelDetectionTrainer._do_train)
     source = source.replace("    @no_type_check\n", "", 1)
     source = source.replace("    def _do_train(self) -> None:", "    def _do_train(self):", 1)
+    source = source.replace(
+        "            self._prepare_epoch_data_order(epoch)\n",
+        "",
+        1,
+    )
     source = source.replace(
         "        last_opt_step = self._warehouse_last_optimizer_step",
         "        last_opt_step = -1",

@@ -801,6 +801,20 @@ class CudaResumablePartialLabelDetectionTrainer(CudaPartialLabelDetectionTrainer
     _warehouse_last_optimizer_step: int
     _warehouse_selected_checkpoint: BlobIdentity | None
 
+    def _prepare_epoch_data_order(self, epoch: int) -> None:
+        """Bind sampling and worker augmentation seeds to the absolute epoch."""
+
+        loader_generator = getattr(self.train_loader, "generator", None)
+        sampler_generator = getattr(self.train_loader.sampler, "generator", None)
+        if (
+            not isinstance(loader_generator, torch.Generator)
+            or not isinstance(sampler_generator, torch.Generator)
+            or loader_generator is sampler_generator
+        ):
+            raise CudaTrainingError("resumable CUDA epoch generators changed")
+        loader_generator.manual_seed(6_148_914_691_236_517_205 + 2 * epoch)
+        sampler_generator.manual_seed(6_148_914_691_236_517_206 + 2 * epoch)
+
     def __init__(
         self,
         *args: Any,
@@ -887,6 +901,7 @@ class CudaResumablePartialLabelDetectionTrainer(CudaPartialLabelDetectionTrainer
                 self.scheduler.step()
 
             self._model_train()
+            self._prepare_epoch_data_order(epoch)
             if RANK != -1:
                 self.train_loader.sampler.set_epoch(epoch)
             pbar = enumerate(self.train_loader)
@@ -1160,8 +1175,8 @@ class CudaResumablePartialLabelDetectionTrainer(CudaPartialLabelDetectionTrainer
         workers = self.args.workers if mode == "train" else self.args.workers * 2
         batches = (len(dataset) + batch_size - 1) // batch_size
         workers = min(os.cpu_count() or 1, workers, 0 if batches <= 1 else batches)
-        generator = torch.Generator()
-        generator.manual_seed(6_148_914_691_236_517_205)
+        loader_generator = torch.Generator()
+        loader_generator.manual_seed(6_148_914_691_236_517_205)
         loader = DataLoader(
             dataset=dataset,
             batch_size=min(batch_size, len(dataset)),
@@ -1171,12 +1186,21 @@ class CudaResumablePartialLabelDetectionTrainer(CudaPartialLabelDetectionTrainer
             pin_memory=self.device.type == "cuda" and torch.cuda.is_available(),
             collate_fn=getattr(dataset, "collate_fn", None),
             worker_init_fn=seed_worker,
-            generator=generator,
+            generator=loader_generator,
             drop_last=bool(self.args.compile and mode == "train"),
             persistent_workers=False,
         )
-        if loader.generator is not generator or (
-            shuffle and getattr(loader.sampler, "generator", None) is not generator
+        sampler_generator = getattr(loader.sampler, "generator", None)
+        if shuffle:
+            sampler_generator = torch.Generator()
+            sampler_generator.manual_seed(6_148_914_691_236_517_206)
+            cast(Any, loader.sampler).generator = sampler_generator
+        if loader.generator is not loader_generator or (
+            shuffle
+            and (
+                not isinstance(sampler_generator, torch.Generator)
+                or sampler_generator is loader_generator
+            )
         ):
             raise CudaTrainingError("resumable CUDA data-order generator changed")
         return loader
