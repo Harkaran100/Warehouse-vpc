@@ -25,6 +25,7 @@ from torch import distributed as dist
 from torch import nn
 from torch.utils.data import DataLoader
 from ultralytics.data.build import seed_worker
+from ultralytics.data.dataset import YOLODataset
 from ultralytics.models.yolo.detect import DetectionTrainer
 from ultralytics.utils import LOGGER, RANK, colorstr
 from ultralytics.utils.torch_utils import autocast, unset_deterministic, unwrap_model
@@ -65,6 +66,13 @@ P4_016_CUDA_SCANNER_IMAGE = (
     "aquasec/trivy@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969"
 )
 P4_016_CUDA_TRAINING_SEEDS = (4_016_001, 4_016_002, 4_016_003)
+_CUDA_RESUME_SAFE_FAILURE_EVENTS = frozenset(
+    {
+        "p4-016.cuda-resume-child-trainer-construction-failed",
+        "p4-016.cuda-resume-child-training-loop-failed",
+        "p4-016.cuda-resume-qualification-failed",
+    }
+)
 
 type GitCommitSha = Annotated[str, Field(pattern=r"^[0-9a-f]{40}$")]
 type PositiveInt = Annotated[int, Strict(), Field(ge=1, le=(2**53) - 1)]
@@ -766,6 +774,27 @@ class CudaPartialLabelDetectionTrainer(DetectionTrainer):
         )
 
 
+class _CudaIsolatedYOLODataset(YOLODataset):
+    """Keep Ultralytics' derived label cache outside immutable SageMaker input."""
+
+    def __init__(self, *args: Any, warehouse_cache_root: Path, **kwargs: Any) -> None:
+        self._warehouse_cache_root = warehouse_cache_root
+        if self._warehouse_cache_root.exists() or self._warehouse_cache_root.is_symlink():
+            if self._warehouse_cache_root.is_symlink() or not self._warehouse_cache_root.is_dir():
+                raise CudaTrainingError("CUDA dataset cache root is unsafe")
+        else:
+            self._warehouse_cache_root.mkdir(mode=0o700)
+        super().__init__(*args, **kwargs)
+
+    def _load_or_scan_cache(
+        self, cache_path: Path, cache_hash: str
+    ) -> tuple[dict[str, Any], bool]:
+        if cache_path.name not in {"train.cache", "validation.cache"}:
+            raise CudaTrainingError("CUDA dataset cache identity changed")
+        isolated = self._warehouse_cache_root / cache_path.name
+        return super()._load_or_scan_cache(isolated, cache_hash)
+
+
 class CudaResumablePartialLabelDetectionTrainer(CudaPartialLabelDetectionTrainer):
     """CUDA trainer with epoch-bounded worker lifetime and restorable data order."""
 
@@ -1146,9 +1175,37 @@ class CudaResumablePartialLabelDetectionTrainer(CudaPartialLabelDetectionTrainer
             drop_last=bool(self.args.compile and mode == "train"),
             persistent_workers=False,
         )
-        if loader.generator is not generator or getattr(loader.sampler, "generator", None) is not generator:
+        if loader.generator is not generator or (
+            shuffle and getattr(loader.sampler, "generator", None) is not generator
+        ):
             raise CudaTrainingError("resumable CUDA data-order generator changed")
         return loader
+
+    def build_dataset(
+        self, img_path: str, mode: str = "train", batch: int | None = None
+    ) -> _CudaIsolatedYOLODataset:
+        if mode not in {"train", "val"} or self.args.task != "detect":
+            raise CudaTrainingError("resumable CUDA dataset scope changed")
+        model = cast(Any, unwrap_model(cast(nn.Module, self.model)))
+        stride = max(int(model.stride.max()), 32)
+        return _CudaIsolatedYOLODataset(
+            img_path=img_path,
+            imgsz=self.args.imgsz,
+            batch_size=batch,
+            augment=mode == "train",
+            hyp=self.args,
+            rect=self.args.rect or mode == "val",
+            cache=self.args.cache or None,
+            single_cls=self.args.single_cls or False,
+            stride=stride,
+            pad=0.0 if mode == "train" else 0.5,
+            prefix=cast(Any, colorstr)(f"{mode}: "),
+            task=self.args.task,
+            classes=self.args.classes,
+            data=self.data,
+            fraction=self.args.fraction if mode == "train" else 1.0,
+            warehouse_cache_root=self.save_dir / "dataset-cache",
+        )
 
 
 def build_cuda_container_contract(*, repository_root: Path) -> P4016CudaContainerBuildV1:
@@ -1410,14 +1467,24 @@ def _main() -> int:
             print('{"event":"p4-016.cuda-resume-child-package-verified"}', flush=True)
             admit_cuda_runtime(action, observe_cuda_runtime())
             print('{"event":"p4-016.cuda-resume-child-cuda-admitted"}', flush=True)
-            stage_report = execute_cuda_resume_qualification_stage(
-                action=action,
-                package=package,
-                seed=arguments.seed,
-                attempt=arguments.attempt,
-                stage=CudaResumeQualificationStage(arguments.stage),
-                workspace_root=arguments.workspace_root,
-            )
+            try:
+                stage_report = execute_cuda_resume_qualification_stage(
+                    action=action,
+                    package=package,
+                    seed=arguments.seed,
+                    attempt=arguments.attempt,
+                    stage=CudaResumeQualificationStage(arguments.stage),
+                    workspace_root=arguments.workspace_root,
+                )
+            except Exception as error:
+                # ``python -m`` gives this executable module ``__main__`` identity,
+                # while the isolated execution module imports its canonical name.
+                # Admit only fixed diagnostic events across that class boundary.
+                event = getattr(error, "event", None)
+                if event in _CUDA_RESUME_SAFE_FAILURE_EVENTS:
+                    print('{"event":"' + event + '"}', flush=True)
+                    return 1
+                raise
             print(
                 '{"event":"p4-016.cuda-resume-stage-succeeded","report_sha256":"'
                 f"{stage_report.content_digest}" + '"}'

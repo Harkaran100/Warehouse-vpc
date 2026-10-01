@@ -802,6 +802,45 @@ def test_resumable_cuda_loader_restores_next_epoch_order_exactly() -> None:
     assert resumed_epoch == second_epoch
 
 
+def test_resumable_cuda_validation_loader_does_not_require_random_sampler() -> None:
+    dataset = torch.utils.data.TensorDataset(torch.arange(8))
+    trainer = object.__new__(CudaResumablePartialLabelDetectionTrainer)
+    trainer.args = SimpleNamespace(workers=0, compile=False)
+    trainer.device = torch.device("cuda:0")
+    cast(Any, trainer).build_dataset = lambda *_args, **_kwargs: dataset
+
+    loader = trainer.get_dataloader("unused", batch_size=4, rank=-1, mode="val")
+
+    assert isinstance(loader.sampler, torch.utils.data.SequentialSampler)
+    assert loader.generator is not None
+    assert tuple(int(value) for batch in loader for value in batch[0]) == tuple(range(8))
+
+
+def test_resumable_cuda_dataset_cache_is_redirected_from_package(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dataset = object.__new__(cuda_training._CudaIsolatedYOLODataset)
+    dataset._warehouse_cache_root = tmp_path / "isolated-cache"
+    dataset._warehouse_cache_root.mkdir()
+    observed: list[Path] = []
+
+    def load_cache(
+        _self: object, path: Path, _cache_hash: str
+    ) -> tuple[dict[str, Any], bool]:
+        observed.append(path)
+        return {}, False
+
+    monkeypatch.setattr(
+        "ultralytics.data.dataset.YOLODataset._load_or_scan_cache", load_cache
+    )
+
+    assert dataset._load_or_scan_cache(Path("/immutable/labels/train.cache"), "hash") == (
+        {},
+        False,
+    )
+    assert observed == [dataset._warehouse_cache_root / "train.cache"]
+
+
 def test_resumable_cuda_setup_starts_at_admitted_archive_epoch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

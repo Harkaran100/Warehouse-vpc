@@ -55,8 +55,15 @@ _CUDA_RESUME_CHILD_EVENTS = frozenset(
         "p4-016.cuda-resume-child-cuda-admitted",
         "p4-016.cuda-resume-child-manifest-admitted",
         "p4-016.cuda-resume-child-package-verified",
+        "p4-016.cuda-resume-child-records-loaded",
         "p4-016.cuda-resume-child-runtime-admitted",
         "p4-016.cuda-resume-child-started",
+        "p4-016.cuda-resume-child-training-completed",
+        "p4-016.cuda-resume-child-training-started",
+        "p4-016.cuda-resume-child-trainer-constructed",
+        "p4-016.cuda-resume-child-trainer-construction-failed",
+        "p4-016.cuda-resume-child-training-loop-failed",
+        "p4-016.cuda-resume-child-workspace-materialized",
         "p4-016.cuda-resume-qualification-failed",
     }
 )
@@ -876,12 +883,14 @@ def execute_cuda_resume_qualification_stage(
     stage_root.mkdir(mode=0o700)
 
     records = load_cuda_execution_records(package)
+    print('{"event":"p4-016.cuda-resume-child-records-loaded"}', flush=True)
     selected = select_cuda_smoke_membership(records, split_seed=action.split_seed)
     data_yaml = materialize_cuda_smoke_yaml(
         package=package,
         selected=selected,
         root=stage_root / "input",
     )
+    print('{"event":"p4-016.cuda-resume-child-workspace-materialized"}', flush=True)
     supervision = {item.record_id: records.supervision[item.record_id] for item in selected}
     sample_ids = {
         str(package.root / item.media_relative_path): item.record_id
@@ -937,7 +946,14 @@ def execute_cuda_resume_qualification_stage(
             sample_id_by_media_path=sample_ids,
             resume_archive=resume_archive,
         )
+    except Exception as error:
+        raise CudaTrainingError(
+            "CUDA resume qualification trainer construction failed",
+            event="p4-016.cuda-resume-child-trainer-construction-failed",
+        ) from error
+    print('{"event":"p4-016.cuda-resume-child-trainer-constructed"}', flush=True)
 
+    try:
         def capture(current: Any) -> None:
             value = current.capture_resume_snapshot()
             if not isinstance(value, CudaTrainerStateSnapshot):
@@ -945,13 +961,13 @@ def execute_cuda_resume_qualification_stage(
             snapshots.append(value)
 
         trainer.add_callback("on_fit_epoch_end", capture)
+        print('{"event":"p4-016.cuda-resume-child-training-started"}', flush=True)
         trainer.train()  # type: ignore[no-untyped-call]
-    except CudaTrainingError:
-        raise
+        print('{"event":"p4-016.cuda-resume-child-training-completed"}', flush=True)
     except Exception as error:
         raise CudaTrainingError(
             "CUDA resume qualification trainer failed",
-            event="p4-016.cuda-resume-qualification-failed",
+            event="p4-016.cuda-resume-child-training-loop-failed",
         ) from error
     if not snapshots or snapshots[-1].observation.progress.completed_epochs != target_epochs:
         raise CudaTrainingError("CUDA resume qualification did not reach its stage horizon")
