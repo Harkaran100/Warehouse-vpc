@@ -1003,7 +1003,12 @@ def run_cuda_resume_qualification_processes(
     if workspace_root.exists() or workspace_root.is_symlink():
         raise CudaTrainingError("CUDA resume qualification workspace already exists")
     workspace_root.mkdir(mode=0o700, parents=False)
-    executable = interpreter or Path(sys.executable).resolve(strict=True)
+    # Preserve the virtual-environment launcher path.  Resolving it follows the
+    # venv's Python symlink to the base interpreter, which drops the locked
+    # environment when the isolated SageMaker stage is started.
+    executable = interpreter or Path(sys.executable)
+    if not executable.is_absolute():
+        raise CudaTrainingError("CUDA resume qualification interpreter is not absolute")
     reports: dict[CudaResumeQualificationStage, P4016CudaResumeStageReportV1] = {}
     for stage in CudaResumeQualificationStage:
         command = (

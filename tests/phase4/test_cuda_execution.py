@@ -257,6 +257,37 @@ def test_cuda_resume_qualification_retains_only_safe_child_failure_events(
     assert output.count("p4-016.cuda-resume-child-diagnostic") == 3
 
 
+def test_cuda_resume_qualification_preserves_virtual_environment_python_symlink(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    base_python = tmp_path / "base-python"
+    base_python.write_bytes(b"")
+    venv_python = tmp_path / "venv-python"
+    venv_python.symlink_to(base_python)
+    commands: list[tuple[str, ...]] = []
+
+    def child(command: tuple[str, ...], **_kwargs: Any) -> Any:
+        commands.append(command)
+        return __import__("subprocess").CompletedProcess(
+            command, 1, b'{"event":"p4-016.cuda-admission-failed"}\n', b""
+        )
+
+    monkeypatch.setattr("warehouse_vpc.modeling.cuda_execution.sys.executable", str(venv_python))
+    monkeypatch.setattr("warehouse_vpc.modeling.cuda_execution.subprocess.run", child)
+
+    with pytest.raises(CudaTrainingError, match="child failed"):
+        run_cuda_resume_qualification_processes(
+            action_path=tmp_path / "action.json",
+            package_manifest_path=tmp_path / "manifest.json",
+            package_root=tmp_path,
+            workspace_root=tmp_path / "qualification",
+            seed=4_016_001,
+        )
+
+    assert commands[0][0] == str(venv_python)
+    assert commands[0][0] != str(base_python)
+
+
 def test_cuda_resume_stage_report_rejects_cross_stage_artifacts() -> None:
     with pytest.raises(ValidationError, match="stage artifacts disagree"):
         P4016CudaResumeStageReportV1(
