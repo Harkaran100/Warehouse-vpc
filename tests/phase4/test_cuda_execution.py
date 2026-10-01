@@ -119,6 +119,33 @@ def test_cuda_resume_snapshot_ignores_ultralytics_final_evaluation_callback() ->
     assert snapshots == [snapshot, snapshot]
 
 
+def test_cuda_resume_interruption_stops_at_target_without_changing_horizon() -> None:
+    snapshot = CudaTrainerStateSnapshot(
+        components=(),
+        component_payloads={},
+        observation=_resume_observation(completed_epochs=1),
+    )
+
+    class Trainer:
+        epoch = 0
+        stop = False
+
+        def capture_resume_snapshot(self) -> CudaTrainerStateSnapshot:
+            return snapshot
+
+    trainer = Trainer()
+    snapshots: list[CudaTrainerStateSnapshot] = []
+    _capture_training_epoch_snapshot(
+        trainer,
+        target_epochs=1,
+        snapshots=snapshots,
+        stop_at_target=True,
+    )
+
+    assert trainer.stop is True
+    assert snapshots == [snapshot]
+
+
 def test_cuda_resume_qualification_requires_exact_terminal_equivalence() -> None:
     observation = _resume_observation()
     report = P4016CudaResumeQualificationReportV1(

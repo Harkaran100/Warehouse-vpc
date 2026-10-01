@@ -243,10 +243,20 @@ def test_sagemaker_preflight_cli_never_enters_training(
     assert capsys.readouterr().out.strip() == ('{"event":"p4-016.sagemaker-preflight-passed"}')
 
 
+@pytest.mark.parametrize(
+    ("eligibility", "expected_return", "terminal_event"),
+    (
+        (True, 0, "p4-016.cuda-resume-qualification-succeeded"),
+        (False, 1, "p4-016.cuda-resume-qualification-not-equivalent"),
+    ),
+)
 def test_cuda_cli_dispatches_resume_qualification_without_smoke_training(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    eligibility: bool,
+    expected_return: int,
+    terminal_event: str,
 ) -> None:
     action = _action()
     manifest = P4016CudaPackageManifestV1.model_construct(
@@ -291,7 +301,10 @@ def test_cuda_cli_dispatches_resume_qualification_without_smoke_training(
 
     def qualify(**kwargs: object) -> object:
         events.append(kwargs)
-        return SimpleNamespace(content_digest="f" * 64)
+        return SimpleNamespace(
+            content_digest="f" * 64,
+            managed_spot_eligibility_proven=eligibility,
+        )
 
     monkeypatch.setattr(cuda_execution, "run_cuda_resume_qualification_processes", qualify)
     monkeypatch.setattr(
@@ -315,13 +328,13 @@ def test_cuda_cli_dispatches_resume_qualification_without_smoke_training(
         ],
     )
 
-    assert cuda_training._main() == 0
+    assert cuda_training._main() == expected_return
     assert len(events) == 1
     assert cast(dict[str, object], events[0])["workspace_root"] == Path(
         "/opt/ml/output/data/resume-qualification"
     )
     assert capsys.readouterr().out.strip() == (
-        '{"event":"p4-016.cuda-resume-qualification-succeeded",'
+        '{"event":"' + terminal_event + '",'
         '"report_sha256":"' + "f" * 64 + '"}'
     )
 

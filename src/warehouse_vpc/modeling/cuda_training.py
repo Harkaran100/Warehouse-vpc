@@ -1526,6 +1526,14 @@ def _main() -> int:
                     seed=arguments.seed,
                     attempt=arguments.attempt,
                 )
+                if not qualification_report.managed_spot_eligibility_proven:
+                    print(
+                        '{"event":"p4-016.cuda-resume-qualification-not-equivalent",'
+                        '"report_sha256":"'
+                        + qualification_report.content_digest
+                        + '"}'
+                    )
+                    return 1
                 print(
                     '{"event":"p4-016.cuda-resume-qualification-succeeded",'
                     '"report_sha256":"' + qualification_report.content_digest + '"}'

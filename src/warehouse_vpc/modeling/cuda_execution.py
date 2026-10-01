@@ -850,6 +850,7 @@ def _capture_training_epoch_snapshot(
     *,
     target_epochs: int,
     snapshots: list[CudaTrainerStateSnapshot],
+    stop_at_target: bool = False,
 ) -> None:
     """Capture real training epochs while ignoring Ultralytics' final-eval callback."""
 
@@ -862,6 +863,8 @@ def _capture_training_epoch_snapshot(
     if not isinstance(value, CudaTrainerStateSnapshot):
         raise CudaTrainingError("CUDA resume snapshot type changed")
     snapshots.append(value)
+    if stop_at_target and current.epoch + 1 == target_epochs:
+        current.stop = True
 
 
 def execute_cuda_resume_qualification_stage(
@@ -917,6 +920,7 @@ def execute_cuda_resume_qualification_stage(
         if item.partition == "train"
     }
     target_epochs = 1 if stage is CudaResumeQualificationStage.INTERRUPTION else 2
+    training_horizon_epochs = 2
     resume_archive = (
         load_cuda_resume_archive(root=workspace_root / "interruption" / "resume-archive")
         if stage is CudaResumeQualificationStage.RESUME
@@ -930,7 +934,10 @@ def execute_cuda_resume_qualification_stage(
             overrides={
                 "model": str(package.root / "weights" / "yolo26s-base.pt"),
                 "data": str(data_yaml),
-                "epochs": target_epochs,
+                # Every stage must use the same two-epoch optimization schedule.
+                # The interruption stage stops after its first captured epoch;
+                # configuring it as a one-epoch run would change warmup and LR.
+                "epochs": training_horizon_epochs,
                 "batch": action.batch_size,
                 "imgsz": action.image_size,
                 "device": 0,
@@ -961,7 +968,7 @@ def execute_cuda_resume_qualification_stage(
                 "fraction": 1.0,
             },
             supervision=supervision,
-            expected_epochs=target_epochs,
+            expected_epochs=training_horizon_epochs,
             sample_id_by_media_path=sample_ids,
             resume_archive=resume_archive,
         )
@@ -978,6 +985,7 @@ def execute_cuda_resume_qualification_stage(
                 current,
                 target_epochs=target_epochs,
                 snapshots=snapshots,
+                stop_at_target=(stage is CudaResumeQualificationStage.INTERRUPTION),
             )
 
         trainer.add_callback("on_fit_epoch_end", capture)
