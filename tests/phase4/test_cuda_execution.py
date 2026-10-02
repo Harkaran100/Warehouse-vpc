@@ -19,6 +19,7 @@ from warehouse_vpc.modeling.cuda_execution import (
     P4016CudaResumeStageReportV1,
     P4016CudaRunReportV1,
     _capture_training_epoch_snapshot,
+    _load_candidate_resume_archive,
     execute_cuda_candidate_training,
     execute_cuda_smoke_training,
     run_cuda_resume_qualification_processes,
@@ -39,6 +40,8 @@ from warehouse_vpc.modeling.partial_label import (
     build_development_v1_supervision_policy,
 )
 from warehouse_vpc.modeling.training_checkpoint import (
+    CheckpointComponentKind,
+    CheckpointStateComponentV1,
     EarlyStoppingStateV1,
     ResumeEquivalenceObservationV1,
     ResumeQualificationOutcome,
@@ -457,9 +460,35 @@ class _FakeCandidateTrainer:
         self.callbacks.setdefault(name, []).append(callback)
 
     def capture_resume_snapshot(self) -> CudaTrainerStateSnapshot:
+        kinds = (
+            CheckpointComponentKind.MODEL_WEIGHTS,
+            CheckpointComponentKind.MODEL_GRADIENTS,
+            CheckpointComponentKind.EMA_WEIGHTS,
+            CheckpointComponentKind.OPTIMIZER_STATE,
+            CheckpointComponentKind.LR_SCHEDULER_STATE,
+            CheckpointComponentKind.PYTHON_RNG_STATE,
+            CheckpointComponentKind.NUMPY_RNG_STATE,
+            CheckpointComponentKind.TORCH_CPU_RNG_STATE,
+            CheckpointComponentKind.DATA_SAMPLER_STATE,
+            CheckpointComponentKind.DATALOADER_GENERATOR_STATE,
+            CheckpointComponentKind.GRADIENT_ACCUMULATION_STATE,
+            CheckpointComponentKind.TRAINER_STATE,
+            CheckpointComponentKind.TRAINING_TRACE_STATE,
+        )
+        payloads: dict[tuple[CheckpointComponentKind, int | None], bytes] = {
+            (kind, None): f"candidate:{kind.value}".encode() for kind in kinds
+        }
+        payloads[(CheckpointComponentKind.TORCH_CUDA_RNG_STATE, 0)] = b"candidate:cuda:0"
         return CudaTrainerStateSnapshot(
-            components=(),
-            component_payloads={},
+            components=tuple(
+                CheckpointStateComponentV1(
+                    kind=kind,
+                    replica_index=replica,
+                    blob=_blob(payload),
+                )
+                for (kind, replica), payload in payloads.items()
+            ),
+            component_payloads=payloads,
             observation=_resume_observation(completed_epochs=1),
         )
 
@@ -471,6 +500,11 @@ class _FakeCandidateTrainer:
 class _FailingInitializationTrainer:
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         raise RuntimeError("sensitive provider detail")
+
+
+class _FailingCandidateSnapshotTrainer(_FakeCandidateTrainer):
+    def capture_resume_snapshot(self) -> CudaTrainerStateSnapshot:
+        raise ValueError("sensitive checkpoint detail")
 
 
 def _smoke_package(tmp_path: Path) -> tuple[P4016CudaActionV1, VerifiedCudaDataPackage]:
@@ -540,20 +574,9 @@ def test_cuda_smoke_execution_emits_exact_terminal_report(tmp_path: Path) -> Non
 
 
 def test_cuda_candidate_execution_uses_full_membership_and_retains_resume_evidence(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
     action, package = _smoke_package(tmp_path)
-    resume_identity = _identity(b"candidate-resume-bundle")
-    persisted: list[CudaTrainerStateSnapshot] = []
-
-    def persist(**kwargs: Any) -> tuple[object, CanonicalRecordIdentity]:
-        persisted.append(kwargs["snapshot"])
-        return object(), resume_identity
-
-    monkeypatch.setattr(
-        "warehouse_vpc.modeling.cuda_execution._write_candidate_resume_archive",
-        persist,
-    )
     report = execute_cuda_candidate_training(
         action=action,
         package=package,
@@ -572,8 +595,20 @@ def test_cuda_candidate_execution_uses_full_membership_and_retains_resume_eviden
     assert report.epochs_completed == 1
     assert report.training_samples == 65
     assert report.validation_samples == 65
-    assert report.resume_bundle == resume_identity
-    assert len(persisted) == 1
+    assert report.resume_bundle is not None
+    checkpoint_root = tmp_path / "candidate-checkpoints"
+    assert (checkpoint_root / "candidate-resume-a" / "resume-bundle.json").is_file()
+    assert (checkpoint_root / "candidate-resume-current.json").is_file()
+    selected = tuple(sorted(_records().membership, key=lambda item: item.record_id))
+    archive = _load_candidate_resume_archive(
+        checkpoint_directory=checkpoint_root,
+        action=action,
+        selected=selected,
+        seed=4_016_001,
+        attempt=1,
+    )
+    assert archive is not None
+    assert archive.bundle.progress.completed_epochs == 1
     candidate_input = tmp_path / "candidate-output" / "candidate-input"
     assert (candidate_input / "train.txt").read_text().count("\n") == 65
     assert (candidate_input / "validation.txt").read_text().count("\n") == 65
@@ -602,6 +637,25 @@ def test_cuda_candidate_execution_rejects_corrupt_restored_checkpoint(
             checkpoint_directory=checkpoint_directory,
             trainer_type=_FakeCandidateTrainer,  # type: ignore[arg-type]
         )
+
+
+def test_cuda_candidate_execution_emits_safe_snapshot_stage_failure(tmp_path: Path) -> None:
+    action, package = _smoke_package(tmp_path)
+
+    with pytest.raises(CudaTrainingError) as error:
+        execute_cuda_candidate_training(
+            action=action,
+            package=package,
+            seed=4_016_001,
+            attempt=1,
+            model_directory=tmp_path / "candidate-model",
+            output_directory=tmp_path / "candidate-output",
+            checkpoint_directory=tmp_path / "candidate-checkpoints",
+            trainer_type=_FailingCandidateSnapshotTrainer,  # type: ignore[arg-type]
+        )
+
+    assert error.value.event == "p4-016.cuda-candidate-snapshot-capture-failed"
+    assert "sensitive checkpoint detail" not in error.value.event
 
 
 def test_cuda_smoke_initialization_failure_emits_safe_terminal_report(tmp_path: Path) -> None:

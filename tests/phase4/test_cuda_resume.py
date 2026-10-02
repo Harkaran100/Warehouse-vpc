@@ -13,6 +13,8 @@ import torch
 from warehouse_vpc.modeling.contracts import CanonicalClass
 from warehouse_vpc.modeling.cuda_resume import (
     CudaResumeArchiveError,
+    _decode_training_trace,
+    _encode_training_trace,
     capture_cuda_trainer_state,
     load_cuda_resume_archive,
     restore_cuda_trainer_state,
@@ -154,6 +156,20 @@ def test_cuda_resume_archive_rejects_incomplete_payload_inventory(tmp_path: Path
         )
 
 
+def test_cuda_training_trace_round_trips_full_candidate_epoch_without_json_array_limit() -> None:
+    sample_order = tuple(f"record-{index:05d}-{'a' * 48}" for index in range(14_296))
+    metric_trace = ({"fitness": 0.25, "metrics.map50": 0.548},)
+
+    payload = _encode_training_trace(sample_order, metric_trace)
+
+    assert payload.startswith(b"WAREHOUSE-VPC-CUDA-TRACE-V1\n14296\n")
+    assert _decode_training_trace(payload) == (sample_order, metric_trace)
+
+    changed = payload.replace(b"\n14296\n", b"\n14295\n", 1)
+    with pytest.raises(CudaResumeArchiveError, match="trace count"):
+        _decode_training_trace(changed)
+
+
 def _fake_trainer() -> Any:
     model = torch.nn.Linear(2, 1)
     model.criterion = SimpleNamespace(updates=1, o2m=0.45, o2o=0.55)  # type: ignore[assignment]
@@ -288,3 +304,36 @@ def test_cuda_trainer_state_capture_and_restore_is_exact(
         selected_checkpoint=checkpoint,
     )
     assert recaptured.observation == snapshot.observation
+
+
+def test_cuda_trainer_state_capture_accepts_exact_full_epoch_trace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(torch.cuda, "device_count", lambda: 1)
+    monkeypatch.setattr(
+        torch.cuda,
+        "get_rng_state_all",
+        lambda: [torch.tensor([7, 8, 9], dtype=torch.uint8)],
+    )
+    trainer = _fake_trainer()
+    trainer.train_loader.dataset = tuple(range(14_296))
+    checkpoint = tmp_path / "last.pt"
+    checkpoint.write_bytes(b"exact-full-candidate-checkpoint")
+    sample_order = tuple(f"record-{index:05d}-{'a' * 48}" for index in range(14_296))
+    metric_trace = ({"fitness": 0.25, "metrics.map50": 0.548},)
+
+    snapshot = capture_cuda_trainer_state(
+        trainer=trainer,
+        completed_epochs=1,
+        global_step=3_574,
+        samples_consumed=14_296,
+        last_optimizer_step=3_573,
+        sample_order=sample_order,
+        metric_trace=metric_trace,
+        selected_checkpoint=checkpoint,
+    )
+
+    trace = snapshot.component_payloads[
+        (CheckpointComponentKind.TRAINING_TRACE_STATE, None)
+    ]
+    assert _decode_training_trace(trace) == (sample_order, metric_trace)

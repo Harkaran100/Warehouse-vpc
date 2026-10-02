@@ -10,6 +10,7 @@ import os
 import random
 import stat
 from base64 import b64decode, b64encode
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypeGuard, cast
@@ -34,6 +35,9 @@ from warehouse_vpc.modeling.training_checkpoint import (
 CUDA_RESUME_BUNDLE_NAME = "resume-bundle.json"
 CUDA_RESUME_COMPONENT_DIRECTORY = "components"
 CUDA_RESUME_COMPONENT_MAX_BYTES = 2 * 1024 * 1024 * 1024
+CUDA_TRAINING_TRACE_MAGIC = b"WAREHOUSE-VPC-CUDA-TRACE-V1\n"
+CUDA_TRAINING_TRACE_MAX_SAMPLES = 80 * 14_296
+CUDA_TRAINING_TRACE_MAX_METRICS = 80
 P4_016_CUDA_REQUIRED_RESUME_COMPONENTS = frozenset(
     {
         (CheckpointComponentKind.MODEL_WEIGHTS, None),
@@ -105,6 +109,143 @@ def _identity(payload: bytes) -> CanonicalRecordIdentity:
         sha256=hashlib.sha256(payload).hexdigest(),
         byte_size=len(payload),
     )
+
+
+def _encode_training_trace(
+    sample_order: tuple[str, ...], metric_trace: tuple[dict[str, float], ...]
+) -> bytes:
+    """Frame a large deterministic trace without escaping canonical JSON collection bounds."""
+
+    if (
+        not sample_order
+        or len(sample_order) > CUDA_TRAINING_TRACE_MAX_SAMPLES
+        or not metric_trace
+        or len(metric_trace) > CUDA_TRAINING_TRACE_MAX_METRICS
+    ):
+        raise CudaResumeArchiveError("CUDA training trace size is invalid")
+    buffer = io.BytesIO()
+    buffer.write(CUDA_TRAINING_TRACE_MAGIC)
+    buffer.write(f"{len(sample_order)}\n".encode("ascii"))
+    for value in sample_order:
+        try:
+            encoded = value.encode("utf-8")
+        except (AttributeError, UnicodeError) as error:
+            raise CudaResumeArchiveError("CUDA training sample trace is invalid") from error
+        if (
+            not encoded
+            or len(encoded) > 512
+            or b"\n" in encoded
+            or b"\r" in encoded
+            or b"\x00" in encoded
+        ):
+            raise CudaResumeArchiveError("CUDA training sample trace is invalid")
+        buffer.write(encoded)
+        buffer.write(b"\n")
+    buffer.write(f"{len(metric_trace)}\n".encode("ascii"))
+    for item in metric_trace:
+        if not item or not all(
+            isinstance(key, str)
+            and type(value) is float
+            and math.isfinite(value)
+            for key, value in item.items()
+        ):
+            raise CudaResumeArchiveError("CUDA training metric trace is invalid")
+        try:
+            rendered = canonical_bytes(cast(JsonValue, item))
+        except (TypeError, ValueError) as error:
+            raise CudaResumeArchiveError("CUDA training metric trace is invalid") from error
+        buffer.write(rendered)
+        buffer.write(b"\n")
+    payload = buffer.getvalue()
+    if len(payload) > CUDA_RESUME_COMPONENT_MAX_BYTES:
+        raise CudaResumeArchiveError("CUDA training trace exceeds its component bound")
+    return payload
+
+
+def _decode_training_trace(
+    payload: bytes,
+) -> tuple[tuple[str, ...], tuple[dict[str, float], ...]]:
+    """Admit one exact line-framed training trace."""
+
+    if (
+        not payload.endswith(b"\n")
+        or len(payload) > CUDA_RESUME_COMPONENT_MAX_BYTES
+    ):
+        raise CudaResumeArchiveError("CUDA training trace framing is invalid")
+    stream = io.BytesIO(payload)
+    if stream.readline() != CUDA_TRAINING_TRACE_MAGIC:
+        raise CudaResumeArchiveError("CUDA training trace framing is invalid")
+
+    def read_line(*, label: str) -> bytes:
+        raw = stream.readline()
+        if not raw.endswith(b"\n"):
+            raise CudaResumeArchiveError(f"CUDA training {label} is incomplete")
+        return raw[:-1]
+
+    def read_count(*, maximum: int) -> int:
+        try:
+            raw = read_line(label="trace count").decode("ascii")
+            value = int(raw)
+        except (UnicodeError, ValueError) as error:
+            raise CudaResumeArchiveError("CUDA training trace count is invalid") from error
+        if value < 1 or value > maximum or raw != str(value):
+            raise CudaResumeArchiveError("CUDA training trace count is invalid")
+        return value
+
+    sample_count = read_count(maximum=CUDA_TRAINING_TRACE_MAX_SAMPLES)
+    sample_values: list[str] = []
+    for _ in range(sample_count):
+        raw = read_line(label="sample inventory")
+        try:
+            sample_value = raw.decode("utf-8")
+        except UnicodeError as error:
+            raise CudaResumeArchiveError("CUDA training sample trace is invalid") from error
+        if not raw or len(raw) > 512 or b"\r" in raw or b"\x00" in raw:
+            raise CudaResumeArchiveError("CUDA training sample trace is invalid")
+        sample_values.append(sample_value)
+    metric_count = read_count(maximum=CUDA_TRAINING_TRACE_MAX_METRICS)
+    metric_values: list[dict[str, float]] = []
+    for _ in range(metric_count):
+        raw = read_line(label="metric trace")
+        try:
+            metric_value = parse_json_strict(raw, max_bytes=64 * 1024)
+        except (TypeError, ValueError) as error:
+            raise CudaResumeArchiveError("CUDA training metric trace is invalid") from error
+        if (
+            not isinstance(metric_value, dict)
+            or not metric_value
+            or canonical_bytes(metric_value) != raw
+            or not all(
+                isinstance(key, str)
+                and _is_finite_number(item)
+                for key, item in metric_value.items()
+            )
+        ):
+            raise CudaResumeArchiveError("CUDA training metric trace is invalid")
+        safe_metric = cast(dict[str, int | float], metric_value)
+        metric_values.append({key: float(item) for key, item in safe_metric.items()})
+    if stream.read(1):
+        raise CudaResumeArchiveError("CUDA training trace contains trailing data")
+    return tuple(sample_values), tuple(metric_values)
+
+
+def _trace_identity(
+    label: bytes, values: Iterable[bytes], *, expected_count: int
+) -> CanonicalRecordIdentity:
+    count = f"{expected_count}\n".encode("ascii")
+    digest = hashlib.sha256()
+    digest.update(label)
+    digest.update(count)
+    byte_size = len(label) + len(count)
+    observed_count = 0
+    for value in values:
+        digest.update(value)
+        digest.update(b"\n")
+        byte_size += len(value) + 1
+        observed_count += 1
+    if observed_count != expected_count:
+        raise CudaResumeArchiveError("CUDA training trace identity count changed")
+    return CanonicalRecordIdentity(sha256=digest.hexdigest(), byte_size=byte_size)
 
 
 def _is_finite_number(value: object) -> TypeGuard[int | float]:
@@ -497,15 +638,7 @@ def capture_cuda_trainer_state(
             },
         )
     )
-    trace_payload = canonical_bytes(
-        cast(
-            JsonValue,
-            {
-                "metric_trace": list(metric_trace),
-                "sample_order": list(sample_order),
-            },
-        )
-    )
+    trace_payload = _encode_training_trace(sample_order, metric_trace)
     payloads: dict[tuple[CheckpointComponentKind, int | None], bytes] = {
         (CheckpointComponentKind.MODEL_WEIGHTS, None): model_payload,
         (CheckpointComponentKind.MODEL_GRADIENTS, None): gradient_payload,
@@ -606,8 +739,16 @@ def capture_cuda_trainer_state(
         ),
         rng_state=_identity(rng_payload),
         data_order_state=_identity(order_payload),
-        sample_order=_identity(canonical_bytes(cast(JsonValue, list(sample_order)))),
-        metric_trace=_identity(canonical_bytes(cast(JsonValue, list(metric_trace)))),
+        sample_order=_trace_identity(
+            b"WAREHOUSE-VPC-SAMPLE-ORDER-V1\n",
+            (value.encode("utf-8") for value in sample_order),
+            expected_count=len(sample_order),
+        ),
+        metric_trace=_trace_identity(
+            b"WAREHOUSE-VPC-METRIC-TRACE-V1\n",
+            (canonical_bytes(cast(JsonValue, value)) for value in metric_trace),
+            expected_count=len(metric_trace),
+        ),
         selected_checkpoint=by_key[(CheckpointComponentKind.EMA_WEIGHTS, None)].blob,
     )
     return CudaTrainerStateSnapshot(
@@ -793,34 +934,14 @@ def restore_cuda_trainer_state(
     ):
         raise CudaResumeArchiveError("CUDA gradient accumulation state is invalid")
     trainer.accumulate = accumulation_steps
-    trace = _parse_object(
-        path(CheckpointComponentKind.TRAINING_TRACE_STATE).read_bytes(),
-        label="training trace",
+    sample_values, metric_values = _decode_training_trace(
+        path(CheckpointComponentKind.TRAINING_TRACE_STATE).read_bytes()
     )
-    raw_samples = trace.get("sample_order")
-    raw_metrics = trace.get("metric_trace")
-    if (
-        not isinstance(raw_samples, list)
-        or not all(isinstance(value, str) for value in raw_samples)
-        or not isinstance(raw_metrics, list)
-        or not all(
-            isinstance(item, dict)
-            and all(
-                isinstance(key, str) and type(value) in {int, float} for key, value in item.items()
-            )
-            for item in raw_metrics
-        )
-    ):
-        raise CudaResumeArchiveError("CUDA training trace state is invalid")
-    sample_values = cast(list[str], raw_samples)
-    metric_values = cast(list[dict[str, int | float]], raw_metrics)
     return RestoredCudaTrainerState(
         last_optimizer_step=last_optimizer_step,
         accumulation_steps=accumulation_steps,
-        sample_order=tuple(sample_values),
-        metric_trace=tuple(
-            {key: float(value) for key, value in item.items()} for item in metric_values
-        ),
+        sample_order=sample_values,
+        metric_trace=metric_values,
         selected_checkpoint=admitted_components[(CheckpointComponentKind.EMA_WEIGHTS, None)].blob,
     )
 

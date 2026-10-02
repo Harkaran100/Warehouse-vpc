@@ -1232,45 +1232,80 @@ def execute_cuda_candidate_training(
     def capture(current: Any) -> None:
         if current.epoch + 1 > action.maximum_epochs_per_seed:
             return
-        value = current.capture_resume_snapshot()
+        try:
+            value = current.capture_resume_snapshot()
+        except Exception as error:
+            raise CudaTrainingError(
+                "CUDA candidate snapshot capture failed",
+                event="p4-016.cuda-candidate-snapshot-capture-failed",
+            ) from error
         if not isinstance(value, CudaTrainerStateSnapshot):
-            raise CudaTrainingError("CUDA candidate snapshot type changed")
-        _, bundle_identity = _write_candidate_resume_archive(
-            checkpoint_directory=checkpoint_directory,
-            action=action,
-            selected=selected,
-            seed=seed,
-            attempt=attempt,
-            snapshot=value,
-        )
+            raise CudaTrainingError(
+                "CUDA candidate snapshot type changed",
+                event="p4-016.cuda-candidate-snapshot-capture-failed",
+            )
+        try:
+            _, bundle_identity = _write_candidate_resume_archive(
+                checkpoint_directory=checkpoint_directory,
+                action=action,
+                selected=selected,
+                seed=seed,
+                attempt=attempt,
+                snapshot=value,
+            )
+        except Exception as error:
+            raise CudaTrainingError(
+                "CUDA candidate snapshot persistence failed",
+                event="p4-016.cuda-candidate-checkpoint-persist-failed",
+            ) from error
         snapshots.append(value)
         resume_identities.append(bundle_identity)
 
     try:
         trainer.add_callback("on_fit_epoch_end", capture)
         trainer.train()  # type: ignore[no-untyped-call]
+    except CudaTrainingError:
+        raise
     except Exception as error:
         raise CudaTrainingError(
             "CUDA candidate trainer failed",
             event="p4-016.cuda-candidate-training-failed",
         ) from error
     if not snapshots or not resume_identities:
-        raise CudaTrainingError("CUDA candidate attempt retained no completed epoch")
+        raise CudaTrainingError(
+            "CUDA candidate attempt retained no completed epoch",
+            event="p4-016.cuda-candidate-checkpoint-callback-missing",
+        )
     snapshot = snapshots[-1]
-    report = P4016CudaCandidateRunReportV1(
-        action=action_identity,
-        package_manifest=manifest_identity,
-        entrypoint=entrypoint_identity,
-        seed=seed,
-        attempt=attempt,
-        outcome=CudaRunOutcome.SUCCEEDED,
-        epochs_completed=snapshot.observation.progress.completed_epochs,
-        training_samples=package.manifest.training_samples,
-        validation_samples=package.manifest.validation_samples,
-        checkpoint=snapshot.observation.selected_checkpoint,
-        resume_bundle=resume_identities[-1],
-    )
-    _write_exact(output_directory / "p4-016-candidate-report.json", report.canonical_bytes())
+    try:
+        report = P4016CudaCandidateRunReportV1(
+            action=action_identity,
+            package_manifest=manifest_identity,
+            entrypoint=entrypoint_identity,
+            seed=seed,
+            attempt=attempt,
+            outcome=CudaRunOutcome.SUCCEEDED,
+            epochs_completed=snapshot.observation.progress.completed_epochs,
+            training_samples=package.manifest.training_samples,
+            validation_samples=package.manifest.validation_samples,
+            checkpoint=snapshot.observation.selected_checkpoint,
+            resume_bundle=resume_identities[-1],
+        )
+    except (TypeError, ValueError) as error:
+        raise CudaTrainingError(
+            "CUDA candidate terminal report failed",
+            event="p4-016.cuda-candidate-report-failed",
+        ) from error
+    try:
+        _write_exact(
+            output_directory / "p4-016-candidate-report.json",
+            report.canonical_bytes(),
+        )
+    except (OSError, TypeError, ValueError) as error:
+        raise CudaTrainingError(
+            "CUDA candidate terminal report could not be retained",
+            event="p4-016.cuda-candidate-report-failed",
+        ) from error
     return report
 
 
