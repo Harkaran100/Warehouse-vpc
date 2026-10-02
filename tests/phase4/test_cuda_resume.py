@@ -183,6 +183,7 @@ def _fake_trainer() -> Any:
         ),
         best_fitness=0.25,
         fitness=0.25,
+        accumulate=15,
         start_epoch=1,
     )
 
@@ -260,8 +261,10 @@ def test_cuda_trainer_state_capture_and_restore_is_exact(
     resumed.model.criterion.updates = 0
     resumed.model.criterion.o2m = 0.8
     resumed.model.criterion.o2o = 0.2
+    resumed.accumulate = 16
     restored = restore_cuda_trainer_state(trainer=resumed, archive=archive)
     assert restored.last_optimizer_step == 15
+    assert restored.accumulation_steps == 15
     assert restored.sample_order == sample_order
     assert restored.metric_trace == metric_trace
     assert restored.selected_checkpoint == snapshot.observation.ema_state
@@ -271,6 +274,7 @@ def test_cuda_trainer_state_capture_and_restore_is_exact(
     assert resumed.model.criterion.updates == 1
     assert resumed.model.criterion.o2m == 0.45
     assert resumed.model.criterion.o2o == 0.55
+    assert resumed.accumulate == 15
     checkpoint.write_bytes(b"same-state-different-wall-clock-metadata")
     recaptured = capture_cuda_trainer_state(
         trainer=resumed,

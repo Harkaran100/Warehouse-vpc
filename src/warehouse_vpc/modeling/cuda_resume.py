@@ -75,6 +75,7 @@ class CudaTrainerStateSnapshot:
 @dataclass(frozen=True, slots=True)
 class RestoredCudaTrainerState:
     last_optimizer_step: int
+    accumulation_steps: int
     sample_order: tuple[str, ...]
     metric_trace: tuple[dict[str, float], ...]
     selected_checkpoint: BlobIdentity
@@ -411,6 +412,7 @@ def capture_cuda_trainer_state(
     criterion_updates = getattr(criterion, "updates", None)
     criterion_o2m = getattr(criterion, "o2m", None)
     criterion_o2o = getattr(criterion, "o2o", None)
+    accumulation_steps = getattr(trainer, "accumulate", None)
     ema_updates = getattr(trainer.ema, "updates", None)
     best_fitness = getattr(trainer, "best_fitness", None)
     fitness = getattr(trainer, "fitness", None)
@@ -424,6 +426,8 @@ def capture_cuda_trainer_state(
         or ema_updates < 0
         or not _is_finite_number(best_fitness)
         or not _is_finite_number(fitness)
+        or type(accumulation_steps) is not int
+        or accumulation_steps < 1
     ):
         raise CudaResumeArchiveError("CUDA trainer scalar continuation state is invalid")
     model_payload = _freeze_torch_state(model.state_dict())
@@ -459,7 +463,13 @@ def capture_cuda_trainer_state(
     sampler_payload = _rng_tensor_payload(next_sampler.get_state())
     loader_payload = _rng_tensor_payload(next_loader.get_state())
     accumulation_payload = canonical_bytes(
-        cast(JsonValue, {"last_optimizer_step": last_optimizer_step})
+        cast(
+            JsonValue,
+            {
+                "accumulation_steps": accumulation_steps,
+                "last_optimizer_step": last_optimizer_step,
+            },
+        )
     )
     trainer_payload = canonical_bytes(
         cast(
@@ -764,8 +774,15 @@ def restore_cuda_trainer_state(
         label="gradient accumulation",
     )
     last_optimizer_step = accumulation.get("last_optimizer_step")
-    if type(last_optimizer_step) is not int or last_optimizer_step < -1:
+    accumulation_steps = accumulation.get("accumulation_steps")
+    if (
+        type(last_optimizer_step) is not int
+        or last_optimizer_step < -1
+        or type(accumulation_steps) is not int
+        or accumulation_steps < 1
+    ):
         raise CudaResumeArchiveError("CUDA gradient accumulation state is invalid")
+    trainer.accumulate = accumulation_steps
     trace = _parse_object(
         path(CheckpointComponentKind.TRAINING_TRACE_STATE).read_bytes(),
         label="training trace",
@@ -789,6 +806,7 @@ def restore_cuda_trainer_state(
     metric_values = cast(list[dict[str, int | float]], raw_metrics)
     return RestoredCudaTrainerState(
         last_optimizer_step=last_optimizer_step,
+        accumulation_steps=accumulation_steps,
         sample_order=tuple(sample_values),
         metric_trace=tuple(
             {key: float(value) for key, value in item.items()} for item in metric_values

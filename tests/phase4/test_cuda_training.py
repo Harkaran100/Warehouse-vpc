@@ -926,6 +926,7 @@ def test_resumable_cuda_setup_starts_at_admitted_archive_epoch(
         "restore_cuda_trainer_state",
         lambda **_kwargs: SimpleNamespace(
             last_optimizer_step=15,
+            accumulation_steps=15,
             sample_order=tuple(f"sample-{index:03d}" for index in range(64)),
             metric_trace=({"fitness": 0.25},),
             selected_checkpoint=_blob(b"selected-epoch-1"),
