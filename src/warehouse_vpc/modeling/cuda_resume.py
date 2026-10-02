@@ -390,12 +390,22 @@ def capture_cuda_trainer_state(
         or samples_consumed < 1
         or type(last_optimizer_step) is not int
         or last_optimizer_step < -1
-        or len(sample_order) != completed_epochs * 64
         or len(metric_trace) != completed_epochs
         or getattr(trainer, "device", None) != torch.device("cuda:0")
         or torch.cuda.device_count() != 1
     ):
         raise CudaResumeArchiveError("CUDA trainer continuation position is invalid")
+    try:
+        training_samples_per_epoch = len(trainer.train_loader.dataset)
+    except (AttributeError, TypeError) as error:
+        raise CudaResumeArchiveError("CUDA trainer membership size is unavailable") from error
+    if (
+        type(training_samples_per_epoch) is not int
+        or training_samples_per_epoch < 1
+        or len(sample_order) != completed_epochs * training_samples_per_epoch
+        or samples_consumed != len(sample_order)
+    ):
+        raise CudaResumeArchiveError("CUDA trainer continuation sample position is invalid")
     _hash_file(
         selected_checkpoint
     )  # Require the framework artifact without hashing its timestamp metadata.

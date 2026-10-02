@@ -20,7 +20,13 @@ from warehouse_vpc.contracts.canonical import JsonValue, canonical_bytes, parse_
 from warehouse_vpc.contracts.model import ContractModel
 from warehouse_vpc.modeling.contracts import CanonicalClass
 from warehouse_vpc.modeling.cuda_package import CudaPackageMembershipV1
-from warehouse_vpc.modeling.cuda_resume import CudaTrainerStateSnapshot
+from warehouse_vpc.modeling.cuda_resume import (
+    CudaResumeArchiveError,
+    CudaTrainerStateSnapshot,
+    VerifiedCudaResumeArchive,
+    load_cuda_resume_archive,
+    write_cuda_resume_archive,
+)
 from warehouse_vpc.modeling.cuda_training import (
     CudaPartialLabelDetectionTrainer,
     CudaResumablePartialLabelDetectionTrainer,
@@ -73,6 +79,7 @@ _CUDA_RESUME_CHILD_EVENTS = frozenset(
 class CudaRunPurpose(StrEnum):
     CUDA_SMOKE = "CUDA_SMOKE"
     CUDA_RESUME_QUALIFICATION = "CUDA_RESUME_QUALIFICATION"
+    CANDIDATE_ATTEMPT = "CANDIDATE_ATTEMPT"
 
 
 class CudaResumeQualificationStage(StrEnum):
@@ -99,13 +106,13 @@ class P4016CudaEntrypointContractV1(ContractModel):
     contract_id: Literal["p4-016-cuda-entrypoint-v1"] = "p4-016-cuda-entrypoint-v1"
     command: Literal["run-training"] = "run-training"
     supported_purposes: tuple[
-        Literal["CUDA_SMOKE", "CUDA_RESUME_QUALIFICATION"], ...
-    ] = ("CUDA_SMOKE", "CUDA_RESUME_QUALIFICATION")
+        Literal["CUDA_SMOKE", "CUDA_RESUME_QUALIFICATION", "CANDIDATE_ATTEMPT"], ...
+    ] = ("CUDA_SMOKE", "CUDA_RESUME_QUALIFICATION", "CANDIDATE_ATTEMPT")
     smoke_training_samples: Literal[64] = 64
     smoke_validation_samples: Literal[64] = 64
     smoke_epochs: Literal[1] = 1
     terminal_report_required: Literal[True] = True
-    candidate_training_supported: Literal[False] = False
+    candidate_training_supported: Literal[True] = True
     resume_qualification_supported: Literal[True] = True
     promotion_authorized: Literal[False] = False
     deployment_authorized: Literal[False] = False
@@ -164,6 +171,93 @@ class P4016CudaRunReportV1(ContractModel):
     @property
     def content_digest(self) -> str:
         return hashlib.sha256(self.canonical_bytes()).hexdigest()
+
+
+class P4016CudaCandidateRunReportV1(ContractModel):
+    """Terminal evidence for one bounded full-data candidate attempt."""
+
+    schema_version: Literal[1] = 1
+    report_id: Literal["p4-016-cuda-candidate-run-v1"] = "p4-016-cuda-candidate-run-v1"
+    action: CanonicalRecordIdentity
+    package_manifest: CanonicalRecordIdentity
+    entrypoint: CanonicalRecordIdentity
+    purpose: Literal[CudaRunPurpose.CANDIDATE_ATTEMPT] = CudaRunPurpose.CANDIDATE_ATTEMPT
+    seed: Annotated[int, Strict(), Field(ge=4_016_001, le=4_016_003)]
+    attempt: Annotated[int, Strict(), Field(ge=1, le=12)]
+    outcome: CudaRunOutcome
+    failure_code: CudaRunFailureCode | None = None
+    epochs_completed: Annotated[int, Strict(), Field(ge=0, le=80)]
+    training_samples: PositiveInt
+    validation_samples: PositiveInt
+    checkpoint: BlobIdentity | None = None
+    resume_bundle: CanonicalRecordIdentity | None = None
+    development_only: Literal[True] = True
+    candidate_selection_authorized: Literal[False] = False
+    promotion_authorized: Literal[False] = False
+    deployment_authorized: Literal[False] = False
+
+    @field_validator(
+        "seed", "attempt", "epochs_completed", "training_samples", "validation_samples",
+        mode="before",
+    )
+    @classmethod
+    def _require_exact_integers(cls, value: object) -> object:
+        if type(value) is not int:
+            raise ValueError("CUDA candidate report integers must be exact")
+        return value
+
+    @model_validator(mode="after")
+    def _bind_terminal_state(self) -> P4016CudaCandidateRunReportV1:
+        succeeded = self.outcome is CudaRunOutcome.SUCCEEDED
+        if succeeded != (self.failure_code is None):
+            raise ValueError("CUDA candidate outcome and failure code disagree")
+        retained = self.checkpoint is not None and self.resume_bundle is not None
+        if succeeded != retained or succeeded != (self.epochs_completed > 0):
+            raise ValueError("CUDA candidate outcome and continuation evidence disagree")
+        return self
+
+    def canonical_bytes(self) -> bytes:
+        return canonical_bytes(
+            cast(JsonValue, self.model_dump(mode="json")),
+            max_bytes=P4_016_CUDA_RUN_REPORT_MAX_BYTES,
+        )
+
+    @property
+    def content_digest(self) -> str:
+        return hashlib.sha256(self.canonical_bytes()).hexdigest()
+
+
+class P4016CudaCandidateCheckpointPointerV1(ContractModel):
+    """Atomic pointer to the last fully written candidate continuation slot."""
+
+    schema_version: Literal[1] = 1
+    pointer_id: Literal["p4-016-cuda-candidate-checkpoint-v1"] = (
+        "p4-016-cuda-candidate-checkpoint-v1"
+    )
+    seed: Annotated[int, Strict(), Field(ge=4_016_001, le=4_016_003)]
+    attempt: Annotated[int, Strict(), Field(ge=1, le=12)]
+    completed_epochs: Annotated[int, Strict(), Field(ge=1, le=80)]
+    active_slot: Literal["candidate-resume-a", "candidate-resume-b"]
+    resume_bundle: CanonicalRecordIdentity
+
+    @field_validator("seed", "attempt", "completed_epochs", mode="before")
+    @classmethod
+    def _require_exact_integers(cls, value: object) -> object:
+        if type(value) is not int:
+            raise ValueError("CUDA candidate checkpoint integers must be exact")
+        return value
+
+    def canonical_bytes(self) -> bytes:
+        return canonical_bytes(cast(JsonValue, self.model_dump(mode="json")))
+
+    @classmethod
+    def from_json(cls, raw: bytes | str) -> P4016CudaCandidateCheckpointPointerV1:
+        value = parse_json_strict(raw, max_bytes=P4_016_CUDA_RUN_REPORT_MAX_BYTES)
+        result = cls.model_validate(value)
+        payload = raw.encode() if isinstance(raw, str) else raw
+        if not hmac.compare_digest(payload, result.canonical_bytes()):
+            raise CudaTrainingError("CUDA candidate checkpoint pointer is not canonical")
+        return result
 
 
 _RESUME_OBSERVATION_FIELDS = (
@@ -563,17 +657,39 @@ def materialize_cuda_smoke_yaml(
 ) -> Path:
     """Write a derivative list-based dataset without copying or changing package bytes."""
 
+    return materialize_cuda_dataset_yaml(
+        package=package,
+        selected=selected,
+        root=root,
+        expected_training_samples=P4_016_CUDA_SMOKE_SAMPLES_PER_PARTITION,
+        expected_validation_samples=P4_016_CUDA_SMOKE_SAMPLES_PER_PARTITION,
+    )
+
+
+def materialize_cuda_dataset_yaml(
+    *,
+    package: VerifiedCudaDataPackage,
+    selected: tuple[CudaPackageMembershipV1, ...],
+    root: Path,
+    expected_training_samples: int,
+    expected_validation_samples: int,
+) -> Path:
+    """Write one exact list-based dataset without copying immutable package bytes."""
+
     if root.exists() or root.is_symlink():
-        raise CudaTrainingError("CUDA smoke work directory already exists")
+        raise CudaTrainingError("CUDA dataset work directory already exists")
     root.mkdir(mode=0o700, parents=False)
-    for partition in ("train", "validation"):
+    for partition, expected_samples in (
+        ("train", expected_training_samples),
+        ("validation", expected_validation_samples),
+    ):
         lines = tuple(
             str(package.root / item.media_relative_path)
             for item in selected
             if item.partition == partition
         )
-        if len(lines) != P4_016_CUDA_SMOKE_SAMPLES_PER_PARTITION:
-            raise CudaTrainingError("CUDA smoke partition selection is incomplete")
+        if len(lines) != expected_samples or len(set(lines)) != expected_samples:
+            raise CudaTrainingError("CUDA dataset partition selection is incomplete")
         _write_exact(root / f"{partition}.txt", ("\n".join(lines) + "\n").encode())
     document = {
         "path": str(package.root),
@@ -786,6 +902,10 @@ def _resume_bundle(
     attempt: int,
     snapshot: Any,
     entrypoint_identity: CanonicalRecordIdentity,
+    run_id: str = "p4-016-cuda-resume-qualification",
+    checkpoint_artifact_id: str = "interruption-epoch-1",
+    training_horizon_epochs: int = 2,
+    purpose: CudaRunPurpose = CudaRunPurpose.CUDA_RESUME_QUALIFICATION,
 ) -> TrainingCheckpointBundleV1:
     training_membership = [
         item.model_dump(mode="json") for item in selected if item.partition == "train"
@@ -796,9 +916,9 @@ def _resume_bundle(
     parameters: JsonValue = {
         "batch_size": action.batch_size,
         "deterministic": True,
-        "epochs": 2,
+        "epochs": training_horizon_epochs,
         "image_size": action.image_size,
-        "purpose": CudaRunPurpose.CUDA_RESUME_QUALIFICATION.value,
+        "purpose": purpose.value,
         "workers": action.effective_workers,
     }
     environment: JsonValue = {
@@ -818,10 +938,10 @@ def _resume_bundle(
     return TrainingCheckpointBundleV1(
         plan=entrypoint_identity,
         source_request=_identity(action.canonical_bytes()),
-        run_id="p4-016-cuda-resume-qualification",
+        run_id=run_id,
         source_attempt=attempt,
-        checkpoint_artifact_id="interruption-epoch-1",
-        checkpoint_step=1,
+        checkpoint_artifact_id=checkpoint_artifact_id,
+        checkpoint_step=snapshot.observation.progress.completed_epochs,
         checkpoint_blob=checkpoint_component_aggregate_blob(snapshot.components),
         seeds=SeedSet(python=seed, numpy=seed, framework=seed, data_order=seed),
         training_membership=_resume_identity(cast(JsonValue, training_membership)),
@@ -843,6 +963,315 @@ def _resume_bundle(
         ),
         components=snapshot.components,
     )
+
+
+_CANDIDATE_RESUME_SLOTS = ("candidate-resume-a", "candidate-resume-b")
+_CANDIDATE_POINTER_NAME = "candidate-resume-current.json"
+
+
+def _candidate_run_id(seed: int) -> str:
+    return f"p4-016-candidate-s{seed}"
+
+
+def _admit_candidate_resume_archive(
+    *,
+    archive: VerifiedCudaResumeArchive,
+    action: P4016CudaActionV1,
+    selected: tuple[CudaPackageMembershipV1, ...],
+    seed: int,
+    attempt: int,
+) -> None:
+    bundle = archive.bundle
+    training_membership = _resume_identity(
+        cast(
+            JsonValue,
+            [
+                item.model_dump(mode="json")
+                for item in selected
+                if item.partition == "train"
+            ],
+        )
+    )
+    validation_membership = _resume_identity(
+        cast(
+            JsonValue,
+            [
+                item.model_dump(mode="json")
+                for item in selected
+                if item.partition == "validation"
+            ],
+        )
+    )
+    expected_seeds = SeedSet(python=seed, numpy=seed, framework=seed, data_order=seed)
+    if (
+        bundle.run_id != _candidate_run_id(seed)
+        or bundle.source_attempt != attempt
+        or bundle.source_request != _identity(action.canonical_bytes())
+        or bundle.plan != _identity(P4016CudaEntrypointContractV1().canonical_bytes())
+        or bundle.seeds != expected_seeds
+        or bundle.training_membership != training_membership
+        or bundle.validation_membership != validation_membership
+        or bundle.partial_label_policy_sha256 != action.partial_label_policy_sha256
+        or bundle.container_image != action.container_build
+        or bundle.progress.completed_epochs < 1
+        or bundle.progress.completed_epochs >= action.maximum_epochs_per_seed
+    ):
+        raise CudaTrainingError("CUDA candidate resume archive changed identity")
+
+
+def _load_candidate_resume_archive(
+    *,
+    checkpoint_directory: Path,
+    action: P4016CudaActionV1,
+    selected: tuple[CudaPackageMembershipV1, ...],
+    seed: int,
+    attempt: int,
+) -> VerifiedCudaResumeArchive | None:
+    admitted: dict[str, VerifiedCudaResumeArchive] = {}
+    observed_checkpoint_state = False
+    for slot in _CANDIDATE_RESUME_SLOTS:
+        root = checkpoint_directory / slot
+        if not root.exists() and not root.is_symlink():
+            continue
+        observed_checkpoint_state = True
+        try:
+            archive = load_cuda_resume_archive(root=root)
+            _admit_candidate_resume_archive(
+                archive=archive,
+                action=action,
+                selected=selected,
+                seed=seed,
+                attempt=attempt,
+            )
+        except (CudaResumeArchiveError, CudaTrainingError, OSError, ValueError):
+            continue
+        admitted[slot] = archive
+    pointer_path = checkpoint_directory / _CANDIDATE_POINTER_NAME
+    pointer: P4016CudaCandidateCheckpointPointerV1 | None = None
+    if pointer_path.exists() or pointer_path.is_symlink():
+        observed_checkpoint_state = True
+        try:
+            if pointer_path.is_symlink() or not pointer_path.is_file():
+                raise CudaTrainingError("CUDA candidate checkpoint pointer is invalid")
+            pointer = P4016CudaCandidateCheckpointPointerV1.from_json(
+                pointer_path.read_bytes()
+            )
+        except (OSError, TypeError, ValueError) as error:
+            raise CudaTrainingError(
+                "CUDA candidate checkpoint pointer is invalid"
+            ) from error
+        pointed = admitted.get(pointer.active_slot)
+        if (
+            pointer.seed != seed
+            or pointer.attempt != attempt
+            or pointed is None
+            or pointer.completed_epochs != pointed.bundle.progress.completed_epochs
+            or pointer.resume_bundle != _identity(pointed.bundle.canonical_bytes())
+        ):
+            raise CudaTrainingError("CUDA candidate checkpoint pointer changed identity")
+        return pointed
+    if not admitted:
+        if observed_checkpoint_state:
+            raise CudaTrainingError("CUDA candidate checkpoint has no valid resume slot")
+        return None
+    return max(admitted.values(), key=lambda item: item.bundle.progress.completed_epochs)
+
+
+def _write_candidate_resume_archive(
+    *,
+    checkpoint_directory: Path,
+    action: P4016CudaActionV1,
+    selected: tuple[CudaPackageMembershipV1, ...],
+    seed: int,
+    attempt: int,
+    snapshot: CudaTrainerStateSnapshot,
+) -> tuple[VerifiedCudaResumeArchive, CanonicalRecordIdentity]:
+    completed_epochs = snapshot.observation.progress.completed_epochs
+    slot = _CANDIDATE_RESUME_SLOTS[(completed_epochs - 1) % len(_CANDIDATE_RESUME_SLOTS)]
+    root = checkpoint_directory / slot
+    if root.is_symlink():
+        raise CudaTrainingError("CUDA candidate checkpoint slot is linked")
+    if root.exists():
+        if not root.is_dir():
+            raise CudaTrainingError("CUDA candidate checkpoint slot is invalid")
+        shutil.rmtree(root)
+    bundle = _resume_bundle(
+        action=action,
+        selected=selected,
+        seed=seed,
+        attempt=attempt,
+        snapshot=snapshot,
+        entrypoint_identity=_identity(P4016CudaEntrypointContractV1().canonical_bytes()),
+        run_id=_candidate_run_id(seed),
+        checkpoint_artifact_id=f"candidate-epoch-{completed_epochs:04d}",
+        training_horizon_epochs=action.maximum_epochs_per_seed,
+        purpose=CudaRunPurpose.CANDIDATE_ATTEMPT,
+    )
+    archive = write_cuda_resume_archive(
+        root=root,
+        bundle=bundle,
+        component_payloads=snapshot.component_payloads,
+    )
+    bundle_identity = _identity(archive.bundle.canonical_bytes())
+    pointer = P4016CudaCandidateCheckpointPointerV1(
+        seed=seed,
+        attempt=attempt,
+        completed_epochs=completed_epochs,
+        active_slot=cast(Literal["candidate-resume-a", "candidate-resume-b"], slot),
+        resume_bundle=bundle_identity,
+    )
+    temporary = checkpoint_directory / f"{_CANDIDATE_POINTER_NAME}.pending"
+    destination = checkpoint_directory / _CANDIDATE_POINTER_NAME
+    if temporary.exists() or temporary.is_symlink():
+        temporary.unlink()
+    _write_exact(temporary, pointer.canonical_bytes())
+    os.replace(temporary, destination)
+    return archive, bundle_identity
+
+
+def execute_cuda_candidate_training(
+    *,
+    action: P4016CudaActionV1,
+    package: VerifiedCudaDataPackage,
+    seed: int,
+    attempt: int,
+    model_directory: Path,
+    output_directory: Path,
+    checkpoint_directory: Path,
+    trainer_type: type[CudaResumablePartialLabelDetectionTrainer] = (
+        CudaResumablePartialLabelDetectionTrainer
+    ),
+) -> P4016CudaCandidateRunReportV1:
+    """Run one bounded full-data candidate attempt with Spot-safe epoch checkpoints."""
+
+    action_identity = _identity(action.canonical_bytes())
+    manifest_identity = _identity(package.manifest.canonical_bytes())
+    entrypoint_identity = _identity(P4016CudaEntrypointContractV1().canonical_bytes())
+    if (
+        type(seed) is not int
+        or seed not in action.training_seeds
+        or type(attempt) is not int
+        or attempt < 1
+        or attempt > action.maximum_attempts_per_seed
+        or action.package_manifest != manifest_identity
+    ):
+        raise CudaTrainingError("CUDA candidate seed or attempt is outside the frozen matrix")
+    _prepare_writable_directory(model_directory, require_empty=True)
+    _prepare_writable_directory(output_directory, require_empty=True)
+    _prepare_writable_directory(checkpoint_directory, require_empty=False)
+
+    records = load_cuda_execution_records(package)
+    selected = tuple(sorted(records.membership, key=lambda item: item.record_id))
+    data_yaml = materialize_cuda_dataset_yaml(
+        package=package,
+        selected=selected,
+        root=output_directory / "candidate-input",
+        expected_training_samples=package.manifest.training_samples,
+        expected_validation_samples=package.manifest.validation_samples,
+    )
+    sample_ids = {
+        str(package.root / item.media_relative_path): item.record_id
+        for item in selected
+        if item.partition == "train"
+    }
+    resume_archive = _load_candidate_resume_archive(
+        checkpoint_directory=checkpoint_directory,
+        action=action,
+        selected=selected,
+        seed=seed,
+        attempt=attempt,
+    )
+    snapshots: list[CudaTrainerStateSnapshot] = []
+    resume_identities: list[CanonicalRecordIdentity] = []
+    try:
+        trainer = trainer_type(
+            overrides={
+                "model": str(package.root / "weights" / "yolo26s-base.pt"),
+                "data": str(data_yaml),
+                "epochs": action.maximum_epochs_per_seed,
+                "batch": action.batch_size,
+                "imgsz": action.image_size,
+                "device": 0,
+                "workers": action.effective_workers,
+                "cache": action.cache,
+                "mosaic": action.mosaic,
+                "mixup": action.mixup,
+                "cutmix": action.cutmix,
+                "copy_paste": action.copy_paste,
+                "augmentations": None,
+                "seed": seed,
+                "deterministic": True,
+                "project": str(model_directory),
+                "name": "training",
+                "exist_ok": False,
+                "save": True,
+                "save_period": action.checkpoint_every_epochs,
+                "val": True,
+                "patience": action.early_stopping_patience_epochs,
+                "pretrained": True,
+                "resume": False,
+                "amp": False,
+                "plots": False,
+                "profile": False,
+                "verbose": False,
+                "close_mosaic": 0,
+                "multi_scale": 0.0,
+                "fraction": 1.0,
+            },
+            supervision=records.supervision,
+            expected_epochs=80,
+            sample_id_by_media_path=sample_ids,
+            resume_archive=resume_archive,
+        )
+    except Exception as error:
+        raise CudaTrainingError(
+            "CUDA candidate trainer initialization failed",
+            event="p4-016.cuda-candidate-initialization-failed",
+        ) from error
+
+    def capture(current: Any) -> None:
+        if current.epoch + 1 > action.maximum_epochs_per_seed:
+            return
+        value = current.capture_resume_snapshot()
+        if not isinstance(value, CudaTrainerStateSnapshot):
+            raise CudaTrainingError("CUDA candidate snapshot type changed")
+        _, bundle_identity = _write_candidate_resume_archive(
+            checkpoint_directory=checkpoint_directory,
+            action=action,
+            selected=selected,
+            seed=seed,
+            attempt=attempt,
+            snapshot=value,
+        )
+        snapshots.append(value)
+        resume_identities.append(bundle_identity)
+
+    try:
+        trainer.add_callback("on_fit_epoch_end", capture)
+        trainer.train()  # type: ignore[no-untyped-call]
+    except Exception as error:
+        raise CudaTrainingError(
+            "CUDA candidate trainer failed",
+            event="p4-016.cuda-candidate-training-failed",
+        ) from error
+    if not snapshots or not resume_identities:
+        raise CudaTrainingError("CUDA candidate attempt retained no completed epoch")
+    snapshot = snapshots[-1]
+    report = P4016CudaCandidateRunReportV1(
+        action=action_identity,
+        package_manifest=manifest_identity,
+        entrypoint=entrypoint_identity,
+        seed=seed,
+        attempt=attempt,
+        outcome=CudaRunOutcome.SUCCEEDED,
+        epochs_completed=snapshot.observation.progress.completed_epochs,
+        training_samples=package.manifest.training_samples,
+        validation_samples=package.manifest.validation_samples,
+        checkpoint=snapshot.observation.selected_checkpoint,
+        resume_bundle=resume_identities[-1],
+    )
+    _write_exact(output_directory / "p4-016-candidate-report.json", report.canonical_bytes())
+    return report
 
 
 def _capture_training_epoch_snapshot(
@@ -1180,14 +1609,18 @@ __all__ = [
     "CudaRunFailureCode",
     "CudaRunOutcome",
     "CudaRunPurpose",
+    "P4016CudaCandidateCheckpointPointerV1",
+    "P4016CudaCandidateRunReportV1",
     "P4016CudaEntrypointContractV1",
     "P4016CudaResumeChildFailureV1",
     "P4016CudaResumeQualificationReportV1",
     "P4016CudaResumeStageReportV1",
     "P4016CudaRunReportV1",
+    "execute_cuda_candidate_training",
     "execute_cuda_resume_qualification_stage",
     "execute_cuda_smoke_training",
     "load_cuda_execution_records",
+    "materialize_cuda_dataset_yaml",
     "materialize_cuda_smoke_yaml",
     "run_cuda_resume_qualification_processes",
     "select_cuda_smoke_membership",

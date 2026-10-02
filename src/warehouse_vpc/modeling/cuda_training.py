@@ -1445,7 +1445,7 @@ def _main() -> int:
     run.add_argument("--package-root", type=Path, required=True)
     run.add_argument(
         "--purpose",
-        choices=("CUDA_SMOKE", "CUDA_RESUME_QUALIFICATION"),
+        choices=("CUDA_SMOKE", "CUDA_RESUME_QUALIFICATION", "CANDIDATE_ATTEMPT"),
         required=True,
     )
     run.add_argument("--seed", type=int, required=True)
@@ -1547,6 +1547,7 @@ def _main() -> int:
             )
         else:
             from warehouse_vpc.modeling.cuda_execution import (
+                execute_cuda_candidate_training,
                 execute_cuda_smoke_training,
                 run_cuda_resume_qualification_processes,
             )
@@ -1570,7 +1571,7 @@ def _main() -> int:
                     '{"event":"p4-016.cuda-smoke-succeeded","report_sha256":"'
                     f"{smoke_report.content_digest}" + '"}'
                 )
-            else:
+            elif arguments.purpose == "CUDA_RESUME_QUALIFICATION":
                 # Each qualification stage must own the only live CUDA context.
                 # Initializing CUDA in this long-lived parent can prevent a fresh
                 # managed-runtime child from admitting the same exclusive device.
@@ -1593,6 +1594,21 @@ def _main() -> int:
                 print(
                     '{"event":"p4-016.cuda-resume-qualification-succeeded",'
                     '"report_sha256":"' + qualification_report.content_digest + '"}'
+                )
+            else:
+                admit_cuda_runtime(action, observe_cuda_runtime())
+                candidate_report = execute_cuda_candidate_training(
+                    action=action,
+                    package=package,
+                    seed=arguments.seed,
+                    attempt=arguments.attempt,
+                    model_directory=Path("/opt/ml/model"),
+                    output_directory=Path("/opt/ml/output/data"),
+                    checkpoint_directory=Path("/opt/ml/checkpoints"),
+                )
+                print(
+                    '{"event":"p4-016.cuda-candidate-attempt-succeeded",'
+                    '"report_sha256":"' + candidate_report.content_digest + '"}'
                 )
     except CudaTrainingError as error:
         print('{"event":"' + error.event + '"}')

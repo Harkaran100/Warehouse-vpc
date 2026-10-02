@@ -13,11 +13,13 @@ from warehouse_vpc.modeling.cuda_execution import (
     CudaResumeQualificationStage,
     CudaRunFailureCode,
     CudaRunOutcome,
+    P4016CudaCandidateRunReportV1,
     P4016CudaEntrypointContractV1,
     P4016CudaResumeQualificationReportV1,
     P4016CudaResumeStageReportV1,
     P4016CudaRunReportV1,
     _capture_training_epoch_snapshot,
+    execute_cuda_candidate_training,
     execute_cuda_smoke_training,
     run_cuda_resume_qualification_processes,
     select_cuda_smoke_membership,
@@ -445,6 +447,27 @@ class _FakeTrainer:
             callback(self)
 
 
+class _FakeCandidateTrainer:
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        self.overrides = kwargs["overrides"]
+        self.epoch = 0
+        self.callbacks: dict[str, list[Any]] = {}
+
+    def add_callback(self, name: str, callback: Any) -> None:
+        self.callbacks.setdefault(name, []).append(callback)
+
+    def capture_resume_snapshot(self) -> CudaTrainerStateSnapshot:
+        return CudaTrainerStateSnapshot(
+            components=(),
+            component_payloads={},
+            observation=_resume_observation(completed_epochs=1),
+        )
+
+    def train(self) -> None:
+        for callback in self.callbacks.get("on_fit_epoch_end", []):
+            callback(self)
+
+
 class _FailingInitializationTrainer:
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         raise RuntimeError("sensitive provider detail")
@@ -514,6 +537,71 @@ def test_cuda_smoke_execution_emits_exact_terminal_report(tmp_path: Path) -> Non
         report.canonical_bytes()
     )
     assert report.entrypoint == _identity(P4016CudaEntrypointContractV1().canonical_bytes())
+
+
+def test_cuda_candidate_execution_uses_full_membership_and_retains_resume_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    action, package = _smoke_package(tmp_path)
+    resume_identity = _identity(b"candidate-resume-bundle")
+    persisted: list[CudaTrainerStateSnapshot] = []
+
+    def persist(**kwargs: Any) -> tuple[object, CanonicalRecordIdentity]:
+        persisted.append(kwargs["snapshot"])
+        return object(), resume_identity
+
+    monkeypatch.setattr(
+        "warehouse_vpc.modeling.cuda_execution._write_candidate_resume_archive",
+        persist,
+    )
+    report = execute_cuda_candidate_training(
+        action=action,
+        package=package,
+        seed=4_016_001,
+        attempt=1,
+        model_directory=tmp_path / "candidate-model",
+        output_directory=tmp_path / "candidate-output",
+        checkpoint_directory=tmp_path / "candidate-checkpoints",
+        trainer_type=_FakeCandidateTrainer,  # type: ignore[arg-type]
+    )
+
+    assert report == P4016CudaCandidateRunReportV1.model_validate_json(
+        report.canonical_bytes()
+    )
+    assert report.outcome is CudaRunOutcome.SUCCEEDED
+    assert report.epochs_completed == 1
+    assert report.training_samples == 65
+    assert report.validation_samples == 65
+    assert report.resume_bundle == resume_identity
+    assert len(persisted) == 1
+    candidate_input = tmp_path / "candidate-output" / "candidate-input"
+    assert (candidate_input / "train.txt").read_text().count("\n") == 65
+    assert (candidate_input / "validation.txt").read_text().count("\n") == 65
+    assert (
+        tmp_path / "candidate-output" / "p4-016-candidate-report.json"
+    ).read_bytes() == report.canonical_bytes()
+
+
+def test_cuda_candidate_execution_rejects_corrupt_restored_checkpoint(
+    tmp_path: Path,
+) -> None:
+    action, package = _smoke_package(tmp_path)
+    checkpoint_directory = tmp_path / "candidate-checkpoints"
+    corrupt_slot = checkpoint_directory / "candidate-resume-a"
+    corrupt_slot.mkdir(parents=True)
+    (corrupt_slot / "resume-bundle.json").write_bytes(b"not-json")
+
+    with pytest.raises(CudaTrainingError, match="no valid resume slot"):
+        execute_cuda_candidate_training(
+            action=action,
+            package=package,
+            seed=4_016_001,
+            attempt=1,
+            model_directory=tmp_path / "candidate-model",
+            output_directory=tmp_path / "candidate-output",
+            checkpoint_directory=checkpoint_directory,
+            trainer_type=_FakeCandidateTrainer,  # type: ignore[arg-type]
+        )
 
 
 def test_cuda_smoke_initialization_failure_emits_safe_terminal_report(tmp_path: Path) -> None:

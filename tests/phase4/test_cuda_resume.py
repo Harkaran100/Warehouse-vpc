@@ -173,6 +173,7 @@ def _fake_trainer() -> Any:
         scaler=torch.amp.GradScaler("cuda", enabled=False),
         train_loader=SimpleNamespace(
             generator=generator,
+            dataset=tuple(range(64)),
             sampler=SimpleNamespace(generator=sampler_generator),
         ),
         stopper=SimpleNamespace(

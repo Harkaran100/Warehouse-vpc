@@ -941,6 +941,36 @@ class P4016SageMakerResumeQualificationSubmissionV1(ContractModel):
         return hashlib.sha256(self.canonical_bytes()).hexdigest()
 
 
+class P4016SageMakerCandidateSubmissionV1(ContractModel):
+    """Exact one-job request for one bounded candidate-training attempt."""
+
+    schema_version: Literal[1] = 1
+    submission_id: Literal["p4-016-sagemaker-candidate-submission-v1"] = (
+        "p4-016-sagemaker-candidate-submission-v1"
+    )
+    training_packet: CanonicalRecordIdentity
+    compute_packet: CanonicalRecordIdentity
+    staging_receipt: CanonicalRecordIdentity
+    package_manifest: CanonicalRecordIdentity
+    cuda_action: CanonicalRecordIdentity
+    entrypoint: CanonicalRecordIdentity
+    purpose: Literal["CANDIDATE_ATTEMPT"] = "CANDIDATE_ATTEMPT"
+    create_training_job: dict[str, JsonValue]
+    one_training_job_only: Literal[True] = True
+    submission_authorized: Literal[True] = True
+    candidate_training_authorized: Literal[True] = True
+    candidate_selection_authorized: Literal[False] = False
+    promotion_authorized: Literal[False] = False
+    deployment_authorized: Literal[False] = False
+
+    def canonical_bytes(self) -> bytes:
+        return canonical_bytes(cast(JsonValue, self.model_dump(mode="json")), max_bytes=256 * 1024)
+
+    @property
+    def content_digest(self) -> str:
+        return hashlib.sha256(self.canonical_bytes()).hexdigest()
+
+
 class P4016SageMakerPreflightSubmissionV1(ContractModel):
     """Exact one-job SageMaker request that is structurally unable to train."""
 
@@ -1804,6 +1834,7 @@ def _admit_sagemaker_training_submission(
     package_shards: tuple[CudaPackageShardV1, ...],
     now: datetime,
     expected_purpose: TrainingJobPurpose,
+    expected_payment_mode: PaymentMode,
     allowed_attempts: frozenset[int],
 ) -> tuple[
     P4016SageMakerRequestTemplateV1,
@@ -1817,7 +1848,7 @@ def _admit_sagemaker_training_submission(
     admitted_at = _admission_time(now)
     if (
         packet.purpose is not expected_purpose
-        or packet.payment_mode is not PaymentMode.ON_DEMAND
+        or packet.payment_mode is not expected_payment_mode
         or packet.attempt not in allowed_attempts
     ):
         raise AwsTrainingBoundaryError(
@@ -1846,7 +1877,10 @@ def _admit_sagemaker_training_submission(
     if (
         entrypoint != expected_entrypoint
         or expected_container_purpose not in entrypoint.supported_purposes
-        or entrypoint.candidate_training_supported
+        or (
+            expected_purpose is TrainingJobPurpose.CANDIDATE_ATTEMPT
+            and not entrypoint.candidate_training_supported
+        )
     ):
         raise AwsTrainingBoundaryError("container training entrypoint is not current")
     compute_identity = _identity(compute_packet.canonical_bytes())
@@ -1956,6 +1990,7 @@ def build_sagemaker_training_submission(
             package_shards=package_shards,
             now=now,
             expected_purpose=TrainingJobPurpose.CUDA_SMOKE,
+            expected_payment_mode=PaymentMode.ON_DEMAND,
             allowed_attempts=frozenset({1, 2}),
         )
     )
@@ -2002,10 +2037,58 @@ def build_sagemaker_resume_qualification_submission(
             package_shards=package_shards,
             now=now,
             expected_purpose=TrainingJobPurpose.RESUME_QUALIFICATION,
+            expected_payment_mode=PaymentMode.ON_DEMAND,
             allowed_attempts=frozenset({1}),
         )
     )
     return P4016SageMakerResumeQualificationSubmissionV1(
+        training_packet=_identity(packet.canonical_bytes()),
+        compute_packet=compute_identity,
+        staging_receipt=receipt_identity,
+        package_manifest=package_identity,
+        cuda_action=action_identity,
+        entrypoint=_identity(entrypoint.canonical_bytes()),
+        create_training_job=template.create_training_job,
+    )
+
+
+def build_sagemaker_candidate_submission(
+    *,
+    packet: P4016TrainingJobPacketV1,
+    action: P4016CudaActionV1,
+    entrypoint: P4016CudaEntrypointContractV1,
+    compute_packet: P4016ComputeStagingPacketV1,
+    resource_plan: AwsTrainingResourcePlanV1,
+    upload_manifest: P4016UploadManifestV1,
+    upload_shards: tuple[UploadManifestShardV1, ...],
+    staging_receipt: P4016StagingReceiptV1,
+    staging_receipt_shards: tuple[StagingReceiptShardV1, ...],
+    package_manifest: P4016CudaPackageManifestV1,
+    package_shards: tuple[CudaPackageShardV1, ...],
+    now: datetime,
+) -> P4016SageMakerCandidateSubmissionV1:
+    """Authorize one exact Managed Spot candidate attempt without calling AWS."""
+
+    template, compute_identity, receipt_identity, package_identity, action_identity = (
+        _admit_sagemaker_training_submission(
+            packet=packet,
+            action=action,
+            entrypoint=entrypoint,
+            compute_packet=compute_packet,
+            resource_plan=resource_plan,
+            upload_manifest=upload_manifest,
+            upload_shards=upload_shards,
+            staging_receipt=staging_receipt,
+            staging_receipt_shards=staging_receipt_shards,
+            package_manifest=package_manifest,
+            package_shards=package_shards,
+            now=now,
+            expected_purpose=TrainingJobPurpose.CANDIDATE_ATTEMPT,
+            expected_payment_mode=PaymentMode.MANAGED_SPOT,
+            allowed_attempts=frozenset(range(1, 13)),
+        )
+    )
+    return P4016SageMakerCandidateSubmissionV1(
         training_packet=_identity(packet.canonical_bytes()),
         compute_packet=compute_identity,
         staging_receipt=receipt_identity,
@@ -2137,6 +2220,7 @@ __all__ = [
     "AwsTrainingResourcePlanV1",
     "GateDecision",
     "P4016ComputeStagingPacketV1",
+    "P4016SageMakerCandidateSubmissionV1",
     "P4016SageMakerPreflightPacketV1",
     "P4016SageMakerPreflightSubmissionV1",
     "P4016SageMakerRequestTemplateV1",
@@ -2157,6 +2241,7 @@ __all__ = [
     "admit_staging_receipt",
     "build_aws_resource_plan",
     "build_compute_staging_packet",
+    "build_sagemaker_candidate_submission",
     "build_sagemaker_preflight_submission",
     "build_sagemaker_resume_qualification_submission",
     "build_sagemaker_training_request_template",

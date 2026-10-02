@@ -341,6 +341,83 @@ def test_cuda_cli_dispatches_resume_qualification_without_smoke_training(
     )
 
 
+def test_cuda_cli_dispatches_candidate_attempt_with_runtime_admission(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    action = _action()
+    manifest = P4016CudaPackageManifestV1.model_construct(
+        candidate_manifest=CanonicalRecordIdentity(sha256="1" * 64, byte_size=1),
+        partial_label_policy_sha256=build_development_v1_supervision_policy().content_digest,
+        training_samples=1,
+        validation_samples=1,
+        total_entries=1,
+        shards=(),
+    )
+    action_path = tmp_path / "action.json"
+    manifest_path = tmp_path / "manifest.json"
+    action_path.write_bytes(action.canonical_bytes())
+    manifest_path.write_bytes(manifest.canonical_bytes())
+    package = SimpleNamespace(root=tmp_path, manifest=manifest)
+    events: list[object] = []
+    monkeypatch.setattr(cuda_training, "_require_sagemaker_runtime_contract", lambda: None)
+    monkeypatch.setattr(
+        cuda_training.P4016CudaActionV1,
+        "from_json",
+        classmethod(lambda _cls, _raw: action),
+    )
+    monkeypatch.setattr(
+        cuda_training.P4016CudaPackageManifestV1,
+        "from_json",
+        classmethod(lambda _cls, _raw: manifest),
+    )
+    monkeypatch.setattr(cuda_training, "verify_cuda_data_package", lambda **_kwargs: package)
+    monkeypatch.setattr(cuda_training, "observe_cuda_runtime", _runtime)
+    monkeypatch.setattr(
+        cuda_training,
+        "admit_cuda_runtime",
+        lambda *_args: events.append("gpu"),
+    )
+
+    def train_candidate(**kwargs: object) -> object:
+        events.append(kwargs)
+        return SimpleNamespace(content_digest="e" * 64)
+
+    monkeypatch.setattr(cuda_execution, "execute_cuda_candidate_training", train_candidate)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "cuda-training",
+            "run-training",
+            "--action",
+            str(action_path),
+            "--package-manifest",
+            str(manifest_path),
+            "--package-root",
+            str(tmp_path),
+            "--purpose",
+            "CANDIDATE_ATTEMPT",
+            "--seed",
+            "4016001",
+            "--attempt",
+            "1",
+        ],
+    )
+
+    assert cuda_training._main() == 0
+    assert events[0] == "gpu"
+    invocation = cast(dict[str, object], events[1])
+    assert invocation["checkpoint_directory"] == Path("/opt/ml/checkpoints")
+    assert invocation["seed"] == 4_016_001
+    assert invocation["attempt"] == 1
+    assert capsys.readouterr().out.strip() == (
+        '{"event":"p4-016.cuda-candidate-attempt-succeeded",'
+        '"report_sha256":"' + "e" * 64 + '"}'
+    )
+
+
 def test_cuda_entrypoint_prepares_private_ephemeral_runtime(tmp_path: Path) -> None:
     scratch_root = tmp_path / "scratch"
     scratch_root.mkdir()

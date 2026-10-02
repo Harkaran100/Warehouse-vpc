@@ -39,6 +39,7 @@ from warehouse_vpc.modeling.aws_training import (
     admit_staging_receipt,
     build_aws_resource_plan,
     build_compute_staging_packet,
+    build_sagemaker_candidate_submission,
     build_sagemaker_preflight_submission,
     build_sagemaker_resume_qualification_submission,
     build_sagemaker_training_request_template,
@@ -84,6 +85,24 @@ def test_prepare_aws_training_supports_direct_cli_execution() -> None:
 
     assert result.returncode == 0
     assert "Non-mutating P4-016 AWS training preparation" in result.stdout
+
+
+def test_prepare_candidate_attempt_supports_direct_cli_execution() -> None:
+    repository = Path(__file__).resolve().parents[2]
+    result = subprocess.run(
+        (
+            sys.executable,
+            repository / "scripts" / "phase4_prepare_candidate_attempt.py",
+            "--help",
+        ),
+        cwd=repository,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0
+    assert "Managed Spot candidate-attempt preparation" in result.stdout
 
 
 def test_prepare_resume_qualification_supports_direct_cli_execution() -> None:
@@ -962,27 +981,65 @@ def test_submittable_boundaries_authorize_only_exact_staged_cuda_qualifications(
             package_shards=(),
             now=NOW + timedelta(minutes=3),
         )
-    candidate_packet = packet.model_copy(
+    candidate_job_name = "warehouse-vpc-p4-016-candidate-s4016001-a01"
+    candidate_packet = _training_packet(payment_mode=PaymentMode.MANAGED_SPOT).model_copy(
         update={
-            "purpose": TrainingJobPurpose.CANDIDATE_ATTEMPT,
-            "payment_mode": PaymentMode.MANAGED_SPOT,
+            "compute_packet": compute_identity,
+            "staging_receipt": receipt_identity,
+            "cuda_action": action_identity,
+            "package_manifest": package_identity,
+            "membership": membership_identity,
+            "supervision": supervision_identity,
+            "compute_approval": compute.approval,
+            "current_facts": compute.current_facts,
+            "protected_credit_reserve_cents": compute.protected_credit_reserve_cents,
+            "image_uri": receipt.ecr_image_uri,
+            "input_s3_uri": (
+                f"s3://{bucket}/p4-016/input/{package_identity.sha256}/training/"
+            ),
+            "control_s3_uri": f"s3://{bucket}/p4-016/control/{action_identity.sha256}/",
+            "checkpoint_s3_uri": (
+                f"s3://{bucket}/p4-016/checkpoints/{compute_identity.sha256}/"
+                f"{candidate_job_name}/"
+            ),
+            "output_s3_uri": (
+                f"s3://{bucket}/p4-016/output/{compute_identity.sha256}/"
+                f"{candidate_job_name}/"
+            ),
         }
     )
-    with pytest.raises(AwsTrainingBoundaryError, match="only the bounded"):
-        build_sagemaker_training_submission(
-            packet=candidate_packet,
-            action=action,
-            entrypoint=P4016CudaEntrypointContractV1(),
-            compute_packet=compute,
-            resource_plan=plan,
-            upload_manifest=upload,
-            upload_shards=(),
-            staging_receipt=receipt,
-            staging_receipt_shards=(),
-            package_manifest=package,
-            package_shards=(),
-            now=NOW + timedelta(minutes=3),
-        )
+    candidate_submission = build_sagemaker_candidate_submission(
+        packet=candidate_packet,
+        action=action,
+        entrypoint=P4016CudaEntrypointContractV1(),
+        compute_packet=compute,
+        resource_plan=plan,
+        upload_manifest=upload,
+        upload_shards=(),
+        staging_receipt=receipt,
+        staging_receipt_shards=(),
+        package_manifest=package,
+        package_shards=(),
+        now=NOW + timedelta(minutes=3),
+    )
+    candidate_request = cast(dict[str, Any], candidate_submission.create_training_job)
+    validation = ParamValidator().validate(candidate_request, input_shape)
+    assert not validation.has_errors(), validation.generate_report()
+    assert candidate_submission.candidate_training_authorized is True
+    assert candidate_submission.candidate_selection_authorized is False
+    assert candidate_request["EnableManagedSpotTraining"] is True
+    assert candidate_request["StoppingCondition"] == {
+        "MaxRuntimeInSeconds": 7_200,
+        "MaxWaitTimeInSeconds": 14_400,
+    }
+    assert candidate_request["AlgorithmSpecification"]["ContainerArguments"][-6:] == [
+        "--purpose",
+        "CANDIDATE_ATTEMPT",
+        "--seed",
+        "4016001",
+        "--attempt",
+        "1",
+    ]
     altered_values = packet.model_dump(mode="python")
     altered_values["input_s3_uri"] = f"s3://{bucket}/p4-016/input/{'0' * 64}/training/"
     with pytest.raises(ValidationError, match="S3 identities changed"):
