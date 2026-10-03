@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +22,7 @@ from warehouse_vpc.modeling.cuda_execution import (
     _capture_training_epoch_snapshot,
     _load_candidate_resume_archive,
     _resume_membership_identity,
+    _write_candidate_resume_archive,
     execute_cuda_candidate_training,
     execute_cuda_smoke_training,
     run_cuda_resume_qualification_processes,
@@ -644,6 +646,39 @@ def test_cuda_candidate_resume_membership_identity_is_bounded_and_complete() -> 
     assert identity == _resume_membership_identity(selected, partition="train")
     assert identity != _resume_membership_identity(changed, partition="train")
     assert identity.byte_size > 0
+
+
+def test_cuda_candidate_checkpoint_is_verified_before_watched_publish(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    action, _ = _smoke_package(tmp_path)
+    selected = tuple(sorted(_records().membership, key=lambda item: item.record_id))
+    trainer = _FakeCandidateTrainer(overrides={})
+    snapshot = trainer.capture_resume_snapshot()
+    checkpoint_directory = tmp_path / "checkpoints"
+    checkpoint_directory.mkdir()
+    original_rename = os.rename
+
+    def publish_with_sagemaker_marker(source: Path, destination: Path) -> None:
+        original_rename(source, destination)
+        (destination / "resume-bundle.json.sagemaker-uploading").write_bytes(b"sync")
+
+    monkeypatch.setattr(os, "rename", publish_with_sagemaker_marker)
+
+    archive, identity = _write_candidate_resume_archive(
+        checkpoint_directory=checkpoint_directory,
+        action=action,
+        selected=selected,
+        seed=4_016_001,
+        attempt=1,
+        snapshot=snapshot,
+    )
+
+    assert archive.root == checkpoint_directory / "candidate-resume-a"
+    assert archive.bundle.progress.completed_epochs == 1
+    assert identity == _identity(archive.bundle.canonical_bytes())
+    assert not (tmp_path / ".checkpoints-candidate-resume-a.pending").exists()
+    assert (archive.root / "resume-bundle.json.sagemaker-uploading").is_file()
 
 
 def test_cuda_candidate_execution_rejects_corrupt_restored_checkpoint(

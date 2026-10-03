@@ -1109,12 +1109,15 @@ def _write_candidate_resume_archive(
     completed_epochs = snapshot.observation.progress.completed_epochs
     slot = _CANDIDATE_RESUME_SLOTS[(completed_epochs - 1) % len(_CANDIDATE_RESUME_SLOTS)]
     root = checkpoint_directory / slot
+    staging = checkpoint_directory.parent / f".{checkpoint_directory.name}-{slot}.pending"
     if root.is_symlink():
         raise CudaTrainingError("CUDA candidate checkpoint slot is linked")
     if root.exists():
         if not root.is_dir():
             raise CudaTrainingError("CUDA candidate checkpoint slot is invalid")
         shutil.rmtree(root)
+    if staging.exists() or staging.is_symlink():
+        raise CudaTrainingError("CUDA candidate checkpoint staging path already exists")
     bundle = _resume_bundle(
         action=action,
         selected=selected,
@@ -1127,10 +1130,26 @@ def _write_candidate_resume_archive(
         training_horizon_epochs=action.maximum_epochs_per_seed,
         purpose=CudaRunPurpose.CANDIDATE_ATTEMPT,
     )
-    archive = write_cuda_resume_archive(
-        root=root,
+    staged_archive = write_cuda_resume_archive(
+        root=staging,
         bundle=bundle,
         component_payloads=snapshot.component_payloads,
+    )
+    os.rename(staging, root)
+    directory_descriptor = os.open(
+        checkpoint_directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    )
+    try:
+        os.fsync(directory_descriptor)
+    finally:
+        os.close(directory_descriptor)
+    archive = VerifiedCudaResumeArchive(
+        root=root,
+        bundle=staged_archive.bundle,
+        component_paths={
+            key: root / path.relative_to(staging)
+            for key, path in staged_archive.component_paths.items()
+        },
     )
     bundle_identity = _identity(archive.bundle.canonical_bytes())
     pointer = P4016CudaCandidateCheckpointPointerV1(
