@@ -9,6 +9,7 @@ import pytest
 from pydantic import ValidationError
 
 from warehouse_vpc.contracts.canonical import canonical_bytes, parse_json_strict
+from warehouse_vpc.modeling import cuda_execution
 from warehouse_vpc.modeling.cuda_execution import (
     CudaExecutionRecords,
     CudaResumeQualificationStage,
@@ -648,7 +649,7 @@ def test_cuda_candidate_resume_membership_identity_is_bounded_and_complete() -> 
     assert identity.byte_size > 0
 
 
-def test_cuda_candidate_checkpoint_is_verified_before_watched_publish(
+def test_cuda_candidate_checkpoint_copy_commits_after_verified_publication(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     action, _ = _smoke_package(tmp_path)
@@ -657,13 +658,19 @@ def test_cuda_candidate_checkpoint_is_verified_before_watched_publish(
     snapshot = trainer.capture_resume_snapshot()
     checkpoint_directory = tmp_path / "checkpoints"
     checkpoint_directory.mkdir()
-    original_rename = os.rename
+    original_write_exact = cuda_execution._write_exact
 
-    def publish_with_sagemaker_marker(source: Path, destination: Path) -> None:
-        original_rename(source, destination)
-        (destination / "resume-bundle.json.sagemaker-uploading").write_bytes(b"sync")
+    def publish_with_sagemaker_marker(path: Path, payload: bytes) -> None:
+        original_write_exact(path, payload)
+        if path == checkpoint_directory / "candidate-resume-a" / "resume-bundle.json":
+            path.with_name(f"{path.name}.sagemaker-uploading").write_bytes(b"sync")
 
-    monkeypatch.setattr(os, "rename", publish_with_sagemaker_marker)
+    monkeypatch.setattr(cuda_execution, "_write_exact", publish_with_sagemaker_marker)
+    monkeypatch.setattr(
+        os,
+        "rename",
+        lambda _source, _destination: pytest.fail("cross-device rename was attempted"),
+    )
 
     archive, identity = _write_candidate_resume_archive(
         checkpoint_directory=checkpoint_directory,
@@ -681,6 +688,63 @@ def test_cuda_candidate_checkpoint_is_verified_before_watched_publish(
     assert (archive.root / "resume-bundle.json.sagemaker-uploading").is_file()
 
 
+def test_cuda_candidate_resume_rejects_archive_without_commit_pointer(
+    tmp_path: Path,
+) -> None:
+    action, package = _smoke_package(tmp_path)
+    checkpoint_directory = tmp_path / "candidate-checkpoints"
+    execute_cuda_candidate_training(
+        action=action,
+        package=package,
+        seed=4_016_001,
+        attempt=1,
+        model_directory=tmp_path / "candidate-model",
+        output_directory=tmp_path / "candidate-output",
+        checkpoint_directory=checkpoint_directory,
+        trainer_type=_FakeCandidateTrainer,  # type: ignore[arg-type]
+    )
+    (checkpoint_directory / "candidate-resume-current.json").unlink()
+    selected = tuple(sorted(_records().membership, key=lambda item: item.record_id))
+
+    with pytest.raises(CudaTrainingError, match="no valid pointer"):
+        _load_candidate_resume_archive(
+            checkpoint_directory=checkpoint_directory,
+            action=action,
+            selected=selected,
+            seed=4_016_001,
+            attempt=1,
+        )
+
+
+def test_cuda_candidate_checkpoint_copy_rejects_changed_destination(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    action, _ = _smoke_package(tmp_path)
+    selected = tuple(sorted(_records().membership, key=lambda item: item.record_id))
+    snapshot = _FakeCandidateTrainer(overrides={}).capture_resume_snapshot()
+    checkpoint_directory = tmp_path / "checkpoints"
+    checkpoint_directory.mkdir()
+    original_write_exact = cuda_execution._write_exact
+
+    def publish_with_changed_file(path: Path, payload: bytes) -> None:
+        original_write_exact(path, payload)
+        if path == checkpoint_directory / "candidate-resume-a" / "resume-bundle.json":
+            path.write_bytes(payload + b"changed")
+
+    monkeypatch.setattr(cuda_execution, "_write_exact", publish_with_changed_file)
+
+    with pytest.raises(CudaTrainingError, match="copy changed identity"):
+        _write_candidate_resume_archive(
+            checkpoint_directory=checkpoint_directory,
+            action=action,
+            selected=selected,
+            seed=4_016_001,
+            attempt=1,
+            snapshot=snapshot,
+        )
+    assert not (checkpoint_directory / "candidate-resume-current.json").exists()
+
+
 def test_cuda_candidate_execution_rejects_corrupt_restored_checkpoint(
     tmp_path: Path,
 ) -> None:
@@ -690,7 +754,7 @@ def test_cuda_candidate_execution_rejects_corrupt_restored_checkpoint(
     corrupt_slot.mkdir(parents=True)
     (corrupt_slot / "resume-bundle.json").write_bytes(b"not-json")
 
-    with pytest.raises(CudaTrainingError, match="no valid resume slot"):
+    with pytest.raises(CudaTrainingError, match="no valid pointer"):
         execute_cuda_candidate_training(
             action=action,
             package=package,

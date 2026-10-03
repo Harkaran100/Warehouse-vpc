@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import os
 import shutil
+import stat
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -1090,11 +1091,50 @@ def _load_candidate_resume_archive(
         ):
             raise CudaTrainingError("CUDA candidate checkpoint pointer changed identity")
         return pointed
-    if not admitted:
-        if observed_checkpoint_state:
-            raise CudaTrainingError("CUDA candidate checkpoint has no valid resume slot")
-        return None
-    return max(admitted.values(), key=lambda item: item.bundle.progress.completed_epochs)
+    if observed_checkpoint_state:
+        raise CudaTrainingError("CUDA candidate checkpoint has no valid pointer")
+    return None
+
+
+def _copy_verified_candidate_archive(
+    *, staged: VerifiedCudaResumeArchive, root: Path
+) -> VerifiedCudaResumeArchive:
+    if root.exists() or root.is_symlink():
+        raise CudaTrainingError("CUDA candidate checkpoint publication target exists")
+    root.mkdir(mode=0o700)
+    sources = (staged.root / "resume-bundle.json", *staged.component_paths.values())
+    published_paths: dict[tuple[CheckpointComponentKind, int | None], Path] = {}
+    source_keys = {path: key for key, path in staged.component_paths.items()}
+    for source in sources:
+        payload = source.read_bytes()
+        destination = root / source.relative_to(staged.root)
+        _write_exact(destination, payload)
+        metadata = destination.stat(follow_symlinks=False)
+        observed = destination.read_bytes()
+        if (
+            destination.is_symlink()
+            or not stat.S_ISREG(metadata.st_mode)
+            or metadata.st_nlink != 1
+            or len(observed) != len(payload)
+            or not hmac.compare_digest(
+                hashlib.sha256(observed).digest(), hashlib.sha256(payload).digest()
+            )
+        ):
+            raise CudaTrainingError("CUDA candidate checkpoint copy changed identity")
+        key = source_keys.get(source)
+        if key is not None:
+            published_paths[key] = destination
+    for directory in (root / "components", root):
+        descriptor = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+    return VerifiedCudaResumeArchive(
+        root=root,
+        bundle=staged.bundle,
+        component_paths=published_paths,
+    )
 
 
 def _write_candidate_resume_archive(
@@ -1135,7 +1175,8 @@ def _write_candidate_resume_archive(
         bundle=bundle,
         component_payloads=snapshot.component_payloads,
     )
-    os.rename(staging, root)
+    archive = _copy_verified_candidate_archive(staged=staged_archive, root=root)
+    shutil.rmtree(staging)
     directory_descriptor = os.open(
         checkpoint_directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     )
@@ -1143,14 +1184,6 @@ def _write_candidate_resume_archive(
         os.fsync(directory_descriptor)
     finally:
         os.close(directory_descriptor)
-    archive = VerifiedCudaResumeArchive(
-        root=root,
-        bundle=staged_archive.bundle,
-        component_paths={
-            key: root / path.relative_to(staging)
-            for key, path in staged_archive.component_paths.items()
-        },
-    )
     bundle_identity = _identity(archive.bundle.canonical_bytes())
     pointer = P4016CudaCandidateCheckpointPointerV1(
         seed=seed,
