@@ -894,6 +894,44 @@ def _resume_identity(value: JsonValue) -> CanonicalRecordIdentity:
     return _identity(canonical_bytes(value))
 
 
+_RESUME_MEMBERSHIP_SHARD_SIZE = 64
+
+
+def _resume_membership_identity(
+    selected: tuple[CudaPackageMembershipV1, ...],
+    *,
+    partition: Literal["train", "validation"],
+) -> CanonicalRecordIdentity:
+    records = tuple(item for item in selected if item.partition == partition)
+    shard_identities: list[JsonValue] = []
+    for offset in range(0, len(records), _RESUME_MEMBERSHIP_SHARD_SIZE):
+        payload = canonical_bytes(
+            cast(
+                JsonValue,
+                [
+                    item.model_dump(mode="json")
+                    for item in records[
+                        offset : offset + _RESUME_MEMBERSHIP_SHARD_SIZE
+                    ]
+                ],
+            )
+        )
+        shard_identities.append(
+            {
+                "byte_size": len(payload),
+                "sha256": hashlib.sha256(payload).hexdigest(),
+            }
+        )
+    manifest: JsonValue = {
+        "format": "p4-016-resume-membership-identity-v1",
+        "partition": partition,
+        "record_count": len(records),
+        "shard_size": _RESUME_MEMBERSHIP_SHARD_SIZE,
+        "shards": shard_identities,
+    }
+    return _resume_identity(manifest)
+
+
 def _resume_bundle(
     *,
     action: P4016CudaActionV1,
@@ -907,12 +945,6 @@ def _resume_bundle(
     training_horizon_epochs: int = 2,
     purpose: CudaRunPurpose = CudaRunPurpose.CUDA_RESUME_QUALIFICATION,
 ) -> TrainingCheckpointBundleV1:
-    training_membership = [
-        item.model_dump(mode="json") for item in selected if item.partition == "train"
-    ]
-    validation_membership = [
-        item.model_dump(mode="json") for item in selected if item.partition == "validation"
-    ]
     parameters: JsonValue = {
         "batch_size": action.batch_size,
         "deterministic": True,
@@ -944,8 +976,12 @@ def _resume_bundle(
         checkpoint_step=snapshot.observation.progress.completed_epochs,
         checkpoint_blob=checkpoint_component_aggregate_blob(snapshot.components),
         seeds=SeedSet(python=seed, numpy=seed, framework=seed, data_order=seed),
-        training_membership=_resume_identity(cast(JsonValue, training_membership)),
-        validation_membership=_resume_identity(cast(JsonValue, validation_membership)),
+        training_membership=_resume_membership_identity(
+            selected, partition="train"
+        ),
+        validation_membership=_resume_membership_identity(
+            selected, partition="validation"
+        ),
         partial_label_policy_sha256=action.partial_label_policy_sha256,
         class_order=P4_014B_CLASS_ORDER,
         training_parameters=_resume_identity(parameters),
@@ -982,25 +1018,9 @@ def _admit_candidate_resume_archive(
     attempt: int,
 ) -> None:
     bundle = archive.bundle
-    training_membership = _resume_identity(
-        cast(
-            JsonValue,
-            [
-                item.model_dump(mode="json")
-                for item in selected
-                if item.partition == "train"
-            ],
-        )
-    )
-    validation_membership = _resume_identity(
-        cast(
-            JsonValue,
-            [
-                item.model_dump(mode="json")
-                for item in selected
-                if item.partition == "validation"
-            ],
-        )
+    training_membership = _resume_membership_identity(selected, partition="train")
+    validation_membership = _resume_membership_identity(
+        selected, partition="validation"
     )
     expected_seeds = SeedSet(python=seed, numpy=seed, framework=seed, data_order=seed)
     if (

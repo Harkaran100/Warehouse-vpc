@@ -20,6 +20,7 @@ from warehouse_vpc.modeling.cuda_execution import (
     P4016CudaRunReportV1,
     _capture_training_epoch_snapshot,
     _load_candidate_resume_archive,
+    _resume_membership_identity,
     execute_cuda_candidate_training,
     execute_cuda_smoke_training,
     run_cuda_resume_qualification_processes,
@@ -615,6 +616,34 @@ def test_cuda_candidate_execution_uses_full_membership_and_retains_resume_eviden
     assert (
         tmp_path / "candidate-output" / "p4-016-candidate-report.json"
     ).read_bytes() == report.canonical_bytes()
+
+
+def test_cuda_candidate_resume_membership_identity_is_bounded_and_complete() -> None:
+    template = _records().membership[0]
+    selected = tuple(
+        template.model_copy(
+            update={
+                "record_id": f"bounded-membership-{index:05d}",
+                "media_relative_path": (
+                    f"images/train/bounded-membership-{index:05d}.jpg"
+                ),
+                "label_relative_path": (
+                    f"labels/train/bounded-membership-{index:05d}.txt"
+                ),
+                "partition": "train",
+            }
+        )
+        for index in range(1_025)
+    )
+
+    identity = _resume_membership_identity(selected, partition="train")
+    changed = selected[:-1] + (
+        selected[-1].model_copy(update={"supervision_sha256": "f" * 64}),
+    )
+
+    assert identity == _resume_membership_identity(selected, partition="train")
+    assert identity != _resume_membership_identity(changed, partition="train")
+    assert identity.byte_size > 0
 
 
 def test_cuda_candidate_execution_rejects_corrupt_restored_checkpoint(
