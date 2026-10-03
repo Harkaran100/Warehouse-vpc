@@ -3,6 +3,7 @@ from __future__ import annotations
 import ctypes
 import hashlib
 import inspect
+import json
 import os
 import random
 import shutil
@@ -92,6 +93,39 @@ def _runtime(**updates: object) -> CudaRuntimeObservationV1:
     }
     values.update(updates)
     return CudaRuntimeObservationV1.model_validate(values)
+
+
+def test_cuda_development_diagnostic_retains_internal_cause_without_external_data(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    sensitive_value = "/private/input/customer-record.json private-payload"
+    try:
+        try:
+            raise OSError(sensitive_value)
+        except OSError as cause:
+            raise CudaTrainingError("CUDA checkpoint scalar state is invalid") from cause
+    except CudaTrainingError as error:
+        cuda_training._emit_cuda_diagnostic(
+            error, event="p4-016.cuda-candidate-snapshot-capture-failed"
+        )
+
+    rendered = capsys.readouterr().out.strip()
+    diagnostic = json.loads(rendered)
+    assert diagnostic["event"] == "p4-016.cuda-development-diagnostic"
+    assert diagnostic["failure_event"] == (
+        "p4-016.cuda-candidate-snapshot-capture-failed"
+    )
+    assert diagnostic["exceptions"] == [
+        {
+            "exception": "CudaTrainingError",
+            "message": "CUDA checkpoint scalar state is invalid",
+            "module": "warehouse_vpc.modeling.cuda_training",
+        },
+        {"exception": "OSError", "module": "builtins"},
+    ]
+    assert sensitive_value not in rendered
+    assert len(diagnostic["frames"]) <= cuda_training._CUDA_DIAGNOSTIC_MAX_FRAMES
+    assert all("/" not in frame["file"] for frame in diagnostic["frames"])
 
 
 def _control_entries() -> list[CudaPackageEntryV1]:

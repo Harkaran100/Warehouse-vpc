@@ -12,6 +12,7 @@ import platform
 import random
 import stat
 import time
+import traceback
 import warnings
 from copy import copy
 from dataclasses import dataclass
@@ -76,6 +77,8 @@ _CUDA_RESUME_SAFE_FAILURE_EVENTS = frozenset(
         "p4-016.cuda-resume-qualification-failed",
     }
 )
+_CUDA_DIAGNOSTIC_MAX_CHAIN = 8
+_CUDA_DIAGNOSTIC_MAX_FRAMES = 16
 
 type GitCommitSha = Annotated[str, Field(pattern=r"^[0-9a-f]{40}$")]
 type PositiveInt = Annotated[int, Strict(), Field(ge=1, le=(2**53) - 1)]
@@ -101,6 +104,61 @@ class CudaTrainingError(ValueError):
     ) -> None:
         super().__init__(message)
         self.event = event
+
+
+def _emit_cuda_diagnostic(error: BaseException, *, event: str) -> None:
+    """Emit bounded development diagnostics without exception data or absolute paths."""
+
+    chain: list[dict[str, JsonValue]] = []
+    frames: list[dict[str, JsonValue]] = []
+    current: BaseException | None = error
+    seen: set[int] = set()
+    while (
+        current is not None
+        and len(chain) < _CUDA_DIAGNOSTIC_MAX_CHAIN
+        and id(current) not in seen
+    ):
+        seen.add(id(current))
+        exception_type = type(current)
+        module = exception_type.__module__
+        item: dict[str, JsonValue] = {
+            "exception": exception_type.__qualname__,
+            "module": module,
+        }
+        # Warehouse exceptions use fixed developer-authored messages. External
+        # exceptions can contain paths, payload fragments, or provider details,
+        # so their messages remain redacted while their type and frames survive.
+        if module.startswith("warehouse_vpc."):
+            message = str(current)
+            if message and len(message) <= 256 and message.isprintable():
+                item["message"] = message
+        chain.append(item)
+        remaining = _CUDA_DIAGNOSTIC_MAX_FRAMES - len(frames)
+        if remaining > 0 and current.__traceback__ is not None:
+            for frame in traceback.extract_tb(current.__traceback__, limit=remaining):
+                frames.append(
+                    {
+                        "exception_index": len(chain) - 1,
+                        "file": Path(frame.filename).name,
+                        "function": frame.name,
+                        "line": frame.lineno,
+                    }
+                )
+        current = current.__cause__ or current.__context__
+    print(
+        canonical_bytes(
+            cast(
+                JsonValue,
+                {
+                    "event": "p4-016.cuda-development-diagnostic",
+                    "exceptions": chain,
+                    "failure_event": event,
+                    "frames": frames,
+                },
+            )
+        ).decode("utf-8"),
+        flush=True,
+    )
 
 
 class CudaPackageRole(StrEnum):
@@ -1611,10 +1669,13 @@ def _main() -> int:
                     '"report_sha256":"' + candidate_report.content_digest + '"}'
                 )
     except CudaTrainingError as error:
-        print('{"event":"' + error.event + '"}')
+        print('{"event":"' + error.event + '"}', flush=True)
+        _emit_cuda_diagnostic(error, event=error.event)
         return 1
-    except (OSError, ValueError):
-        print('{"event":"p4-016.cuda-admission-failed"}')
+    except (OSError, ValueError) as error:
+        event = "p4-016.cuda-admission-failed"
+        print('{"event":"' + event + '"}', flush=True)
+        _emit_cuda_diagnostic(error, event=event)
         return 1
     return 0
 
