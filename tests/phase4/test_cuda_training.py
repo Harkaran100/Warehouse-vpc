@@ -43,8 +43,10 @@ from warehouse_vpc.modeling.cuda_training import (
     CudaRuntimeObservationV1,
     CudaTrainingError,
     P4016CudaActionV1,
+    P4016CudaContainerBuildV1,
     P4016CudaPackageManifestV1,
     admit_cuda_runtime,
+    build_cuda_action,
     build_cuda_container_contract,
     validate_cuda_package_inventory,
     validate_cuda_training_overrides,
@@ -695,6 +697,73 @@ def test_cuda_action_is_separate_exact_and_non_authorizing() -> None:
     changed["mosaic"] = False
     with pytest.raises(ValidationError, match="numeric zero"):
         P4016CudaActionV1.model_validate(changed)
+
+
+def test_cuda_action_predecessor_bridge_is_complete_and_semantically_exact() -> None:
+    manifest = P4016CudaPackageManifestV1.model_construct(
+        candidate_manifest=CanonicalRecordIdentity(sha256="d" * 64, byte_size=1),
+        partial_label_policy_sha256=(
+            build_development_v1_supervision_policy().content_digest
+        ),
+        training_samples=17_869,
+        validation_samples=1,
+        total_entries=35_746,
+        shards=(),
+    )
+    predecessor_container = P4016CudaContainerBuildV1(
+        dockerfile=_blob(b"old-dockerfile", "text/x-dockerfile"),
+        dependency_lock=_blob(b"lock", "application/toml"),
+    )
+    predecessor_action = build_cuda_action(
+        repository_commit="a" * 40,
+        package_manifest=manifest,
+        container_build=predecessor_container,
+    )
+    current_container = P4016CudaContainerBuildV1(
+        dockerfile=_blob(b"new-dockerfile", "text/x-dockerfile"),
+        dependency_lock=_blob(b"lock", "application/toml"),
+    )
+
+    action = build_cuda_action(
+        repository_commit="b" * 40,
+        package_manifest=manifest,
+        container_build=current_container,
+        resume_predecessor_action=predecessor_action,
+        resume_predecessor_container_build=predecessor_container,
+        resume_predecessor_attempt=7,
+        resume_predecessor_completed_epochs=14,
+    )
+
+    assert action.resume_predecessor is not None
+    assert action.resume_predecessor.action == CanonicalRecordIdentity(
+        sha256=hashlib.sha256(predecessor_action.canonical_bytes()).hexdigest(),
+        byte_size=len(predecessor_action.canonical_bytes()),
+    )
+    assert action.resume_predecessor.source_attempt == 7
+    assert action.resume_predecessor.completed_epochs == 14
+    with pytest.raises(CudaTrainingError, match="authority is incomplete"):
+        build_cuda_action(
+            repository_commit="b" * 40,
+            package_manifest=manifest,
+            container_build=current_container,
+            resume_predecessor_action=predecessor_action,
+        )
+    with pytest.raises(CudaTrainingError, match="training semantics changed"):
+        build_cuda_action(
+            repository_commit="b" * 40,
+            package_manifest=manifest.model_copy(
+                update={
+                    "candidate_manifest": CanonicalRecordIdentity(
+                        sha256="e" * 64, byte_size=1
+                    )
+                }
+            ),
+            container_build=current_container,
+            resume_predecessor_action=predecessor_action,
+            resume_predecessor_container_build=predecessor_container,
+            resume_predecessor_attempt=7,
+            resume_predecessor_completed_epochs=14,
+        )
 
 
 def test_cuda_runtime_admission_has_no_platform_or_cpu_fallback() -> None:

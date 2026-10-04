@@ -87,6 +87,32 @@ def test_prepare_aws_training_supports_direct_cli_execution() -> None:
     assert "Non-mutating P4-016 AWS training preparation" in result.stdout
 
 
+def test_prepare_aws_training_exposes_explicit_resume_predecessor_bridge() -> None:
+    repository = Path(__file__).resolve().parents[2]
+    result = subprocess.run(
+        (
+            sys.executable,
+            repository / "scripts" / "phase4_prepare_aws_training.py",
+            "--repository-root",
+            repository,
+            "--storage-volume",
+            repository,
+            "package",
+            "--help",
+        ),
+        cwd=repository,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+    assert result.returncode == 0
+    assert "--resume-predecessor-root" in result.stdout
+    assert "--resume-predecessor-attempt" in result.stdout
+    assert "--resume-predecessor-completed-epochs" in result.stdout
+
+
 def test_prepare_candidate_attempt_supports_direct_cli_execution() -> None:
     repository = Path(__file__).resolve().parents[2]
     result = subprocess.run(

@@ -402,6 +402,19 @@ class P4016CudaContainerBuildV1(ContractModel):
         return hashlib.sha256(self.canonical_bytes()).hexdigest()
 
 
+class P4016CudaResumePredecessorV1(ContractModel):
+    """One exact prior action allowed to bridge a completed candidate checkpoint."""
+
+    schema_version: Literal[1] = 1
+    predecessor_id: Literal["p4-016-cuda-resume-predecessor-v1"] = (
+        "p4-016-cuda-resume-predecessor-v1"
+    )
+    action: CanonicalRecordIdentity
+    container_build: CanonicalRecordIdentity
+    source_attempt: Annotated[int, Strict(), Field(ge=1, le=11)]
+    completed_epochs: Annotated[int, Strict(), Field(ge=1, le=79)]
+
+
 class P4016CudaActionV1(ContractModel):
     """Separate non-authorizing action proposal for the frozen CUDA candidate run."""
 
@@ -426,6 +439,9 @@ class P4016CudaActionV1(ContractModel):
     repository_commit: GitCommitSha
     package_manifest: CanonicalRecordIdentity
     container_build: CanonicalRecordIdentity
+    resume_predecessor: P4016CudaResumePredecessorV1 | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     candidate_manifest_sha256: Literal[
         "78f3f61149c26863a69792ec4a1b419db1925eef6e13cf04e7d928b9c07e9154"
     ] = "78f3f61149c26863a69792ec4a1b419db1925eef6e13cf04e7d928b9c07e9154"
@@ -1346,10 +1362,14 @@ def build_cuda_action(
     repository_commit: str,
     package_manifest: P4016CudaPackageManifestV1,
     container_build: P4016CudaContainerBuildV1,
+    resume_predecessor_action: P4016CudaActionV1 | None = None,
+    resume_predecessor_container_build: P4016CudaContainerBuildV1 | None = None,
+    resume_predecessor_attempt: int | None = None,
+    resume_predecessor_completed_epochs: int | None = None,
 ) -> P4016CudaActionV1:
     package_bytes = package_manifest.canonical_bytes()
     build_bytes = container_build.canonical_bytes()
-    return P4016CudaActionV1(
+    action = P4016CudaActionV1(
         repository_commit=repository_commit,
         package_manifest=CanonicalRecordIdentity(
             sha256=hashlib.sha256(package_bytes).hexdigest(),
@@ -1361,6 +1381,44 @@ def build_cuda_action(
         ),
         partial_label_policy_sha256=package_manifest.partial_label_policy_sha256,
     )
+    predecessor_values = (
+        resume_predecessor_action,
+        resume_predecessor_container_build,
+        resume_predecessor_attempt,
+        resume_predecessor_completed_epochs,
+    )
+    if all(value is None for value in predecessor_values):
+        return action
+    if any(value is None for value in predecessor_values):
+        raise CudaTrainingError("CUDA resume predecessor authority is incomplete")
+    assert resume_predecessor_action is not None
+    assert resume_predecessor_container_build is not None
+    assert resume_predecessor_attempt is not None
+    assert resume_predecessor_completed_epochs is not None
+    predecessor_build_bytes = resume_predecessor_container_build.canonical_bytes()
+    predecessor_build_identity = CanonicalRecordIdentity(
+        sha256=hashlib.sha256(predecessor_build_bytes).hexdigest(),
+        byte_size=len(predecessor_build_bytes),
+    )
+    if resume_predecessor_action.container_build != predecessor_build_identity:
+        raise CudaTrainingError("CUDA resume predecessor container identity changed")
+    excluded = {"repository_commit", "container_build", "resume_predecessor"}
+    if resume_predecessor_action.model_dump(
+        mode="python", exclude=excluded, exclude_none=True
+    ) != action.model_dump(mode="python", exclude=excluded, exclude_none=True):
+        raise CudaTrainingError("CUDA resume predecessor training semantics changed")
+    predecessor_action_bytes = resume_predecessor_action.canonical_bytes()
+    values = action.model_dump(mode="python")
+    values["resume_predecessor"] = P4016CudaResumePredecessorV1(
+        action=CanonicalRecordIdentity(
+            sha256=hashlib.sha256(predecessor_action_bytes).hexdigest(),
+            byte_size=len(predecessor_action_bytes),
+        ),
+        container_build=predecessor_build_identity,
+        source_attempt=resume_predecessor_attempt,
+        completed_epochs=resume_predecessor_completed_epochs,
+    )
+    return P4016CudaActionV1.model_validate(values)
 
 
 def _build_probe() -> None:
@@ -1692,6 +1750,7 @@ __all__ = [
     "P4016CudaActionV1",
     "P4016CudaContainerBuildV1",
     "P4016CudaPackageManifestV1",
+    "P4016CudaResumePredecessorV1",
     "VerifiedCudaDataPackage",
     "admit_cuda_runtime",
     "build_cuda_action",

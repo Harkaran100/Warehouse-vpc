@@ -1024,16 +1024,32 @@ def _admit_candidate_resume_archive(
         selected, partition="validation"
     )
     expected_seeds = SeedSet(python=seed, numpy=seed, framework=seed, data_order=seed)
+    current_action_identity = _identity(action.canonical_bytes())
+    current_action_resume = (
+        bundle.source_request == current_action_identity
+        and bundle.container_image == action.container_build
+        and (
+            bundle.source_attempt == attempt
+            or (attempt > 1 and bundle.source_attempt == attempt - 1)
+        )
+    )
+    predecessor = action.resume_predecessor
+    predecessor_resume = (
+        predecessor is not None
+        and attempt == predecessor.source_attempt + 1
+        and bundle.source_attempt == predecessor.source_attempt
+        and bundle.progress.completed_epochs == predecessor.completed_epochs
+        and bundle.source_request == predecessor.action
+        and bundle.container_image == predecessor.container_build
+    )
     if (
         bundle.run_id != _candidate_run_id(seed)
-        or bundle.source_attempt != attempt
-        or bundle.source_request != _identity(action.canonical_bytes())
+        or not (current_action_resume or predecessor_resume)
         or bundle.plan != _identity(P4016CudaEntrypointContractV1().canonical_bytes())
         or bundle.seeds != expected_seeds
         or bundle.training_membership != training_membership
         or bundle.validation_membership != validation_membership
         or bundle.partial_label_policy_sha256 != action.partial_label_policy_sha256
-        or bundle.container_image != action.container_build
         or bundle.progress.completed_epochs < 1
         or bundle.progress.completed_epochs >= action.maximum_epochs_per_seed
     ):
@@ -1084,8 +1100,12 @@ def _load_candidate_resume_archive(
         pointed = admitted.get(pointer.active_slot)
         if (
             pointer.seed != seed
-            or pointer.attempt != attempt
             or pointed is None
+            or pointer.attempt != pointed.bundle.source_attempt
+            or not (
+                pointer.attempt == attempt
+                or (attempt > 1 and pointer.attempt == attempt - 1)
+            )
             or pointer.completed_epochs != pointed.bundle.progress.completed_epochs
             or pointer.resume_bundle != _identity(pointed.bundle.canonical_bytes())
         ):

@@ -60,7 +60,16 @@ def _arguments() -> argparse.Namespace:
     parser.add_argument("--repository-root", type=Path, required=True)
     parser.add_argument("--storage-volume", type=Path, required=True)
     subcommands = parser.add_subparsers(dest="command", required=True)
-    subcommands.add_parser("package", help="materialize and inventory exact protected inputs")
+    package = subcommands.add_parser(
+        "package", help="materialize and inventory exact protected inputs"
+    )
+    package.add_argument("--resume-predecessor-root", type=Path)
+    package.add_argument(
+        "--resume-predecessor-attempt", type=int, choices=range(1, 12)
+    )
+    package.add_argument(
+        "--resume-predecessor-completed-epochs", type=int, choices=range(1, 80)
+    )
     synth = subcommands.add_parser("synthesize", help="synthesize the non-deploying AWS plan")
     synth.add_argument("--account-id", required=True)
     packet = subcommands.add_parser(
@@ -155,15 +164,51 @@ def _read_canonical[ModelT: ContractModel](
 
 
 def _package(
-    *, repository_root: Path, workspace: ModelingWorkspace, commit: str, root: Path
+    *,
+    repository_root: Path,
+    workspace: ModelingWorkspace,
+    commit: str,
+    root: Path,
+    resume_predecessor_root: Path | None,
+    resume_predecessor_attempt: int | None,
+    resume_predecessor_completed_epochs: int | None,
 ) -> None:
     output_root = workspace.derived / f"p4-016-cuda-package-{commit}"
     prepared = prepare_cuda_data_package(workspace=workspace, output_root=output_root)
     container_build = build_cuda_container_contract(repository_root=repository_root)
+    predecessor_values = (
+        resume_predecessor_root,
+        resume_predecessor_attempt,
+        resume_predecessor_completed_epochs,
+    )
+    if any(value is None for value in predecessor_values) and not all(
+        value is None for value in predecessor_values
+    ):
+        raise SystemExit(
+            "P4-016 resume predecessor root, attempt, and epoch are all required."
+        )
+    predecessor_action: P4016CudaActionV1 | None = None
+    predecessor_container: P4016CudaContainerBuildV1 | None = None
+    if resume_predecessor_root is not None:
+        predecessor_root = resume_predecessor_root.resolve(strict=True)
+        predecessor_action = _read_canonical(
+            predecessor_root / "cuda-action.json",
+            P4016CudaActionV1,
+            max_bytes=1024 * 1024,
+        )
+        predecessor_container = _read_canonical(
+            predecessor_root / "container-build.json",
+            P4016CudaContainerBuildV1,
+            max_bytes=1024 * 1024,
+        )
     action = build_cuda_action(
         repository_commit=commit,
         package_manifest=prepared.manifest,
         container_build=container_build,
+        resume_predecessor_action=predecessor_action,
+        resume_predecessor_container_build=predecessor_container,
+        resume_predecessor_attempt=resume_predecessor_attempt,
+        resume_predecessor_completed_epochs=resume_predecessor_completed_epochs,
     )
     upload, upload_shards = build_upload_manifest(
         verified_package=prepared.verified, action=action
@@ -299,6 +344,11 @@ def main() -> int:
                 workspace=workspace,
                 commit=commit,
                 root=root,
+                resume_predecessor_root=arguments.resume_predecessor_root,
+                resume_predecessor_attempt=arguments.resume_predecessor_attempt,
+                resume_predecessor_completed_epochs=(
+                    arguments.resume_predecessor_completed_epochs
+                ),
             )
         elif arguments.command == "synthesize":
             _synthesize(

@@ -35,6 +35,7 @@ from warehouse_vpc.modeling.cuda_training import (
     CudaTrainingError,
     P4016CudaActionV1,
     P4016CudaPackageManifestV1,
+    P4016CudaResumePredecessorV1,
     VerifiedCudaDataPackage,
 )
 from warehouse_vpc.modeling.manifests import BlobIdentity, CanonicalRecordIdentity
@@ -686,6 +687,119 @@ def test_cuda_candidate_checkpoint_copy_commits_after_verified_publication(
     assert identity == _identity(archive.bundle.canonical_bytes())
     assert not (tmp_path / ".checkpoints-candidate-resume-a.pending").exists()
     assert (archive.root / "resume-bundle.json.sagemaker-uploading").is_file()
+
+
+def test_cuda_candidate_resume_accepts_exact_authorized_predecessor(
+    tmp_path: Path,
+) -> None:
+    predecessor_action, _ = _smoke_package(tmp_path)
+    selected = tuple(sorted(_records().membership, key=lambda item: item.record_id))
+    captured = _FakeCandidateTrainer(overrides={}).capture_resume_snapshot()
+    snapshot = CudaTrainerStateSnapshot(
+        components=captured.components,
+        component_payloads=captured.component_payloads,
+        observation=_resume_observation(completed_epochs=14),
+    )
+    checkpoint_directory = tmp_path / "candidate-checkpoints"
+    checkpoint_directory.mkdir()
+    _write_candidate_resume_archive(
+        checkpoint_directory=checkpoint_directory,
+        action=predecessor_action,
+        selected=selected,
+        seed=4_016_001,
+        attempt=7,
+        snapshot=snapshot,
+    )
+    successor_action = P4016CudaActionV1.model_validate(
+        {
+            **predecessor_action.model_dump(mode="python"),
+            "repository_commit": "b" * 40,
+            "container_build": CanonicalRecordIdentity(
+                sha256="c" * 64, byte_size=2
+            ),
+            "resume_predecessor": P4016CudaResumePredecessorV1(
+                action=_identity(predecessor_action.canonical_bytes()),
+                container_build=predecessor_action.container_build,
+                source_attempt=7,
+                completed_epochs=14,
+            ),
+        }
+    )
+
+    archive = _load_candidate_resume_archive(
+        checkpoint_directory=checkpoint_directory,
+        action=successor_action,
+        selected=selected,
+        seed=4_016_001,
+        attempt=8,
+    )
+
+    assert archive is not None
+    assert archive.bundle.source_attempt == 7
+    assert archive.bundle.progress.completed_epochs == 14
+
+
+def test_cuda_candidate_resume_rejects_predecessor_outside_exact_bridge(
+    tmp_path: Path,
+) -> None:
+    predecessor_action, _ = _smoke_package(tmp_path)
+    selected = tuple(sorted(_records().membership, key=lambda item: item.record_id))
+    captured = _FakeCandidateTrainer(overrides={}).capture_resume_snapshot()
+    snapshot = CudaTrainerStateSnapshot(
+        components=captured.components,
+        component_payloads=captured.component_payloads,
+        observation=_resume_observation(completed_epochs=14),
+    )
+    checkpoint_directory = tmp_path / "candidate-checkpoints"
+    checkpoint_directory.mkdir()
+    _write_candidate_resume_archive(
+        checkpoint_directory=checkpoint_directory,
+        action=predecessor_action,
+        selected=selected,
+        seed=4_016_001,
+        attempt=7,
+        snapshot=snapshot,
+    )
+    successor_action = P4016CudaActionV1.model_validate(
+        {
+            **predecessor_action.model_dump(mode="python"),
+            "repository_commit": "b" * 40,
+            "container_build": CanonicalRecordIdentity(
+                sha256="c" * 64, byte_size=2
+            ),
+            "resume_predecessor": P4016CudaResumePredecessorV1(
+                action=_identity(predecessor_action.canonical_bytes()),
+                container_build=predecessor_action.container_build,
+                source_attempt=7,
+                completed_epochs=13,
+            ),
+        }
+    )
+
+    with pytest.raises(CudaTrainingError, match="pointer changed identity"):
+        _load_candidate_resume_archive(
+            checkpoint_directory=checkpoint_directory,
+            action=successor_action,
+            selected=selected,
+            seed=4_016_001,
+            attempt=8,
+        )
+    predecessor = successor_action.resume_predecessor
+    assert predecessor is not None
+    with pytest.raises(CudaTrainingError, match="pointer changed identity"):
+        _load_candidate_resume_archive(
+            checkpoint_directory=checkpoint_directory,
+            action=successor_action.model_copy(
+                update={
+                    "resume_predecessor": predecessor.model_copy(
+                        update={"completed_epochs": 14}
+                    ),
+                }
+            ),
+            selected=selected,
+            seed=4_016_001,
+            attempt=9,
+        )
 
 
 def test_cuda_candidate_resume_rejects_archive_without_commit_pointer(
