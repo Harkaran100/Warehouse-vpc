@@ -110,6 +110,7 @@ def test_prepare_aws_training_exposes_explicit_resume_predecessor_bridge() -> No
     assert result.returncode == 0
     assert "--resume-predecessor-root" in result.stdout
     assert "--resume-predecessor-attempt" in result.stdout
+    assert "--resume-predecessor-target-attempt" in result.stdout
     assert "--resume-predecessor-completed-epochs" in result.stdout
 
 

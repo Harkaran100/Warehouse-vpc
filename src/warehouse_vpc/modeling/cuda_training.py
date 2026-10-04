@@ -412,7 +412,14 @@ class P4016CudaResumePredecessorV1(ContractModel):
     action: CanonicalRecordIdentity
     container_build: CanonicalRecordIdentity
     source_attempt: Annotated[int, Strict(), Field(ge=1, le=11)]
+    target_attempt: Annotated[int, Strict(), Field(ge=2, le=12)]
     completed_epochs: Annotated[int, Strict(), Field(ge=1, le=79)]
+
+    @model_validator(mode="after")
+    def _bind_attempts(self) -> P4016CudaResumePredecessorV1:
+        if self.target_attempt <= self.source_attempt:
+            raise ValueError("CUDA resume predecessor target must follow its source")
+        return self
 
 
 class P4016CudaActionV1(ContractModel):
@@ -1365,6 +1372,7 @@ def build_cuda_action(
     resume_predecessor_action: P4016CudaActionV1 | None = None,
     resume_predecessor_container_build: P4016CudaContainerBuildV1 | None = None,
     resume_predecessor_attempt: int | None = None,
+    resume_predecessor_target_attempt: int | None = None,
     resume_predecessor_completed_epochs: int | None = None,
 ) -> P4016CudaActionV1:
     package_bytes = package_manifest.canonical_bytes()
@@ -1385,6 +1393,7 @@ def build_cuda_action(
         resume_predecessor_action,
         resume_predecessor_container_build,
         resume_predecessor_attempt,
+        resume_predecessor_target_attempt,
         resume_predecessor_completed_epochs,
     )
     if all(value is None for value in predecessor_values):
@@ -1394,6 +1403,7 @@ def build_cuda_action(
     assert resume_predecessor_action is not None
     assert resume_predecessor_container_build is not None
     assert resume_predecessor_attempt is not None
+    assert resume_predecessor_target_attempt is not None
     assert resume_predecessor_completed_epochs is not None
     predecessor_build_bytes = resume_predecessor_container_build.canonical_bytes()
     predecessor_build_identity = CanonicalRecordIdentity(
@@ -1416,6 +1426,7 @@ def build_cuda_action(
         ),
         container_build=predecessor_build_identity,
         source_attempt=resume_predecessor_attempt,
+        target_attempt=resume_predecessor_target_attempt,
         completed_epochs=resume_predecessor_completed_epochs,
     )
     return P4016CudaActionV1.model_validate(values)

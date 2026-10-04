@@ -721,6 +721,7 @@ def test_cuda_candidate_resume_accepts_exact_authorized_predecessor(
                 action=_identity(predecessor_action.canonical_bytes()),
                 container_build=predecessor_action.container_build,
                 source_attempt=7,
+                target_attempt=9,
                 completed_epochs=14,
             ),
         }
@@ -731,7 +732,7 @@ def test_cuda_candidate_resume_accepts_exact_authorized_predecessor(
         action=successor_action,
         selected=selected,
         seed=4_016_001,
-        attempt=8,
+        attempt=9,
     )
 
     assert archive is not None
@@ -771,6 +772,7 @@ def test_cuda_candidate_resume_rejects_predecessor_outside_exact_bridge(
                 action=_identity(predecessor_action.canonical_bytes()),
                 container_build=predecessor_action.container_build,
                 source_attempt=7,
+                target_attempt=9,
                 completed_epochs=13,
             ),
         }
@@ -782,7 +784,7 @@ def test_cuda_candidate_resume_rejects_predecessor_outside_exact_bridge(
             action=successor_action,
             selected=selected,
             seed=4_016_001,
-            attempt=8,
+            attempt=9,
         )
     predecessor = successor_action.resume_predecessor
     assert predecessor is not None
@@ -792,7 +794,7 @@ def test_cuda_candidate_resume_rejects_predecessor_outside_exact_bridge(
             action=successor_action.model_copy(
                 update={
                     "resume_predecessor": predecessor.model_copy(
-                        update={"completed_epochs": 14}
+                        update={"completed_epochs": 14, "target_attempt": 8}
                     ),
                 }
             ),

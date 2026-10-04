@@ -1036,7 +1036,7 @@ def _admit_candidate_resume_archive(
     predecessor = action.resume_predecessor
     predecessor_resume = (
         predecessor is not None
-        and attempt == predecessor.source_attempt + 1
+        and attempt == predecessor.target_attempt
         and bundle.source_attempt == predecessor.source_attempt
         and bundle.progress.completed_epochs == predecessor.completed_epochs
         and bundle.source_request == predecessor.action
@@ -1098,14 +1098,21 @@ def _load_candidate_resume_archive(
                 "CUDA candidate checkpoint pointer is invalid"
             ) from error
         pointed = admitted.get(pointer.active_slot)
+        predecessor = action.resume_predecessor
+        pointer_attempt_admitted = (
+            pointer.attempt == attempt
+            or (attempt > 1 and pointer.attempt == attempt - 1)
+            or (
+                predecessor is not None
+                and attempt == predecessor.target_attempt
+                and pointer.attempt == predecessor.source_attempt
+            )
+        )
         if (
             pointer.seed != seed
             or pointed is None
             or pointer.attempt != pointed.bundle.source_attempt
-            or not (
-                pointer.attempt == attempt
-                or (attempt > 1 and pointer.attempt == attempt - 1)
-            )
+            or not pointer_attempt_admitted
             or pointer.completed_epochs != pointed.bundle.progress.completed_epochs
             or pointer.resume_bundle != _identity(pointed.bundle.canonical_bytes())
         ):
