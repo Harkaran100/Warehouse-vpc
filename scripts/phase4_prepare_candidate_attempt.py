@@ -177,7 +177,7 @@ def _prepare(
             f"s3://{bucket}/p4-016/output/{compute_identity.sha256}/{job_name}/"
         ),
         maximum_runtime_seconds=maximum_runtime_seconds,
-        maximum_wait_seconds=14_400,
+        maximum_wait_seconds=86_400,
         seed=seed,
         attempt=attempt,
         next_attempt_on_demand_reservation_cents=reservation_cents,

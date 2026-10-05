@@ -721,23 +721,24 @@ def test_cuda_candidate_resume_accepts_exact_authorized_predecessor(
                 action=_identity(predecessor_action.canonical_bytes()),
                 container_build=predecessor_action.container_build,
                 source_attempt=7,
-                target_attempt=9,
+                target_attempts=(10, 11, 12),
                 completed_epochs=14,
             ),
         }
     )
 
-    archive = _load_candidate_resume_archive(
-        checkpoint_directory=checkpoint_directory,
-        action=successor_action,
-        selected=selected,
-        seed=4_016_001,
-        attempt=9,
-    )
+    for attempt in (10, 11, 12):
+        archive = _load_candidate_resume_archive(
+            checkpoint_directory=checkpoint_directory,
+            action=successor_action,
+            selected=selected,
+            seed=4_016_001,
+            attempt=attempt,
+        )
 
-    assert archive is not None
-    assert archive.bundle.source_attempt == 7
-    assert archive.bundle.progress.completed_epochs == 14
+        assert archive is not None
+        assert archive.bundle.source_attempt == 7
+        assert archive.bundle.progress.completed_epochs == 14
 
 
 def test_cuda_candidate_resume_rejects_predecessor_outside_exact_bridge(
@@ -772,7 +773,7 @@ def test_cuda_candidate_resume_rejects_predecessor_outside_exact_bridge(
                 action=_identity(predecessor_action.canonical_bytes()),
                 container_build=predecessor_action.container_build,
                 source_attempt=7,
-                target_attempt=9,
+                target_attempts=(10, 11, 12),
                 completed_epochs=13,
             ),
         }
@@ -784,7 +785,7 @@ def test_cuda_candidate_resume_rejects_predecessor_outside_exact_bridge(
             action=successor_action,
             selected=selected,
             seed=4_016_001,
-            attempt=9,
+            attempt=10,
         )
     predecessor = successor_action.resume_predecessor
     assert predecessor is not None
@@ -794,13 +795,16 @@ def test_cuda_candidate_resume_rejects_predecessor_outside_exact_bridge(
             action=successor_action.model_copy(
                 update={
                     "resume_predecessor": predecessor.model_copy(
-                        update={"completed_epochs": 14, "target_attempt": 8}
+                        update={
+                            "completed_epochs": 14,
+                            "target_attempts": (10, 11),
+                        }
                     ),
                 }
             ),
             selected=selected,
             seed=4_016_001,
-            attempt=9,
+            attempt=12,
         )
 
 

@@ -1036,7 +1036,7 @@ def _admit_candidate_resume_archive(
     predecessor = action.resume_predecessor
     predecessor_resume = (
         predecessor is not None
-        and attempt == predecessor.target_attempt
+        and attempt in predecessor.target_attempts
         and bundle.source_attempt == predecessor.source_attempt
         and bundle.progress.completed_epochs == predecessor.completed_epochs
         and bundle.source_request == predecessor.action
@@ -1104,7 +1104,7 @@ def _load_candidate_resume_archive(
             or (attempt > 1 and pointer.attempt == attempt - 1)
             or (
                 predecessor is not None
-                and attempt == predecessor.target_attempt
+                and attempt in predecessor.target_attempts
                 and pointer.attempt == predecessor.source_attempt
             )
         )

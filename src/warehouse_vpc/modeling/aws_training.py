@@ -539,7 +539,7 @@ class P4016TrainingJobPacketV1(ContractModel):
     instance_count: Literal[1] = 1
     volume_size_gib: Literal[50] = 50
     maximum_runtime_seconds: Annotated[int, Strict(), Field(ge=1, le=7_200)]
-    maximum_wait_seconds: Annotated[int, Strict(), Field(ge=1, le=14_400)]
+    maximum_wait_seconds: Annotated[int, Strict(), Field(ge=1, le=86_400)]
     seed: Annotated[int, Strict(), Field(ge=4_016_001, le=4_016_003)]
     attempt: Annotated[int, Strict(), Field(ge=1, le=12)]
     split_seed: Literal[4_016_000] = 4_016_000
@@ -675,7 +675,7 @@ class P4016TrainingJobPacketV1(ContractModel):
         elif self.maximum_runtime_seconds != 7_200:
             raise ValueError("candidate attempts require the frozen runtime bound")
         if self.payment_mode is PaymentMode.MANAGED_SPOT:
-            if self.maximum_wait_seconds != 14_400:
+            if self.maximum_wait_seconds != 86_400:
                 raise ValueError("Managed Spot requires the exact bounded wait")
         elif self.maximum_wait_seconds != self.maximum_runtime_seconds:
             raise ValueError("on-demand wait and runtime bounds must match")

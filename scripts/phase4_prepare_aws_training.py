@@ -68,7 +68,10 @@ def _arguments() -> argparse.Namespace:
         "--resume-predecessor-attempt", type=int, choices=range(1, 12)
     )
     package.add_argument(
-        "--resume-predecessor-target-attempt", type=int, choices=range(2, 13)
+        "--resume-predecessor-target-attempts",
+        type=int,
+        choices=range(2, 13),
+        nargs="+",
     )
     package.add_argument(
         "--resume-predecessor-completed-epochs", type=int, choices=range(1, 80)
@@ -174,7 +177,7 @@ def _package(
     root: Path,
     resume_predecessor_root: Path | None,
     resume_predecessor_attempt: int | None,
-    resume_predecessor_target_attempt: int | None,
+    resume_predecessor_target_attempts: list[int] | None,
     resume_predecessor_completed_epochs: int | None,
 ) -> None:
     output_root = workspace.derived / f"p4-016-cuda-package-{commit}"
@@ -183,7 +186,7 @@ def _package(
     predecessor_values = (
         resume_predecessor_root,
         resume_predecessor_attempt,
-        resume_predecessor_target_attempt,
+        resume_predecessor_target_attempts,
         resume_predecessor_completed_epochs,
     )
     if any(value is None for value in predecessor_values) and not all(
@@ -214,7 +217,11 @@ def _package(
         resume_predecessor_action=predecessor_action,
         resume_predecessor_container_build=predecessor_container,
         resume_predecessor_attempt=resume_predecessor_attempt,
-        resume_predecessor_target_attempt=resume_predecessor_target_attempt,
+        resume_predecessor_target_attempts=(
+            tuple(resume_predecessor_target_attempts)
+            if resume_predecessor_target_attempts is not None
+            else None
+        ),
         resume_predecessor_completed_epochs=resume_predecessor_completed_epochs,
     )
     upload, upload_shards = build_upload_manifest(
@@ -353,8 +360,8 @@ def main() -> int:
                 root=root,
                 resume_predecessor_root=arguments.resume_predecessor_root,
                 resume_predecessor_attempt=arguments.resume_predecessor_attempt,
-                resume_predecessor_target_attempt=(
-                    arguments.resume_predecessor_target_attempt
+                resume_predecessor_target_attempts=(
+                    arguments.resume_predecessor_target_attempts
                 ),
                 resume_predecessor_completed_epochs=(
                     arguments.resume_predecessor_completed_epochs

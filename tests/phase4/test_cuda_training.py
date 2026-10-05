@@ -731,7 +731,7 @@ def test_cuda_action_predecessor_bridge_is_complete_and_semantically_exact() -> 
         resume_predecessor_action=predecessor_action,
         resume_predecessor_container_build=predecessor_container,
         resume_predecessor_attempt=7,
-        resume_predecessor_target_attempt=9,
+        resume_predecessor_target_attempts=(10, 11, 12),
         resume_predecessor_completed_epochs=14,
     )
 
@@ -741,7 +741,7 @@ def test_cuda_action_predecessor_bridge_is_complete_and_semantically_exact() -> 
         byte_size=len(predecessor_action.canonical_bytes()),
     )
     assert action.resume_predecessor.source_attempt == 7
-    assert action.resume_predecessor.target_attempt == 9
+    assert action.resume_predecessor.target_attempts == (10, 11, 12)
     assert action.resume_predecessor.completed_epochs == 14
     with pytest.raises(CudaTrainingError, match="authority is incomplete"):
         build_cuda_action(
@@ -764,7 +764,7 @@ def test_cuda_action_predecessor_bridge_is_complete_and_semantically_exact() -> 
             resume_predecessor_action=predecessor_action,
             resume_predecessor_container_build=predecessor_container,
             resume_predecessor_attempt=7,
-            resume_predecessor_target_attempt=9,
+            resume_predecessor_target_attempts=(10, 11, 12),
             resume_predecessor_completed_epochs=14,
         )
 

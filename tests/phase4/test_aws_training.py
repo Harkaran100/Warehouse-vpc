@@ -110,7 +110,7 @@ def test_prepare_aws_training_exposes_explicit_resume_predecessor_bridge() -> No
     assert result.returncode == 0
     assert "--resume-predecessor-root" in result.stdout
     assert "--resume-predecessor-attempt" in result.stdout
-    assert "--resume-predecessor-target-attempt" in result.stdout
+    assert "--resume-predecessor-target-attempts" in result.stdout
     assert "--resume-predecessor-completed-epochs" in result.stdout
 
 
@@ -208,7 +208,7 @@ def _training_packet(
     maximum_wait = 1_200
     if payment_mode is PaymentMode.MANAGED_SPOT:
         maximum_runtime = 7_200
-        maximum_wait = 14_400
+        maximum_wait = 86_400
     action = _cuda_action()
     action_bytes = action.canonical_bytes()
     action_identity = CanonicalRecordIdentity(
@@ -766,7 +766,7 @@ def test_spot_request_uses_exact_wait_and_invalid_profiles_fail_closed() -> None
     assert request["EnableManagedSpotTraining"] is True
     assert request["StoppingCondition"] == {
         "MaxRuntimeInSeconds": 7_200,
-        "MaxWaitTimeInSeconds": 14_400,
+        "MaxWaitTimeInSeconds": 86_400,
     }
 
     changed = packet.model_dump(mode="python")
@@ -1057,7 +1057,7 @@ def test_submittable_boundaries_authorize_only_exact_staged_cuda_qualifications(
     assert candidate_request["EnableManagedSpotTraining"] is True
     assert candidate_request["StoppingCondition"] == {
         "MaxRuntimeInSeconds": 7_200,
-        "MaxWaitTimeInSeconds": 14_400,
+        "MaxWaitTimeInSeconds": 86_400,
     }
     assert candidate_request["AlgorithmSpecification"]["ContainerArguments"][-6:] == [
         "--purpose",

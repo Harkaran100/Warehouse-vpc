@@ -286,7 +286,7 @@ Proposed thresholds are:
 - on-demand CUDA smoke: trainer limit 600 seconds and overall job runtime at
   most 1,200 seconds;
 - candidate attempt: runtime at most 7,200 seconds;
-- Spot candidate attempt: maximum wait at most 14,400 seconds and greater than
+- Spot candidate attempt: maximum wait at most 86,400 seconds and greater than
   its runtime limit;
 - one seed checkpoint after the first terminal attempt to recompute projected
   duration and spend before seeds two and three;
