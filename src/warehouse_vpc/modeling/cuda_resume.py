@@ -35,6 +35,10 @@ from warehouse_vpc.modeling.training_checkpoint import (
 CUDA_RESUME_BUNDLE_NAME = "resume-bundle.json"
 CUDA_RESUME_COMPONENT_DIRECTORY = "components"
 CUDA_RESUME_COMPONENT_MAX_BYTES = 2 * 1024 * 1024 * 1024
+_SAGEMAKER_CHECKPOINT_MARKER_SUFFIXES = (
+    ".sagemaker-uploading",
+    ".sagemaker-uploaded",
+)
 CUDA_TRAINING_TRACE_MAGIC = b"WAREHOUSE-VPC-CUDA-TRACE-V1\n"
 CUDA_TRAINING_TRACE_MAX_SAMPLES = 80 * 14_296
 CUDA_TRAINING_TRACE_MAX_METRICS = 80
@@ -449,6 +453,43 @@ def _read_regular_file(path: Path, *, maximum_bytes: int) -> bytes:
         raise CudaResumeArchiveError("CUDA resume archive file is unreadable") from error
 
 
+def _checkpoint_inventory(
+    directory: Path,
+    *,
+    expected: set[str],
+    marker_targets: set[str] | None = None,
+) -> set[str]:
+    """Ignore only SageMaker's exact per-file checkpoint synchronization markers."""
+
+    admitted_marker_targets = expected if marker_targets is None else marker_targets
+    observed: set[str] = set()
+    try:
+        entries = tuple(directory.iterdir())
+    except OSError as error:
+        raise CudaResumeArchiveError("CUDA resume archive inventory is unreadable") from error
+    for path in entries:
+        marker_target: str | None = None
+        for suffix in _SAGEMAKER_CHECKPOINT_MARKER_SUFFIXES:
+            if path.name.endswith(suffix):
+                marker_target = path.name[: -len(suffix)]
+                break
+        if marker_target is None:
+            observed.add(path.name)
+            continue
+        if marker_target not in admitted_marker_targets:
+            raise CudaResumeArchiveError("CUDA resume archive contains an unexpected entry")
+        try:
+            metadata = path.stat(follow_symlinks=False)
+        except FileNotFoundError:
+            # SageMaker may remove a transient upload marker during inventory.
+            continue
+        except OSError as error:
+            raise CudaResumeArchiveError("CUDA resume archive inventory is unreadable") from error
+        if path.is_symlink() or not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
+            raise CudaResumeArchiveError("CUDA resume archive contains an unexpected entry")
+    return observed
+
+
 def load_cuda_resume_archive(*, root: Path) -> VerifiedCudaResumeArchive:
     """Admit only a closed, canonical resume bundle and its exact component bytes."""
 
@@ -479,11 +520,16 @@ def load_cuda_resume_archive(*, root: Path) -> VerifiedCudaResumeArchive:
         raise CudaResumeArchiveError("CUDA resume component directory is not exact")
 
     expected_names = {_component_name(component) for component in bundle.components}
-    try:
-        observed_names = {path.name for path in components_root.iterdir()}
-        root_names = {path.name for path in root.iterdir()}
-    except OSError as error:
-        raise CudaResumeArchiveError("CUDA resume archive inventory is unreadable") from error
+    observed_names = _checkpoint_inventory(components_root, expected=expected_names)
+    root_expected = {
+        CUDA_RESUME_BUNDLE_NAME,
+        CUDA_RESUME_COMPONENT_DIRECTORY,
+    }
+    root_names = _checkpoint_inventory(
+        root,
+        expected=root_expected,
+        marker_targets={CUDA_RESUME_BUNDLE_NAME},
+    )
     if observed_names != expected_names or root_names != {
         CUDA_RESUME_BUNDLE_NAME,
         CUDA_RESUME_COMPONENT_DIRECTORY,

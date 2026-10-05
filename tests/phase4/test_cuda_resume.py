@@ -147,6 +147,25 @@ def test_cuda_resume_archive_rejects_mutation_and_extra_entries(tmp_path: Path) 
         load_cuda_resume_archive(root=second.root)
 
 
+def test_cuda_resume_archive_ignores_only_exact_sagemaker_sync_markers(
+    tmp_path: Path,
+) -> None:
+    bundle, payloads = _archive_fixture()
+    archive = write_cuda_resume_archive(
+        root=tmp_path / "resume", bundle=bundle, component_payloads=payloads
+    )
+    (archive.root / "resume-bundle.json.sagemaker-uploading").write_bytes(b"sync")
+    component = next(iter(archive.component_paths.values()))
+    component.with_name(f"{component.name}.sagemaker-uploaded").write_bytes(b"sync")
+
+    assert load_cuda_resume_archive(root=archive.root).bundle == bundle
+
+    orphan = archive.root / "orphan.sagemaker-uploading"
+    orphan.write_bytes(b"sync")
+    with pytest.raises(CudaResumeArchiveError, match="unexpected entry"):
+        load_cuda_resume_archive(root=archive.root)
+
+
 def test_cuda_resume_archive_rejects_incomplete_payload_inventory(tmp_path: Path) -> None:
     bundle, payloads = _archive_fixture()
     payloads.pop(next(iter(payloads)))

@@ -1065,6 +1065,7 @@ def _load_candidate_resume_archive(
     attempt: int,
 ) -> VerifiedCudaResumeArchive | None:
     admitted: dict[str, VerifiedCudaResumeArchive] = {}
+    rejected: dict[str, Exception] = {}
     observed_checkpoint_state = False
     for slot in _CANDIDATE_RESUME_SLOTS:
         root = checkpoint_directory / slot
@@ -1080,7 +1081,8 @@ def _load_candidate_resume_archive(
                 seed=seed,
                 attempt=attempt,
             )
-        except (CudaResumeArchiveError, CudaTrainingError, OSError, ValueError):
+        except (CudaResumeArchiveError, CudaTrainingError, OSError, ValueError) as error:
+            rejected[slot] = error
             continue
         admitted[slot] = archive
     pointer_path = checkpoint_directory / _CANDIDATE_POINTER_NAME
@@ -1116,7 +1118,8 @@ def _load_candidate_resume_archive(
             or pointer.completed_epochs != pointed.bundle.progress.completed_epochs
             or pointer.resume_bundle != _identity(pointed.bundle.canonical_bytes())
         ):
-            raise CudaTrainingError("CUDA candidate checkpoint pointer changed identity")
+            failure = CudaTrainingError("CUDA candidate checkpoint pointer changed identity")
+            raise failure from rejected.get(pointer.active_slot)
         return pointed
     if observed_checkpoint_state:
         raise CudaTrainingError("CUDA candidate checkpoint has no valid pointer")
