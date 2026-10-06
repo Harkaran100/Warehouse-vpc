@@ -31,6 +31,7 @@ from warehouse_vpc.cuda_entrypoint import (
     drop_cuda_runtime_privileges,
     prepare_cuda_runtime_environment,
     prepare_cuda_runtime_root,
+    prepare_sagemaker_checkpoint_tree,
     prepare_sagemaker_managed_directories,
 )
 from warehouse_vpc.modeling import cuda_execution, cuda_resume, cuda_training
@@ -548,6 +549,72 @@ def test_cuda_entrypoint_prepares_only_exact_provider_mount_roots(
     assert retained.stat().st_mode == retained_mode
 
 
+def test_cuda_entrypoint_prepares_bounded_restored_checkpoint_tree(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checkpoints = tmp_path / "checkpoints"
+    components = checkpoints / "candidate-resume-b" / "components"
+    components.mkdir(parents=True, mode=0o700)
+    bundle = checkpoints / "candidate-resume-b" / "resume-bundle.json"
+    weights = components / "model-weights.bin"
+    pointer = checkpoints / "candidate-resume-current.json"
+    bundle.write_bytes(b"bundle")
+    weights.write_bytes(b"weights")
+    pointer.write_bytes(b"pointer")
+    runtime_uid = os.geteuid()
+    runtime_gid = os.getegid()
+    monkeypatch.setattr(os, "geteuid", lambda: 0)
+
+    prepare_sagemaker_checkpoint_tree(
+        checkpoint_directory=checkpoints,
+        runtime_uid=runtime_uid,
+        runtime_gid=runtime_gid,
+    )
+
+    assert bundle.read_bytes() == b"bundle"
+    assert weights.read_bytes() == b"weights"
+    assert pointer.read_bytes() == b"pointer"
+    assert all(
+        path.stat().st_mode & 0o777 == 0o700
+        for path in (checkpoints / "candidate-resume-b", components)
+    )
+    assert all(
+        path.stat().st_mode & 0o777 == 0o600
+        for path in (bundle, weights, pointer)
+    )
+
+
+def test_cuda_entrypoint_rejects_linked_or_unbounded_checkpoint_tree(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checkpoints = tmp_path / "checkpoints"
+    checkpoints.mkdir()
+    target = tmp_path / "outside"
+    target.write_bytes(b"outside")
+    (checkpoints / "linked").symlink_to(target)
+    monkeypatch.setattr(os, "geteuid", lambda: 0)
+
+    with pytest.raises(CudaRuntimeBootstrapError) as linked:
+        prepare_sagemaker_checkpoint_tree(
+            checkpoint_directory=checkpoints,
+            runtime_uid=os.getuid(),
+            runtime_gid=os.getgid(),
+        )
+    assert linked.value.code is CudaRuntimeBootstrapFailureCode.CHECKPOINT_TREE_UNSAFE
+
+    (checkpoints / "linked").unlink()
+    (checkpoints / "one").write_bytes(b"one")
+    (checkpoints / "two").write_bytes(b"two")
+    with pytest.raises(CudaRuntimeBootstrapError) as unbounded:
+        prepare_sagemaker_checkpoint_tree(
+            checkpoint_directory=checkpoints,
+            runtime_uid=os.getuid(),
+            runtime_gid=os.getgid(),
+            maximum_entries=1,
+        )
+    assert unbounded.value.code is CudaRuntimeBootstrapFailureCode.CHECKPOINT_TREE_UNSAFE
+
+
 def test_cuda_entrypoint_privilege_drop_is_ordered_and_verified(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -647,6 +714,7 @@ def test_cuda_entrypoint_reports_safe_failure_category(
 
     monkeypatch.setattr(cuda_entrypoint, "prepare_cuda_runtime_environment", fail_bootstrap)
     monkeypatch.setattr(cuda_entrypoint, "prepare_sagemaker_managed_directories", lambda: None)
+    monkeypatch.setattr(cuda_entrypoint, "prepare_sagemaker_checkpoint_tree", lambda: None)
     monkeypatch.setattr(cuda_entrypoint, "prepare_cuda_runtime_root", lambda: Path("/tmp/runtime"))
     monkeypatch.setattr(cuda_entrypoint, "drop_cuda_runtime_privileges", lambda: None)
 

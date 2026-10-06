@@ -17,6 +17,9 @@ CUDA_SCRATCH_ROOT = Path("/tmp")
 CUDA_RUNTIME_DIRECTORY_NAME = "warehouse-vpc-runtime"
 CUDA_RUNTIME_UID = 65532
 CUDA_RUNTIME_GID = 65532
+CUDA_CHECKPOINT_MAX_ENTRIES = 512
+CUDA_CHECKPOINT_MAX_DEPTH = 4
+CUDA_CHECKPOINT_MAX_BYTES = 8 * 1024 * 1024 * 1024
 CUDA_MANAGED_WRITE_DIRECTORIES = (
     CUDA_MODEL_DIRECTORY,
     CUDA_OUTPUT_DATA_DIRECTORY,
@@ -42,6 +45,8 @@ class CudaRuntimeBootstrapFailureCode(StrEnum):
     BOOTSTRAP_USER_UNSAFE = "BOOTSTRAP_USER_UNSAFE"
     MANAGED_DIRECTORY_UNSAFE = "MANAGED_DIRECTORY_UNSAFE"
     MANAGED_DIRECTORY_PREPARE_FAILED = "MANAGED_DIRECTORY_PREPARE_FAILED"
+    CHECKPOINT_TREE_UNSAFE = "CHECKPOINT_TREE_UNSAFE"
+    CHECKPOINT_TREE_PREPARE_FAILED = "CHECKPOINT_TREE_PREPARE_FAILED"
     PRIVILEGE_DROP_FAILED = "PRIVILEGE_DROP_FAILED"
     SCRATCH_DIRECTORY_UNSAFE = "SCRATCH_DIRECTORY_UNSAFE"
     RUNTIME_DIRECTORY_CREATE_FAILED = "RUNTIME_DIRECTORY_CREATE_FAILED"
@@ -143,6 +148,144 @@ def prepare_sagemaker_managed_directories(
         finally:
             if descriptor is not None:
                 os.close(descriptor)
+
+
+def prepare_sagemaker_checkpoint_tree(
+    *,
+    checkpoint_directory: Path = CUDA_CHECKPOINT_DIRECTORY,
+    runtime_uid: int = CUDA_RUNTIME_UID,
+    runtime_gid: int = CUDA_RUNTIME_GID,
+    maximum_entries: int = CUDA_CHECKPOINT_MAX_ENTRIES,
+    maximum_depth: int = CUDA_CHECKPOINT_MAX_DEPTH,
+    maximum_bytes: int = CUDA_CHECKPOINT_MAX_BYTES,
+) -> None:
+    """Transfer a bounded restored checkpoint tree without following links.
+
+    SageMaker may restore checkpoint descendants as root-owned private paths
+    after the image is built. The bootstrap therefore admits and transfers
+    only regular files and directories beneath the exact checkpoint mount,
+    using relative descriptor operations throughout. Input channels are never
+    traversed or changed.
+    """
+
+    if os.geteuid() != 0:
+        raise CudaRuntimeBootstrapError(CudaRuntimeBootstrapFailureCode.BOOTSTRAP_USER_UNSAFE)
+    if (
+        type(maximum_entries) is not int
+        or maximum_entries < 1
+        or type(maximum_depth) is not int
+        or maximum_depth < 1
+        or type(maximum_bytes) is not int
+        or maximum_bytes < 1
+    ):
+        raise CudaRuntimeBootstrapError(
+            CudaRuntimeBootstrapFailureCode.CHECKPOINT_TREE_UNSAFE
+        )
+    try:
+        root_descriptor = _open_directory_without_symlinks(checkpoint_directory)
+    except OSError as error:
+        raise CudaRuntimeBootstrapError(
+            CudaRuntimeBootstrapFailureCode.CHECKPOINT_TREE_UNSAFE
+        ) from error
+
+    entries = 0
+    retained_bytes = 0
+    open_flags = os.O_RDONLY
+    if hasattr(os, "O_NOFOLLOW"):
+        open_flags |= os.O_NOFOLLOW
+    directory_flags = open_flags | os.O_DIRECTORY
+
+    def prepare_directory(descriptor: int, *, depth: int) -> None:
+        nonlocal entries, retained_bytes
+        try:
+            names = tuple(os.listdir(descriptor))
+        except OSError as error:
+            raise CudaRuntimeBootstrapError(
+                CudaRuntimeBootstrapFailureCode.CHECKPOINT_TREE_PREPARE_FAILED
+            ) from error
+        for name in names:
+            entries += 1
+            if entries > maximum_entries:
+                raise CudaRuntimeBootstrapError(
+                    CudaRuntimeBootstrapFailureCode.CHECKPOINT_TREE_UNSAFE
+                )
+            try:
+                before = os.stat(name, dir_fd=descriptor, follow_symlinks=False)
+            except FileNotFoundError:
+                if name.endswith((".sagemaker-uploading", ".sagemaker-uploaded")):
+                    continue
+                raise CudaRuntimeBootstrapError(
+                    CudaRuntimeBootstrapFailureCode.CHECKPOINT_TREE_PREPARE_FAILED
+                ) from None
+            except OSError as error:
+                raise CudaRuntimeBootstrapError(
+                    CudaRuntimeBootstrapFailureCode.CHECKPOINT_TREE_PREPARE_FAILED
+                ) from error
+            if stat.S_ISLNK(before.st_mode):
+                raise CudaRuntimeBootstrapError(
+                    CudaRuntimeBootstrapFailureCode.CHECKPOINT_TREE_UNSAFE
+                )
+            child_descriptor: int | None = None
+            try:
+                if stat.S_ISDIR(before.st_mode):
+                    if depth >= maximum_depth:
+                        raise CudaRuntimeBootstrapError(
+                            CudaRuntimeBootstrapFailureCode.CHECKPOINT_TREE_UNSAFE
+                        )
+                    child_descriptor = os.open(name, directory_flags, dir_fd=descriptor)
+                    observed = os.fstat(child_descriptor)
+                    if (
+                        not stat.S_ISDIR(observed.st_mode)
+                        or (observed.st_dev, observed.st_ino) != (before.st_dev, before.st_ino)
+                    ):
+                        raise CudaRuntimeBootstrapError(
+                            CudaRuntimeBootstrapFailureCode.CHECKPOINT_TREE_UNSAFE
+                        )
+                    prepare_directory(child_descriptor, depth=depth + 1)
+                    os.fchown(child_descriptor, runtime_uid, runtime_gid)
+                    os.fchmod(child_descriptor, 0o700)
+                elif stat.S_ISREG(before.st_mode) and before.st_nlink == 1:
+                    retained_bytes += before.st_size
+                    if retained_bytes > maximum_bytes:
+                        raise CudaRuntimeBootstrapError(
+                            CudaRuntimeBootstrapFailureCode.CHECKPOINT_TREE_UNSAFE
+                        )
+                    child_descriptor = os.open(name, open_flags, dir_fd=descriptor)
+                    observed = os.fstat(child_descriptor)
+                    if (
+                        not stat.S_ISREG(observed.st_mode)
+                        or observed.st_nlink != 1
+                        or observed.st_size != before.st_size
+                        or (observed.st_dev, observed.st_ino) != (before.st_dev, before.st_ino)
+                    ):
+                        raise CudaRuntimeBootstrapError(
+                            CudaRuntimeBootstrapFailureCode.CHECKPOINT_TREE_UNSAFE
+                        )
+                    os.fchown(child_descriptor, runtime_uid, runtime_gid)
+                    os.fchmod(child_descriptor, 0o600)
+                else:
+                    raise CudaRuntimeBootstrapError(
+                        CudaRuntimeBootstrapFailureCode.CHECKPOINT_TREE_UNSAFE
+                    )
+            except CudaRuntimeBootstrapError:
+                raise
+            except OSError as error:
+                raise CudaRuntimeBootstrapError(
+                    CudaRuntimeBootstrapFailureCode.CHECKPOINT_TREE_PREPARE_FAILED
+                ) from error
+            finally:
+                if child_descriptor is not None:
+                    os.close(child_descriptor)
+
+    try:
+        root_metadata = os.fstat(root_descriptor)
+        if not stat.S_ISDIR(root_metadata.st_mode):
+            raise CudaRuntimeBootstrapError(
+                CudaRuntimeBootstrapFailureCode.CHECKPOINT_TREE_UNSAFE
+            )
+        prepare_directory(root_descriptor, depth=0)
+    finally:
+        os.close(root_descriptor)
 
 
 def prepare_cuda_runtime_root(
@@ -312,6 +455,7 @@ def prepare_cuda_runtime_environment(
 def main() -> int:
     try:
         prepare_sagemaker_managed_directories()
+        prepare_sagemaker_checkpoint_tree()
         prepare_cuda_runtime_root()
         drop_cuda_runtime_privileges()
         prepare_cuda_runtime_environment()
@@ -341,6 +485,9 @@ def main() -> int:
 
 __all__ = [
     "CUDA_CHECKPOINT_DIRECTORY",
+    "CUDA_CHECKPOINT_MAX_BYTES",
+    "CUDA_CHECKPOINT_MAX_DEPTH",
+    "CUDA_CHECKPOINT_MAX_ENTRIES",
     "CUDA_MANAGED_WRITE_DIRECTORIES",
     "CUDA_MODEL_DIRECTORY",
     "CUDA_OUTPUT_DATA_DIRECTORY",
@@ -353,6 +500,7 @@ __all__ = [
     "drop_cuda_runtime_privileges",
     "prepare_cuda_runtime_environment",
     "prepare_cuda_runtime_root",
+    "prepare_sagemaker_checkpoint_tree",
     "prepare_sagemaker_managed_directories",
 ]
 
