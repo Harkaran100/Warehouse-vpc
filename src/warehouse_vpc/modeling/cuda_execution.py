@@ -240,6 +240,7 @@ class P4016CudaCandidateCheckpointPointerV1(ContractModel):
     completed_epochs: Annotated[int, Strict(), Field(ge=1, le=80)]
     active_slot: Literal["candidate-resume-a", "candidate-resume-b"]
     resume_bundle: CanonicalRecordIdentity
+    selected_checkpoint: BlobIdentity
 
     @field_validator("seed", "attempt", "completed_epochs", mode="before")
     @classmethod
@@ -1004,10 +1005,75 @@ def _resume_bundle(
 
 _CANDIDATE_RESUME_SLOTS = ("candidate-resume-a", "candidate-resume-b")
 _CANDIDATE_POINTER_NAME = "candidate-resume-current.json"
+_CANDIDATE_SELECTED_CHECKPOINT_NAME = "candidate-selected-best.pt"
 
 
 def _candidate_run_id(seed: int) -> str:
     return f"p4-016-candidate-s{seed}"
+
+
+def _publish_candidate_selected_checkpoint(
+    *,
+    trainer: Any,
+    checkpoint_directory: Path,
+    snapshot: CudaTrainerStateSnapshot,
+) -> BlobIdentity:
+    """Atomically retain the framework checkpoint selected by early stopping."""
+
+    destination = checkpoint_directory / _CANDIDATE_SELECTED_CHECKPOINT_NAME
+    completed_epochs = snapshot.observation.progress.completed_epochs
+    selected_epoch = snapshot.observation.early_stopping.best_epoch
+    if selected_epoch == completed_epochs:
+        source = Path(trainer.best)
+        source_identity = _hash_checkpoint(source)
+        payload = source.read_bytes()
+        if len(payload) != source_identity.byte_size:
+            raise CudaTrainingError("CUDA candidate selected checkpoint changed while read")
+        temporary = checkpoint_directory / f"{_CANDIDATE_SELECTED_CHECKPOINT_NAME}.pending"
+        if temporary.exists() or temporary.is_symlink():
+            raise CudaTrainingError("CUDA candidate selected checkpoint staging path exists")
+        _write_exact(temporary, payload)
+        if _hash_checkpoint(temporary) != source_identity:
+            raise CudaTrainingError("CUDA candidate selected checkpoint copy changed identity")
+        os.replace(temporary, destination)
+    if selected_epoch > completed_epochs or not destination.is_file() or destination.is_symlink():
+        raise CudaTrainingError("CUDA candidate selected checkpoint is unavailable")
+    return _hash_checkpoint(destination)
+
+
+def _restore_candidate_selected_checkpoint(
+    *, trainer: Any, checkpoint_directory: Path, expected: BlobIdentity
+) -> None:
+    """Restore the selected framework checkpoint into a fresh continuation run."""
+
+    source = checkpoint_directory / _CANDIDATE_SELECTED_CHECKPOINT_NAME
+    if _hash_checkpoint(source) != expected:
+        raise CudaTrainingError("CUDA candidate selected checkpoint changed identity")
+    destination = Path(trainer.best)
+    if destination.exists() or destination.is_symlink():
+        raise CudaTrainingError("CUDA candidate selected checkpoint restore target exists")
+    payload = source.read_bytes()
+    _write_exact(destination, payload)
+    if _hash_checkpoint(destination) != expected:
+        raise CudaTrainingError("CUDA candidate selected checkpoint restore changed identity")
+
+
+def _retain_candidate_selected_checkpoint_in_model(
+    *, trainer: Any, checkpoint_directory: Path, expected: BlobIdentity
+) -> None:
+    """Make the terminal SageMaker model archive contain the exact selected checkpoint."""
+
+    source = checkpoint_directory / _CANDIDATE_SELECTED_CHECKPOINT_NAME
+    if _hash_checkpoint(source) != expected:
+        raise CudaTrainingError("CUDA candidate selected checkpoint changed identity")
+    destination = Path(trainer.best)
+    temporary = destination.with_name(f"{destination.name}.pending")
+    if temporary.exists() or temporary.is_symlink():
+        raise CudaTrainingError("CUDA candidate model checkpoint staging path exists")
+    _write_exact(temporary, source.read_bytes())
+    if _hash_checkpoint(temporary) != expected:
+        raise CudaTrainingError("CUDA candidate model checkpoint copy changed identity")
+    os.replace(temporary, destination)
 
 
 def _admit_candidate_resume_archive(
@@ -1117,6 +1183,10 @@ def _load_candidate_resume_archive(
             or not pointer_attempt_admitted
             or pointer.completed_epochs != pointed.bundle.progress.completed_epochs
             or pointer.resume_bundle != _identity(pointed.bundle.canonical_bytes())
+            or _hash_checkpoint(
+                checkpoint_directory / _CANDIDATE_SELECTED_CHECKPOINT_NAME
+            )
+            != pointer.selected_checkpoint
         ):
             failure = CudaTrainingError("CUDA candidate checkpoint pointer changed identity")
             raise failure from rejected.get(pointer.active_slot)
@@ -1221,6 +1291,9 @@ def _write_candidate_resume_archive(
         completed_epochs=completed_epochs,
         active_slot=cast(Literal["candidate-resume-a", "candidate-resume-b"], slot),
         resume_bundle=bundle_identity,
+        selected_checkpoint=_hash_checkpoint(
+            checkpoint_directory / _CANDIDATE_SELECTED_CHECKPOINT_NAME
+        ),
     )
     temporary = checkpoint_directory / f"{_CANDIDATE_POINTER_NAME}.pending"
     destination = checkpoint_directory / _CANDIDATE_POINTER_NAME
@@ -1330,6 +1403,20 @@ def execute_cuda_candidate_training(
             "CUDA candidate trainer initialization failed",
             event="p4-016.cuda-candidate-initialization-failed",
         ) from error
+    if resume_archive is not None:
+        try:
+            _restore_candidate_selected_checkpoint(
+                trainer=trainer,
+                checkpoint_directory=checkpoint_directory,
+                expected=_hash_checkpoint(
+                    checkpoint_directory / _CANDIDATE_SELECTED_CHECKPOINT_NAME
+                ),
+            )
+        except Exception as error:
+            raise CudaTrainingError(
+                "CUDA candidate selected checkpoint restoration failed",
+                event="p4-016.cuda-candidate-checkpoint-persist-failed",
+            ) from error
 
     def capture(current: Any) -> None:
         if current.epoch + 1 > action.maximum_epochs_per_seed:
@@ -1347,6 +1434,11 @@ def execute_cuda_candidate_training(
                 event="p4-016.cuda-candidate-snapshot-capture-failed",
             )
         try:
+            _publish_candidate_selected_checkpoint(
+                trainer=current,
+                checkpoint_directory=checkpoint_directory,
+                snapshot=value,
+            )
             _, bundle_identity = _write_candidate_resume_archive(
                 checkpoint_directory=checkpoint_directory,
                 action=action,
@@ -1379,6 +1471,20 @@ def execute_cuda_candidate_training(
             event="p4-016.cuda-candidate-checkpoint-callback-missing",
         )
     snapshot = snapshots[-1]
+    selected_checkpoint = _hash_checkpoint(
+        checkpoint_directory / _CANDIDATE_SELECTED_CHECKPOINT_NAME
+    )
+    try:
+        _retain_candidate_selected_checkpoint_in_model(
+            trainer=trainer,
+            checkpoint_directory=checkpoint_directory,
+            expected=selected_checkpoint,
+        )
+    except Exception as error:
+        raise CudaTrainingError(
+            "CUDA candidate selected checkpoint retention failed",
+            event="p4-016.cuda-candidate-report-failed",
+        ) from error
     try:
         report = P4016CudaCandidateRunReportV1(
             action=action_identity,
@@ -1390,7 +1496,7 @@ def execute_cuda_candidate_training(
             epochs_completed=snapshot.observation.progress.completed_epochs,
             training_samples=package.manifest.training_samples,
             validation_samples=package.manifest.validation_samples,
-            checkpoint=snapshot.observation.selected_checkpoint,
+            checkpoint=selected_checkpoint,
             resume_bundle=resume_identities[-1],
         )
     except (TypeError, ValueError) as error:

@@ -15,12 +15,14 @@ from warehouse_vpc.modeling.cuda_execution import (
     CudaResumeQualificationStage,
     CudaRunFailureCode,
     CudaRunOutcome,
+    P4016CudaCandidateCheckpointPointerV1,
     P4016CudaCandidateRunReportV1,
     P4016CudaEntrypointContractV1,
     P4016CudaResumeQualificationReportV1,
     P4016CudaResumeStageReportV1,
     P4016CudaRunReportV1,
     _capture_training_epoch_snapshot,
+    _hash_checkpoint,
     _load_candidate_resume_archive,
     _resume_membership_identity,
     _write_candidate_resume_archive,
@@ -459,6 +461,12 @@ class _FakeCandidateTrainer:
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         self.overrides = kwargs["overrides"]
         self.epoch = 0
+        project = self.overrides.get("project")
+        self.best = (
+            Path(project) / "training" / "weights" / "best.pt"
+            if project is not None
+            else Path("best.pt")
+        )
         self.callbacks: dict[str, list[Any]] = {}
 
     def add_callback(self, name: str, callback: Any) -> None:
@@ -498,6 +506,8 @@ class _FakeCandidateTrainer:
         )
 
     def train(self) -> None:
+        self.best.parent.mkdir(mode=0o700, parents=True)
+        self.best.write_bytes(b"exact-selected-candidate-checkpoint")
         for callback in self.callbacks.get("on_fit_epoch_end", []):
             callback(self)
 
@@ -510,6 +520,29 @@ class _FailingInitializationTrainer:
 class _FailingCandidateSnapshotTrainer(_FakeCandidateTrainer):
     def capture_resume_snapshot(self) -> CudaTrainerStateSnapshot:
         raise ValueError("sensitive checkpoint detail")
+
+
+class _FakeResumedCandidateTrainer(_FakeCandidateTrainer):
+    def capture_resume_snapshot(self) -> CudaTrainerStateSnapshot:
+        captured = super().capture_resume_snapshot()
+        observation = _resume_observation(completed_epochs=2)
+        return CudaTrainerStateSnapshot(
+            components=captured.components,
+            component_payloads=captured.component_payloads,
+            observation=observation.model_copy(
+                update={
+                    "early_stopping": observation.early_stopping.model_copy(
+                        update={"best_epoch": 1, "epochs_without_improvement": 1}
+                    )
+                }
+            ),
+        )
+
+    def train(self) -> None:
+        assert self.best.read_bytes() == b"exact-selected-candidate-checkpoint"
+        self.epoch = 1
+        for callback in self.callbacks.get("on_fit_epoch_end", []):
+            callback(self)
 
 
 def _smoke_package(tmp_path: Path) -> tuple[P4016CudaActionV1, VerifiedCudaDataPackage]:
@@ -602,6 +635,16 @@ def test_cuda_candidate_execution_uses_full_membership_and_retains_resume_eviden
     assert report.validation_samples == 65
     assert report.resume_bundle is not None
     checkpoint_root = tmp_path / "candidate-checkpoints"
+    selected_checkpoint = checkpoint_root / "candidate-selected-best.pt"
+    assert selected_checkpoint.read_bytes() == b"exact-selected-candidate-checkpoint"
+    assert report.checkpoint == _hash_checkpoint(selected_checkpoint)
+    assert (
+        tmp_path / "candidate-model" / "training" / "weights" / "best.pt"
+    ).read_bytes() == selected_checkpoint.read_bytes()
+    pointer = P4016CudaCandidateCheckpointPointerV1.from_json(
+        (checkpoint_root / "candidate-resume-current.json").read_bytes()
+    )
+    assert pointer.selected_checkpoint == report.checkpoint
     assert (checkpoint_root / "candidate-resume-a" / "resume-bundle.json").is_file()
     assert (checkpoint_root / "candidate-resume-current.json").is_file()
     selected = tuple(sorted(_records().membership, key=lambda item: item.record_id))
@@ -620,6 +663,70 @@ def test_cuda_candidate_execution_uses_full_membership_and_retains_resume_eviden
     assert (
         tmp_path / "candidate-output" / "p4-016-candidate-report.json"
     ).read_bytes() == report.canonical_bytes()
+
+
+def test_cuda_candidate_continuation_restores_and_retains_selected_checkpoint(
+    tmp_path: Path,
+) -> None:
+    action, package = _smoke_package(tmp_path)
+    checkpoint_directory = tmp_path / "candidate-checkpoints"
+    first = execute_cuda_candidate_training(
+        action=action,
+        package=package,
+        seed=4_016_001,
+        attempt=1,
+        model_directory=tmp_path / "first-model",
+        output_directory=tmp_path / "first-output",
+        checkpoint_directory=checkpoint_directory,
+        trainer_type=_FakeCandidateTrainer,  # type: ignore[arg-type]
+    )
+
+    resumed = execute_cuda_candidate_training(
+        action=action,
+        package=package,
+        seed=4_016_001,
+        attempt=2,
+        model_directory=tmp_path / "resumed-model",
+        output_directory=tmp_path / "resumed-output",
+        checkpoint_directory=checkpoint_directory,
+        trainer_type=_FakeResumedCandidateTrainer,  # type: ignore[arg-type]
+    )
+
+    assert resumed.epochs_completed == 2
+    assert resumed.checkpoint == first.checkpoint
+    assert (
+        tmp_path / "resumed-model" / "training" / "weights" / "best.pt"
+    ).read_bytes() == b"exact-selected-candidate-checkpoint"
+
+
+def test_cuda_candidate_continuation_rejects_changed_selected_checkpoint(
+    tmp_path: Path,
+) -> None:
+    action, package = _smoke_package(tmp_path)
+    checkpoint_directory = tmp_path / "candidate-checkpoints"
+    execute_cuda_candidate_training(
+        action=action,
+        package=package,
+        seed=4_016_001,
+        attempt=1,
+        model_directory=tmp_path / "first-model",
+        output_directory=tmp_path / "first-output",
+        checkpoint_directory=checkpoint_directory,
+        trainer_type=_FakeCandidateTrainer,  # type: ignore[arg-type]
+    )
+    (checkpoint_directory / "candidate-selected-best.pt").write_bytes(b"changed")
+
+    with pytest.raises(CudaTrainingError, match="pointer changed identity"):
+        execute_cuda_candidate_training(
+            action=action,
+            package=package,
+            seed=4_016_001,
+            attempt=2,
+            model_directory=tmp_path / "resumed-model",
+            output_directory=tmp_path / "resumed-output",
+            checkpoint_directory=checkpoint_directory,
+            trainer_type=_FakeResumedCandidateTrainer,  # type: ignore[arg-type]
+        )
 
 
 def test_cuda_candidate_resume_membership_identity_is_bounded_and_complete() -> None:
@@ -659,6 +766,7 @@ def test_cuda_candidate_checkpoint_copy_commits_after_verified_publication(
     snapshot = trainer.capture_resume_snapshot()
     checkpoint_directory = tmp_path / "checkpoints"
     checkpoint_directory.mkdir()
+    (checkpoint_directory / "candidate-selected-best.pt").write_bytes(b"selected")
     original_write_exact = cuda_execution._write_exact
 
     def publish_with_sagemaker_marker(path: Path, payload: bytes) -> None:
@@ -702,6 +810,7 @@ def test_cuda_candidate_resume_accepts_exact_authorized_predecessor(
     )
     checkpoint_directory = tmp_path / "candidate-checkpoints"
     checkpoint_directory.mkdir()
+    (checkpoint_directory / "candidate-selected-best.pt").write_bytes(b"selected")
     _write_candidate_resume_archive(
         checkpoint_directory=checkpoint_directory,
         action=predecessor_action,
@@ -754,6 +863,7 @@ def test_cuda_candidate_resume_rejects_predecessor_outside_exact_bridge(
     )
     checkpoint_directory = tmp_path / "candidate-checkpoints"
     checkpoint_directory.mkdir()
+    (checkpoint_directory / "candidate-selected-best.pt").write_bytes(b"selected")
     _write_candidate_resume_archive(
         checkpoint_directory=checkpoint_directory,
         action=predecessor_action,
@@ -844,6 +954,7 @@ def test_cuda_candidate_checkpoint_copy_rejects_changed_destination(
     snapshot = _FakeCandidateTrainer(overrides={}).capture_resume_snapshot()
     checkpoint_directory = tmp_path / "checkpoints"
     checkpoint_directory.mkdir()
+    (checkpoint_directory / "candidate-selected-best.pt").write_bytes(b"selected")
     original_write_exact = cuda_execution._write_exact
 
     def publish_with_changed_file(path: Path, payload: bytes) -> None:
