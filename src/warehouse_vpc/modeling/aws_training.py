@@ -538,7 +538,7 @@ class P4016TrainingJobPacketV1(ContractModel):
     instance_type: Literal["ml.g5.2xlarge"] = "ml.g5.2xlarge"
     instance_count: Literal[1] = 1
     volume_size_gib: Literal[50] = 50
-    maximum_runtime_seconds: Annotated[int, Strict(), Field(ge=1, le=7_200)]
+    maximum_runtime_seconds: Annotated[int, Strict(), Field(ge=1, le=43_200)]
     maximum_wait_seconds: Annotated[int, Strict(), Field(ge=1, le=86_400)]
     seed: Annotated[int, Strict(), Field(ge=4_016_001, le=4_016_003)]
     attempt: Annotated[int, Strict(), Field(ge=1, le=12)]
@@ -672,8 +672,8 @@ class P4016TrainingJobPacketV1(ContractModel):
                 or self.attempt != 1
             ):
                 raise ValueError("CUDA qualification must use the exact on-demand bounds")
-        elif self.maximum_runtime_seconds != 7_200:
-            raise ValueError("candidate attempts require the frozen runtime bound")
+        elif self.maximum_runtime_seconds != 43_200:
+            raise ValueError("candidate attempts require the authorized runtime bound")
         if self.payment_mode is PaymentMode.MANAGED_SPOT:
             if self.maximum_wait_seconds != 86_400:
                 raise ValueError("Managed Spot requires the exact bounded wait")

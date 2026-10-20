@@ -131,7 +131,7 @@ def _prepare(
     package_identity = _identity(package.canonical_bytes())
     job_name = f"warehouse-vpc-p4-016-candidate-s{seed}-a{attempt:02d}"
     bucket = resource_plan.bucket_name
-    maximum_runtime_seconds = 7_200
+    maximum_runtime_seconds = 43_200
     reservation_cents = (
         compute.current_facts.on_demand_price_micro_usd_per_hour * maximum_runtime_seconds
         + 36_000_000

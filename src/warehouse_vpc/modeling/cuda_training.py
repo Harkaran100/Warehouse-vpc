@@ -474,7 +474,10 @@ class P4016CudaActionV1(ContractModel):
     maximum_epochs_per_seed: Literal[80] = 80
     early_stopping_patience_epochs: Literal[15] = 15
     maximum_attempts_per_seed: Literal[12] = 12
-    maximum_wall_time_seconds_per_attempt: Literal[7_200] = 7_200
+    maximum_wall_time_seconds_per_attempt: Literal[43_200] = 43_200
+    runtime_extension_authorization: Literal[
+        "p4-016-candidate-runtime-extension-2026-10-19"
+    ] = "p4-016-candidate-runtime-extension-2026-10-19"
     checkpoint_every_epochs: Literal[1] = 1
     image_size: Literal[640] = 640
     batch_size: Literal[4] = 4

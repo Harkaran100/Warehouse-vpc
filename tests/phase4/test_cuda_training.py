@@ -749,6 +749,11 @@ def test_cuda_action_is_separate_exact_and_non_authorizing() -> None:
     assert action.training_seeds == (4_016_001, 4_016_002, 4_016_003)
     assert action.maximum_epochs_per_seed == 80
     assert action.maximum_attempts_per_seed == 12
+    assert action.maximum_wall_time_seconds_per_attempt == 43_200
+    assert (
+        action.runtime_extension_authorization
+        == "p4-016-candidate-runtime-extension-2026-10-19"
+    )
     assert action.effective_workers == 2
     with pytest.raises(CudaTrainingError, match="not canonical"):
         P4016CudaActionV1.from_json(b" " + action.canonical_bytes())
@@ -764,6 +769,10 @@ def test_cuda_action_is_separate_exact_and_non_authorizing() -> None:
     changed = action.model_dump(mode="python")
     changed["mosaic"] = False
     with pytest.raises(ValidationError, match="numeric zero"):
+        P4016CudaActionV1.model_validate(changed)
+    changed = action.model_dump(mode="python")
+    changed["runtime_extension_authorization"] = "unapproved"
+    with pytest.raises(ValidationError, match="Input should be"):
         P4016CudaActionV1.model_validate(changed)
 
 

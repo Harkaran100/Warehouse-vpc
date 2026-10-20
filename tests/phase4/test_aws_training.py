@@ -207,7 +207,7 @@ def _training_packet(
     maximum_runtime = 1_200
     maximum_wait = 1_200
     if payment_mode is PaymentMode.MANAGED_SPOT:
-        maximum_runtime = 7_200
+        maximum_runtime = 43_200
         maximum_wait = 86_400
     action = _cuda_action()
     action_bytes = action.canonical_bytes()
@@ -765,7 +765,7 @@ def test_spot_request_uses_exact_wait_and_invalid_profiles_fail_closed() -> None
     request = cast(dict[str, Any], template.create_training_job)
     assert request["EnableManagedSpotTraining"] is True
     assert request["StoppingCondition"] == {
-        "MaxRuntimeInSeconds": 7_200,
+        "MaxRuntimeInSeconds": 43_200,
         "MaxWaitTimeInSeconds": 86_400,
     }
 
@@ -1056,7 +1056,7 @@ def test_submittable_boundaries_authorize_only_exact_staged_cuda_qualifications(
     assert candidate_submission.candidate_selection_authorized is False
     assert candidate_request["EnableManagedSpotTraining"] is True
     assert candidate_request["StoppingCondition"] == {
-        "MaxRuntimeInSeconds": 7_200,
+        "MaxRuntimeInSeconds": 43_200,
         "MaxWaitTimeInSeconds": 86_400,
     }
     assert candidate_request["AlgorithmSpecification"]["ContainerArguments"][-6:] == [
