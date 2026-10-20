@@ -468,6 +468,7 @@ class _FakeCandidateTrainer:
             else Path("best.pt")
         )
         self.callbacks: dict[str, list[Any]] = {}
+        self.warehouse_samples_consumed = 64
 
     def add_callback(self, name: str, callback: Any) -> None:
         self.callbacks.setdefault(name, []).append(callback)
@@ -541,8 +542,18 @@ class _FakeResumedCandidateTrainer(_FakeCandidateTrainer):
     def train(self) -> None:
         assert self.best.read_bytes() == b"exact-selected-candidate-checkpoint"
         self.epoch = 1
+        self.warehouse_samples_consumed = 128
         for callback in self.callbacks.get("on_fit_epoch_end", []):
             callback(self)
+
+
+class _FakeEarlyStoppedCandidateTrainer(_FakeCandidateTrainer):
+    def train(self) -> None:
+        super().train()
+        self.epoch += 1
+        for callback in self.callbacks.get("on_fit_epoch_end", []):
+            callback(self)
+        self.epoch -= 1
 
 
 def _smoke_package(tmp_path: Path) -> tuple[P4016CudaActionV1, VerifiedCudaDataPackage]:
@@ -663,6 +674,27 @@ def test_cuda_candidate_execution_uses_full_membership_and_retains_resume_eviden
     assert (
         tmp_path / "candidate-output" / "p4-016-candidate-report.json"
     ).read_bytes() == report.canonical_bytes()
+
+
+def test_cuda_candidate_execution_ignores_early_stop_final_eval_callback(
+    tmp_path: Path,
+) -> None:
+    action, package = _smoke_package(tmp_path)
+
+    report = execute_cuda_candidate_training(
+        action=action,
+        package=package,
+        seed=4_016_001,
+        attempt=1,
+        model_directory=tmp_path / "candidate-model",
+        output_directory=tmp_path / "candidate-output",
+        checkpoint_directory=tmp_path / "candidate-checkpoints",
+        trainer_type=_FakeEarlyStoppedCandidateTrainer,  # type: ignore[arg-type]
+    )
+
+    assert report.outcome is CudaRunOutcome.SUCCEEDED
+    assert report.epochs_completed == 1
+    assert report.resume_bundle is not None
 
 
 def test_cuda_candidate_continuation_restores_and_retains_selected_checkpoint(

@@ -1421,6 +1421,16 @@ def execute_cuda_candidate_training(
     def capture(current: Any) -> None:
         if current.epoch + 1 > action.maximum_epochs_per_seed:
             return
+        if (
+            snapshots
+            and current.warehouse_samples_consumed
+            == snapshots[-1].observation.progress.samples_consumed
+        ):
+            # Ultralytics invokes on_fit_epoch_end again from final_eval() after
+            # incrementing trainer.epoch, including when early stopping ends
+            # below the configured horizon. No training samples were consumed,
+            # so the existing completed-epoch snapshot remains authoritative.
+            return
         try:
             value = current.capture_resume_snapshot()
         except Exception as error:

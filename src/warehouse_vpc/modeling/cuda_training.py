@@ -920,6 +920,12 @@ class CudaResumablePartialLabelDetectionTrainer(CudaPartialLabelDetectionTrainer
     _warehouse_last_optimizer_step: int
     _warehouse_selected_checkpoint: BlobIdentity | None
 
+    @property
+    def warehouse_samples_consumed(self) -> int:
+        """Return the exact training-sample trace position for callback admission."""
+
+        return len(self._warehouse_sample_order)
+
     def _prepare_epoch_data_order(self, epoch: int) -> None:
         """Bind sampling and worker augmentation seeds to the absolute epoch."""
 
