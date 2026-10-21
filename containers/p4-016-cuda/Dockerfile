@@ -50,14 +50,15 @@ RUN uv venv --system-site-packages --python /usr/bin/python .venv \
         --no-emit-package nvidia-nvtx \
         --output-file /tmp/requirements.txt \
     && uv pip install --python .venv/bin/python --no-deps --require-hashes --reinstall-package pillow --requirement /tmp/requirements.txt \
-    && uv pip uninstall --python /usr/bin/python --break-system-packages pillow pyjwt urllib3 \
+    && uv pip uninstall --python /usr/bin/python --break-system-packages certifi pillow pyjwt urllib3 uv \
     && rm -f /tmp/requirements.txt /usr/local/bin/uv /usr/local/bin/uvx \
     && rm -rf /tmp/uv-cache \
     && test "$(.venv/bin/python -c 'import platform; print(platform.python_version())')" = "3.12.3" \
     && test "$(.venv/bin/python -c 'import torch; print(torch.__version__.split("+", 1)[0])')" = "2.13.0" \
     && test "$(.venv/bin/python -c 'import torch; print(torch.version.cuda)')" = "13.0" \
     && test "$(.venv/bin/python -c 'import importlib.metadata; print(importlib.metadata.version("ultralytics"))')" = "8.4.114" \
-    && test "$(.venv/bin/python -c 'import importlib.metadata; print(importlib.metadata.version("pillow"))')" = "12.3.0"
+    && test "$(.venv/bin/python -c 'import importlib.metadata; print(importlib.metadata.version("certifi"))')" = "2026.10.19" \
+    && test "$(.venv/bin/python -c 'import importlib.metadata; print(importlib.metadata.version("pillow"))')" = "13.0.0"
 
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends --only-upgrade \
@@ -90,7 +91,8 @@ RUN test "$(.venv/bin/python -c 'import platform; print(platform.python_version(
     && test "$(.venv/bin/python -c 'import torch; print(torch.__version__.split("+", 1)[0])')" = "2.13.0" \
     && test "$(.venv/bin/python -c 'import torch; print(torch.version.cuda)')" = "13.0" \
     && test "$(.venv/bin/python -c 'import importlib.metadata; print(importlib.metadata.version("ultralytics"))')" = "8.4.114" \
-    && test "$(.venv/bin/python -c 'import importlib.metadata; print(importlib.metadata.version("pillow"))')" = "12.3.0"
+    && test "$(.venv/bin/python -c 'import importlib.metadata; print(importlib.metadata.version("certifi"))')" = "2026.10.19" \
+    && test "$(.venv/bin/python -c 'import importlib.metadata; print(importlib.metadata.version("pillow"))')" = "13.0.0"
 
 COPY src ./src
 ENV PYTHONPATH=/opt/warehouse-vpc/src
