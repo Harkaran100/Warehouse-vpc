@@ -1,6 +1,6 @@
 # Current Project Status
 
-**As of:** 2026-09-27
+**As of:** 2026-10-23
 
 This is the only document that tracks live phase progress, current ticket
 state, and presently granted execution authority. The roadmap owns phase
@@ -15,7 +15,7 @@ contracts, and Git owns commit history.
 | 1 — platform foundation | Complete | Edge/cloud contracts, identity, administration, evidence, recovery, and security foundations are implemented. |
 | 2 — one-camera live slice | Qualified complete | The authorized iPhone/Mac/AWS exercise proved the bounded live workflow. The fixed-camera duration exercise remains unpassed and is carried to the Phase 8 pre-pilot gate. |
 | 3 — warehouse capability definition | Complete | Ten initial presets, their capability needs, the starting model/data direction, and the offline evaluation protocol are approved. |
-| 4 — warehouse model development | Active | P4-016's bounded CUDA/SageMaker implementation has completed local pre-merge review. Its final landed commit still requires fresh commit-bound artifacts and both cloud gates. Training and model promotion have not begun. |
+| 4 — warehouse model development | Active | P4-016 trained all three planned YOLO26s Small seeds. P4-016A's result adapter is implemented, and P4-017 retained an `INSUFFICIENT_EVIDENCE` formal outcome while selecting Seed 3 only as the provisional development model. Release qualification, tracking, export, blind-final evaluation, promotion, and deployment remain open. |
 | 5–13 | Planned | Detailed implementation remains gated by the roadmap and the preceding phase exits. |
 
 ## Phase 4 completed boundary
@@ -59,46 +59,44 @@ contracts, and Git owns commit history.
   report. It performed zero model loads, predictions, or evaluation attempts
   and returned `NOT_COMPARABLE`. The owner-only 1,183-byte report has SHA-256
   `dc27473d5cfb038f84c3eeeecf9a457e03dc3409f87cd662bc146fa3127552e8`.
-- P4-016 has a bounded Mac/MPS smoke implementation. Temporary-compute
-  Checkpoints 2A–2D are locally implemented and independently reviewed; the
-  separate first-job closure now also implements the real one-epoch CUDA smoke
-  command and an immutable-staging-aware, one-job SageMaker submission
-  boundary:
-  they harden framework-neutral receipt admission, retry lineage, the
-  development-only gate-margin evidence, and complete checkpoint/resume state
-  while adding a separate fail-closed Linux/x86_64/CUDA action, relative data-
-  package boundary, pinned non-root container, and clean High/Critical image
-  scan without starting training. The smoke command deterministically selects
-  64 training and 64 validation samples while covering every available source
-  and class, executes the exact partial-label trainer, synchronizes and hashes
-  its checkpoint, and emits a canonical development-only terminal report. The
-  request boundary supports only that on-demand smoke and rejects resume and
-  candidate jobs. A separate, non-authorizing
-  [temporary AWS compute proposal](architecture/PHASE_04_AWS_TRAINING_COMPUTE.md)
-  now defines the CUDA/SageMaker preparation path. The previously qualified
-  image and pending packet bind the earlier source commit and are intentionally
-  stale after this implementation change; they must be rebuilt and reissued.
-  No AWS resource, upload, paid job or training execution is authorized;
-  `G4-COMPUTE` and `G4-TRAIN` remain separate open gates.
-- The 2026-09-27 pre-merge review moved active development from the macOS
-  File Provider-managed Desktop clone to a clean local clone; that relocation
-  changed no tracked path or repository content. On intermediate commit
-  `9dae80d`, all 708 Phase 4 Python tests, all 33 infrastructure tests, Python
-  and TypeScript lint, Linux/macOS strict typing, and Python/npm dependency
-  audits passed. The exact Linux/amd64 image
-  `sha256:d2679d29973accd559bcdc8fb33777a2c59763babb4161c6eefa915d9b8abddf`
-  passed its offline build/runtime probes and High/Critical scan. Its protected
-  package was separately read back as 35,746 entries and 35 shards; the
-  35-shard, 35,783-object upload manifest covered 1,306,228,723 bytes at
-  SHA-256 `1732cb4377d08f0faa595bbd86e2a42eea2dabdfb0b3406c3407895f950748a0`.
-  A subsequent direct-CLI review fix and this status update intentionally make
-  those artifacts intermediate verification evidence, not executable cloud
-  authority. The exact landed commit must be rebuilt, re-probed, re-scanned
-  and re-packaged before a current compute packet can be reviewed.
+- P4-016 completed the authorized development training path on SageMaker for
+  seeds `4016001`, `4016002`, and `4016003`. Every selected checkpoint was
+  copied to protected USB storage and re-hashed. Their SHA-256 identities are,
+  respectively,
+  `a982ab1744bf5c6559291406dd46ff4f024cb72b396ee9c4912a394fee223258`,
+  `24df2f78077fc066efd6a253b32b7ae701f96efa508550cb7d23703c432d158c`,
+  and `85df01f6c69b86ed061a861ec6fc4be6670b2b966dd11870033ee6d2f29b6c3d`.
+  Continuation fixes preserve the selected checkpoint across bounded jobs; no
+  training job or cloud resource remains authorized by this completion record.
+- P4-016A implemented the exact artifact-bound YOLO26s result adapter. It owns
+  the frozen twelve-class mapping, task status and uncertainty, conservative
+  PPE association/visibility, explicit unsupported tracking, and deterministic
+  output. Adversarial tests and real-checkpoint integration passed. Strict
+  release qualification remains blocked by P4-014A's missing complete
+  development-evaluation evidence.
+- P4-017 evaluated all three checkpoints over the same 3,574-image frozen
+  validation membership, SHA-256
+  `5a4698a33c99ab912c32f554b66204eebbfe4d3fe032644e5377bfeed4a0dafb`.
+  Seed 3 led the development diagnostic with mAP50–95 `0.497427`, precision
+  `0.760561`, and recall `0.702242`; Seed 2 was within `0.0011` mAP50–95 and
+  had higher precision. Per-class analysis found zero matched
+  small-load-carrier recall for every seed and weak pallet recall, so the
+  formal outcome is `INSUFFICIENT_EVIDENCE`, not a candidate freeze or release
+  pass. The 11,093-byte diagnostic report has SHA-256
+  `4e7d90364d1553f3a56be68d911323b41ed04e04dfea129d8447a0a6458e2b15`.
+- At the founder's direction, Seed 3 is recorded only as the provisional
+  development model. Its 893-byte selection record has SHA-256
+  `633e4a928d278524907dcca5e4e6359a8568294365125db469d92c098d850841`
+  and binds repository commit `d63db6fc8b23e0448eeb31eadcd504ce18fa8a8a`.
+  A fresh twelve-image visual smoke produced 89 adapter-valid detections and
+  retained annotated evidence. Small-load-carrier output is explicitly marked
+  unreliable; the selection authorizes no release, deployment, or production
+  claim.
 
-The legacy application runtime still points to `yolo11s.pt`. YOLO26s is the
-separately admitted Phase 4 training base; it does not replace the runtime model
-until a later candidate passes the required evaluation and promotion gates.
+The legacy application runtime still points to `yolo11s.pt`. The selected
+Seed 3 YOLO26s checkpoint is a protected provisional development artifact; it
+does not replace the runtime model until the required evaluation and promotion
+gates pass.
 
 ## Current Phase 4 transition
 
@@ -124,14 +122,11 @@ qualification lane:
 3. **P4-015:** the current-data baseline is dispositioned `NOT_COMPARABLE`;
    running inference would require missing complete evaluation evidence and
    would create misleading performance numbers.
-4. **P4-016:** land the reviewed CUDA/SageMaker boundary, rebuild the exact
-   commit-bound image and package, obtain `G4-COMPUTE`, pass the no-training
-   managed-runtime preflight, obtain the separate `G4-TRAIN`, and only then
-   run the unified YOLO26s development V1 smoke. Every result remains
-   explicitly unqualified.
-5. **P4-016A/P4-017:** adapt and measure the development candidate so we can
-   learn what the current data supports. A separate PPE specialist remains
-   conditional on measured unified-model failure.
+4. **P4-016:** the authorized three-seed YOLO26s Small development run is
+   complete, with all exact selected checkpoints retained in protected storage.
+5. **P4-016A/P4-017:** the adapter and development comparison are complete.
+   P4-017 records `INSUFFICIENT_EVIDENCE`; Seed 3 is the provisional model for
+   continued development, with small-load-carrier output marked unreliable.
 6. **Release qualification:** before promotion, complete the deferred
    P4-014A/P4-014C/P4-014D evidence, repeat the strict baseline/candidate
    evaluation, and satisfy the remaining P4-018–P4-023 gates.

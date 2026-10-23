@@ -326,6 +326,14 @@ deterministic result bytes, exact candidate-artifact binding, correct PPE
 association/visibility behavior, and conservative abstention. No rule outcome,
 promotion, deployment, or training occurs.
 
+**Development disposition (2026-10-23):** the exact adapter is implemented and
+verified by adversarial tests plus integration against all three retained
+candidate checkpoints. It preserves the frozen class order, exact artifact
+binding, conservative uncertainty, PPE association/visibility, and unsupported
+tracking boundary. The development implementation is complete; strict release
+qualification remains blocked because P4-014A recorded
+`INSUFFICIENT_EVIDENCE` for the complete evaluation boundary.
+
 ### P4-017 — Evaluate YOLO26s and allow bounded pre-final correction
 
 **Depends on:** P4-016A
@@ -336,6 +344,23 @@ mapping, or label defect before candidate freeze; open-ended tuning is barred.
 
 **Acceptance:** favorable and unfavorable results remain visible; one Small
 candidate freezes or the ticket records `FAIL`/`INSUFFICIENT_EVIDENCE`.
+
+**Actual disposition (2026-10-23):** all three predeclared Small seeds were
+evaluated over the same 3,574-image frozen validation membership. Seed 3 was
+the aggregate diagnostic leader at mAP50–95 `0.497427`, precision `0.760561`,
+and recall `0.702242`, but its lead over Seed 2 was only `0.0011` mAP50–95 and
+the seeds split per-class leadership. Every seed had zero matched
+small-load-carrier recall, while pallet recall remained weak. The ticket
+therefore records `INSUFFICIENT_EVIDENCE`; no candidate is frozen for release.
+At the founder's direction, Seed 3 checkpoint SHA-256
+`85df01f6c69b86ed061a861ec6fc4be6670b2b966dd11870033ee6d2f29b6c3d`
+is retained as the provisional development model only. The diagnostic report
+SHA-256 is
+`4e7d90364d1553f3a56be68d911323b41ed04e04dfea129d8447a0a6458e2b15`;
+the provisional selection record SHA-256 is
+`633e4a928d278524907dcca5e4e6359a8568294365125db469d92c098d850841`.
+Neither record authorizes deployment, promotion, production claims, or blind-
+final access.
 
 ### P4-018 — Conditionally evaluate YOLO Medium
 
