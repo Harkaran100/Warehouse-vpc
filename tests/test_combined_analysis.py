@@ -15,6 +15,7 @@ from scripts import combined_analysis
 from scripts.combined_analysis import (
     CalibrationConfig,
     LineCrossingRule,
+    LocalCountPersistence,
     OptionalRules,
     PpeAssociationConfig,
     SpatialConfig,
@@ -22,10 +23,12 @@ from scripts.combined_analysis import (
     run_frames,
 )
 from warehouse_vpc.common.types import BoundingBox, Frame, TrackedDetection
+from warehouse_vpc.evidence.identity import EvidenceIdentityContext
 from warehouse_vpc.proximity_events import ProximityEventEvaluator
 from warehouse_vpc.spatial import GroundPlaneCalibration
 from warehouse_vpc.spatial_monitor import SpatialMonitor
 from warehouse_vpc.vpd.count import ZoneCountConfig, ZoneCountEvaluator
+from warehouse_vpc.vpd.count_evidence import CountCandidateStore
 from warehouse_vpc.zones import load_location_profile
 
 START = datetime.datetime(2026, 8, 3, 13, tzinfo=datetime.UTC)
@@ -95,8 +98,10 @@ def test_one_tracker_stream_feeds_both_evaluators_and_resets(tmp_path: Path) -> 
         "run_started", "frame", "frame", "frame", "run_completed",
     ]
     assert records[0]["development_only"] is True
+    assert "candidate_database" not in records[0]
     assert records[1]["visible_ppe_associations"] is None
     assert records[2]["count_candidates"][0]["track_ids"] == [1, 2]
+    assert "development_record" not in records[2]["count_candidates"][0]
     assert len(records[2]["proximity_candidates"]) == 2
     assert records[2]["wall_time"] == (START + datetime.timedelta(seconds=0.5)).isoformat()
     assert records[-1]["proximity_candidates"] == 2
@@ -110,6 +115,59 @@ def test_inactive_schedule_only_suppresses_count(tmp_path: Path) -> None:
         _frames(), tracker, count, monitor, proximity, output=tmp_path / "events.jsonl",
         width=1280, height=720, wall_start=sunday, metadata={},
     ) == (3, 0, 2)
+
+
+def test_optional_count_database_links_to_jsonl_without_reusing_track_schema(tmp_path: Path) -> None:
+    tracker = FakeTracker()
+    count, monitor, proximity = _components()
+    profile = load_location_profile("config/cameras/sample_profile.json")
+    rule = ZoneCountConfig(
+        rule_id="two-workers", category="person", zone_id="aisle_1",
+        schedule_id="forklift_hours", minimum_count=2,
+        minimum_duration_s=0.5, max_observation_gap_s=1,
+    )
+    identity = EvidenceIdentityContext.for_upload("asset_" + "a" * 64)
+    database, output = tmp_path / "count.db", tmp_path / "analysis.jsonl"
+    persistence = LocalCountPersistence(database=database, identity=identity,
+                                        rule=rule, profile=profile)
+    assert run_frames(
+        _frames(), tracker, count, monitor, proximity, output=output,
+        width=1280, height=720, wall_start=START, metadata={}, count_persistence=persistence,
+    ) == (3, 1, 2)
+    entries = [json.loads(line) for line in output.read_text().splitlines()]
+    reference = entries[2]["count_candidates"][0]["development_record"]
+    assert entries[0]["source_asset_id"] == identity.source_asset_id
+    assert entries[0]["processing_run_id"] == identity.processing_run_id
+    with CountCandidateStore(database) as store:
+        record = store.get(reference["event_id"])
+    assert record is not None
+    assert record.occurrence_id == reference["occurrence_id"]
+    assert record.participant_track_ids == (1, 2)
+    assert record.rule_hash == rule.content_hash
+    assert record.wall_time_triggered == START + datetime.timedelta(seconds=0.5)
+
+
+def test_existing_count_database_or_sidecar_never_overwritten(tmp_path: Path) -> None:
+    count, monitor, proximity = _components()
+    profile = load_location_profile("config/cameras/sample_profile.json")
+    rule = ZoneCountConfig(
+        rule_id="two-workers", category="person", zone_id="aisle_1",
+        schedule_id="forklift_hours", minimum_count=2,
+        minimum_duration_s=0.5, max_observation_gap_s=1,
+    )
+    database, output = tmp_path / "count.db", tmp_path / "analysis.jsonl"
+    sidecar = tmp_path / "count.db-wal"
+    sidecar.write_bytes(b"existing")
+    persistence = LocalCountPersistence(
+        database=database, identity=EvidenceIdentityContext.for_upload("asset_" + "a" * 64),
+        rule=rule, profile=profile,
+    )
+    with pytest.raises(FileExistsError, match="already exists"):
+        run_frames(_frames(), FakeTracker(), count, monitor, proximity, output=output,
+                   width=1280, height=720, wall_start=START, metadata={},
+                   count_persistence=persistence)
+    assert sidecar.read_bytes() == b"existing"
+    assert not database.exists() and not output.exists()
 
 
 def test_optional_rules_share_stream_and_report_distinct_candidates(tmp_path: Path) -> None:
@@ -299,16 +357,24 @@ def test_cli_loads_configurations_and_rejects_mismatched_camera(
     for name, data in (("calibration", calibration), ("spatial", spatial), ("rule", rule)):
         (tmp_path / f"{name}.json").write_text(json.dumps(data))
     output = tmp_path / "analysis.jsonl"
+    input_video = tmp_path / "synthetic.avi"
+    input_video.write_bytes(b"synthetic upload identity")
+    database = tmp_path / "count.db"
     args = [
-        "--video", "synthetic.avi", "--detector", "config/detector.json",
+        "--video", str(input_video), "--detector", "config/detector.json",
         "--profile", "config/cameras/sample_profile.json",
         "--count-rule", str(tmp_path / "rule.json"),
         "--calibration", str(tmp_path / "calibration.json"),
         "--spatial-config", str(tmp_path / "spatial.json"),
         "--wall-start", START.isoformat(), "--output", str(output),
+        "--candidate-db", str(database),
     ]
     assert combined_analysis.main(args) == 0
-    assert json.loads(output.read_text().splitlines()[-1])["count_candidates"] == 1
+    entries = [json.loads(line) for line in output.read_text().splitlines()]
+    assert entries[-1]["count_candidates"] == 1
+    event_id = entries[2]["count_candidates"][0]["development_record"]["event_id"]
+    with CountCandidateStore(database) as store:
+        assert store.get(event_id) is not None
     ppe_config = tmp_path / "ppe.json"
     ppe_config.write_text(json.dumps({"labels": ["hard-hat"], "minimum_coverage": 0.5}))
     with pytest.raises(ValueError, match="required labels.*hard-hat"):

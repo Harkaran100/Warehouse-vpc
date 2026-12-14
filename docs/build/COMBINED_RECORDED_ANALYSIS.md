@@ -100,6 +100,21 @@ along with the corresponding boxes and any available track IDs. A match is
 only a geometric candidate. No detected PPE, an unmatched item, or an ambiguous
 match does not establish missing PPE or noncompliance.
 
+For optional local count-candidate metadata persistence, add:
+
+```sh
+--candidate-db /path/to/new-count-candidates.db
+```
+
+The database and its SQLite companion paths must not already exist. Each count
+candidate in the JSONL then contains an event and occurrence ID linking it to
+the separate versioned SQLite record. The run metadata includes a content-derived
+upload asset ID and a new processing-run ID. The runner reads the video to hash
+it before processing; keep the input unchanged during the run. These records
+store development metadata, not clips, event resolutions, or production review
+evidence. JSONL and SQLite are separate writes, so an interruption can leave one
+with a candidate missing from the other; inspect incomplete runs.
+
 ## Read the results
 
 The first JSONL record is `run_started`, containing the configurations,

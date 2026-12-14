@@ -12,7 +12,8 @@ import datetime
 import json
 import math
 from collections.abc import Iterable
-from dataclasses import asdict
+from contextlib import ExitStack
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Literal, Protocol
 
@@ -20,14 +21,17 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from warehouse_vpc.common.config import load_detector_config
 from warehouse_vpc.common.types import Frame, TrackedDetection
+from warehouse_vpc.evidence.identity import EvidenceIdentityContext
 from warehouse_vpc.line_crossing import LineCrossingEvaluator
 from warehouse_vpc.ppe_association import PPE_LABELS, associate_ppe
 from warehouse_vpc.proximity_events import ProximityEventEvaluator
 from warehouse_vpc.spatial import GroundPlaneCalibration, Point2D
 from warehouse_vpc.spatial_monitor import SpatialMonitor
 from warehouse_vpc.vpd.count import ZoneCountConfig, ZoneCountEvaluator
+from warehouse_vpc.vpd.count_evidence import CountCandidateRecord, CountCandidateStore
 from warehouse_vpc.vpd.stationary import StationaryConfig, StationaryEvaluator
 from warehouse_vpc.zones import load_location_profile
+from warehouse_vpc.zones.model import LocationProfile
 
 
 class CalibrationConfig(BaseModel):
@@ -198,18 +202,37 @@ class Tracker(Protocol):
     def detect(self, frame: Frame) -> list[TrackedDetection]: ...
 
 
+@dataclass(frozen=True)
+class LocalCountPersistence:
+    """Optional separate metadata database for one recorded upload."""
+
+    database: Path
+    identity: EvidenceIdentityContext
+    rule: ZoneCountConfig
+    profile: LocationProfile
+
+
 def run_frames(
     frames: Iterable[Frame], tracker: Tracker, count: ZoneCountEvaluator,
     monitor: SpatialMonitor, proximity: ProximityEventEvaluator, *,
     output: Path, width: int, height: int, wall_start: datetime.datetime,
     metadata: dict[str, object], optional_rules: OptionalRules | None = None,
     ppe_config: PpeAssociationConfig | None = None,
+    count_persistence: LocalCountPersistence | None = None,
 ) -> tuple[int, int, int]:
     """Run one stream, returning frame, count-event and proximity-event totals."""
     if wall_start.tzinfo is None or wall_start.utcoffset() is None:
         raise ValueError("wall start must include a timezone offset")
     if width <= 0 or height <= 0:
         raise ValueError("frame dimensions must be positive")
+    if count_persistence is not None:
+        database = count_persistence.database
+        if database.resolve() == output.resolve():
+            raise ValueError("candidate database and JSONL output must differ")
+        for path in (database, *(database.with_name(database.name + suffix)
+                                 for suffix in ("-journal", "-wal", "-shm"))):
+            if path.exists():
+                raise FileExistsError(f"candidate database path already exists: {path}")
     tracker.reset()
     count.reset()
     monitor.reset()
@@ -219,15 +242,29 @@ def run_frames(
     frame_count = count_events = proximity_events = stationary_count = line_count = 0
     last_timestamp: float | None = None
     try:
-        with output.open("x", encoding="utf-8") as stream:
+        with ExitStack() as resources:
+            stream = resources.enter_context(output.open("x", encoding="utf-8"))
+            store = None
+            if count_persistence is not None:
+                with count_persistence.database.open("xb"):
+                    pass
+                store = resources.enter_context(CountCandidateStore(count_persistence.database))
+
             def write(record: dict[str, object]) -> None:
                 stream.write(json.dumps(record, allow_nan=False, sort_keys=True) + "\n")
                 stream.flush()
 
-            write({
+            start_record: dict[str, object] = {
                 "type": "run_started", **metadata,
                 "wall_start": wall_start.isoformat(), "development_only": True,
-            })
+            }
+            if count_persistence is not None:
+                start_record.update({
+                    "candidate_database": str(count_persistence.database.resolve()),
+                    "source_asset_id": count_persistence.identity.source_asset_id,
+                    "processing_run_id": count_persistence.identity.processing_run_id,
+                })
+            write(start_record)
             for frame in frames:
                 if (frame.width, frame.height) != (width, height):
                     raise ValueError("frame dimensions do not match profile and calibration")
@@ -247,10 +284,24 @@ def run_frames(
                     if optional_rules is not None else ([], [])
                 )
                 associations = ppe_candidates(detections, ppe_config) if ppe_config else None
+                count_records = []
+                for event in zone_events:
+                    candidate = asdict(event)
+                    if store is not None and count_persistence is not None:
+                        record = CountCandidateRecord.from_candidate(
+                            event, rule=count_persistence.rule, profile=count_persistence.profile,
+                            identity=count_persistence.identity, wall_start=wall_start,
+                        )
+                        store.save(record)
+                        candidate["development_record"] = {
+                            "schema_version": record.schema_version, "event_id": record.event_id,
+                            "occurrence_id": record.occurrence_id,
+                        }
+                    count_records.append(candidate)
                 write({
                     "type": "frame", "frame_index": frame.index,
                     "timestamp_s": frame.timestamp_s, "wall_time": wall_time.isoformat(),
-                    "count_candidates": [asdict(event) for event in zone_events],
+                    "count_candidates": count_records,
                     "proximity_observations": [asdict(item) for item in observations],
                     "proximity_candidates": [asdict(event) for event in near_events],
                     "stationary_candidates": stationary_events,
@@ -302,6 +353,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--stationary-rule", type=Path, help="optional stationary rule JSON")
     parser.add_argument("--line-crossing-rule", type=Path, help="optional image-line rule JSON")
     parser.add_argument("--ppe-config", type=Path, help="optional visible-PPE association JSON")
+    parser.add_argument(
+        "--candidate-db", type=Path,
+        help="create a new SQLite database for development count metadata",
+    )
     args = parser.parse_args(argv)
 
     profile = load_location_profile(args.profile)
@@ -365,6 +420,12 @@ def main(argv: list[str] | None = None) -> int:
         "line_crossing_configuration": line.model_dump(mode="json") if line else None,
         "ppe_association_configuration": ppe.model_dump(mode="json") if ppe else None,
     }
+    persistence = (
+        LocalCountPersistence(
+            database=args.candidate_db, identity=EvidenceIdentityContext.for_upload_path(args.video),
+            rule=count_config, profile=profile,
+        ) if args.candidate_db else None
+    )
     with FileFrameSource(str(args.video), target_fps=args.target_fps) as source:
         result = run_frames(
             source.frames(), tracker, count, monitor, proximity, output=args.output,
@@ -372,6 +433,7 @@ def main(argv: list[str] | None = None) -> int:
             wall_start=args.wall_start, metadata=metadata,
             optional_rules=OptionalRules(calibration, stationary=stationary, line=line),
             ppe_config=ppe,
+            count_persistence=persistence,
         )
     print(f"Processed {result[0]} frames; {result[1]} count and {result[2]} proximity candidates")
     return 0
