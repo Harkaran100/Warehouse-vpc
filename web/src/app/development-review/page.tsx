@@ -32,6 +32,7 @@ export default function DevelopmentReview() {
   return <main style={{ maxWidth: "70rem", margin: "2rem auto", padding: "0 1rem" }}>
     <p><Link href="/">Back to administration</Link></p>
     <h1>Recorded development review</h1>
+    <p><Link href="/development-config">Build local development configuration</Link></p>
     <p>Open a combined, spatial, or zone-count JSONL output. The file stays in this browser;
       this viewer does not run a rule or produce live alerts.</p>
     <label>Output file <input type="file" accept=".jsonl,application/json" onChange={(event) => {
