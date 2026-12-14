@@ -43,7 +43,8 @@ export default function DevelopmentReview() {
       <p>{result.kind === "spatial"
         ? "The spatial format has no completion marker; completeness is unknown."
         : result.complete ? "Run completed." : "Incomplete run: no completion record."}</p>
-      <details><summary>Run metadata</summary><pre>{JSON.stringify(result.metadata, null, 2)}</pre></details>
+      {result.truncated && <p role="status">The final line was incomplete or invalid and was not displayed.</p>}
+      <details><summary>Run metadata (may contain local paths)</summary><pre>{JSON.stringify(result.metadata, null, 2)}</pre></details>
       <p>{result.records.length} {result.kind === "count" ? "candidate events" : "frames"}</p>
       {result.records.length > 0 && <>
         <label>Select {result.kind === "count" ? "candidate" : "frame"} <select

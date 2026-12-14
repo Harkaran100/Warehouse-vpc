@@ -5,6 +5,7 @@ export type ReviewFile = {
   metadata: RecordValue;
   records: RecordValue[];
   complete: boolean | null;
+  truncated: boolean;
 };
 
 function object(value: unknown): value is RecordValue {
@@ -12,18 +13,26 @@ function object(value: unknown): value is RecordValue {
 }
 
 export function parseReviewJsonl(text: string): ReviewFile {
-  const lines = text.split(/\r?\n/).filter((line) => line.trim() !== "");
+  const lines = text.split(/\r?\n/).map((line, index) => ({ line, number: index + 1 }))
+    .filter(({ line }) => line.trim() !== "");
   if (lines.length === 0) throw new Error("The file is empty.");
-  const values = lines.map((line, index) => {
+  const values: RecordValue[] = [];
+  let truncated = false;
+  for (const [index, { line, number }] of lines.entries()) {
     let value: unknown;
     try { value = JSON.parse(line); } catch {
-      throw new Error(`Line ${index + 1} is not valid JSON.`);
+      if (index === lines.length - 1 && index > 0 && !/\r?\n$/.test(text)
+          && values.at(-1)?.type !== "run_completed") {
+        truncated = true;
+        break;
+      }
+      throw new Error(`Line ${number} is not valid JSON.`);
     }
     if (!object(value) || typeof value.type !== "string") {
-      throw new Error(`Line ${index + 1} must be a typed JSON object.`);
+      throw new Error(`Line ${number} must be a typed JSON object.`);
     }
-    return value;
-  });
+    values.push(value);
+  }
   const metadata = values[0];
   if (metadata.type === "metadata") {
     if (metadata.schema_version !== 1) throw new Error("Unsupported spatial schema version.");
@@ -37,7 +46,7 @@ export function parseReviewJsonl(text: string): ReviewFile {
       }
     }
     // The spatial writer has no completion marker, so completeness is unknown.
-    return { kind: "spatial", metadata, records: values.slice(1), complete: null };
+    return { kind: "spatial", metadata, records: values.slice(1), complete: null, truncated };
   }
   if (metadata.type === "run_started" && metadata.development_only === true) {
     const completion = values.at(-1)?.type === "run_completed";
@@ -64,7 +73,7 @@ export function parseReviewJsonl(text: string): ReviewFile {
           throw new Error("Invalid combined completion record.");
         }
       }
-      return { kind: "combined", metadata, records, complete: completion };
+      return { kind: "combined", metadata, records, complete: completion, truncated };
     }
     for (const [index, value] of records.entries()) {
       if (value.type !== "zone_count_candidate" || !Number.isInteger(value.frame_index)) {
@@ -76,7 +85,7 @@ export function parseReviewJsonl(text: string): ReviewFile {
       if (!Number.isInteger(last.frames) || !Number.isInteger(last.events)
           || last.events !== records.length) throw new Error("Invalid count completion record.");
     }
-    return { kind: "count", metadata, records, complete: completion };
+    return { kind: "count", metadata, records, complete: completion, truncated };
   }
   throw new Error("This is not a supported development spatial or count JSONL file.");
 }

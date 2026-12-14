@@ -37,3 +37,14 @@ test("parses combined frames and validates completion totals", () => {
   assert.throws(() => parseReviewJsonl(`${start}\n${frame}\n{"type":"run_completed","frames":1,"count_candidates":0,"proximity_candidates":2}`));
   assert.throws(() => parseReviewJsonl(`${start}\n{"type":"frame","frame_index":0,"timestamp_s":0}`));
 });
+
+test("preserves valid records when an interrupted final line is truncated", () => {
+  const start = '{"type":"run_started","schema_version":1,"development_only":true,"count_configuration":{},"spatial_configuration":{}}';
+  const frame = '{"type":"frame","frame_index":0,"timestamp_s":0,"count_candidates":[],"proximity_observations":[],"proximity_candidates":[]}';
+  const partial = parseReviewJsonl(`${start}\n${frame}\n{"type":"frame"`);
+  assert.equal(partial.complete, false);
+  assert.equal(partial.truncated, true);
+  assert.equal(partial.records.length, 1);
+  assert.throws(() => parseReviewJsonl(`${start}\nnot json\n${frame}`));
+  assert.throws(() => parseReviewJsonl(`${start}\nnot json\n`));
+});
