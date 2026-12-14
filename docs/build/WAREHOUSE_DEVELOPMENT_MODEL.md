@@ -26,3 +26,10 @@ To opt into this candidate for a local recorded upload, pass
 The existing default configuration remains the baseline detector. The local
 profile uses Apple MPS and can be copied and changed to `cpu` on another host.
 Runtime tracking explicitly selects Ultralytics ByteTrack.
+
+Recorded processing also accepts `--camera-config` and `--profile-config` to
+select the ingestion settings and the location profile for the recording.
+The profile must define the zones and schedules referenced by every selected
+procedure. Use `--procedure-config` for the primary procedure and repeat
+`--additional-procedure-config` for additional shadow procedures. These are
+local CLI settings; the live web configuration has a separate contract.
