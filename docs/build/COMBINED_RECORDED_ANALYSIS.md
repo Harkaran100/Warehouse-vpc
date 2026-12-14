@@ -151,15 +151,34 @@ It also includes `stationary_candidates` and `line_crossing_candidates`,
 which are empty if those optional rules are not supplied.
 `visible_ppe_associations` is `null` when PPE association is disabled and an
 array when enabled; an empty array means no selected PPE boxes were detected.
+
+To evaluate the experimental bounded outside-walkway/recent-vehicle-motion candidate,
+adapt `config/development/walkway_traffic_rule.json`, add the observation,
+walkway and traffic polygons to the camera profile, then pass
+`--walkway-traffic-rule /path/to/rule.json`. The walkway must be contained
+within and smaller than the observation zone; both use the same point-based
+occupancy rule. The supplied sample profile does not contain a `walkway` zone.
+The candidate requires a visible tracked person outside the walkway but inside
+the observation zone, and a tracked vehicle in the traffic zone whose recent
+calibrated motion estimate reaches the configured speed threshold. The first
+vehicle sample is insufficient to estimate motion. The schedule gates the
+candidate; it does not stand in for estimated movement. Output includes the
+person and qualifying vehicle track IDs, estimated vehicle speeds and nominal
+motion-estimation window (`2 × max_gap_s`; the actual available sample span can
+be shorter). The estimate uses recent samples, not instantaneous motion: a
+vehicle that has just stopped can still qualify while earlier movement remains
+in the window. It makes no claim
+about all facility routes, authorization, intent or compliance; reroute
+exceptions and real-camera validation are not implemented.
 The last record of a successful run is `run_completed`, with frame and candidate
 totals. A file without this final record is partial, including if a frame,
 inference or write operation failed; do not treat it as a complete analysis.
 
 Count candidates measure unique tracked IDs that remain in the configured zone
 above the threshold for the configured duration. Proximity candidates are
-independent of the count schedule. The spatial monitor needs at least two
-vehicle samples before it can estimate motion and report a worker–vehicle
-observation. Gap settings permit limited missing observations, so durations
+independent of the count schedule. The spatial monitor can report distance from
+one frame; at least two vehicle samples are needed for a motion estimate and
+dynamic-zone observation. Gap settings permit limited missing observations, so durations
 that bridge gaps are estimates.
 
 The calibration assumes a flat ground plane and uses bounding-box bottom centres

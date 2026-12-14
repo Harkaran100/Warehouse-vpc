@@ -30,6 +30,7 @@ from warehouse_vpc.spatial_monitor import SpatialMonitor
 from warehouse_vpc.vpd.count import ZoneCountConfig, ZoneCountEvaluator
 from warehouse_vpc.vpd.count_evidence import CountCandidateRecord, CountCandidateStore
 from warehouse_vpc.vpd.stationary import StationaryConfig, StationaryEvaluator
+from warehouse_vpc.vpd.walkway_traffic import WalkwayTrafficConfig, WalkwayTrafficEvaluator
 from warehouse_vpc.zones import load_location_profile
 from warehouse_vpc.zones.model import LocationProfile
 
@@ -238,6 +239,7 @@ def run_frames(
     additional_counts: tuple[ZoneCountEvaluator, ...] = (),
     additional_spatial: tuple[SpatialAnalysis, ...] = (),
     primary_spatial_id: str = "proximity",
+    walkway_traffic: WalkwayTrafficEvaluator | None = None,
 ) -> tuple[int, int, int]:
     """Run one stream, returning frame, count-event and proximity-event totals."""
     if wall_start.tzinfo is None or wall_start.utcoffset() is None:
@@ -275,7 +277,10 @@ def run_frames(
         analysis.proximity.reset()
     if optional_rules is not None:
         optional_rules.reset()
+    if walkway_traffic is not None:
+        walkway_traffic.reset()
     frame_count = count_events = proximity_events = stationary_count = line_count = 0
+    walkway_count = 0
     last_timestamp: float | None = None
     try:
         with ExitStack() as resources:
@@ -327,6 +332,10 @@ def run_frames(
                     if optional_rules is not None else ([], [])
                 )
                 associations = ppe_candidates(detections, ppe_config) if ppe_config else None
+                walkway_candidates = (
+                    walkway_traffic.evaluate(detections, frame.timestamp_s, wall_time)
+                    if walkway_traffic is not None else []
+                )
                 count_records = []
                 for event in zone_events:
                     candidate = asdict(event)
@@ -341,7 +350,7 @@ def run_frames(
                             "occurrence_id": record.occurrence_id,
                         }
                     count_records.append(candidate)
-                write({
+                frame_record: dict[str, object] = {
                     "type": "frame", "frame_index": frame.index,
                     "timestamp_s": frame.timestamp_s, "wall_time": wall_time.isoformat(),
                     "count_candidates": count_records,
@@ -350,18 +359,27 @@ def run_frames(
                     "stationary_candidates": stationary_events,
                     "line_crossing_candidates": line_events,
                     "visible_ppe_associations": associations,
-                })
+                }
+                if walkway_traffic is not None:
+                    frame_record["walkway_traffic_candidates"] = [
+                        asdict(event) for event in walkway_candidates
+                    ]
+                write(frame_record)
                 frame_count += 1
                 count_events += len(zone_events)
                 proximity_events += len(proximity_records)
                 stationary_count += len(stationary_events)
                 line_count += len(line_events)
+                walkway_count += len(walkway_candidates)
                 last_timestamp = frame.timestamp_s
-            write({
+            completion: dict[str, object] = {
                 "type": "run_completed", "frames": frame_count,
                 "count_candidates": count_events, "proximity_candidates": proximity_events,
                 "stationary_candidates": stationary_count, "line_crossing_candidates": line_count,
-            })
+            }
+            if walkway_traffic is not None:
+                completion["walkway_traffic_candidates"] = walkway_count
+            write(completion)
     finally:
         tracker.reset()
         for evaluator in counts:
@@ -371,6 +389,8 @@ def run_frames(
             analysis.proximity.reset()
         if optional_rules is not None:
             optional_rules.reset()
+        if walkway_traffic is not None:
+            walkway_traffic.reset()
     return frame_count, count_events, proximity_events
 
 
@@ -402,6 +422,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--line-crossing-rule", type=Path, action="append", default=[],
                         help="image-line rule JSON; repeat for multiple rules")
     parser.add_argument("--ppe-config", type=Path, help="optional visible-PPE association JSON")
+    parser.add_argument("--walkway-traffic-rule", type=Path,
+                        help="optional bounded walkway/recent vehicle-motion rule JSON")
     parser.add_argument(
         "--candidate-db", type=Path,
         help="create a new SQLite database for development count metadata",
@@ -432,6 +454,10 @@ def main(argv: list[str] | None = None) -> int:
     optional_rules = OptionalRules(calibration, stationary=stationary, line=line)
     ppe = (PpeAssociationConfig.model_validate_json(args.ppe_config.read_text())
            if args.ppe_config else None)
+    walkway_config = (
+        WalkwayTrafficConfig.model_validate_json(args.walkway_traffic_rule.read_text())
+        if args.walkway_traffic_rule else None
+    )
     for rule in line:
         rule.validate_geometry(profile.frame_width, profile.frame_height)
     detector = load_detector_config(args.detector)
@@ -451,6 +477,8 @@ def main(argv: list[str] | None = None) -> int:
     required.update(rule.category for rule in line)
     if ppe is not None:
         required.update(("person", *ppe.labels))
+    if walkway_config is not None:
+        required.update((walkway_config.person_label, walkway_config.vehicle_label))
     if not required.issubset(labels):
         raise ValueError(f"Tracker does not enable required labels: {sorted(required - set(labels))}")
     counts = [ZoneCountEvaluator(rule, profile, enabled_labels=labels) for rule in count_configs]
@@ -466,6 +494,8 @@ def main(argv: list[str] | None = None) -> int:
             threshold_m=spatial.threshold_m, trigger=spatial.trigger,
         ),
     ) for spatial in spatial_configs]
+    walkway = (WalkwayTrafficEvaluator(walkway_config, profile, calibration)
+               if walkway_config is not None else None)
     metadata: dict[str, object] = {
         "schema_version": 1, "video": str(args.video), "camera_id": profile.camera_id,
         "location_profile_hash": profile.content_hash,
@@ -483,6 +513,8 @@ def main(argv: list[str] | None = None) -> int:
         "line_crossing_configurations": [rule.model_dump(mode="json") for rule in line],
         "ppe_association_configuration": ppe.model_dump(mode="json") if ppe else None,
     }
+    if walkway_config is not None:
+        metadata["walkway_traffic_configuration"] = walkway_config.model_dump(mode="json")
     persistence = (
         LocalCountPersistence(
             database=args.candidate_db, identity=EvidenceIdentityContext.for_upload_path(args.video),
@@ -501,6 +533,7 @@ def main(argv: list[str] | None = None) -> int:
             additional_counts=tuple(counts[1:]),
             primary_spatial_id=spatial_analyses[0].rule_id,
             additional_spatial=tuple(spatial_analyses[1:]),
+            walkway_traffic=walkway,
         )
     print(f"Processed {result[0]} frames; {result[1]} count and {result[2]} proximity candidates")
     return 0

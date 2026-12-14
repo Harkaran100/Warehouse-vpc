@@ -29,7 +29,9 @@ from warehouse_vpc.spatial import GroundPlaneCalibration
 from warehouse_vpc.spatial_monitor import SpatialMonitor
 from warehouse_vpc.vpd.count import ZoneCountConfig, ZoneCountEvaluator
 from warehouse_vpc.vpd.count_evidence import CountCandidateStore
+from warehouse_vpc.vpd.walkway_traffic import WalkwayTrafficConfig, WalkwayTrafficEvaluator
 from warehouse_vpc.zones import load_location_profile
+from warehouse_vpc.zones.model import Zone
 
 START = datetime.datetime(2026, 8, 3, 13, tzinfo=datetime.UTC)
 
@@ -102,7 +104,8 @@ def test_one_tracker_stream_feeds_both_evaluators_and_resets(tmp_path: Path) -> 
     assert records[1]["visible_ppe_associations"] is None
     assert records[2]["count_candidates"][0]["track_ids"] == [1, 2]
     assert "development_record" not in records[2]["count_candidates"][0]
-    assert len(records[2]["proximity_candidates"]) == 2
+    assert len(records[1]["proximity_candidates"]) == 2
+    assert records[1]["proximity_observations"][0]["vehicle_speed_m_s"] is None
     assert records[2]["wall_time"] == (START + datetime.timedelta(seconds=0.5)).isoformat()
     assert records[-1]["proximity_candidates"] == 2
 
@@ -115,6 +118,47 @@ def test_inactive_schedule_only_suppresses_count(tmp_path: Path) -> None:
         _frames(), tracker, count, monitor, proximity, output=tmp_path / "events.jsonl",
         width=1280, height=720, wall_start=sunday, metadata={},
     ) == (3, 0, 2)
+
+
+def test_walkway_traffic_rule_uses_same_tracker_stream(tmp_path: Path) -> None:
+    class MovingTracker(FakeTracker):
+        def detect(self, frame: Frame) -> list[TrackedDetection]:
+            values = super().detect(frame)
+            values[1] = TrackedDetection(
+                label="person", confidence=0.9, box=BoundingBox(490, 150, 510, 250),
+                frame_index=frame.index, timestamp_s=frame.timestamp_s, track_id=2,
+            )
+            x = 420 + frame.index * 30
+            values[2] = TrackedDetection(
+                label="forklift", confidence=0.9, box=BoundingBox(x, 150, x + 20, 250),
+                frame_index=frame.index, timestamp_s=frame.timestamp_s, track_id=3,
+            )
+            return values
+
+    tracker = MovingTracker()
+    count, monitor, proximity = _components()
+    base = load_location_profile("config/cameras/sample_profile.json")
+    walkway_zone = Zone(zone_id="walkway", name="Walkway", purpose="aisle",
+                        polygon=((200, 100), (400, 100), (400, 450), (200, 450)))
+    profile = base.model_copy(update={"zones": (*base.zones, walkway_zone)})
+    config = WalkwayTrafficConfig(
+        rule_id="walkway-traffic", person_label="person", vehicle_label="forklift",
+        observation_zone_id="aisle_1", walkway_zone_id="walkway", traffic_zone_id="aisle_1",
+        schedule_id="forklift_hours", minimum_vehicle_speed_m_s=0.1,
+        minimum_duration_s=0.5, max_gap_s=1,
+    )
+    evaluator = WalkwayTrafficEvaluator(config, profile, monitor.calibration)
+    output = tmp_path / "analysis.jsonl"
+    run_frames(_frames(), tracker, count, monitor, proximity, output=output,
+               width=1280, height=720, wall_start=START, metadata={}, walkway_traffic=evaluator)
+    records = [json.loads(line) for line in output.read_text().splitlines()]
+    events = records[3]["walkway_traffic_candidates"]
+    assert len(events) == 1
+    assert events[0]["person_track_id"] == 2
+    assert events[0]["qualifying_vehicle_track_ids"] == [3]
+    assert events[0]["motion_estimation_window_s"] == 2
+    assert records[-1]["walkway_traffic_candidates"] == 1
+    assert tracker.frame_calls == [0, 1, 2]
 
 
 def test_optional_count_database_links_to_jsonl_without_reusing_track_schema(tmp_path: Path) -> None:
@@ -432,7 +476,7 @@ def test_cli_loads_configurations_and_rejects_mismatched_camera(
     assert {event["rule_id"] for event in multi[2]["count_candidates"]} == {
         "two-workers", "one-worker",
     }
-    assert {event["rule_id"] for event in multi[2]["proximity_candidates"]} == {"proximity"}
+    assert {event["rule_id"] for event in multi[1]["proximity_candidates"]} == {"proximity"}
     assert {item["rule_id"] for item in multi[2]["proximity_observations"]} == {
         "proximity", "narrow",
     }

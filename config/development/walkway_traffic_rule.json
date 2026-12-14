@@ -1,0 +1,12 @@
+{
+  "rule_id": "sample-walkway-traffic",
+  "person_label": "person",
+  "vehicle_label": "forklift",
+  "observation_zone_id": "aisle_1",
+  "walkway_zone_id": "walkway",
+  "traffic_zone_id": "aisle_1",
+  "schedule_id": "forklift_hours",
+  "minimum_vehicle_speed_m_s": 0.2,
+  "minimum_duration_s": 1.0,
+  "max_gap_s": 1.0
+}
