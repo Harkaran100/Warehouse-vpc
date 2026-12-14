@@ -51,14 +51,18 @@ def test_spatial_benchmark_with_noise_and_occlusion(tmp_path) -> None:
 
     image = np.zeros((720, 1280, 3), dtype=np.uint8)
     frames = [Frame(index, index / 10, image) for index in range(15)]
-    count, _, _ = _components()
     output = tmp_path / "predictions.jsonl"
-    run_frames(
-        frames, Tracker(), count, SpatialMonitor(calibration, max_gap_s=.5),
-        ProximityEventEvaluator(trigger="dynamic_zone", min_duration_s=0, max_gap_s=.5),
-        output=output, width=1280, height=720,
-        wall_start=datetime.datetime(2026, 8, 3, 13, tzinfo=datetime.UTC), metadata={},
-    )
+    def run(path, base_radius_m):
+        count, _, _ = _components()
+        run_frames(
+            frames, Tracker(), count,
+            SpatialMonitor(calibration, base_radius_m=base_radius_m, max_gap_s=.5),
+            ProximityEventEvaluator(trigger="dynamic_zone", min_duration_s=0, max_gap_s=.5),
+            output=path, width=1280, height=720,
+            wall_start=datetime.datetime(2026, 8, 3, 13, tzinfo=datetime.UTC), metadata={},
+        )
+
+    run(output, 1.0)
     reference = tmp_path / "references.jsonl"
     rows = []
     for frame in frames:
@@ -88,3 +92,13 @@ def test_spatial_benchmark_with_noise_and_occlusion(tmp_path) -> None:
     assert report["direction_mean_error_deg"] < 5
     assert report["direction_missing"] == 0
     assert report["zone_false_positive"] + report["zone_false_negative"] <= 3
+
+    # Compare the existing adjustable base radius to the original 1m reference
+    # boundary; this is a candidate bias, not a guaranteed uncertainty bound.
+    expanded_output = tmp_path / "expanded.jsonl"
+    run(expanded_output, 1.02)
+    expanded = evaluate_files(reference, expanded_output)
+    print("2cm expansion against 1m reference:", json.dumps(expanded, sort_keys=True))
+    assert report["zone_false_negative"] == 1
+    assert expanded["zone_false_negative"] == 0
+    assert expanded["zone_false_positive"] == 0
