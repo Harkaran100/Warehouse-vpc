@@ -9,7 +9,9 @@ from pathlib import Path
 from warehouse_vpc.spatial_evaluation import SpatialPrediction, SpatialReference, evaluate_spatial
 
 
-def evaluate_files(reference_file: Path, prediction_file: Path) -> dict[str, object]:
+def evaluate_files(
+    reference_file: Path, prediction_file: Path, *, spatial_rule_id: str | None = None,
+) -> dict[str, object]:
     """Read a completed combined run and one reference object per JSONL line."""
     references = [SpatialReference.model_validate_json(line)
                   for line in reference_file.read_text(encoding="utf-8").splitlines()
@@ -18,6 +20,19 @@ def evaluate_files(reference_file: Path, prediction_file: Path) -> dict[str, obj
                if line.strip()]
     if not records or records[0].get("type") != "run_started" or records[-1].get("type") != "run_completed":
         raise ValueError("prediction input must be a completed combined analysis run")
+    configs = records[0].get("spatial_configurations")
+    if configs is not None:
+        if not isinstance(configs, list) or not configs:
+            raise ValueError("spatial configurations must be a nonempty list")
+        ids = [config.get("rule_id", "proximity") for config in configs]
+        if len(ids) != len(set(ids)):
+            raise ValueError("spatial rule IDs must be unique")
+        if len(ids) > 1 and spatial_rule_id is None:
+            raise ValueError("multiple spatial rules require --spatial-rule-id")
+        if spatial_rule_id is not None and spatial_rule_id not in ids:
+            raise ValueError("selected spatial rule is not present in the run")
+        if spatial_rule_id is None:
+            spatial_rule_id = ids[0]
     predictions = []
     frames = records[1:-1]
     if records[-1].get("frames") != len(frames):
@@ -31,6 +46,8 @@ def evaluate_files(reference_file: Path, prediction_file: Path) -> dict[str, obj
             raise ValueError("frame indexes must be distinct nonnegative integers")
         seen_frames.add(frame_index)
         for item in record["proximity_observations"]:
+            if isinstance(configs, list) and len(configs) > 1 and item.get("rule_id") != spatial_rule_id:
+                continue
             predictions.append(SpatialPrediction.model_validate({
                 "frame_index": frame_index,
                 **{key: item[key] for key in ("worker_track_id", "vehicle_track_id", "distance_m",
@@ -38,6 +55,7 @@ def evaluate_files(reference_file: Path, prediction_file: Path) -> dict[str, obj
                                                "inside_dynamic_zone")},
             }))
     return {"schema_version": 1, "scope": "supplied reference pairs only",
+            "spatial_rule_id": spatial_rule_id,
             **asdict(evaluate_spatial(references, predictions))}
 
 
@@ -46,8 +64,9 @@ def main() -> int:
     parser.add_argument("--reference", type=Path, required=True)
     parser.add_argument("--predictions", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True, help="new JSON report")
+    parser.add_argument("--spatial-rule-id", help="required when the run contains multiple spatial rules")
     args = parser.parse_args()
-    report = evaluate_files(args.reference, args.predictions)
+    report = evaluate_files(args.reference, args.predictions, spatial_rule_id=args.spatial_rule_id)
     with args.output.open("x", encoding="utf-8") as output:
         json.dump(report, output, indent=2, allow_nan=False)
         output.write("\n")

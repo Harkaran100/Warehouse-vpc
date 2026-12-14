@@ -23,3 +23,20 @@ def test_reads_completed_run_and_scores_observations(tmp_path) -> None:
     output.write_text("\n".join(json.dumps(r) for r in records[:-1]))
     with pytest.raises(ValueError, match="completed"):
         evaluate_files(reference, output)
+
+
+def test_multiple_spatial_rules_require_selection(tmp_path) -> None:
+    reference, output = tmp_path / "ref.jsonl", tmp_path / "out.jsonl"
+    item = {"worker_track_id": 1, "vehicle_track_id": 2, "distance_m": 1,
+            "vehicle_speed_m_s": 1, "vehicle_direction": [1, 0], "inside_dynamic_zone": True}
+    reference.write_text(json.dumps({"frame_index": 0, **item}) + "\n")
+    records = [{"type": "run_started", "spatial_configurations": [{"rule_id": "a"}, {"rule_id": "b"}]},
+               {"type": "frame", "frame_index": 0, "proximity_observations": [
+                   {**item, "rule_id": "a"}, {**item, "rule_id": "b", "distance_m": 3}]},
+               {"type": "run_completed", "frames": 1}]
+    output.write_text("\n".join(json.dumps(r) for r in records))
+    with pytest.raises(ValueError, match="multiple spatial"):
+        evaluate_files(reference, output)
+    assert evaluate_files(reference, output, spatial_rule_id="b")["distance_mae_m"] == 2
+    with pytest.raises(ValueError, match="not present"):
+        evaluate_files(reference, output, spatial_rule_id="c")

@@ -18,6 +18,10 @@ python -m scripts.evaluate_spatial --reference reference.jsonl \
   --predictions combined-results.jsonl --output new-evaluation.json
 ```
 
+For a run with multiple spatial configurations, include `--spatial-rule-id`
+with the rule ID to score. This prevents measurements from different zones or
+thresholds being mixed together.
+
 The report includes matched and missing reference pairs, unmatched predictions,
 distance and speed mean absolute error, direction angular error, and zone
 classification counts when zone labels exist. Empty scored sets yield null
