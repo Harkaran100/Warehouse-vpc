@@ -115,7 +115,7 @@ export function parseReviewJsonl(text: string): ReviewFile {
     }
     if (completion) {
       const last = values.at(-1)!;
-      if (!Number.isInteger(last.frames) || !Number.isInteger(last.events)
+      if (!Number.isInteger(last.frames) || (last.frames as number) < 0 || !Number.isInteger(last.events)
           || last.events !== records.length) throw new Error("Invalid count completion record.");
     }
     return { kind: "count", metadata, records, complete: completion, truncated };

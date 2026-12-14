@@ -35,7 +35,8 @@ export function validateRule(kind: RuleKind, source: string, width: number, heig
         || !point(config.start_px) || !point(config.end_px)
         || (config.start_px[0] === config.end_px[0] && config.start_px[1] === config.end_px[1])
         || !validNumber(config.dead_band_px, 0) || !validNumber(config.max_gap_s, 0, true)
-        || !["both", "NEGATIVE_TO_POSITIVE", "POSITIVE_TO_NEGATIVE"].includes(String(config.direction))) {
+        || typeof config.direction !== "string"
+        || !["both", "NEGATIVE_TO_POSITIVE", "POSITIVE_TO_NEGATIVE"].includes(config.direction)) {
       throw new Error("Line endpoints must differ and be inside positive frame dimensions; direction and thresholds must be valid.");
     }
   }

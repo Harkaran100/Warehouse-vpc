@@ -11,6 +11,7 @@ test("rejects invalid rule values and unknown fields", () => {
   assert.throws(() => validateRule("count", JSON.stringify({...ruleExamples.count, minimum_count: 0}), 1280, 720));
   assert.throws(() => validateRule("stationary", JSON.stringify({...ruleExamples.stationary, max_gap_s: 0}), 1280, 720));
   assert.throws(() => validateRule("line", JSON.stringify({...ruleExamples.line, start_px: [2000, 1]}), 1280, 720));
+  assert.throws(() => validateRule("line", JSON.stringify({...ruleExamples.line, direction: ["both"]}), 1280, 720));
   assert.throws(() => validateRule("ppe", JSON.stringify({...ruleExamples.ppe, labels: ["hard-hat", "hard-hat"]}), 1280, 720));
   assert.throws(() => validateRule("count", JSON.stringify({...ruleExamples.count, extra: true}), 1280, 720));
 });
