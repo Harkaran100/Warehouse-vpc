@@ -24,6 +24,11 @@ must match the video. The sample rule and profile are examples, not calibrated
 warehouse settings. The output path must not already exist. A run without a
 `run_completed` record failed or was interrupted, so its results are partial.
 
+Optionally pass `--snapshot-dir /path/to/new-directory` to save an annotated
+PNG for each candidate. The directory must not already exist. The JSONL record
+then includes the snapshot path and counted participants; these are local
+development artifacts, not the platform's production evidence format.
+
 Counts exclude untracked detections, and missed objects, ID switches and
 occlusions can affect the result. A qualifying count is a development
 candidate, not a validated safety or occupancy measurement.
