@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Protocol
 
 from warehouse_vpc.common.types import Frame, TrackedDetection
+from warehouse_vpc.proximity_events import ProximityEventEvaluator
 from warehouse_vpc.spatial import GroundPlaneCalibration
 from warehouse_vpc.spatial_monitor import SpatialMonitor
 
@@ -21,11 +22,14 @@ class Tracker(Protocol):
 def run_frames(
     frames: Iterable[Frame], tracker: Tracker, monitor: SpatialMonitor,
     output: Path, *, width: int, height: int, metadata: dict[str, object],
+    event_evaluator: ProximityEventEvaluator | None = None,
 ) -> tuple[int, int]:
     """Process one session into new JSONL; existing output is never overwritten."""
     count = observations_count = 0
     tracker.reset()
     monitor.reset()
+    if event_evaluator is not None:
+        event_evaluator.reset()
     try:
         with output.open("x", encoding="utf-8") as stream:
             stream.write(json.dumps({"type": "metadata", **metadata}, allow_nan=False) + "\n")
@@ -36,16 +40,24 @@ def run_frames(
                         f"calibration {width}x{height}"
                     )
                 observations = monitor.observe(tracker.detect(frame), frame.timestamp_s)
-                stream.write(json.dumps({
+                record = {
                     "type": "frame", "frame_index": frame.index,
                     "timestamp_s": frame.timestamp_s,
                     "observations": [asdict(item) for item in observations],
-                }, allow_nan=False) + "\n")
+                }
+                if event_evaluator is not None:
+                    record["development_proximity_events"] = [
+                        asdict(event)
+                        for event in event_evaluator.evaluate(observations, frame.timestamp_s)
+                    ]
+                stream.write(json.dumps(record, allow_nan=False) + "\n")
                 count += 1
                 observations_count += len(observations)
     finally:
         tracker.reset()
         monitor.reset()
+        if event_evaluator is not None:
+            event_evaluator.reset()
     return count, observations_count
 
 
@@ -63,6 +75,13 @@ def main() -> int:
     parser.add_argument("--lookahead-s", type=float, default=1.0)
     parser.add_argument("--max-extension-m", type=float, default=3.0)
     parser.add_argument("--max-gap-s", type=float, default=0.5)
+    trigger = parser.add_mutually_exclusive_group()
+    trigger.add_argument("--event-threshold-m", type=float, default=None,
+                         help="enable development proximity events at this distance")
+    trigger.add_argument("--event-dynamic-zone", action="store_true",
+                         help="enable development events for dynamic-zone membership")
+    parser.add_argument("--event-duration-s", type=float, default=0.5)
+    parser.add_argument("--event-max-gap-s", type=float, default=0.5)
     args = parser.parse_args()
 
     with args.calibration.open(encoding="utf-8") as stream:
@@ -79,6 +98,13 @@ def main() -> int:
         base_radius_m=args.base_radius_m, lookahead_s=args.lookahead_s,
         max_extension_m=args.max_extension_m, max_gap_s=args.max_gap_s,
     )
+    events = None
+    if args.event_threshold_m is not None or args.event_dynamic_zone:
+        events = ProximityEventEvaluator(
+            threshold_m=args.event_threshold_m, min_duration_s=args.event_duration_s,
+            max_gap_s=args.event_max_gap_s,
+            trigger="dynamic_zone" if args.event_dynamic_zone else "distance",
+        )
     # Keep model imports out of the testable, dependency-light processing function.
     from warehouse_vpc.inference.yolo_tracker import YoloTracker
     from warehouse_vpc.ingestion import FileFrameSource
@@ -96,11 +122,17 @@ def main() -> int:
         "max_gap_s": args.max_gap_s, "device": args.device, "confidence": args.confidence,
         "purpose": "development observations; not operational safety alerts",
     }
+    if events is not None:
+        metadata["development_proximity_event_config"] = {
+            "trigger": events.trigger,
+            "threshold_m": args.event_threshold_m, "duration_s": args.event_duration_s,
+            "max_gap_s": args.event_max_gap_s,
+        }
     source = FileFrameSource(str(args.video))
     with source:
         frames, observations = run_frames(
             source.frames(), tracker, monitor, args.output,
-            width=width, height=height, metadata=metadata,
+            width=width, height=height, metadata=metadata, event_evaluator=events,
         )
     print(f"Processed {frames} frames and wrote {observations} observations to {args.output}")
     return 0

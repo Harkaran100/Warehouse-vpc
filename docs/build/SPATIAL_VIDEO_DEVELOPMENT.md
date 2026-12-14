@@ -47,3 +47,24 @@ of observations does not establish that an area is safe. Output uses exclusive
 creation, so it will not overwrite an existing file. If processing fails, a
 partial file may remain and should not be treated as a completed run. The
 speed-dependent zone is a tunable heuristic, not a braking-distance model.
+
+Optionally add `--event-threshold-m 2 --event-duration-s 0.5
+--event-max-gap-s 0.5` to emit development proximity events in the JSONL
+frame records. Events are disabled by default and cause no notifications or
+operational action. Each worker/vehicle pair fires at most once while an
+occurrence persists. A measured distance above the threshold ends it
+immediately. Missing observations can bridge the configured maximum gap
+between positive samples; that gap counts toward elapsed duration, so the
+result does not prove continuous proximity. Set the gap above the frame
+interval, and reset the evaluator when the tracking session resets. A new
+event is emitted only on a positive observation, never during a missing frame.
+
+Alternatively use `--event-dynamic-zone --event-duration-s 0.5
+--event-max-gap-s 0.5` instead of `--event-threshold-m` to trigger on the
+worker being inside the vehicle's speed-aware zone. The two trigger options
+are mutually exclusive; both use the same duration and gap semantics. In
+dynamic-zone mode a confirmed observation outside the zone ends an occurrence,
+and each event records `trigger: "dynamic_zone"` with a null distance
+threshold. The zone parameters (`--base-radius-m`, `--lookahead-s`, and
+`--max-extension-m`) affect this trigger. These are development estimates,
+not validated operational safety boundaries.
