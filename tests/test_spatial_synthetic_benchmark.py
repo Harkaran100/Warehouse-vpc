@@ -5,7 +5,6 @@ import json
 import math
 
 import numpy as np
-import pytest
 
 from scripts.combined_analysis import run_frames
 from scripts.evaluate_spatial import evaluate_files

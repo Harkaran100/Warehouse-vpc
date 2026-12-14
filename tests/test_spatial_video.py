@@ -5,9 +5,9 @@ import pytest
 
 from scripts.spatial_video import run_frames
 from warehouse_vpc.common.types import BoundingBox, Frame, TrackedDetection
+from warehouse_vpc.proximity_events import ProximityEventEvaluator
 from warehouse_vpc.spatial import GroundPlaneCalibration
 from warehouse_vpc.spatial_monitor import SpatialMonitor
-from warehouse_vpc.proximity_events import ProximityEventEvaluator
 
 
 class FakeTracker:
