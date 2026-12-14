@@ -1,0 +1,36 @@
+# Local warehouse development slice
+
+This is a development slice, not a qualified model release or a warehouse
+safety system. It runs without AWS. The selected seed 4016003 checkpoint is
+provisional; its provenance and local configuration are documented in
+[WAREHOUSE_DEVELOPMENT_MODEL.md](WAREHOUSE_DEVELOPMENT_MODEL.md).
+
+## Implemented
+
+- The recorded agent accepts an opt-in model configuration and multiple shadow
+  procedure configurations. Procedures share one detector/tracker stream but
+  have separate evaluator state and evidence. A capture failure still fails
+  the shared upload, and each procedure has its own frame buffer.
+- The detector explicitly selects ByteTrack.
+- Ground-plane calibration, worker/vehicle proximity, motion estimation and
+  speed-dependent zones are available for recorded development observations.
+  See [SPATIAL_VIDEO_DEVELOPMENT.md](SPATIAL_VIDEO_DEVELOPMENT.md).
+- Standalone development helpers support tracked zone-count thresholds and
+  candidate PPE/person associations. They are not wired into the product rule
+  engine, evidence workflow, or web interface.
+
+## Still needed
+
+- Integrate spatial and additional rule outputs into the versioned procedure,
+  event, evidence, and review contracts. Add per-rule failure isolation.
+- Expand the cloud API and UI beyond the single currently supported live preset.
+- Calibrate with measured, representative camera footage and assess detection,
+  tracking, physical-distance, speed, association, and event accuracy.
+- Qualify the model on appropriate independent data, then separately complete
+  Linux/CUDA, operational, security, and real-site qualification before any
+  pilot activation.
+
+The recorded spatial tool requires explicit camera-specific calibration. It
+does not calculate certified safe stopping distances, control machinery, or
+send operational alerts. Track identity switches, occlusion and calibration
+errors can invalidate its estimates.
