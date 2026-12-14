@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { buildDevelopmentConfigs, type ConfigInput, type PointInput } from "./build";
+import RuleExport from "./rule-export";
 
 const emptyPoint = (): PointInput => ({imageX: "", imageY: "", worldX: "", worldY: ""});
 const initial: ConfigInput = {cameraId: "", width: "", height: "", points: Array.from({length: 4}, emptyPoint),
@@ -44,5 +45,6 @@ export default function DevelopmentConfig() {
     {error && <p role="alert">{error}</p>}
     <button type="button" onClick={() => download("calibration")}>Download calibration JSON</button>{" "}
     <button type="button" onClick={() => download("spatial")}>Download spatial JSON</button>
+    <RuleExport width={form.width} height={form.height} />
   </main>;
 }
