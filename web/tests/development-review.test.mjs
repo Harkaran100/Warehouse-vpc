@@ -76,6 +76,38 @@ test("validates optional stationary and line-crossing candidate totals", () => {
   assert.throws(() => parseReviewJsonl(`${start}\n${frame}\n{"type":"frame","frame_index":1,"timestamp_s":1,"count_candidates":[],"proximity_observations":[],"proximity_candidates":[]}`));
 });
 
+test("walkway candidates appear in totals, rule IDs and filters", () => {
+  const start = {type:"run_started", schema_version:1, development_only:true, count_configuration:{}, spatial_configuration:{}};
+  const frame = {type:"frame", frame_index:0, timestamp_s:0, count_candidates:[], proximity_observations:[], proximity_candidates:[],
+    walkway_traffic_candidates:[{rule_id:"walkway-1", person_track_id:3}]};
+  const end = {type:"run_completed",frames:1,count_candidates:0,proximity_candidates:0,walkway_traffic_candidates:1};
+  const output = [start, frame, end].map((item) => JSON.stringify(item)).join("\n");
+  const review = parseReviewJsonl(output);
+  assert.equal(summarizeCandidates(review).walkway, 1);
+  assert.deepEqual(ruleIds(review), ["walkway-1"]);
+  assert.deepEqual(matchingRecords(review, "walkway", "walkway-1"), [0]);
+  assert.equal(recordCandidates(review, review.records[0])[0].kind, "walkway");
+  assert.throws(() => parseReviewJsonl([start, frame, {...end, walkway_traffic_candidates:0}].map((item) => JSON.stringify(item)).join("\n")));
+  assert.throws(() => parseReviewJsonl([start, {...frame, walkway_traffic_candidates:"invalid"}].map((item) => JSON.stringify(item)).join("\n")));
+  const empty = parseReviewJsonl([start, {...end, frames:0, walkway_traffic_candidates:0}].map((item) => JSON.stringify(item)).join("\n"));
+  assert.equal(summarizeCandidates(empty).walkway, 0);
+  assert.equal(summarizeCandidates(empty).line, null);
+});
+
+test("enabled walkway requires frame fields and a completion total", () => {
+  const start = {type:"run_started", schema_version:1, development_only:true, count_configuration:{}, spatial_configuration:{}, walkway_traffic_configuration:{rule_id:"walkway-1"}};
+  const frame = {type:"frame", frame_index:0, timestamp_s:0, count_candidates:[], proximity_observations:[], proximity_candidates:[]};
+  const end = {type:"run_completed",frames:1,count_candidates:0,proximity_candidates:0};
+  const file = (...records) => records.map((record) => JSON.stringify(record)).join("\n");
+  assert.throws(() => parseReviewJsonl(file(start, frame)));
+  assert.throws(() => parseReviewJsonl(file(start, {...frame, walkway_traffic_candidates:[]}, end)));
+  assert.throws(() => parseReviewJsonl(file(start, {...end, frames:0})));
+  assert.equal(parseReviewJsonl(file(start, {...end, frames:0, walkway_traffic_candidates:0})).complete, true);
+  assert.equal(parseReviewJsonl(file(start, {...frame, walkway_traffic_candidates:[]})).complete, false);
+  assert.equal(parseReviewJsonl(file({...start, walkway_traffic_configuration:null}, frame, end)).complete, true);
+  assert.equal(parseReviewJsonl(file({...start, walkway_traffic_configuration:undefined}, frame, end)).complete, true);
+});
+
 test("distinguishes disabled, empty and invalid PPE associations", () => {
   const base = {type: "run_started", schema_version: 1, development_only: true,
     count_configuration: {}, spatial_configuration: {}};
@@ -97,7 +129,7 @@ test("summarizes and filters candidates without treating missing fields as zero"
     count_candidates: count, proximity_observations: [], proximity_candidates: proximity});
   const result = parseReviewJsonl([start, frame(0, [], []), frame(1, [{}], [{}, {}]), frame(2, [], [{}])]
     .map(JSON.stringify).join("\n"));
-  assert.deepEqual(summarizeCandidates(result), {count: 1, proximity: 3, stationary: null, line: null});
+  assert.deepEqual(summarizeCandidates(result), {count: 1, proximity: 3, stationary: null, line: null, walkway: null});
   assert.deepEqual(matchingRecords(result, "all"), [0, 1, 2]);
   assert.deepEqual(matchingRecords(result, "count"), [1]);
   assert.deepEqual(matchingRecords(result, "proximity"), [1, 2]);

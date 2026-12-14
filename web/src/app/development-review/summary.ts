@@ -5,6 +5,7 @@ export const candidateFields = {
   proximity: "proximity_candidates",
   stationary: "stationary_candidates",
   line: "line_crossing_candidates",
+  walkway: "walkway_traffic_candidates",
 } as const;
 
 export type CandidateFilter = "all" | keyof typeof candidateFields;
@@ -29,13 +30,15 @@ export function ruleIds(result: ReviewFile): string[] {
 
 // A missing optional field means that older output did not record it, not zero events.
 export function summarizeCandidates(result: ReviewFile): Record<keyof typeof candidateFields, number | null> {
-  const totals = { count: null, proximity: null, stationary: null, line: null } as Record<keyof typeof candidateFields, number | null>;
+  const totals = { count: null, proximity: null, stationary: null, line: null, walkway: null } as Record<keyof typeof candidateFields, number | null>;
   if (result.kind === "count") {
     totals.count = result.records.length;
   } else if (result.kind === "combined") {
     for (const [kind, field] of Object.entries(candidateFields) as [keyof typeof candidateFields, string][]) {
       if (result.records.length > 0 && result.records.every((record) => Array.isArray(record[field]))) {
         totals[kind] = result.records.reduce((total, record) => total + (record[field] as unknown[]).length, 0);
+      } else if (result.records.length === 0 && result.complete && result.completion?.[field] === 0) {
+        totals[kind] = 0;
       }
     }
   } else if (result.records.length > 0 && result.records.every((record) => Array.isArray(record.development_proximity_events))) {

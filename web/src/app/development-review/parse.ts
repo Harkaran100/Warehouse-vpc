@@ -6,6 +6,7 @@ export type ReviewFile = {
   records: RecordValue[];
   complete: boolean | null;
   truncated: boolean;
+  completion?: RecordValue;
 };
 
 function object(value: unknown): value is RecordValue {
@@ -57,9 +58,13 @@ export function parseReviewJsonl(text: string): ReviewFile {
       if (ppeConfig !== undefined && ppeConfig !== null && !object(ppeConfig)) {
         throw new Error("Invalid PPE association configuration.");
       }
+      const walkwayConfig = metadata.walkway_traffic_configuration;
+      if (walkwayConfig !== undefined && walkwayConfig !== null && !object(walkwayConfig)) {
+        throw new Error("Invalid walkway traffic configuration.");
+      }
       let countCandidates = 0;
       let proximityCandidates = 0;
-      const optionalFields = ["stationary_candidates", "line_crossing_candidates"] as const;
+      const optionalFields = ["stationary_candidates", "line_crossing_candidates", "walkway_traffic_candidates"] as const;
       const optionalTotals = new Map<string, number>();
       for (const [index, value] of records.entries()) {
         if (value.type !== "frame" || !Number.isInteger(value.frame_index)
@@ -91,6 +96,9 @@ export function parseReviewJsonl(text: string): ReviewFile {
           throw new Error(`Inconsistent ${field} across combined frames.`);
         }
       }
+      if (object(walkwayConfig) && records.some((record) => !Array.isArray(record.walkway_traffic_candidates))) {
+        throw new Error("Enabled walkway traffic is missing frame candidates.");
+      }
       if (completion) {
         const last = values.at(-1)!;
         if (last.frames !== records.length || last.count_candidates !== countCandidates
@@ -105,8 +113,12 @@ export function parseReviewJsonl(text: string): ReviewFile {
             }
           }
         }
+        if (object(walkwayConfig) && last.walkway_traffic_candidates === undefined) {
+          throw new Error("Enabled walkway traffic is missing its completion total.");
+        }
       }
-      return { kind: "combined", metadata, records, complete: completion, truncated };
+      return { kind: "combined", metadata, records, complete: completion, truncated,
+        completion: completion ? values.at(-1) : undefined };
     }
     for (const [index, value] of records.entries()) {
       if (value.type !== "zone_count_candidate" || !Number.isInteger(value.frame_index)) {
