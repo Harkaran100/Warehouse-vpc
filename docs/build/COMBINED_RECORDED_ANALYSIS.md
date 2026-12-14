@@ -77,6 +77,25 @@ files to the camera and desired object categories, add either or both options:
 --line-crossing-rule config/development/line_crossing_rule.json
 ```
 
+Repeat either option with different JSON files to run several stationary or
+line-crossing rules in the same tracker pass. Each rule needs a unique
+`rule_id` across both types. Rules maintain separate track histories and emit
+their own candidates; the run metadata records all configurations in
+`stationary_configurations` and `line_crossing_configurations`. The singular
+configuration fields remain available when exactly one rule of that type is
+provided.
+
+`--count-rule` and `--spatial-config` can likewise be repeated. Give each
+count rule a distinct `rule_id`, and give each spatial configuration a distinct
+`rule_id` (omitting it defaults to `proximity`). Every spatial configuration
+has its own monitor and event state, so its motion-zone geometry and trigger
+settings are independent. When more than one spatial configuration is used,
+each proximity observation and candidate has a `rule_id`; the single-rule
+record format stays unchanged. Count candidates already contain their rule ID
+and configuration hash, and optional SQLite persistence records the matching
+configuration for each rule. The plural metadata fields contain every
+configuration; legacy singular count and spatial fields describe the first.
+
 The stationary rule projects the bottom centre of each matching tracked box
 onto the calibrated ground plane and checks its displacement from an anchor in
 metres. A point outside the calibrated region clears that track's interval.

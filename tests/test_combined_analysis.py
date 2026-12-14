@@ -228,6 +228,47 @@ def test_optional_rules_clear_history_when_track_category_changes() -> None:
     assert rules.evaluate([det("person", 15, 2)], 2) == ([], [])
 
 
+def test_multiple_optional_rules_keep_independent_track_state() -> None:
+    _, monitor, _ = _components()
+    stationary = [
+        StationaryRule(rule_id="short", category="person", max_displacement_m=1,
+                       minimum_duration_s=1, max_gap_s=3),
+        StationaryRule(rule_id="long", category="person", max_displacement_m=1,
+                       minimum_duration_s=2, max_gap_s=3),
+    ]
+    lines = [
+        LineCrossingRule(rule_id="up", category="person", start_px=(0, 10), end_px=(100, 10),
+                         dead_band_px=0, max_gap_s=3, direction="NEGATIVE_TO_POSITIVE"),
+        LineCrossingRule(rule_id="down", category="person", start_px=(0, 10), end_px=(100, 10),
+                         dead_band_px=0, max_gap_s=3, direction="POSITIVE_TO_NEGATIVE"),
+    ]
+    rules = OptionalRules(monitor.calibration, stationary=stationary, line=lines)
+
+    def person(y: float, t: int) -> TrackedDetection:
+        return TrackedDetection(label="person", confidence=0.9, box=BoundingBox(20, 0, 30, y),
+                                frame_index=t, timestamp_s=t, track_id=1)
+
+    assert rules.evaluate([person(5, 0)], 0) == ([], [])
+    stationary_events, crossing_events = rules.evaluate([person(15, 1)], 1)
+    assert [event["rule_id"] for event in stationary_events] == ["short"]
+    assert [event["rule_id"] for event in crossing_events] == ["up"]
+    stationary_events, crossing_events = rules.evaluate([person(15, 2)], 2)
+    assert [event["rule_id"] for event in stationary_events] == ["long"]
+    assert crossing_events == []
+    rules.reset()
+    assert rules.evaluate([person(15, 3)], 3) == ([], [])
+
+
+def test_multiple_optional_rules_reject_duplicate_ids() -> None:
+    _, monitor, _ = _components()
+    stationary = StationaryRule(rule_id="same", category="person", max_displacement_m=1,
+                                minimum_duration_s=1, max_gap_s=2)
+    line = LineCrossingRule(rule_id="same", category="person", start_px=(0, 10),
+                            end_px=(100, 10), dead_band_px=0, max_gap_s=2)
+    with pytest.raises(ValueError, match="IDs must be unique"):
+        OptionalRules(monitor.calibration, stationary=[stationary], line=[line])
+
+
 def test_visible_ppe_outputs_matches_ambiguity_and_unmatched_without_missing_claims(
     tmp_path: Path,
 ) -> None:
@@ -375,6 +416,34 @@ def test_cli_loads_configurations_and_rejects_mismatched_camera(
     event_id = entries[2]["count_candidates"][0]["development_record"]["event_id"]
     with CountCandidateStore(database) as store:
         assert store.get(event_id) is not None
+    (tmp_path / "rule2.json").write_text(json.dumps({**rule, "rule_id": "one-worker",
+                                                       "minimum_count": 1}))
+    (tmp_path / "spatial2.json").write_text(json.dumps({**spatial, "rule_id": "narrow",
+                                                          "threshold_m": 0.1}))
+    multi_output = tmp_path / "multi.jsonl"
+    multi_database = tmp_path / "multi.db"
+    multi_args = [*args, "--output", str(multi_output), "--candidate-db", str(multi_database),
+                  "--count-rule", str(tmp_path / "rule2.json"),
+                  "--spatial-config", str(tmp_path / "spatial2.json")]
+    assert combined_analysis.main(multi_args) == 0
+    multi = [json.loads(line) for line in multi_output.read_text().splitlines()]
+    assert len(multi[0]["count_configurations"]) == 2
+    assert len(multi[0]["spatial_configurations"]) == 2
+    assert {event["rule_id"] for event in multi[2]["count_candidates"]} == {
+        "two-workers", "one-worker",
+    }
+    assert {event["rule_id"] for event in multi[2]["proximity_candidates"]} == {"proximity"}
+    assert {item["rule_id"] for item in multi[2]["proximity_observations"]} == {
+        "proximity", "narrow",
+    }
+    with CountCandidateStore(multi_database) as store:
+        for event in multi[2]["count_candidates"]:
+            saved = store.get(event["development_record"]["event_id"])
+            assert saved is not None and saved.rule.rule_id == event["rule_id"]
+    with pytest.raises(ValueError, match="count rule IDs must be unique"):
+        combined_analysis.main([*args, "--count-rule", str(tmp_path / "rule.json")])
+    with pytest.raises(ValueError, match="spatial rule IDs must be unique"):
+        combined_analysis.main([*args, "--spatial-config", str(tmp_path / "spatial.json")])
     ppe_config = tmp_path / "ppe.json"
     ppe_config.write_text(json.dumps({"labels": ["hard-hat"], "minimum_coverage": 0.5}))
     with pytest.raises(ValueError, match="required labels.*hard-hat"):

@@ -49,6 +49,7 @@ class SpatialConfig(BaseModel):
     """Development spatial geometry and proximity-event parameters."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
+    rule_id: str = Field(default="proximity", min_length=1)
     worker_label: str = Field(min_length=1)
     vehicle_label: str = Field(min_length=1)
     base_radius_m: float = Field(gt=0, allow_inf_nan=False)
@@ -141,56 +142,61 @@ class OptionalRules:
     """Stream-scoped optional helpers; track changes never join class histories."""
 
     def __init__(
-        self, calibration: GroundPlaneCalibration, *, stationary: StationaryRule | None,
-        line: LineCrossingRule | None,
+        self, calibration: GroundPlaneCalibration, *,
+        stationary: StationaryRule | Iterable[StationaryRule] | None,
+        line: LineCrossingRule | Iterable[LineCrossingRule] | None,
     ) -> None:
         self.calibration = calibration
-        self.stationary_rule = stationary
-        self.line_rule = line
-        self.stationary = StationaryEvaluator(stationary) if stationary is not None else None
+        self.stationary_rules = ((stationary,) if isinstance(stationary, StationaryRule)
+                                 else tuple(stationary or ()))
+        self.line_rules = ((line,) if isinstance(line, LineCrossingRule) else tuple(line or ()))
+        ids = [rule.rule_id for rule in (*self.stationary_rules, *self.line_rules)]
+        if len(ids) != len(set(ids)):
+            raise ValueError("optional rule IDs must be unique")
+        self.stationary = [StationaryEvaluator(rule) for rule in self.stationary_rules]
         self.reset()
 
     def reset(self) -> None:
-        if self.stationary is not None:
-            self.stationary.reset()
-        self._lines: dict[int, tuple[LineCrossingEvaluator, float]] = {}
+        for evaluator in self.stationary:
+            evaluator.reset()
+        self._lines: dict[tuple[str, int], tuple[LineCrossingEvaluator, float]] = {}
 
     def evaluate(
         self, detections: list[TrackedDetection], timestamp_s: float,
     ) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
         stationary_events: list[dict[str, object]] = []
         line_events: list[dict[str, object]] = []
-        if self.stationary is not None and self.stationary_rule is not None:
+        for rule, evaluator in zip(self.stationary_rules, self.stationary, strict=True):
             positions = {
                 det.track_id: (
                     self.calibration.project_box(det.box)
-                    if det.label == self.stationary_rule.category else None
+                    if det.label == rule.category else None
                 )
                 for det in detections if det.track_id >= 0
             }
-            stationary_events = [
-                {"rule_id": self.stationary_rule.rule_id, "category": self.stationary_rule.category,
-                 **asdict(event)} for event in self.stationary.evaluate(positions, timestamp_s)
-            ]
-        if self.line_rule is not None:
-            rule = self.line_rule
-            for track_id, (_, last_seen) in tuple(self._lines.items()):
-                if timestamp_s - last_seen > rule.max_gap_s:
-                    del self._lines[track_id]
+            stationary_events.extend(
+                {"rule_id": rule.rule_id, "category": rule.category, **asdict(event)}
+                for event in evaluator.evaluate(positions, timestamp_s)
+            )
+        for rule in self.line_rules:
+            for key, (_, last_seen) in tuple(self._lines.items()):
+                if key[0] == rule.rule_id and timestamp_s - last_seen > rule.max_gap_s:
+                    del self._lines[key]
             for det in detections:
                 if det.track_id < 0:
                     continue
+                key = (rule.rule_id, det.track_id)
                 if det.label != rule.category:
-                    self._lines.pop(det.track_id, None)
+                    self._lines.pop(key, None)
                     continue
-                previous = self._lines.get(det.track_id)
+                previous = self._lines.get(key)
                 line = previous[0] if previous is not None else LineCrossingEvaluator(
                     rule.start_px, rule.end_px, dead_band=rule.dead_band_px,
                     max_gap_s=rule.max_gap_s,
                 )
                 point = ((det.box.x1 + det.box.x2) / 2, det.box.y2)
                 event = line.update(det.track_id, timestamp_s, point)
-                self._lines[det.track_id] = (line, timestamp_s)
+                self._lines[key] = (line, timestamp_s)
                 if event is not None and (rule.direction == "both" or event.direction == rule.direction):
                     line_events.append({"rule_id": rule.rule_id, "category": rule.category,
                                         **asdict(event)})
@@ -210,6 +216,16 @@ class LocalCountPersistence:
     identity: EvidenceIdentityContext
     rule: ZoneCountConfig
     profile: LocationProfile
+    additional_rules: tuple[ZoneCountConfig, ...] = ()
+
+
+@dataclass(frozen=True)
+class SpatialAnalysis:
+    """One independently configured spatial monitor and proximity evaluator."""
+
+    rule_id: str
+    monitor: SpatialMonitor
+    proximity: ProximityEventEvaluator
 
 
 def run_frames(
@@ -219,13 +235,31 @@ def run_frames(
     metadata: dict[str, object], optional_rules: OptionalRules | None = None,
     ppe_config: PpeAssociationConfig | None = None,
     count_persistence: LocalCountPersistence | None = None,
+    additional_counts: tuple[ZoneCountEvaluator, ...] = (),
+    additional_spatial: tuple[SpatialAnalysis, ...] = (),
+    primary_spatial_id: str = "proximity",
 ) -> tuple[int, int, int]:
     """Run one stream, returning frame, count-event and proximity-event totals."""
     if wall_start.tzinfo is None or wall_start.utcoffset() is None:
         raise ValueError("wall start must include a timezone offset")
     if width <= 0 or height <= 0:
         raise ValueError("frame dimensions must be positive")
+    spatial_analyses = (SpatialAnalysis(primary_spatial_id, monitor, proximity), *additional_spatial)
+    spatial_ids = [analysis.rule_id for analysis in spatial_analyses]
+    if any(not rule_id.strip() for rule_id in spatial_ids) or len(set(spatial_ids)) != len(spatial_ids):
+        raise ValueError("spatial rule IDs must be nonempty and unique")
+    counts = (count, *additional_counts)
+    if len({id(evaluator) for evaluator in counts}) != len(counts):
+        raise ValueError("count evaluators must have independent state")
+    if (len({id(analysis.monitor) for analysis in spatial_analyses}) != len(spatial_analyses)
+            or len({id(analysis.proximity) for analysis in spatial_analyses}) != len(spatial_analyses)):
+        raise ValueError("spatial evaluators must have independent state")
+    persisted_rules = {}
     if count_persistence is not None:
+        persisted_rules = {rule.rule_id: rule for rule in
+                           (count_persistence.rule, *count_persistence.additional_rules)}
+        if len(persisted_rules) != 1 + len(count_persistence.additional_rules):
+            raise ValueError("count rule IDs must be unique")
         database = count_persistence.database
         if database.resolve() == output.resolve():
             raise ValueError("candidate database and JSONL output must differ")
@@ -234,9 +268,11 @@ def run_frames(
             if path.exists():
                 raise FileExistsError(f"candidate database path already exists: {path}")
     tracker.reset()
-    count.reset()
-    monitor.reset()
-    proximity.reset()
+    for evaluator in counts:
+        evaluator.reset()
+    for analysis in spatial_analyses:
+        analysis.monitor.reset()
+        analysis.proximity.reset()
     if optional_rules is not None:
         optional_rules.reset()
     frame_count = count_events = proximity_events = stationary_count = line_count = 0
@@ -276,9 +312,16 @@ def run_frames(
                 detections = tracker.detect(frame)
                 if any(det.frame_index != frame.index for det in detections):
                     raise ValueError("detections must belong to the current frame")
-                observations = monitor.observe(detections, frame.timestamp_s)
-                near_events = proximity.evaluate(observations, frame.timestamp_s)
-                zone_events = count.evaluate(detections, frame.timestamp_s, wall_time)
+                observation_records = []
+                proximity_records = []
+                for analysis in spatial_analyses:
+                    observations = analysis.monitor.observe(detections, frame.timestamp_s)
+                    near_events = analysis.proximity.evaluate(observations, frame.timestamp_s)
+                    prefix = {"rule_id": analysis.rule_id} if len(spatial_analyses) > 1 else {}
+                    observation_records.extend({**prefix, **asdict(item)} for item in observations)
+                    proximity_records.extend({**prefix, **asdict(event)} for event in near_events)
+                zone_events = [event for evaluator in counts
+                               for event in evaluator.evaluate(detections, frame.timestamp_s, wall_time)]
                 stationary_events, line_events = (
                     optional_rules.evaluate(detections, frame.timestamp_s)
                     if optional_rules is not None else ([], [])
@@ -289,7 +332,7 @@ def run_frames(
                     candidate = asdict(event)
                     if store is not None and count_persistence is not None:
                         record = CountCandidateRecord.from_candidate(
-                            event, rule=count_persistence.rule, profile=count_persistence.profile,
+                            event, rule=persisted_rules[event.rule_id], profile=count_persistence.profile,
                             identity=count_persistence.identity, wall_start=wall_start,
                         )
                         store.save(record)
@@ -302,15 +345,15 @@ def run_frames(
                     "type": "frame", "frame_index": frame.index,
                     "timestamp_s": frame.timestamp_s, "wall_time": wall_time.isoformat(),
                     "count_candidates": count_records,
-                    "proximity_observations": [asdict(item) for item in observations],
-                    "proximity_candidates": [asdict(event) for event in near_events],
+                    "proximity_observations": observation_records,
+                    "proximity_candidates": proximity_records,
                     "stationary_candidates": stationary_events,
                     "line_crossing_candidates": line_events,
                     "visible_ppe_associations": associations,
                 })
                 frame_count += 1
                 count_events += len(zone_events)
-                proximity_events += len(near_events)
+                proximity_events += len(proximity_records)
                 stationary_count += len(stationary_events)
                 line_count += len(line_events)
                 last_timestamp = frame.timestamp_s
@@ -321,9 +364,11 @@ def run_frames(
             })
     finally:
         tracker.reset()
-        count.reset()
-        monitor.reset()
-        proximity.reset()
+        for evaluator in counts:
+            evaluator.reset()
+        for analysis in spatial_analyses:
+            analysis.monitor.reset()
+            analysis.proximity.reset()
         if optional_rules is not None:
             optional_rules.reset()
     return frame_count, count_events, proximity_events
@@ -344,14 +389,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--video", required=True, type=Path)
     parser.add_argument("--detector", required=True, type=Path)
     parser.add_argument("--profile", required=True, type=Path)
-    parser.add_argument("--count-rule", required=True, type=Path)
+    parser.add_argument("--count-rule", required=True, type=Path, action="append",
+                        help="count rule JSON; repeat for multiple rules")
     parser.add_argument("--calibration", required=True, type=Path)
-    parser.add_argument("--spatial-config", required=True, type=Path)
+    parser.add_argument("--spatial-config", required=True, type=Path, action="append",
+                        help="spatial rule JSON; repeat with distinct rule IDs")
     parser.add_argument("--wall-start", required=True, type=_wall_start)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--target-fps", type=float)
-    parser.add_argument("--stationary-rule", type=Path, help="optional stationary rule JSON")
-    parser.add_argument("--line-crossing-rule", type=Path, help="optional image-line rule JSON")
+    parser.add_argument("--stationary-rule", type=Path, action="append", default=[],
+                        help="stationary rule JSON; repeat for multiple rules")
+    parser.add_argument("--line-crossing-rule", type=Path, action="append", default=[],
+                        help="image-line rule JSON; repeat for multiple rules")
     parser.add_argument("--ppe-config", type=Path, help="optional visible-PPE association JSON")
     parser.add_argument(
         "--candidate-db", type=Path,
@@ -368,16 +417,23 @@ def main(argv: list[str] | None = None) -> int:
     calibration = GroundPlaneCalibration(
         calibration_config.image_points, calibration_config.world_points_m,
     )
-    spatial = SpatialConfig.model_validate_json(args.spatial_config.read_text())
-    count_config = ZoneCountConfig.model_validate_json(args.count_rule.read_text())
-    stationary = (StationaryRule.model_validate_json(args.stationary_rule.read_text())
-                  if args.stationary_rule else None)
-    line = (LineCrossingRule.model_validate_json(args.line_crossing_rule.read_text())
-            if args.line_crossing_rule else None)
+    spatial_configs = [SpatialConfig.model_validate_json(path.read_text())
+                       for path in args.spatial_config]
+    count_configs = [ZoneCountConfig.model_validate_json(path.read_text())
+                     for path in args.count_rule]
+    for name, rules in (("spatial", spatial_configs), ("count", count_configs)):
+        ids = [rule.rule_id for rule in rules]
+        if len(set(ids)) != len(ids):
+            raise ValueError(f"{name} rule IDs must be unique")
+    stationary = [StationaryRule.model_validate_json(path.read_text())
+                  for path in args.stationary_rule]
+    line = [LineCrossingRule.model_validate_json(path.read_text())
+            for path in args.line_crossing_rule]
+    optional_rules = OptionalRules(calibration, stationary=stationary, line=line)
     ppe = (PpeAssociationConfig.model_validate_json(args.ppe_config.read_text())
            if args.ppe_config else None)
-    if line is not None:
-        line.validate_geometry(profile.frame_width, profile.frame_height)
+    for rule in line:
+        rule.validate_geometry(profile.frame_width, profile.frame_height)
     detector = load_detector_config(args.detector)
 
     from warehouse_vpc.inference import YoloTracker
@@ -389,51 +445,62 @@ def main(argv: list[str] | None = None) -> int:
     )
     tracker.load()
     labels = tracker.class_names
-    required = {spatial.worker_label, spatial.vehicle_label, count_config.category}
-    if stationary is not None:
-        required.add(stationary.category)
-    if line is not None:
-        required.add(line.category)
+    required = {label for rule in spatial_configs for label in (rule.worker_label, rule.vehicle_label)}
+    required.update(rule.category for rule in count_configs)
+    required.update(rule.category for rule in stationary)
+    required.update(rule.category for rule in line)
     if ppe is not None:
         required.update(("person", *ppe.labels))
     if not required.issubset(labels):
         raise ValueError(f"Tracker does not enable required labels: {sorted(required - set(labels))}")
-    count = ZoneCountEvaluator(count_config, profile, enabled_labels=labels)
-    monitor = SpatialMonitor(
-        calibration, worker_label=spatial.worker_label, vehicle_label=spatial.vehicle_label,
-        base_radius_m=spatial.base_radius_m, lookahead_s=spatial.lookahead_s,
-        max_extension_m=spatial.max_extension_m, max_gap_s=spatial.motion_max_gap_s,
-    )
-    proximity = ProximityEventEvaluator(
-        min_duration_s=spatial.minimum_duration_s, max_gap_s=spatial.event_max_gap_s,
-        threshold_m=spatial.threshold_m, trigger=spatial.trigger,
-    )
+    counts = [ZoneCountEvaluator(rule, profile, enabled_labels=labels) for rule in count_configs]
+    spatial_analyses = [SpatialAnalysis(
+        rule_id=spatial.rule_id,
+        monitor=SpatialMonitor(
+            calibration, worker_label=spatial.worker_label, vehicle_label=spatial.vehicle_label,
+            base_radius_m=spatial.base_radius_m, lookahead_s=spatial.lookahead_s,
+            max_extension_m=spatial.max_extension_m, max_gap_s=spatial.motion_max_gap_s,
+        ),
+        proximity=ProximityEventEvaluator(
+            min_duration_s=spatial.minimum_duration_s, max_gap_s=spatial.event_max_gap_s,
+            threshold_m=spatial.threshold_m, trigger=spatial.trigger,
+        ),
+    ) for spatial in spatial_configs]
     metadata: dict[str, object] = {
         "schema_version": 1, "video": str(args.video), "camera_id": profile.camera_id,
         "location_profile_hash": profile.content_hash,
-        "count_configuration": count_config.model_dump(mode="json"),
-        "count_config_hash": count_config.content_hash,
-        "spatial_configuration": spatial.model_dump(mode="json"),
+        "count_configuration": count_configs[0].model_dump(mode="json"),
+        "count_config_hash": count_configs[0].content_hash,
+        "spatial_configuration": spatial_configs[0].model_dump(mode="json"),
+        "count_configurations": [rule.model_dump(mode="json") for rule in count_configs],
+        "count_config_hashes": [rule.content_hash for rule in count_configs],
+        "spatial_configurations": [rule.model_dump(mode="json") for rule in spatial_configs],
         "calibration": calibration_config.model_dump(mode="json"),
         "detector_configuration": detector.model_dump(mode="json"),
-        "stationary_configuration": stationary.model_dump(mode="json") if stationary else None,
-        "line_crossing_configuration": line.model_dump(mode="json") if line else None,
+        "stationary_configuration": stationary[0].model_dump(mode="json") if len(stationary) == 1 else None,
+        "line_crossing_configuration": line[0].model_dump(mode="json") if len(line) == 1 else None,
+        "stationary_configurations": [rule.model_dump(mode="json") for rule in stationary],
+        "line_crossing_configurations": [rule.model_dump(mode="json") for rule in line],
         "ppe_association_configuration": ppe.model_dump(mode="json") if ppe else None,
     }
     persistence = (
         LocalCountPersistence(
             database=args.candidate_db, identity=EvidenceIdentityContext.for_upload_path(args.video),
-            rule=count_config, profile=profile,
+            rule=count_configs[0], profile=profile, additional_rules=tuple(count_configs[1:]),
         ) if args.candidate_db else None
     )
     with FileFrameSource(str(args.video), target_fps=args.target_fps) as source:
         result = run_frames(
-            source.frames(), tracker, count, monitor, proximity, output=args.output,
+            source.frames(), tracker, counts[0], spatial_analyses[0].monitor,
+            spatial_analyses[0].proximity, output=args.output,
             width=profile.frame_width, height=profile.frame_height,
             wall_start=args.wall_start, metadata=metadata,
-            optional_rules=OptionalRules(calibration, stationary=stationary, line=line),
+            optional_rules=optional_rules,
             ppe_config=ppe,
             count_persistence=persistence,
+            additional_counts=tuple(counts[1:]),
+            primary_spatial_id=spatial_analyses[0].rule_id,
+            additional_spatial=tuple(spatial_analyses[1:]),
         )
     print(f"Processed {result[0]} frames; {result[1]} count and {result[2]} proximity candidates")
     return 0
