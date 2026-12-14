@@ -1,12 +1,28 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parseReviewJsonl } from "../src/app/development-review/parse.ts";
+import { matchingRecords, recordCandidates, ruleIds, summarizeCandidates } from "../src/app/development-review/summary.ts";
 
 test("parses spatial observations and reports unknown completeness", () => {
   const output = parseReviewJsonl('{"type":"metadata","schema_version":1}\n{"type":"frame","frame_index":0,"timestamp_s":0,"observations":[]}');
   assert.equal(output.kind, "spatial");
   assert.equal(output.complete, null);
   assert.equal(output.records.length, 1);
+});
+
+test("finds individual rule IDs and multiple candidates in a frame", () => {
+  const start = {type: "run_started", schema_version: 1, development_only: true,
+    count_configuration: {}, spatial_configuration: {}};
+  const frame = {type: "frame", frame_index: 4, timestamp_s: 1, count_candidates: [{rule_id: "workers"}, {rule_id: "forklifts"}],
+    proximity_observations: [], proximity_candidates: [{worker_track_id: 1, vehicle_track_id: 2}],
+    stationary_candidates: [{rule_id: "parked"}], line_crossing_candidates: []};
+  const result = parseReviewJsonl([start, frame].map(JSON.stringify).join("\n"));
+  assert.deepEqual(ruleIds(result), ["forklifts", "parked", "workers"]);
+  assert.equal(recordCandidates(result, result.records[0]).length, 4);
+  assert.equal(recordCandidates(result, result.records[0])[2].ruleId, null);
+  assert.deepEqual(matchingRecords(result, "count", "forklifts"), [0]);
+  assert.deepEqual(matchingRecords(result, "stationary", "forklifts"), []);
+  assert.deepEqual(matchingRecords(result, "all", "parked"), [0]);
 });
 
 test("distinguishes completed and interrupted count runs", () => {
@@ -72,4 +88,21 @@ test("distinguishes disabled, empty and invalid PPE associations", () => {
   assert.throws(() => parseReviewJsonl(run({labels: ["hard-hat"]}, null)));
   assert.throws(() => parseReviewJsonl(run(null, [])));
   assert.throws(() => parseReviewJsonl(run({labels: ["hard-hat"]}, "invalid")));
+});
+
+test("summarizes and filters candidates without treating missing fields as zero", () => {
+  const start = {type: "run_started", schema_version: 1, development_only: true,
+    count_configuration: {}, spatial_configuration: {}};
+  const frame = (index, count, proximity) => ({type: "frame", frame_index: index, timestamp_s: index,
+    count_candidates: count, proximity_observations: [], proximity_candidates: proximity});
+  const result = parseReviewJsonl([start, frame(0, [], []), frame(1, [{}], [{}, {}]), frame(2, [], [{}])]
+    .map(JSON.stringify).join("\n"));
+  assert.deepEqual(summarizeCandidates(result), {count: 1, proximity: 3, stationary: null, line: null});
+  assert.deepEqual(matchingRecords(result, "all"), [0, 1, 2]);
+  assert.deepEqual(matchingRecords(result, "count"), [1]);
+  assert.deepEqual(matchingRecords(result, "proximity"), [1, 2]);
+  assert.deepEqual(matchingRecords(result, "stationary"), []);
+  const count = parseReviewJsonl('{"type":"run_started","development_only":true}\n{"type":"zone_count_candidate","frame_index":3}');
+  assert.equal(summarizeCandidates(count).count, 1);
+  assert.deepEqual(matchingRecords(count, "count"), [0]);
 });

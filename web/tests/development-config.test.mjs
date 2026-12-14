@@ -23,3 +23,11 @@ test("rejects missing, nonfinite, out of frame and invalid quadrilaterals", () =
   const d = input(); [d.points[1], d.points[2]] = [d.points[2], d.points[1]]; assert.throws(() => buildDevelopmentConfigs(d));
   const e = input(); e.threshold = "0"; assert.throws(() => buildDevelopmentConfigs(e));
 });
+test("exports dynamic-zone trigger without a distance threshold", () => {
+  const values = input(); values.trigger = "dynamic_zone"; values.threshold = ""; values.spatialRuleId = "moving-forklift";
+  const result = buildDevelopmentConfigs(values);
+  assert.equal(result.spatial.trigger, "dynamic_zone");
+  assert.equal(result.spatial.threshold_m, null);
+  assert.equal(result.spatial.rule_id, "moving-forklift");
+  values.spatialRuleId = " "; assert.throws(() => buildDevelopmentConfigs(values));
+});

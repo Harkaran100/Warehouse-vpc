@@ -7,7 +7,7 @@ import RuleExport from "./rule-export";
 
 const emptyPoint = (): PointInput => ({imageX: "", imageY: "", worldX: "", worldY: ""});
 const initial: ConfigInput = {cameraId: "", width: "", height: "", points: Array.from({length: 4}, emptyPoint),
-  baseRadius: "1", lookahead: "1", maxExtension: "3", motionGap: "1", threshold: "2", duration: "0.5", eventGap: "1"};
+  baseRadius: "1", lookahead: "1", maxExtension: "3", motionGap: "1", threshold: "2", duration: "0.5", eventGap: "1", trigger: "distance", spatialRuleId: "proximity"};
 
 export default function DevelopmentConfig() {
   const [form, setForm] = useState(initial);
@@ -21,7 +21,7 @@ export default function DevelopmentConfig() {
       URL.revokeObjectURL(url); setError("");
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Invalid configuration."); }
   }
-  function field(key: Exclude<keyof ConfigInput, "points">, label: string) {
+  function field(key: Exclude<keyof ConfigInput, "points" | "trigger">, label: string) {
     return <label>{label} <input value={form[key]} onChange={(event) => setForm({...form, [key]: event.target.value})} /></label>;
   }
   return <main style={{maxWidth: "70rem", margin: "2rem auto", padding: "0 1rem"}}>
@@ -37,10 +37,14 @@ export default function DevelopmentConfig() {
       }} /></label>)}
     </fieldset>)}</fieldset>
     <fieldset><legend>Development distance settings</legend>
+      {field("spatialRuleId", "Spatial rule ID")}
+      <label>Trigger <select value={form.trigger} onChange={(event) => setForm({...form, trigger: event.target.value as "distance" | "dynamic_zone"})}>
+        <option value="distance">Fixed distance</option><option value="dynamic_zone">Speed-aware dynamic zone</option>
+      </select></label>
       {field("baseRadius", "Base radius (m)")}{field("lookahead", "Lookahead (s)")}{field("maxExtension", "Max extension (m)")}
-      {field("motionGap", "Motion gap (s)")}{field("threshold", "Distance threshold (m)")}
+      {field("motionGap", "Motion gap (s)")}{form.trigger === "distance" && field("threshold", "Distance threshold (m)")}
       {field("duration", "Minimum duration (s)")}{field("eventGap", "Event gap (s)")}
-      <p>Uses person and forklift labels and a distance trigger. Initial values are examples, not validated site thresholds.</p>
+      <p>Uses person and forklift labels. Give each spatial rule a distinct ID when using more than one. Initial values are examples, not validated site thresholds.</p>
     </fieldset>
     {error && <p role="alert">{error}</p>}
     <button type="button" onClick={() => download("calibration")}>Download calibration JSON</button>{" "}
