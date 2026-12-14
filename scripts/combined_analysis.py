@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from warehouse_vpc.common.config import load_detector_config
 from warehouse_vpc.common.types import Frame, TrackedDetection
 from warehouse_vpc.line_crossing import LineCrossingEvaluator
+from warehouse_vpc.ppe_association import PPE_LABELS, associate_ppe
 from warehouse_vpc.proximity_events import ProximityEventEvaluator
 from warehouse_vpc.spatial import GroundPlaneCalibration, Point2D
 from warehouse_vpc.spatial_monitor import SpatialMonitor
@@ -89,6 +90,47 @@ class LineCrossingRule(BaseModel):
                 raise ValueError("line endpoints must be finite and within the frame")
         LineCrossingEvaluator(self.start_px, self.end_px, dead_band=self.dead_band_px,
                               max_gap_s=self.max_gap_s)
+
+
+class PpeAssociationConfig(BaseModel):
+    """Visible PPE labels to compare with person boxes in each frame."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    labels: tuple[str, ...] = Field(min_length=1)
+    minimum_coverage: float = Field(gt=0, le=1, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def validate_labels(self) -> PpeAssociationConfig:
+        if len(set(self.labels)) != len(self.labels) or not set(self.labels).issubset(PPE_LABELS):
+            raise ValueError("PPE labels must be distinct and supported by the association helper")
+        return self
+
+
+def ppe_candidates(
+    detections: list[TrackedDetection], config: PpeAssociationConfig,
+) -> list[dict[str, object]]:
+    """Describe visible box associations; untracked boxes remain eligible."""
+    selected = [(index, det) for index, det in enumerate(detections)
+                if det.label == "person" or det.label in config.labels]
+    filtered = [det for _, det in selected]
+
+    def describe(index: int) -> dict[str, object]:
+        original_index, det = selected[index]
+        return {
+            "detection_index": original_index, "label": det.label,
+            "track_id": det.track_id if det.track_id >= 0 else None,
+            "box_xyxy": [det.box.x1, det.box.y1, det.box.x2, det.box.y2],
+            "confidence": det.confidence,
+        }
+
+    return [
+        {
+            "status": result.status.value,
+            "ppe": describe(result.ppe_index),
+            "person_candidates": [describe(index) for index in result.person_indexes],
+        }
+        for result in associate_ppe(filtered, minimum_coverage=config.minimum_coverage)
+    ]
 
 
 class OptionalRules:
@@ -161,6 +203,7 @@ def run_frames(
     monitor: SpatialMonitor, proximity: ProximityEventEvaluator, *,
     output: Path, width: int, height: int, wall_start: datetime.datetime,
     metadata: dict[str, object], optional_rules: OptionalRules | None = None,
+    ppe_config: PpeAssociationConfig | None = None,
 ) -> tuple[int, int, int]:
     """Run one stream, returning frame, count-event and proximity-event totals."""
     if wall_start.tzinfo is None or wall_start.utcoffset() is None:
@@ -203,6 +246,7 @@ def run_frames(
                     optional_rules.evaluate(detections, frame.timestamp_s)
                     if optional_rules is not None else ([], [])
                 )
+                associations = ppe_candidates(detections, ppe_config) if ppe_config else None
                 write({
                     "type": "frame", "frame_index": frame.index,
                     "timestamp_s": frame.timestamp_s, "wall_time": wall_time.isoformat(),
@@ -211,6 +255,7 @@ def run_frames(
                     "proximity_candidates": [asdict(event) for event in near_events],
                     "stationary_candidates": stationary_events,
                     "line_crossing_candidates": line_events,
+                    "visible_ppe_associations": associations,
                 })
                 frame_count += 1
                 count_events += len(zone_events)
@@ -256,6 +301,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--target-fps", type=float)
     parser.add_argument("--stationary-rule", type=Path, help="optional stationary rule JSON")
     parser.add_argument("--line-crossing-rule", type=Path, help="optional image-line rule JSON")
+    parser.add_argument("--ppe-config", type=Path, help="optional visible-PPE association JSON")
     args = parser.parse_args(argv)
 
     profile = load_location_profile(args.profile)
@@ -273,6 +319,8 @@ def main(argv: list[str] | None = None) -> int:
                   if args.stationary_rule else None)
     line = (LineCrossingRule.model_validate_json(args.line_crossing_rule.read_text())
             if args.line_crossing_rule else None)
+    ppe = (PpeAssociationConfig.model_validate_json(args.ppe_config.read_text())
+           if args.ppe_config else None)
     if line is not None:
         line.validate_geometry(profile.frame_width, profile.frame_height)
     detector = load_detector_config(args.detector)
@@ -291,6 +339,8 @@ def main(argv: list[str] | None = None) -> int:
         required.add(stationary.category)
     if line is not None:
         required.add(line.category)
+    if ppe is not None:
+        required.update(("person", *ppe.labels))
     if not required.issubset(labels):
         raise ValueError(f"Tracker does not enable required labels: {sorted(required - set(labels))}")
     count = ZoneCountEvaluator(count_config, profile, enabled_labels=labels)
@@ -313,6 +363,7 @@ def main(argv: list[str] | None = None) -> int:
         "detector_configuration": detector.model_dump(mode="json"),
         "stationary_configuration": stationary.model_dump(mode="json") if stationary else None,
         "line_crossing_configuration": line.model_dump(mode="json") if line else None,
+        "ppe_association_configuration": ppe.model_dump(mode="json") if ppe else None,
     }
     with FileFrameSource(str(args.video), target_fps=args.target_fps) as source:
         result = run_frames(
@@ -320,6 +371,7 @@ def main(argv: list[str] | None = None) -> int:
             width=profile.frame_width, height=profile.frame_height,
             wall_start=args.wall_start, metadata=metadata,
             optional_rules=OptionalRules(calibration, stationary=stationary, line=line),
+            ppe_config=ppe,
         )
     print(f"Processed {result[0]} frames; {result[1]} count and {result[2]} proximity candidates")
     return 0

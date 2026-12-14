@@ -16,6 +16,7 @@ from scripts.combined_analysis import (
     CalibrationConfig,
     LineCrossingRule,
     OptionalRules,
+    PpeAssociationConfig,
     SpatialConfig,
     StationaryRule,
     run_frames,
@@ -94,6 +95,7 @@ def test_one_tracker_stream_feeds_both_evaluators_and_resets(tmp_path: Path) -> 
         "run_started", "frame", "frame", "frame", "run_completed",
     ]
     assert records[0]["development_only"] is True
+    assert records[1]["visible_ppe_associations"] is None
     assert records[2]["count_candidates"][0]["track_ids"] == [1, 2]
     assert len(records[2]["proximity_candidates"]) == 2
     assert records[2]["wall_time"] == (START + datetime.timedelta(seconds=0.5)).isoformat()
@@ -166,6 +168,59 @@ def test_optional_rules_clear_history_when_track_category_changes() -> None:
     assert rules.evaluate([det("person", 5, 0)], 0) == ([], [])
     assert rules.evaluate([det("forklift", 15, 1)], 1) == ([], [])
     assert rules.evaluate([det("person", 15, 2)], 2) == ([], [])
+
+
+def test_visible_ppe_outputs_matches_ambiguity_and_unmatched_without_missing_claims(
+    tmp_path: Path,
+) -> None:
+    class PpeTracker(FakeTracker):
+        def detect(self, frame: Frame) -> list[TrackedDetection]:
+            values = super().detect(frame)
+            for index, box in enumerate((BoundingBox(300, 150, 350, 250),
+                                         BoundingBox(330, 150, 380, 250))):
+                values[index] = TrackedDetection(
+                    label="person", confidence=0.9, box=box, frame_index=frame.index,
+                    timestamp_s=frame.timestamp_s, track_id=index + 1,
+                )
+            for box in (BoundingBox(305, 160, 310, 170), BoundingBox(335, 160, 340, 170),
+                        BoundingBox(800, 160, 810, 170)):
+                values.append(TrackedDetection(
+                    label="hard-hat", confidence=0.8, box=box, frame_index=frame.index,
+                    timestamp_s=frame.timestamp_s, track_id=-1,
+                ))
+            return values
+
+    tracker = PpeTracker()
+    count, monitor, proximity = _components()
+    output = tmp_path / "analysis.jsonl"
+    run_frames(_frames(), tracker, count, monitor, proximity, output=output,
+               width=1280, height=720, wall_start=START, metadata={},
+               ppe_config=PpeAssociationConfig(labels=("hard-hat",), minimum_coverage=0.5))
+    records = [json.loads(line) for line in output.read_text().splitlines()]
+    associations = records[1]["visible_ppe_associations"]
+    assert [item["status"] for item in associations] == ["MATCHED", "AMBIGUOUS", "UNMATCHED"]
+    assert [person["track_id"] for person in associations[1]["person_candidates"]] == [1, 2]
+    assert associations[2]["person_candidates"] == []
+    assert associations[0]["ppe"]["track_id"] is None
+    assert associations[0]["ppe"]["detection_index"] == 3
+    assert tracker.frame_calls == [0, 1, 2]
+
+
+def test_ppe_configuration_rejects_unsupported_and_duplicate_labels() -> None:
+    for labels in (("forklift",), ("hard-hat", "hard-hat")):
+        with pytest.raises(ValidationError):
+            PpeAssociationConfig(labels=labels, minimum_coverage=0.5)
+
+
+def test_enabled_ppe_with_no_ppe_detection_emits_no_absence_claim(tmp_path: Path) -> None:
+    tracker = FakeTracker()
+    count, monitor, proximity = _components()
+    output = tmp_path / "analysis.jsonl"
+    run_frames(_frames(), tracker, count, monitor, proximity, output=output,
+               width=1280, height=720, wall_start=START, metadata={},
+               ppe_config=PpeAssociationConfig(labels=("hard-hat",), minimum_coverage=0.5))
+    records = [json.loads(line) for line in output.read_text().splitlines()]
+    assert records[1]["visible_ppe_associations"] == []
 
 
 def test_incomplete_stream_and_existing_output_are_safe(tmp_path: Path) -> None:
@@ -254,6 +309,10 @@ def test_cli_loads_configurations_and_rejects_mismatched_camera(
     ]
     assert combined_analysis.main(args) == 0
     assert json.loads(output.read_text().splitlines()[-1])["count_candidates"] == 1
+    ppe_config = tmp_path / "ppe.json"
+    ppe_config.write_text(json.dumps({"labels": ["hard-hat"], "minimum_coverage": 0.5}))
+    with pytest.raises(ValueError, match="required labels.*hard-hat"):
+        combined_analysis.main([*args, "--ppe-config", str(ppe_config)])
     calibration["camera_id"] = "different"
     (tmp_path / "calibration.json").write_text(json.dumps(calibration))
     with pytest.raises(ValueError, match="camera and dimensions"):

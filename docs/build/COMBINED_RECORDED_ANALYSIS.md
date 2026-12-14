@@ -85,6 +85,21 @@ post-ingestion pixel coordinates; its direction is `both`,
 `NEGATIVE_TO_POSITIVE` or `POSITIVE_TO_NEGATIVE` relative to the configured
 start-to-end line. Both settings are examples, not warehouse safety policies.
 
+To add visible PPE/person associations from the same detections, adapt the
+example labels and coverage threshold, then add:
+
+```sh
+--ppe-config config/development/ppe_association.json
+```
+
+The detector must enable `person` and every PPE label listed in that file. The
+coverage threshold is the fraction of a PPE bounding box covered by a person
+box; the helper can associate visible, untracked PPE detections as well. It
+returns `MATCHED`, `AMBIGUOUS`, or `UNMATCHED` for each visible PPE detection,
+along with the corresponding boxes and any available track IDs. A match is
+only a geometric candidate. No detected PPE, an unmatched item, or an ambiguous
+match does not establish missing PPE or noncompliance.
+
 ## Read the results
 
 The first JSONL record is `run_started`, containing the configurations,
@@ -92,6 +107,8 @@ calibration and profile hash. Each `frame` record contains its source timestamp,
 wall time, count candidates, proximity observations and proximity candidates.
 It also includes `stationary_candidates` and `line_crossing_candidates`,
 which are empty if those optional rules are not supplied.
+`visible_ppe_associations` is `null` when PPE association is disabled and an
+array when enabled; an empty array means no selected PPE boxes were detected.
 The last record of a successful run is `run_completed`, with frame and candidate
 totals. A file without this final record is partial, including if a frame,
 inference or write operation failed; do not treat it as a complete analysis.
