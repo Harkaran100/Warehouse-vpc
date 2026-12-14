@@ -68,3 +68,12 @@ and each event records `trigger: "dynamic_zone"` with a null distance
 threshold. The zone parameters (`--base-radius-m`, `--lookahead-s`, and
 `--max-extension-m`) affect this trigger. These are development estimates,
 not validated operational safety boundaries.
+
+Add `--annotated-video /path/to/new-annotated.mp4` to write an optional MP4
+alongside the JSONL. The overlay labels tracked boxes and displays available
+pairwise distance, vehicle speed, zone membership, and candidate events. It
+draws the speed-aware zone outline only when the entire outline projects within
+the calibrated region. Frames without a valid observation show no estimate;
+they do not indicate safety. Video and JSONL outputs both require new paths;
+an encoder or processing failure can leave partial files. The overlay is for
+development review and is not an operational safety display.

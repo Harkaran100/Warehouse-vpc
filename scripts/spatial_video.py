@@ -3,15 +3,15 @@ from __future__ import annotations
 
 import argparse
 import json
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import asdict
 from pathlib import Path
 from typing import Protocol
 
 from warehouse_vpc.common.types import Frame, TrackedDetection
-from warehouse_vpc.proximity_events import ProximityEventEvaluator
+from warehouse_vpc.proximity_events import DevelopmentProximityEvent, ProximityEventEvaluator
 from warehouse_vpc.spatial import GroundPlaneCalibration
-from warehouse_vpc.spatial_monitor import SpatialMonitor
+from warehouse_vpc.spatial_monitor import ProximityObservation, SpatialMonitor
 
 
 class Tracker(Protocol):
@@ -23,6 +23,8 @@ def run_frames(
     frames: Iterable[Frame], tracker: Tracker, monitor: SpatialMonitor,
     output: Path, *, width: int, height: int, metadata: dict[str, object],
     event_evaluator: ProximityEventEvaluator | None = None,
+    on_frame: Callable[[Frame, list[TrackedDetection], list[ProximityObservation],
+                        list[DevelopmentProximityEvent]], None] | None = None,
 ) -> tuple[int, int]:
     """Process one session into new JSONL; existing output is never overwritten."""
     count = observations_count = 0
@@ -39,7 +41,10 @@ def run_frames(
                         f"frame size {frame.width}x{frame.height} does not match "
                         f"calibration {width}x{height}"
                     )
-                observations = monitor.observe(tracker.detect(frame), frame.timestamp_s)
+                detections = tracker.detect(frame)
+                observations = monitor.observe(detections, frame.timestamp_s)
+                events = (event_evaluator.evaluate(observations, frame.timestamp_s)
+                          if event_evaluator is not None else [])
                 record = {
                     "type": "frame", "frame_index": frame.index,
                     "timestamp_s": frame.timestamp_s,
@@ -48,9 +53,11 @@ def run_frames(
                 if event_evaluator is not None:
                     record["development_proximity_events"] = [
                         asdict(event)
-                        for event in event_evaluator.evaluate(observations, frame.timestamp_s)
+                        for event in events
                     ]
                 stream.write(json.dumps(record, allow_nan=False) + "\n")
+                if on_frame is not None:
+                    on_frame(frame, detections, observations, events)
                 count += 1
                 observations_count += len(observations)
     finally:
@@ -67,6 +74,7 @@ def main() -> int:
     parser.add_argument("--weights", type=Path, required=True)
     parser.add_argument("--calibration", type=Path, required=True, help="measured calibration JSON")
     parser.add_argument("--output", type=Path, required=True, help="new JSONL file")
+    parser.add_argument("--annotated-video", type=Path, help="optional new annotated MP4")
     parser.add_argument("--device", default="mps")
     parser.add_argument("--confidence", type=float, default=0.35)
     parser.add_argument("--worker-label", default="person")
@@ -83,6 +91,8 @@ def main() -> int:
     parser.add_argument("--event-duration-s", type=float, default=0.5)
     parser.add_argument("--event-max-gap-s", type=float, default=0.5)
     args = parser.parse_args()
+    if args.annotated_video is not None and args.annotated_video.resolve() == args.output.resolve():
+        raise ValueError("annotated video and JSONL output must be different files")
 
     with args.calibration.open(encoding="utf-8") as stream:
         config = json.load(stream)
@@ -130,10 +140,32 @@ def main() -> int:
         }
     source = FileFrameSource(str(args.video))
     with source:
-        frames, observations = run_frames(
-            source.frames(), tracker, monitor, args.output,
-            width=width, height=height, metadata=metadata, event_evaluator=events,
-        )
+        writer = None
+        if args.annotated_video is not None:
+            from warehouse_vpc.spatial_video_overlay import AnnotatedVideoWriter
+
+            writer = AnnotatedVideoWriter(
+                args.annotated_video, width=width, height=height, fps=source.effective_fps,
+            )
+        try:
+            def write_frame(
+                frame: Frame, detections: list[TrackedDetection],
+                observations: list[ProximityObservation],
+                frame_events: list[DevelopmentProximityEvent],
+            ) -> None:
+                from warehouse_vpc.spatial_video_overlay import annotate_frame
+
+                if writer is not None:
+                    writer.write(annotate_frame(frame, detections, observations, frame_events, monitor))
+
+            frames, observations = run_frames(
+                source.frames(), tracker, monitor, args.output,
+                width=width, height=height, metadata=metadata, event_evaluator=events,
+                on_frame=write_frame if writer is not None else None,
+            )
+        finally:
+            if writer is not None:
+                writer.close()
     print(f"Processed {frames} frames and wrote {observations} observations to {args.output}")
     return 0
 
