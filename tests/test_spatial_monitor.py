@@ -80,3 +80,23 @@ def test_reclassified_track_id_does_not_inherit_vehicle_history(monitor: Spatial
     assert monitor.observe([
         detection("forklift", 1, 80, 0.2), detection("person", 2, 40, 0.2)
     ], 0.2) == []
+
+
+def test_zone_follows_vehicle_heading_for_approaching_and_departing() -> None:
+    calibration = GroundPlaneCalibration(
+        ((0, 0), (100, 0), (100, 100), (0, 100)),
+        ((0, 0), (10, 0), (10, 10), (0, 10)),
+    )
+    for start_x, end_x, expected_direction, expected_inside in [
+        (20, 30, (1, 0), True),   # worker is ahead, 2 m away
+        (40, 30, (-1, 0), False),  # same positions, worker is behind
+    ]:
+        monitor = SpatialMonitor(calibration, base_radius_m=1, lookahead_s=1, max_gap_s=1)
+        monitor.observe([detection("forklift", 1, start_x, 0)], 0)
+        observation = monitor.observe([
+            detection("forklift", 1, end_x, 0.5), detection("person", 2, 50, 0.5)
+        ], 0.5)[0]
+        assert observation.distance_m == pytest.approx(2)
+        assert observation.vehicle_speed_m_s == pytest.approx(2)
+        assert observation.vehicle_direction == pytest.approx(expected_direction)
+        assert observation.inside_dynamic_zone is expected_inside

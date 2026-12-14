@@ -60,6 +60,17 @@ def test_motion_estimation_and_gap_reset() -> None:
     assert tracker.update(3, 0, (0, 0)) is None
 
 
+def test_gap_at_float_boundary_preserves_motion_history() -> None:
+    tracker = TrackMotionEstimator(max_gap_s=0.5)
+    tracker.update(1, 0.6, (0, 0))
+    # Binary floating point makes 1.1 - 0.6 slightly greater than 0.5.
+    tracker.forget_stale(1.1)
+    estimate = tracker.update(1, 1.1, (1, 0))
+    assert estimate is not None
+    assert estimate.velocity_m_s == pytest.approx((2, 0))
+    assert tracker.update(1, 1.60001, (2, 0)) is None
+
+
 def test_dynamic_zone_expands_forward_and_rotates() -> None:
     zone = dynamic_safety_zone(
         MotionEstimate((0, 0), (0, 2)), base_radius_m=1,

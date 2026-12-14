@@ -126,7 +126,10 @@ class TrackMotionEstimator:
         if not math.isfinite(timestamp_s):
             raise ValueError("timestamp must be finite")
         for track_id in list(self._tracks):
-            if timestamp_s - self._tracks[track_id][-1][0] > self.max_gap_s:
+            gap = timestamp_s - self._tracks[track_id][-1][0]
+            if gap > self.max_gap_s and not math.isclose(
+                gap, self.max_gap_s, rel_tol=0, abs_tol=1e-9
+            ):
                 del self._tracks[track_id]
 
     def update(self, track_id: int, timestamp_s: float, position_m: Point2D) -> MotionEstimate | None:
@@ -139,7 +142,9 @@ class TrackMotionEstimator:
             gap = timestamp_s - history[-1][0]
             if gap <= 0:
                 raise ValueError("timestamps must increase for each track")
-            if gap > self.max_gap_s:
+            if gap > self.max_gap_s and not math.isclose(
+                gap, self.max_gap_s, rel_tol=0, abs_tol=1e-9
+            ):
                 history.clear()
         history.append((timestamp_s, position_m))
         while len(history) > 1 and timestamp_s - history[0][0] > self.window_s:
