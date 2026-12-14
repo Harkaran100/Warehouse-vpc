@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Self
+from typing import Self, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -37,8 +37,28 @@ class SpatialReference(BaseModel):
         return self
 
 
-class SpatialPrediction(SpatialReference):
-    """A corresponding observation emitted by the recorded runner."""
+class SpatialPrediction(BaseModel):
+    """A recorded observation; motion and zone can be unobservable."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    frame_index: int = Field(ge=0, strict=True)
+    worker_track_id: int = Field(ge=0, strict=True)
+    vehicle_track_id: int = Field(ge=0, strict=True)
+    distance_m: float = Field(ge=0, allow_inf_nan=False)
+    vehicle_speed_m_s: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    vehicle_direction: tuple[float, float] | None = None
+    inside_dynamic_zone: bool | None = Field(default=None, strict=True)
+
+    @model_validator(mode="after")
+    def validate_values(self) -> Self:
+        if self.worker_track_id == self.vehicle_track_id:
+            raise ValueError("worker and vehicle tracks must differ")
+        if self.vehicle_direction is not None:
+            x, y = self.vehicle_direction
+            if (not math.isfinite(x) or not math.isfinite(y) or math.hypot(x, y) < 1e-9
+                    or self.vehicle_speed_m_s is None or self.vehicle_speed_m_s == 0):
+                raise ValueError("direction requires a finite nonzero vector and positive speed")
+        return self
 
 
 @dataclass(frozen=True)
@@ -49,6 +69,7 @@ class SpatialEvaluation:
     unmatched_predictions: int
     distance_mae_m: float | None
     speed_mae_m_s: float | None
+    speed_missing: int
     direction_mean_error_deg: float | None
     direction_missing: int
     zone_true_positive: int
@@ -58,12 +79,15 @@ class SpatialEvaluation:
     zone_unscored: int
 
 
+_Record = TypeVar("_Record", SpatialReference, SpatialPrediction)
+
+
 def evaluate_spatial(
     references: list[SpatialReference], predictions: list[SpatialPrediction],
 ) -> SpatialEvaluation:
     """Score matching frame/track pairs; missing predictions count as missing."""
-    def index(values: list[SpatialReference]) -> dict[tuple[int, int, int], SpatialReference]:
-        result: dict[tuple[int, int, int], SpatialReference] = {}
+    def index(values: list[_Record]) -> dict[tuple[int, int, int], _Record]:
+        result: dict[tuple[int, int, int], _Record] = {}
         for item in values:
             key = (item.frame_index, item.worker_track_id, item.vehicle_track_id)
             if key in result:
@@ -76,13 +100,16 @@ def evaluate_spatial(
     distance_errors: list[float] = []
     speed_errors: list[float] = []
     direction_errors: list[float] = []
-    direction_missing = tp = fp = tn = fn = zone_unscored = 0
+    speed_missing = direction_missing = tp = fp = tn = fn = zone_unscored = 0
     for key, reference in truth.items():
         prediction = actual.get(key)
         if prediction is None:
             continue
         distance_errors.append(abs(reference.distance_m - prediction.distance_m))
-        speed_errors.append(abs(reference.vehicle_speed_m_s - prediction.vehicle_speed_m_s))
+        if prediction.vehicle_speed_m_s is None:
+            speed_missing += 1
+        else:
+            speed_errors.append(abs(reference.vehicle_speed_m_s - prediction.vehicle_speed_m_s))
         if reference.vehicle_direction is not None:
             if prediction.vehicle_direction is None:
                 direction_missing += 1
@@ -108,7 +135,7 @@ def evaluate_spatial(
         reference_pairs=len(truth), matched_pairs=len(distance_errors),
         missing_pairs=len(truth) - len(distance_errors),
         unmatched_predictions=len(actual.keys() - truth.keys()),
-        distance_mae_m=mean(distance_errors), speed_mae_m_s=mean(speed_errors),
+        distance_mae_m=mean(distance_errors), speed_mae_m_s=mean(speed_errors), speed_missing=speed_missing,
         direction_mean_error_deg=mean(direction_errors), direction_missing=direction_missing,
         zone_true_positive=tp, zone_false_positive=fp, zone_true_negative=tn,
         zone_false_negative=fn, zone_unscored=zone_unscored,

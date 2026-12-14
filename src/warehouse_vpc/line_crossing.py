@@ -29,15 +29,19 @@ class LineCrossing:
 @dataclass
 class _TrackState:
     last_timestamp: float
-    stable_point: Point | None
     stable_side: int
+    last_point: Point
+    intersections: tuple[Point, ...] = ()
+    ambiguous: bool = False
 
 
 class LineCrossingEvaluator:
-    """Detect finite segment crossings between consecutive stable-side points.
+    """Detect finite segment crossings along observed track segments.
 
     A configurable dead band around the line suppresses jitter. The last
-    stable-side position persists while points are within that band. A long
+    stable side persists while points are within that band. The observed path
+    must cross the line exactly once before the opposite stable side is reached;
+    ambiguous paths are ignored. A long
     gap clears it; the next observation only establishes a new baseline.
     Track IDs are scoped to a stream session and ``reset`` must be called at
     a stream boundary. Crossings are estimates between observations and do not
@@ -85,19 +89,38 @@ class LineCrossingEvaluator:
         distance = self._signed_distance(point)
         side = 1 if distance > self._dead_band else -1 if distance < -self._dead_band else 0
         if previous is None:
-            self._tracks[track_id] = _TrackState(timestamp_s, point if side else None, side)
+            self._tracks[track_id] = _TrackState(timestamp_s, side, point)
             return None
-        self._tracks[track_id] = _TrackState(
-            timestamp_s, point if side else previous.stable_point,
-            side if side else previous.stable_side,
-        )
-        if not side or not previous.stable_side or side == previous.stable_side:
+        intersections = list(previous.intersections)
+        ambiguous = previous.ambiguous
+        old_distance = self._signed_distance(previous.last_point)
+        if old_distance == 0 and distance == 0:
+            # Movement along the line does not identify a unique crossing.
+            ambiguous = ambiguous or previous.last_point != point
+        elif old_distance * distance <= 0:
+            fraction = -old_distance / (distance - old_distance)
+            crossing = (previous.last_point[0] + fraction * (point[0] - previous.last_point[0]),
+                        previous.last_point[1] + fraction * (point[1] - previous.last_point[1]))
+            # A sampled point on the line belongs to both adjacent segments;
+            # count it once. Repeated crossings at the same coordinates are
+            # otherwise distinct and make the path ambiguous.
+            shared_endpoint = old_distance == 0 and intersections and math.isclose(
+                math.dist(intersections[-1], previous.last_point), 0, abs_tol=1e-9
+            )
+            if not shared_endpoint:
+                if intersections:
+                    ambiguous = True
+                else:
+                    intersections.append(crossing)
+        if not side:
+            self._tracks[track_id] = _TrackState(timestamp_s, previous.stable_side, point,
+                                                 tuple(intersections), ambiguous)
             return None
-        assert previous.stable_point is not None
-        old_distance = self._signed_distance(previous.stable_point)
-        fraction = -old_distance / (distance - old_distance)
-        crossing = (previous.stable_point[0] + fraction * (point[0] - previous.stable_point[0]),
-                    previous.stable_point[1] + fraction * (point[1] - previous.stable_point[1]))
+        self._tracks[track_id] = _TrackState(timestamp_s, side, point)
+        if (not previous.stable_side or side == previous.stable_side
+                or ambiguous or len(intersections) != 1):
+            return None
+        crossing = intersections[0]
         dx, dy = self._end[0] - self._start[0], self._end[1] - self._start[1]
         along = ((crossing[0] - self._start[0]) * dx + (crossing[1] - self._start[1]) * dy) / self._length**2
         if not 0 <= along <= 1:

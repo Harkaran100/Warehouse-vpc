@@ -69,9 +69,11 @@ def test_gap_and_out_of_region_break_velocity_history(monitor: SpatialMonitor) -
     assert monitor.observe([detection("forklift", 1, 21, 0.1), worker(0.1)], 0.1)
     # Outside the measured region means the next valid sample starts a new track history.
     assert monitor.observe([detection("forklift", 1, 110, 0.2), worker(0.2)], 0.2) == []
-    assert monitor.observe([detection("forklift", 1, 80, 0.3), worker(0.3)], 0.3) == []
+    resumed = monitor.observe([detection("forklift", 1, 80, 0.3), worker(0.3)], 0.3)
+    assert resumed[0].distance_m == pytest.approx(4)
+    assert resumed[0].vehicle_speed_m_s is None and resumed[0].inside_dynamic_zone is None
     assert monitor.observe([detection("forklift", 1, 81, 0.4), worker(0.4)], 0.4)
-    assert monitor.observe([detection("forklift", 1, 30, 1), worker(1)], 1) == []
+    assert monitor.observe([detection("forklift", 1, 30, 1), worker(1)], 1)[0].vehicle_speed_m_s is None
 
 
 def test_reclassified_track_id_does_not_inherit_vehicle_history(monitor: SpatialMonitor) -> None:
@@ -79,7 +81,15 @@ def test_reclassified_track_id_does_not_inherit_vehicle_history(monitor: Spatial
     monitor.observe([detection("person", 1, 21, 0.1)], 0.1)
     assert monitor.observe([
         detection("forklift", 1, 80, 0.2), detection("person", 2, 40, 0.2)
-    ], 0.2) == []
+    ], 0.2)[0].vehicle_speed_m_s is None
+
+
+def test_distance_is_available_before_motion(monitor: SpatialMonitor) -> None:
+    result = monitor.observe([detection("forklift", 1, 20, 0), detection("person", 2, 40, 0)], 0)
+    assert result[0].distance_m == pytest.approx(2)
+    assert result[0].vehicle_speed_m_s is None
+    assert result[0].vehicle_direction is None
+    assert result[0].inside_dynamic_zone is None
 
 
 def test_zone_follows_vehicle_heading_for_approaching_and_departing() -> None:

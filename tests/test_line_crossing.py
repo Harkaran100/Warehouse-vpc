@@ -23,6 +23,38 @@ def test_crossing_beyond_endpoint_is_ignored() -> None:
     assert crossing.update(1, 0.1, (11, 1)) is None
 
 
+def test_path_around_endpoint_does_not_create_chord_crossing() -> None:
+    crossing = LineCrossingEvaluator((0, 0), (10, 0), dead_band=1)
+    assert crossing.update(1, 0, (0, -2)) is None
+    assert crossing.update(1, 0.2, (20, 0)) is None
+    assert crossing.update(1, 0.4, (5, 2)) is None
+
+
+def test_path_crossing_line_in_dead_band_uses_actual_intersection() -> None:
+    crossing = LineCrossingEvaluator((0, 0), (10, 0), dead_band=1)
+    assert crossing.update(1, 0, (0, -2)) is None
+    assert crossing.update(1, 0.2, (8, 0)) is None
+    result = crossing.update(1, 0.4, (15, 2))
+    assert result is not None
+    assert result.point == pytest.approx((8, 0))
+
+
+def test_movement_along_line_is_ambiguous() -> None:
+    crossing = LineCrossingEvaluator((0, 0), (10, 0), dead_band=1)
+    crossing.update(1, 0, (2, -2))
+    crossing.update(1, 0.2, (2, 0))
+    crossing.update(1, 0.4, (8, 0))
+    assert crossing.update(1, 0.6, (8, 2)) is None
+
+
+def test_repeated_crossings_at_same_point_are_ambiguous() -> None:
+    crossing = LineCrossingEvaluator((0, 0), (10, 0), dead_band=1)
+    crossing.update(1, 0, (5, -2))
+    crossing.update(1, 0.2, (5, 0.5))
+    crossing.update(1, 0.4, (5, -0.5))
+    assert crossing.update(1, 0.6, (5, 2)) is None
+
+
 def test_gap_reset_and_session_reset() -> None:
     crossing = LineCrossingEvaluator((0, 0), (10, 0), max_gap_s=1)
     crossing.update(1, 0, (5, -2))

@@ -39,15 +39,16 @@ def test_video_run_outputs_observations_and_resets(tmp_path) -> None:
     tracker = FakeTracker()
     spatial = monitor()
     output = tmp_path / "observations.jsonl"
-    assert run_frames(frames, tracker, spatial, output, width=100, height=100, metadata={}) == (2, 1)
+    assert run_frames(frames, tracker, spatial, output, width=100, height=100, metadata={}) == (2, 2)
     records = [json.loads(line) for line in output.read_text().splitlines()]
     assert records[0]["type"] == "metadata"
-    assert records[1]["observations"] == []
+    assert records[1]["observations"][0]["vehicle_speed_m_s"] is None
+    assert records[1]["observations"][0]["inside_dynamic_zone"] is None
     assert records[2]["observations"][0]["distance_m"] == pytest.approx(1.9)
     assert tracker.resets == 2
     # A second session starts at timestamp zero without retaining the first run's history.
     assert run_frames(frames, tracker, spatial, tmp_path / "second.jsonl", width=100,
-                      height=100, metadata={}) == (2, 1)
+                      height=100, metadata={}) == (2, 2)
     with pytest.raises(FileExistsError):
         run_frames(frames, tracker, spatial, output, width=100, height=100, metadata={})
     assert len(output.read_text().splitlines()) == 3
@@ -101,7 +102,7 @@ def test_perspective_sequence_motion_zones_and_track_changes(tmp_path) -> None:
     run_frames(frames, PerspectiveTracker(), spatial, output, width=800, height=400,
                metadata={}, event_evaluator=events)
     records = [json.loads(line) for line in output.read_text().splitlines()][1:]
-    assert records[0]["observations"] == []
+    assert records[0]["observations"][0]["vehicle_speed_m_s"] is None
     first = records[1]["observations"][0]
     assert first["distance_m"] == pytest.approx(2.5, abs=1e-5)
     assert first["vehicle_speed_m_s"] == pytest.approx(2, abs=1e-5)
@@ -109,9 +110,9 @@ def test_perspective_sequence_motion_zones_and_track_changes(tmp_path) -> None:
     assert first["inside_dynamic_zone"] is True
     assert len(records[1]["development_proximity_events"]) == 1
     assert records[2]["development_proximity_events"] == []  # one event per occurrence
-    assert records[3]["observations"] == []  # new ID has no velocity history
+    assert records[3]["observations"][0]["inside_dynamic_zone"] is None  # new ID
     assert records[4]["observations"] == []
-    assert records[5]["observations"] == []  # old ID's history expired
+    assert records[5]["observations"][0]["inside_dynamic_zone"] is None  # expired history
     stationary = records[6]["observations"][0]
     assert stationary["distance_m"] == pytest.approx(1, abs=1e-5)
     assert stationary["vehicle_speed_m_s"] == pytest.approx(0, abs=1e-5)

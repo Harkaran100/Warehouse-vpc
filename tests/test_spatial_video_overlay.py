@@ -43,6 +43,11 @@ def test_annotations_only_include_available_estimates(monkeypatch) -> None:
     annotate_frame(frame, detections, [obs], [event], monitor())
     assert any("1.90m" in text and "IN ZONE" in text for text in captured)
     assert any("CANDIDATE" in text for text in captured)
+    captured.clear()
+    unknown = ProximityObservation(2, 1, 0.1, 1.9, None, None, None)
+    assert zone_outline(monitor(), detections[0], unknown) is None
+    annotate_frame(frame, detections, [unknown], [], monitor())
+    assert any("speed unknown" in text and "ZONE UNKNOWN" in text for text in captured)
 
 
 def test_writer_no_overwrite_and_emits_playable_video(tmp_path) -> None:

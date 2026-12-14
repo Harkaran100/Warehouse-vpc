@@ -24,9 +24,9 @@ class ProximityObservation:
     vehicle_track_id: int
     timestamp_s: float
     distance_m: float
-    vehicle_speed_m_s: float
+    vehicle_speed_m_s: float | None
     vehicle_direction: tuple[float, float] | None
-    inside_dynamic_zone: bool
+    inside_dynamic_zone: bool | None
 
 
 class SpatialMonitor:
@@ -105,20 +105,20 @@ class SpatialMonitor:
                 workers.append((det.track_id, point))
             else:
                 estimate = self._motion.update(det.track_id, timestamp_s, point)
-                if estimate is not None:
-                    vehicles.append((det.track_id, estimate))
+                vehicles.append((det.track_id, point, estimate))
         self._last_timestamp = timestamp_s
         observations = []
-        for vehicle_id, estimate in vehicles:
+        for vehicle_id, position, estimate in vehicles:
             zone = dynamic_safety_zone(
                 estimate, base_radius_m=self.base_radius_m,
                 lookahead_s=self.lookahead_s, max_extension_m=self.max_extension_m,
-            )
+            ) if estimate is not None else None
             for worker_id, point in workers:
                 observations.append(ProximityObservation(
                     worker_track_id=worker_id, vehicle_track_id=vehicle_id,
-                    timestamp_s=timestamp_s, distance_m=ground_distance_m(estimate.position_m, point),
-                    vehicle_speed_m_s=estimate.speed_m_s,
-                    vehicle_direction=estimate.direction, inside_dynamic_zone=zone.contains(point),
+                    timestamp_s=timestamp_s, distance_m=ground_distance_m(position, point),
+                    vehicle_speed_m_s=estimate.speed_m_s if estimate is not None else None,
+                    vehicle_direction=estimate.direction if estimate is not None else None,
+                    inside_dynamic_zone=zone.contains(point) if zone is not None else None,
                 ))
         return observations

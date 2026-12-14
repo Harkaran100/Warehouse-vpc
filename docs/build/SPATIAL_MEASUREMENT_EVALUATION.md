@@ -23,10 +23,16 @@ with the rule ID to score. This prevents measurements from different zones or
 thresholds being mixed together.
 
 The report includes matched and missing reference pairs, unmatched predictions,
-distance and speed mean absolute error, direction angular error, and zone
+distance and speed mean absolute error, missing speed/direction estimates,
+direction angular error, and zone
 classification counts when zone labels exist. Empty scored sets yield null
 errors, not zero. Missing pairs are reported separately rather than silently
 treated as accurate measurements.
+
+A calibrated pair can have a distance estimate on its first observed frame,
+before there is enough track history to estimate vehicle motion. In that case
+predicted speed, direction, and dynamic-zone membership are null; missing motion
+is counted separately and an unknown zone is not scored as a negative.
 
 Matching currently uses frame index and the **run's tracker IDs**. A reviewer
 must align reference identities to the run; it does not independently evaluate

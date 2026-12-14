@@ -40,3 +40,23 @@ def test_multiple_spatial_rules_require_selection(tmp_path) -> None:
     assert evaluate_files(reference, output, spatial_rule_id="b")["distance_mae_m"] == 2
     with pytest.raises(ValueError, match="not present"):
         evaluate_files(reference, output, spatial_rule_id="c")
+    records[1]["proximity_observations"][0].pop("rule_id")
+    output.write_text("\n".join(json.dumps(r) for r in records))
+    with pytest.raises(ValueError, match="unknown or missing"):
+        evaluate_files(reference, output, spatial_rule_id="b")
+
+
+def test_single_rule_accepts_legacy_untagged_but_rejects_wrong_tag(tmp_path) -> None:
+    reference, output = tmp_path / "ref.jsonl", tmp_path / "out.jsonl"
+    item = {"worker_track_id": 1, "vehicle_track_id": 2, "distance_m": 1,
+            "vehicle_speed_m_s": 1, "vehicle_direction": [1, 0], "inside_dynamic_zone": True}
+    reference.write_text(json.dumps({"frame_index": 0, **item}) + "\n")
+    records = [{"type": "run_started", "spatial_configurations": [{"rule_id": "a"}]},
+               {"type": "frame", "frame_index": 0, "proximity_observations": [item]},
+               {"type": "run_completed", "frames": 1}]
+    output.write_text("\n".join(json.dumps(r) for r in records))
+    assert evaluate_files(reference, output)["matched_pairs"] == 1
+    item["rule_id"] = "wrong"
+    output.write_text("\n".join(json.dumps(r) for r in records))
+    with pytest.raises(ValueError, match="unknown or missing"):
+        evaluate_files(reference, output)

@@ -18,7 +18,7 @@ def zone_outline(
 ) -> np.ndarray | None:
     """Project a complete zone outline; omit it if it leaves calibrated ground."""
     position = monitor.calibration.project_box(vehicle.box)
-    if position is None:
+    if position is None or observation.vehicle_speed_m_s is None:
         return None
     direction = observation.vehicle_direction or (0.0, 0.0)
     velocity = (direction[0] * observation.vehicle_speed_m_s,
@@ -73,9 +73,12 @@ def annotate_frame(
     # observation; an empty result must never imply safe or known separation.
     y = 36
     for observation in observations:
-        zone_text = "IN ZONE" if observation.inside_dynamic_zone else "OUTSIDE ZONE"
+        zone_text = ("ZONE UNKNOWN" if observation.inside_dynamic_zone is None else
+                     "IN ZONE" if observation.inside_dynamic_zone else "OUTSIDE ZONE")
+        speed_text = ("speed unknown" if observation.vehicle_speed_m_s is None else
+                      f"{observation.vehicle_speed_m_s:.2f}m/s")
         text = (f"worker #{observation.worker_track_id} vehicle #{observation.vehicle_track_id}: "
-                f"{observation.distance_m:.2f}m, {observation.vehicle_speed_m_s:.2f}m/s, {zone_text}")
+                f"{observation.distance_m:.2f}m, {speed_text}, {zone_text}")
         cv2.putText(image, text, (8, y), font, 0.4, (0, 200, 255), 1, cv2.LINE_AA)
         y += 16
     for event in events:

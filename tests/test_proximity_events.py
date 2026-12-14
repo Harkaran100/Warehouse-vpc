@@ -59,8 +59,8 @@ def test_optional_video_events_and_reset(tmp_path) -> None:
     run_frames(frames, FakeTracker(), monitor(), output, width=100, height=100,
                metadata={}, event_evaluator=evaluator)
     records = [json.loads(line) for line in output.read_text().splitlines()]
-    assert records[2]["development_proximity_events"] == []
-    assert len(records[3]["development_proximity_events"]) == 1
+    assert len(records[2]["development_proximity_events"]) == 1
+    assert records[3]["development_proximity_events"] == []
     # The session reset permits time to start over for an independent recording.
     assert evaluator.evaluate([observation(0, 1)], 0) == []
 
@@ -75,6 +75,25 @@ def test_dynamic_zone_trigger_uses_membership_and_ends_on_exit() -> None:
     assert evaluator.evaluate([replace(observation(0.3, 0.1), inside_dynamic_zone=False)], 0.3) == []
     assert evaluator.evaluate([observation(0.4, 2)], 0.4) == []
     assert len(evaluator.evaluate([observation(0.6, 2)], 0.6)) == 1
+
+
+def test_unknown_motion_allows_distance_but_not_dynamic_zone_candidate() -> None:
+    unknown = replace(observation(0, 1), vehicle_speed_m_s=None,
+                      vehicle_direction=None, inside_dynamic_zone=None)
+    distance = ProximityEventEvaluator(threshold_m=2, min_duration_s=0, max_gap_s=1)
+    dynamic = ProximityEventEvaluator(trigger="dynamic_zone", min_duration_s=0, max_gap_s=1)
+    assert len(distance.evaluate([unknown], 0)) == 1
+    assert dynamic.evaluate([unknown], 0) == []
+
+
+def test_unknown_zone_does_not_count_as_exit_or_extend_last_seen() -> None:
+    evaluator = ProximityEventEvaluator(trigger="dynamic_zone", min_duration_s=0.2, max_gap_s=0.15)
+    assert evaluator.evaluate([observation(0, 1)], 0) == []
+    unknown = replace(observation(0.1, 1), vehicle_speed_m_s=None,
+                      vehicle_direction=None, inside_dynamic_zone=None)
+    assert evaluator.evaluate([unknown], 0.1) == []
+    # The unknown frame does not refresh last_seen, so the prior occurrence expires.
+    assert evaluator.evaluate([observation(0.2, 1)], 0.2) == []
 
 
 def test_optional_video_dynamic_zone_events(tmp_path) -> None:

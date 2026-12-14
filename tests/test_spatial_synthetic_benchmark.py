@@ -84,13 +84,14 @@ def test_spatial_benchmark_with_noise_and_occlusion(tmp_path) -> None:
     reference.write_text("".join(json.dumps(row) + "\n" for row in rows))
     report = evaluate_files(reference, output)
     print("synthetic spatial benchmark:", json.dumps(report, sort_keys=True))
-    # Four initial pairs, twelve during the missing track, and two on its return.
-    assert (report["reference_pairs"], report["matched_pairs"], report["missing_pairs"]) == (60, 42, 18)
+    # Twelve missing pairs during occlusion; six observed pairs lack motion.
+    assert (report["reference_pairs"], report["matched_pairs"], report["missing_pairs"]) == (60, 48, 12)
     assert report["unmatched_predictions"] == 0
     assert report["distance_mae_m"] < .02
     assert report["speed_mae_m_s"] < .1
     assert report["direction_mean_error_deg"] < 5
-    assert report["direction_missing"] == 0
+    assert report["direction_missing"] == 6 and report["speed_missing"] == 6
+    assert report["zone_unscored"] == 6
     assert report["zone_false_positive"] + report["zone_false_negative"] <= 3
 
     # Compare the existing adjustable base radius to the original 1m reference

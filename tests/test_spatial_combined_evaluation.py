@@ -49,7 +49,7 @@ def test_combined_perspective_run_is_scored_against_independent_references(tmp_p
         output=output, width=1280, height=720,
         wall_start=datetime.datetime(2026, 8, 3, 13, tzinfo=datetime.UTC), metadata={},
     )
-    # Frame zero has no velocity estimate yet and therefore no pair observation.
+    # Frame zero has distance but no velocity or zone estimate yet.
     # Frame one intentionally contains known discrepancies, to verify the scoring
     # arithmetic rather than merely verifying the zero-error case.
     reference_data = [
@@ -66,10 +66,11 @@ def test_combined_perspective_run_is_scored_against_independent_references(tmp_p
     }) + "\n" for index, distance, speed, direction, zone in reference_data))
 
     report = evaluate_files(reference, output)
-    assert (report["reference_pairs"], report["matched_pairs"], report["missing_pairs"]) == (4, 3, 1)
+    assert (report["reference_pairs"], report["matched_pairs"], report["missing_pairs"]) == (4, 4, 0)
     assert report["unmatched_predictions"] == 0
-    assert report["distance_mae_m"] == pytest.approx(1 / 3, abs=1e-5)
+    assert report["distance_mae_m"] == pytest.approx(1 / 4, abs=1e-5)
     assert report["speed_mae_m_s"] == pytest.approx(1 / 3, abs=1e-5)
     assert report["direction_mean_error_deg"] == pytest.approx(30, abs=1e-5)
+    assert report["speed_missing"] == 1 and report["zone_unscored"] == 1
     assert (report["zone_true_positive"], report["zone_false_positive"]) == (2, 1)
     assert report["zone_false_negative"] == 0

@@ -85,7 +85,8 @@ class ProximityEventEvaluator:
             if (observation.timestamp_s != timestamp_s or min(pair) < 0
                     or pair[0] == pair[1] or not math.isfinite(observation.distance_m)
                     or observation.distance_m < 0
-                    or not isinstance(observation.inside_dynamic_zone, bool)):
+                    or (observation.inside_dynamic_zone is not None
+                        and not isinstance(observation.inside_dynamic_zone, bool))):
                 raise ValueError("invalid proximity observation")
             if pair in pairs:
                 raise ValueError("duplicate worker/vehicle pair in one frame")
@@ -102,6 +103,10 @@ class ProximityEventEvaluator:
         events = []
         for observation in observations:
             pair = (observation.worker_track_id, observation.vehicle_track_id)
+            # Unknown velocity means the dynamic zone cannot be assessed; it
+            # is neither a positive nor a confirmed negative observation.
+            if self.trigger == "dynamic_zone" and observation.inside_dynamic_zone is None:
+                continue
             positive = observation.inside_dynamic_zone if self.trigger == "dynamic_zone" else (
                 self.threshold_m is not None and observation.distance_m <= self.threshold_m
             )

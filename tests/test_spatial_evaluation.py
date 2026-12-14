@@ -31,3 +31,14 @@ def test_empty_and_invalid_inputs_are_not_reported_as_perfect() -> None:
         SpatialReference(**pair(0, vehicle_direction=(0.0, 0.0)))
     with pytest.raises(ValueError):
         evaluate_spatial([SpatialReference(**pair(0)), SpatialReference(**pair(0))], [])
+
+
+def test_distance_scored_when_motion_and_zone_are_unknown() -> None:
+    reference = SpatialReference(**pair(0))
+    prediction = SpatialPrediction(**pair(0, distance_m=2.5, vehicle_speed_m_s=None,
+                                          vehicle_direction=None, inside_dynamic_zone=None))
+    result = evaluate_spatial([reference], [prediction])
+    assert result.matched_pairs == 1 and result.missing_pairs == 0
+    assert result.distance_mae_m == pytest.approx(0.5)
+    assert result.speed_mae_m_s is None and result.speed_missing == 1
+    assert result.direction_missing == 1 and result.zone_unscored == 1
