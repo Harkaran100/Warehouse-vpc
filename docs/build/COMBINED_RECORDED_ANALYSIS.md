@@ -69,11 +69,29 @@ frame zero; the count rule uses it to evaluate the configured schedule.
 exist. The tracker, count evaluator, spatial monitor and proximity evaluator are
 reset at session boundaries.
 
+Two additional development rules are opt-in. After adapting the example JSON
+files to the camera and desired object categories, add either or both options:
+
+```sh
+--stationary-rule config/development/stationary_rule.json
+--line-crossing-rule config/development/line_crossing_rule.json
+```
+
+The stationary rule projects the bottom centre of each matching tracked box
+onto the calibrated ground plane and checks its displacement from an anchor in
+metres. A point outside the calibrated region clears that track's interval.
+The line rule uses a finite directed line and bottom-centre points in
+post-ingestion pixel coordinates; its direction is `both`,
+`NEGATIVE_TO_POSITIVE` or `POSITIVE_TO_NEGATIVE` relative to the configured
+start-to-end line. Both settings are examples, not warehouse safety policies.
+
 ## Read the results
 
 The first JSONL record is `run_started`, containing the configurations,
 calibration and profile hash. Each `frame` record contains its source timestamp,
 wall time, count candidates, proximity observations and proximity candidates.
+It also includes `stationary_candidates` and `line_crossing_candidates`,
+which are empty if those optional rules are not supplied.
 The last record of a successful run is `run_completed`, with frame and candidate
 totals. A file without this final record is partial, including if a frame,
 inference or write operation failed; do not treat it as a complete analysis.

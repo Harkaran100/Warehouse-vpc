@@ -1,0 +1,9 @@
+{
+  "rule_id": "sample-person-line",
+  "category": "person",
+  "start_px": [200, 300],
+  "end_px": [700, 300],
+  "dead_band_px": 3.0,
+  "max_gap_s": 1.0,
+  "direction": "both"
+}

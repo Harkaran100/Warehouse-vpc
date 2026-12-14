@@ -12,7 +12,14 @@ import pytest
 from pydantic import ValidationError
 
 from scripts import combined_analysis
-from scripts.combined_analysis import CalibrationConfig, SpatialConfig, run_frames
+from scripts.combined_analysis import (
+    CalibrationConfig,
+    LineCrossingRule,
+    OptionalRules,
+    SpatialConfig,
+    StationaryRule,
+    run_frames,
+)
 from warehouse_vpc.common.types import BoundingBox, Frame, TrackedDetection
 from warehouse_vpc.proximity_events import ProximityEventEvaluator
 from warehouse_vpc.spatial import GroundPlaneCalibration
@@ -101,6 +108,64 @@ def test_inactive_schedule_only_suppresses_count(tmp_path: Path) -> None:
         _frames(), tracker, count, monitor, proximity, output=tmp_path / "events.jsonl",
         width=1280, height=720, wall_start=sunday, metadata={},
     ) == (3, 0, 2)
+
+
+def test_optional_rules_share_stream_and_report_distinct_candidates(tmp_path: Path) -> None:
+    class MovingTracker(FakeTracker):
+        def detect(self, frame: Frame) -> list[TrackedDetection]:
+            values = super().detect(frame)
+            if frame.index > 0:
+                values[0] = TrackedDetection(
+                    label="person", confidence=0.9, box=BoundingBox(300, 150, 320, 280),
+                    frame_index=frame.index, timestamp_s=frame.timestamp_s, track_id=1,
+                )
+            return values
+
+    tracker = MovingTracker()
+    count, monitor, proximity = _components()
+    stationary = StationaryRule(
+        rule_id="parked", category="forklift", max_displacement_m=0.2,
+        minimum_duration_s=0.5, max_gap_s=1,
+    )
+    line = LineCrossingRule(
+        rule_id="aisle-line", category="person", start_px=(200, 260), end_px=(400, 260),
+        dead_band_px=1, max_gap_s=1, direction="NEGATIVE_TO_POSITIVE",
+    )
+    line.validate_geometry(1280, 720)
+    optional = OptionalRules(monitor.calibration, stationary=stationary, line=line)
+    output = tmp_path / "analysis.jsonl"
+    run_frames(_frames(), tracker, count, monitor, proximity, output=output,
+               width=1280, height=720, wall_start=START, metadata={}, optional_rules=optional)
+    records = [json.loads(line) for line in output.read_text().splitlines()]
+    frame = records[2]
+    assert frame["stationary_candidates"][0]["track_id"] == 3
+    assert frame["stationary_candidates"][0]["rule_id"] == "parked"
+    assert frame["line_crossing_candidates"][0]["track_id"] == 1
+    assert frame["line_crossing_candidates"][0]["direction"] == "NEGATIVE_TO_POSITIVE"
+    assert records[-1]["stationary_candidates"] == 1
+    assert records[-1]["line_crossing_candidates"] == 1
+    assert tracker.frame_calls == [0, 1, 2]
+
+
+def test_optional_rules_clear_history_when_track_category_changes() -> None:
+    _, monitor, _ = _components()
+    line = LineCrossingRule(
+        rule_id="line", category="person", start_px=(0, 10), end_px=(100, 10),
+        dead_band_px=0, max_gap_s=2,
+    )
+    stationary = StationaryRule(
+        rule_id="idle", category="person", max_displacement_m=1,
+        minimum_duration_s=1, max_gap_s=2,
+    )
+    rules = OptionalRules(monitor.calibration, stationary=stationary, line=line)
+
+    def det(label: str, y: float, t: float) -> TrackedDetection:
+        return TrackedDetection(label=label, confidence=0.9, box=BoundingBox(20, 0, 30, y),
+                                frame_index=int(t), timestamp_s=t, track_id=1)
+
+    assert rules.evaluate([det("person", 5, 0)], 0) == ([], [])
+    assert rules.evaluate([det("forklift", 15, 1)], 1) == ([], [])
+    assert rules.evaluate([det("person", 15, 2)], 2) == ([], [])
 
 
 def test_incomplete_stream_and_existing_output_are_safe(tmp_path: Path) -> None:
