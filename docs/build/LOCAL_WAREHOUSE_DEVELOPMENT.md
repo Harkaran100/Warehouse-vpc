@@ -22,6 +22,9 @@ provisional; its provenance and local configuration are documented in
   interface.
 - The [combined recorded analysis tool](COMBINED_RECORDED_ANALYSIS.md) runs
   zone count and calibrated proximity on one shared tracker stream.
+- The [measurement evaluator](SPATIAL_MEASUREMENT_EVALUATION.md) compares a
+  completed run to independently supplied reference pairs and reports errors
+  and missing observations; it does not establish real-camera accuracy alone.
 
 ## Still needed
 
