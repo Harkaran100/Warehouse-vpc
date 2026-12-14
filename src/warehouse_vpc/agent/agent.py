@@ -11,11 +11,12 @@ from __future__ import annotations
 
 import datetime
 import math
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from warehouse_vpc.common.config import DetectorConfig, IngestionConfig
+from warehouse_vpc.common.types import Frame, TrackedDetection
 from warehouse_vpc.evidence import (
     CaptureEndReason,
     EvidenceCapture,
@@ -66,6 +67,57 @@ class ClipResult:
         return self.error is None and not self.interrupted
 
 
+class _MultipleCaptures:
+    """Fan out already-tracked frames to independently owned evidence captures.
+
+    A capture failure remains fatal for the upload; the existing recovery
+    journal is responsible for reconciling any unpersisted evidence.
+    """
+
+    def __init__(self, captures: list[EvidenceCapture]) -> None:
+        self._captures = captures
+        self._owners: dict[str, EvidenceCapture] = {}
+        self._pending_records: list[EvidenceRecord] = []
+
+    def process_frame(
+        self,
+        frame: Frame,
+        detections: list[TrackedDetection],
+        wall_time: datetime.datetime,
+    ) -> list[EvidenceRecord]:
+        for capture in self._captures:
+            produced = capture.process_frame(frame, detections, wall_time)
+            for record in produced:
+                self._owners[record.event_id] = capture
+            self._pending_records.extend(produced)
+        records = self._pending_records
+        self._pending_records = []
+        return records
+
+    def flush(self, timestamp_s: float, reason: CaptureEndReason) -> list[EvidenceRecord]:
+        records = self._pending_records
+        self._pending_records = []
+        for capture in self._captures:
+            produced = capture.flush(timestamp_s, reason)
+            for record in produced:
+                self._owners[record.event_id] = capture
+            records.extend(produced)
+        return records
+
+    def mark_persisted(self, record: EvidenceRecord) -> None:
+        self._owners[record.event_id].mark_persisted(record)
+
+    def close(self) -> None:
+        errors: list[Exception] = []
+        for capture in self._captures:
+            try:
+                capture.close()
+            except Exception as exc:  # noqa: BLE001 — close every capture before reporting failure
+                errors.append(exc)
+        if errors:
+            raise RuntimeError(f"Failed to close {len(errors)} capture(s): {errors[0]}")
+
+
 class SiteAgent:
     """Persistent v1 pipeline agent for sequential recorded uploads."""
 
@@ -76,11 +128,13 @@ class SiteAgent:
         det_config: DetectorConfig,
         profile: LocationProfile,
         procedure: ProcedureConfig,
+        additional_procedures: Sequence[ProcedureConfig] = (),
         evidence_config: EvidenceConfig,
         db_path: str | Path,
     ) -> None:
         self._cam_config = cam_config
         self._procedure = procedure
+        self._procedures = (procedure, *additional_procedures)
         self._evidence_config = evidence_config
         self._profile = profile
 
@@ -91,13 +145,17 @@ class SiteAgent:
                 f"'{cam_config.source_type}'. RTSP sessions are enabled in "
                 "their roadmap phase behind a separate session contract."
             )
-        if procedure.mode is not ProcedureMode.SHADOW:
-            raise ValueError(
-                "Phase 0 SiteAgent requires procedure mode SHADOW, got "
-                f"'{procedure.mode.value}' for procedure "
-                f"'{procedure.procedure_id}'. Non-shadow execution is enabled "
-                "only with the later notification/action controls."
-            )
+        ids = [item.procedure_id for item in self._procedures]
+        if len(ids) != len(set(ids)):
+            raise ValueError("Each procedure must have a unique procedure_id")
+        for item in self._procedures:
+            if item.mode is not ProcedureMode.SHADOW:
+                raise ValueError(
+                    "Phase 0 SiteAgent requires procedure mode SHADOW, got "
+                    f"'{item.mode.value}' for procedure "
+                    f"'{item.procedure_id}'. Non-shadow execution is enabled "
+                    "only with the later notification/action controls."
+                )
 
         # Model weights load once. ByteTrack state is reset at each upload
         # boundary by run_upload() without reconstructing this model.
@@ -111,22 +169,24 @@ class SiteAgent:
         self._enabled_labels = tuple(self._tracker.class_names)
 
         # Validate the complete executable bundle before accepting a clip.
-        ProcedureEvaluator(
-            self._procedure,
-            self._profile,
-            enabled_labels=list(self._enabled_labels),
-        )
+        for item in self._procedures:
+            ProcedureEvaluator(
+                item,
+                self._profile,
+                enabled_labels=list(self._enabled_labels),
+            )
 
         self._store = ReviewStore(db_path)
         try:
             self._store.register_location_profile(profile)
-            self._store.register_procedure(procedure)
+            for item in self._procedures:
+                self._store.register_procedure(item)
             self._recover_startup_evidence()
         except BaseException:
             self._store.close()
             raise
 
-        self._active_capture: EvidenceCapture | None = None
+        self._active_capture: EvidenceCapture | _MultipleCaptures | None = None
         self._last_timestamp_s: float | None = None
         self._shutdown_requested = False
         self._shutdown_signal: int | None = None
@@ -140,6 +200,7 @@ class SiteAgent:
         detector_config: str | Path,
         profile_config: str | Path,
         procedure_config: str | Path,
+        additional_procedure_configs: Sequence[str | Path] = (),
         evidence_config: EvidenceConfig,
         db_path: str | Path,
     ) -> SiteAgent:
@@ -155,6 +216,7 @@ class SiteAgent:
         det = load_detector_config(detector_config)
         profile = load_location_profile(profile_config)
         procedure = load_procedure_config(procedure_config)
+        additional = tuple(load_procedure_config(path) for path in additional_procedure_configs)
 
         profile.zone(procedure.zone_ref.zone_id)
         profile.schedule(procedure.schedule_ref.schedule_id)
@@ -164,6 +226,7 @@ class SiteAgent:
             det_config=det,
             profile=profile,
             procedure=procedure,
+            additional_procedures=additional,
             evidence_config=evidence_config,
             db_path=db_path,
         )
@@ -228,7 +291,7 @@ class SiteAgent:
             str(source_path),
             target_fps=self._cam_config.target_fps,
         )
-        capture: EvidenceCapture | None = None
+        capture: EvidenceCapture | _MultipleCaptures | None = None
         self._last_timestamp_s = None
         persisted_event_ids: set[str] = set()
         total_frames = 0
@@ -237,27 +300,43 @@ class SiteAgent:
             try:
                 with source:
                     fps = source.effective_fps
-                    buffer_seconds = (
-                        self._evidence_config.pre_roll_s
-                        + self._procedure.timing.min_duration_s
-                        + self._evidence_config.max_post_activation_s
-                        + 5.0
-                    )
+                    captures: list[EvidenceCapture] = []
                     try:
-                        ring_buffer = FrameRingBuffer(max_frames=math.ceil(buffer_seconds * fps))
-                        evaluator = ProcedureEvaluator(
-                            self._procedure,
-                            self._profile,
-                            enabled_labels=list(self._enabled_labels),
-                        )
-                        capture = EvidenceCapture(
-                            config=self._evidence_config,
-                            evaluator=evaluator,
-                            ring_buffer=ring_buffer,
-                            fps=fps,
-                            identity=identity,
-                        )
+                        for index, item in enumerate(self._procedures):
+                            buffer_seconds = (
+                                self._evidence_config.pre_roll_s
+                                + item.timing.min_duration_s
+                                + self._evidence_config.max_post_activation_s
+                                + 5.0
+                            )
+                            ring_buffer = FrameRingBuffer(
+                                max_frames=math.ceil(buffer_seconds * fps)
+                            )
+                            evaluator = ProcedureEvaluator(
+                                item,
+                                self._profile,
+                                enabled_labels=list(self._enabled_labels),
+                            )
+                            # Each capture owns its lease and run identity. They
+                            # still refer to the same content-addressed upload.
+                            if index == 0:
+                                item_identity = identity
+                            else:
+                                assert identity.source_asset_id is not None
+                                item_identity = EvidenceIdentityContext.for_upload(
+                                    identity.source_asset_id
+                                )
+                            captures.append(EvidenceCapture(
+                                config=self._evidence_config,
+                                evaluator=evaluator,
+                                ring_buffer=ring_buffer,
+                                fps=fps,
+                                identity=item_identity,
+                            ))
+                        capture = captures[0] if len(captures) == 1 else _MultipleCaptures(captures)
                     except Exception as exc:
+                        for initialized in captures:
+                            initialized.close()
                         raise AgentFatalError(
                             f"Failed to initialize evidence processing for '{source_path}': {exc}"
                         ) from exc
@@ -276,6 +355,10 @@ class SiteAgent:
                                 f"{frame.timestamp_s:.3f}s: {exc}"
                             ) from exc
                         try:
+                            # Capture may already have durably written one
+                            # procedure's event before another one fails.
+                            # Its failure flush must include this source frame.
+                            self._last_timestamp_s = frame.timestamp_s
                             new_records = capture.process_frame(
                                 frame,
                                 tracked,
@@ -286,7 +369,6 @@ class SiteAgent:
                                 f"Evidence processing failed for '{source_path}' "
                                 f"at {frame.timestamp_s:.3f}s: {exc}"
                             ) from exc
-                        self._last_timestamp_s = frame.timestamp_s
                         total_frames += 1
                         self._persist_or_raise(
                             new_records,
@@ -379,7 +461,7 @@ class SiteAgent:
         self,
         records: Iterable[EvidenceRecord],
         persisted_event_ids: set[str],
-        capture: EvidenceCapture,
+        capture: EvidenceCapture | _MultipleCaptures,
         source_path: Path,
     ) -> None:
         try:
@@ -391,7 +473,7 @@ class SiteAgent:
 
     def _flush_or_raise(
         self,
-        capture: EvidenceCapture,
+        capture: EvidenceCapture | _MultipleCaptures,
         persisted_event_ids: set[str],
         source_path: Path,
         reason: CaptureEndReason,
@@ -407,7 +489,7 @@ class SiteAgent:
     def _flush_after_fatal(
         self,
         original: AgentFatalError,
-        capture: EvidenceCapture,
+        capture: EvidenceCapture | _MultipleCaptures,
         persisted_event_ids: set[str],
         source_path: Path,
     ) -> None:
@@ -431,7 +513,7 @@ class SiteAgent:
         self,
         records: Iterable[EvidenceRecord],
         persisted_event_ids: set[str],
-        capture: EvidenceCapture,
+        capture: EvidenceCapture | _MultipleCaptures,
         *,
         count_toward_result: bool = True,
     ) -> None:
