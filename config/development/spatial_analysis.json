@@ -1,0 +1,12 @@
+{
+  "worker_label": "person",
+  "vehicle_label": "forklift",
+  "base_radius_m": 1.0,
+  "lookahead_s": 1.0,
+  "max_extension_m": 3.0,
+  "motion_max_gap_s": 1.0,
+  "trigger": "distance",
+  "threshold_m": 2.0,
+  "minimum_duration_s": 0.5,
+  "event_max_gap_s": 1.0
+}

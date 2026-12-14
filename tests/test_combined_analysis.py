@@ -1,0 +1,195 @@
+"""Synthetic tests of one-pass recorded count and spatial analysis."""
+
+from __future__ import annotations
+
+import datetime
+import json
+from pathlib import Path
+from typing import ClassVar
+
+import numpy as np
+import pytest
+from pydantic import ValidationError
+
+from scripts import combined_analysis
+from scripts.combined_analysis import CalibrationConfig, SpatialConfig, run_frames
+from warehouse_vpc.common.types import BoundingBox, Frame, TrackedDetection
+from warehouse_vpc.proximity_events import ProximityEventEvaluator
+from warehouse_vpc.spatial import GroundPlaneCalibration
+from warehouse_vpc.spatial_monitor import SpatialMonitor
+from warehouse_vpc.vpd.count import ZoneCountConfig, ZoneCountEvaluator
+from warehouse_vpc.zones import load_location_profile
+
+START = datetime.datetime(2026, 8, 3, 13, tzinfo=datetime.UTC)
+
+
+class FakeTracker:
+    class_names: ClassVar[list[str]] = ["person", "forklift"]
+
+    def __init__(self, **kwargs: object) -> None:
+        self.reset_calls = 0
+        self.frame_calls: list[int] = []
+
+    def load(self) -> None:
+        pass
+
+    def reset(self) -> None:
+        self.reset_calls += 1
+
+    def detect(self, frame: Frame) -> list[TrackedDetection]:
+        self.frame_calls.append(frame.index)
+        return [TrackedDetection(
+            label=label, confidence=0.9, box=box, frame_index=frame.index,
+            timestamp_s=frame.timestamp_s, track_id=track_id,
+        ) for track_id, label, box in (
+            (1, "person", BoundingBox(300, 150, 320, 250)),
+            (2, "person", BoundingBox(330, 150, 350, 250)),
+            (3, "forklift", BoundingBox(360, 150, 380, 250)),
+        )]
+
+
+def _components() -> tuple[ZoneCountEvaluator, SpatialMonitor, ProximityEventEvaluator]:
+    profile = load_location_profile("config/cameras/sample_profile.json")
+    rule = ZoneCountConfig(
+        rule_id="two-workers", category="person", zone_id="aisle_1",
+        schedule_id="forklift_hours", minimum_count=2,
+        minimum_duration_s=0.5, max_observation_gap_s=1,
+    )
+    calibration = GroundPlaneCalibration(
+        image_points=((0, 0), (1280, 0), (1280, 720), (0, 720)),
+        world_points_m=((0, 0), (12.8, 0), (12.8, 7.2), (0, 7.2)),
+    )
+    return (
+        ZoneCountEvaluator(rule, profile),
+        SpatialMonitor(calibration, max_gap_s=1),
+        ProximityEventEvaluator(threshold_m=2, min_duration_s=0, max_gap_s=1),
+    )
+
+
+def _frames() -> list[Frame]:
+    image = np.zeros((720, 1280, 3), dtype=np.uint8)
+    return [Frame(index=index, timestamp_s=index * 0.5, image=image) for index in range(3)]
+
+
+def test_one_tracker_stream_feeds_both_evaluators_and_resets(tmp_path: Path) -> None:
+    tracker = FakeTracker()
+    count, monitor, proximity = _components()
+    output = tmp_path / "analysis.jsonl"
+    result = run_frames(
+        _frames(), tracker, count, monitor, proximity, output=output,
+        width=1280, height=720, wall_start=START, metadata={"camera_id": "sample"},
+    )
+    assert result == (3, 1, 2)
+    assert tracker.frame_calls == [0, 1, 2]
+    assert tracker.reset_calls == 2
+    records = [json.loads(line) for line in output.read_text().splitlines()]
+    assert [record["type"] for record in records] == [
+        "run_started", "frame", "frame", "frame", "run_completed",
+    ]
+    assert records[0]["development_only"] is True
+    assert records[2]["count_candidates"][0]["track_ids"] == [1, 2]
+    assert len(records[2]["proximity_candidates"]) == 2
+    assert records[2]["wall_time"] == (START + datetime.timedelta(seconds=0.5)).isoformat()
+    assert records[-1]["proximity_candidates"] == 2
+
+
+def test_inactive_schedule_only_suppresses_count(tmp_path: Path) -> None:
+    tracker = FakeTracker()
+    count, monitor, proximity = _components()
+    sunday = datetime.datetime(2026, 8, 2, 13, tzinfo=datetime.UTC)
+    assert run_frames(
+        _frames(), tracker, count, monitor, proximity, output=tmp_path / "events.jsonl",
+        width=1280, height=720, wall_start=sunday, metadata={},
+    ) == (3, 0, 2)
+
+
+def test_incomplete_stream_and_existing_output_are_safe(tmp_path: Path) -> None:
+    tracker = FakeTracker()
+    count, monitor, proximity = _components()
+    output = tmp_path / "events.jsonl"
+    frames = _frames()
+    frames[1] = Frame(index=1, timestamp_s=0, image=frames[1].image)
+    with pytest.raises(ValueError, match="timestamps"):
+        run_frames(frames, tracker, count, monitor, proximity, output=output,
+                   width=1280, height=720, wall_start=START, metadata={})
+    records = [json.loads(line) for line in output.read_text().splitlines()]
+    assert [record["type"] for record in records] == ["run_started", "frame"]
+    original = output.read_bytes()
+    with pytest.raises(FileExistsError):
+        run_frames(_frames(), tracker, count, monitor, proximity, output=output,
+                   width=1280, height=720, wall_start=START, metadata={})
+    assert output.read_bytes() == original
+    assert tracker.reset_calls == 4
+
+
+def test_spatial_configuration_validates_trigger_and_calibration() -> None:
+    values = {
+        "worker_label": "person", "vehicle_label": "forklift", "base_radius_m": 1,
+        "lookahead_s": 1, "max_extension_m": 2, "motion_max_gap_s": 1,
+        "trigger": "distance", "threshold_m": 2, "minimum_duration_s": 0,
+        "event_max_gap_s": 1,
+    }
+    assert SpatialConfig.model_validate(values).threshold_m == 2
+    with pytest.raises(ValidationError):
+        SpatialConfig.model_validate({**values, "trigger": "dynamic_zone"})
+    with pytest.raises(ValidationError):
+        CalibrationConfig.model_validate({
+            "camera_id": "cam", "frame_width": 0, "frame_height": 100,
+            "image_points": [(0, 0)] * 4, "world_points_m": [(0, 0)] * 4,
+        })
+
+
+def test_cli_loads_configurations_and_rejects_mismatched_camera(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import warehouse_vpc.inference
+    import warehouse_vpc.ingestion
+
+    class FakeSource:
+        def __init__(self, path: str, target_fps: float | None = None) -> None:
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            pass
+
+        def frames(self):
+            return iter(_frames())
+
+    monkeypatch.setattr(warehouse_vpc.inference, "YoloTracker", FakeTracker)
+    monkeypatch.setattr(warehouse_vpc.ingestion, "FileFrameSource", FakeSource)
+    calibration = {
+        "camera_id": "sample", "frame_width": 1280, "frame_height": 720,
+        "image_points": [[0, 0], [1280, 0], [1280, 720], [0, 720]],
+        "world_points_m": [[0, 0], [12.8, 0], [12.8, 7.2], [0, 7.2]],
+    }
+    spatial = {
+        "worker_label": "person", "vehicle_label": "forklift", "base_radius_m": 1,
+        "lookahead_s": 1, "max_extension_m": 2, "motion_max_gap_s": 1,
+        "trigger": "distance", "threshold_m": 2, "minimum_duration_s": 0,
+        "event_max_gap_s": 1,
+    }
+    rule = {
+        "rule_id": "two-workers", "category": "person", "zone_id": "aisle_1",
+        "schedule_id": "forklift_hours", "minimum_count": 2,
+        "minimum_duration_s": 0.5, "max_observation_gap_s": 1,
+    }
+    for name, data in (("calibration", calibration), ("spatial", spatial), ("rule", rule)):
+        (tmp_path / f"{name}.json").write_text(json.dumps(data))
+    output = tmp_path / "analysis.jsonl"
+    args = [
+        "--video", "synthetic.avi", "--detector", "config/detector.json",
+        "--profile", "config/cameras/sample_profile.json",
+        "--count-rule", str(tmp_path / "rule.json"),
+        "--calibration", str(tmp_path / "calibration.json"),
+        "--spatial-config", str(tmp_path / "spatial.json"),
+        "--wall-start", START.isoformat(), "--output", str(output),
+    ]
+    assert combined_analysis.main(args) == 0
+    assert json.loads(output.read_text().splitlines()[-1])["count_candidates"] == 1
+    calibration["camera_id"] = "different"
+    (tmp_path / "calibration.json").write_text(json.dumps(calibration))
+    with pytest.raises(ValueError, match="camera and dimensions"):
+        combined_analysis.main(args)
