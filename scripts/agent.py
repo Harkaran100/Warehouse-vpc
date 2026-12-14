@@ -180,6 +180,11 @@ def main() -> int:
         help=f"Evidence root (default: {EVIDENCE_CONFIG.output_dir})",
     )
     parser.add_argument(
+        "--detector-config",
+        default=DETECTOR_CONFIG,
+        help="Detector configuration JSON (default: config/detector.json)",
+    )
+    parser.add_argument(
         "--edge-state-dir",
         help=(
             "Private Phase 1 edge-installation state directory "
@@ -257,7 +262,7 @@ def main() -> int:
     def create_agent() -> SiteAgent:
         return SiteAgent.from_config(
             camera_config=CAMERA_CONFIG,
-            detector_config=DETECTOR_CONFIG,
+            detector_config=args.detector_config,
             profile_config=PROFILE_CONFIG,
             procedure_config=PROCEDURE_CONFIG,
             evidence_config=evidence_config,
