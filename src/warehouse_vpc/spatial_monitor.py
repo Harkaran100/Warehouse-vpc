@@ -30,7 +30,11 @@ class ProximityObservation:
 
 
 class SpatialMonitor:
-    """Estimate separation and a speed-dependent zone for tracked vehicles."""
+    """Estimate separation and a speed-dependent zone for tracked vehicles.
+
+    Tracker IDs must identify one object within a session. Same-class ID reuse
+    within the allowed gap cannot be detected from detections alone.
+    """
 
     def __init__(
         self,
@@ -70,19 +74,32 @@ class SpatialMonitor:
             self._last_timestamp is not None and timestamp_s <= self._last_timestamp
         ):
             raise ValueError("frame timestamps must be finite and strictly increasing")
+        if any(det.timestamp_s != timestamp_s for det in detections):
+            raise ValueError("detection timestamps must match the frame timestamp")
+        if len({det.frame_index for det in detections}) > 1:
+            raise ValueError("detections must belong to the same frame")
         relevant = [
             det for det in detections
             if det.track_id >= 0 and det.label in (self.worker_label, self.vehicle_label)
         ]
-        ids = [det.track_id for det in relevant]
+        ids = [det.track_id for det in detections if det.track_id >= 0]
         if len(ids) != len(set(ids)):
             raise ValueError("duplicate track ID in one frame")
+        # Validate all boxes before changing motion state: callers can correct
+        # and retry a rejected frame without inheriting a partial update.
+        projected = [(det, self.calibration.project_box(det.box)) for det in relevant]
         self._motion.forget_stale(timestamp_s)
+        # A previously tracked vehicle ID that is now another class must not
+        # inherit its prior velocity if the ID is subsequently reused.
+        for det in detections:
+            if det.track_id >= 0 and det.label != self.vehicle_label:
+                self._motion.forget(det.track_id)
         workers: list[tuple[int, tuple[float, float]]] = []
         vehicles = []
-        for det in relevant:
-            point = self.calibration.project_box(det.box)
+        for det, point in projected:
             if point is None:
+                # Do not interpolate across an uncalibrated portion of a track.
+                self._motion.forget(det.track_id)
                 continue
             if det.label == self.worker_label:
                 workers.append((det.track_id, point))

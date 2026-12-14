@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 
 from warehouse_vpc.common.types import BoundingBox, TrackedDetection
@@ -25,3 +27,56 @@ def test_tracked_vehicle_produces_proximity_and_dynamic_zone() -> None:
     assert observations[0].inside_dynamic_zone
     monitor.reset()
     assert monitor.observe([detection("forklift", 1, 30, 0)], 0) == []
+
+
+@pytest.fixture
+def monitor() -> SpatialMonitor:
+    return SpatialMonitor(GroundPlaneCalibration(
+        ((0, 0), (100, 0), (100, 100), (0, 100)),
+        ((0, 0), (10, 0), (10, 10), (0, 10)),
+    ), max_gap_s=0.5)
+
+
+def test_rejected_frame_preserves_state_for_retry(monitor: SpatialMonitor) -> None:
+    assert monitor.observe([detection("forklift", 1, 20, 0)], 0) == []
+    vehicle = detection("forklift", 1, 25, 0.1)
+    invalid = replace(detection("person", 2, 40, 0.1), box=BoundingBox(9, 0, 1, 50))
+    with pytest.raises(ValueError, match="inverted"):
+        monitor.observe([vehicle, invalid], 0.1)
+    observations = monitor.observe([vehicle, detection("person", 2, 40, 0.1)], 0.1)
+    assert observations[0].vehicle_speed_m_s == pytest.approx(5)
+
+
+def test_reject_mismatched_timestamps_duplicate_ids_and_mixed_frames(monitor: SpatialMonitor) -> None:
+    vehicle = detection("forklift", 1, 20, 0)
+    worker = detection("person", 2, 40, 0)
+    with pytest.raises(ValueError, match="timestamps must match"):
+        monitor.observe([vehicle, replace(worker, timestamp_s=0.1)], 0)
+    with pytest.raises(ValueError, match="duplicate"):
+        monitor.observe([vehicle, replace(worker, track_id=1)], 0)
+    with pytest.raises(ValueError, match="same frame"):
+        monitor.observe([vehicle, replace(worker, frame_index=1)], 0)
+    assert monitor.observe([vehicle], 0) == []
+    with pytest.raises(ValueError, match="strictly increasing"):
+        monitor.observe([], 0)
+    with pytest.raises(ValueError, match="strictly increasing"):
+        monitor.observe([], float("nan"))
+
+
+def test_gap_and_out_of_region_break_velocity_history(monitor: SpatialMonitor) -> None:
+    worker = lambda t: detection("person", 2, 40, t)
+    monitor.observe([detection("forklift", 1, 20, 0)], 0)
+    assert monitor.observe([detection("forklift", 1, 21, 0.1), worker(0.1)], 0.1)
+    # Outside the measured region means the next valid sample starts a new track history.
+    assert monitor.observe([detection("forklift", 1, 110, 0.2), worker(0.2)], 0.2) == []
+    assert monitor.observe([detection("forklift", 1, 80, 0.3), worker(0.3)], 0.3) == []
+    assert monitor.observe([detection("forklift", 1, 81, 0.4), worker(0.4)], 0.4)
+    assert monitor.observe([detection("forklift", 1, 30, 1), worker(1)], 1) == []
+
+
+def test_reclassified_track_id_does_not_inherit_vehicle_history(monitor: SpatialMonitor) -> None:
+    monitor.observe([detection("forklift", 1, 20, 0)], 0)
+    monitor.observe([detection("person", 1, 21, 0.1)], 0.1)
+    assert monitor.observe([
+        detection("forklift", 1, 80, 0.2), detection("person", 2, 40, 0.2)
+    ], 0.2) == []

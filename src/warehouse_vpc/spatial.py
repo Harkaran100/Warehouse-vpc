@@ -118,6 +118,10 @@ class TrackMotionEstimator:
     def reset(self) -> None:
         self._tracks.clear()
 
+    def forget(self, track_id: int) -> None:
+        """Discard one track when its identity or position is unreliable."""
+        self._tracks.pop(track_id, None)
+
     def forget_stale(self, timestamp_s: float) -> None:
         if not math.isfinite(timestamp_s):
             raise ValueError("timestamp must be finite")
