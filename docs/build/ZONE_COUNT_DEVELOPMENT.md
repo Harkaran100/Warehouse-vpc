@@ -29,6 +29,23 @@ PNG for each candidate. The directory must not already exist. The JSONL record
 then includes the snapshot path and counted participants; these are local
 development artifacts, not the platform's production evidence format.
 
+Optionally pass `--candidate-db /path/to/new-count-candidates.db` to persist
+versioned candidate metadata in a separate local SQLite database. The database
+path must not already exist. Each JSONL candidate then includes its event and
+occurrence IDs; the corresponding database record contains the trigger-frame
+participant IDs, source asset and processing-run IDs, timing, and the exact
+rule and location-profile snapshots. A separate run of the same file uses the
+same content-derived asset ID and a new processing-run ID. Computing the asset
+ID reads the input file before processing; keep the input unchanged during the
+run. Existing SQLite journal, WAL or shared-memory companion paths are also
+rejected.
+
+This database does not contain event clips or resolution lifecycle data and is
+not connected to the production evidence or review schema. The database and
+JSONL file are written separately: if processing or a write fails, one may
+contain a candidate the other does not. A missing `run_completed` marker means
+the run is incomplete and requires inspection.
+
 Counts exclude untracked detections, and missed objects, ID switches and
 occlusions can affect the result. A qualifying count is a development
 candidate, not a validated safety or occupancy measurement.

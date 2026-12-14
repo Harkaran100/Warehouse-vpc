@@ -14,6 +14,8 @@ import pytest
 
 from scripts import count_video
 from warehouse_vpc.common.types import BoundingBox, Frame, TrackedDetection
+from warehouse_vpc.evidence.identity import upload_asset_id
+from warehouse_vpc.vpd.count_evidence import CountCandidateStore
 
 
 @pytest.fixture
@@ -176,4 +178,52 @@ def test_existing_snapshot_directory_is_not_modified(
             output_path=output, snapshot_dir=snapshot_dir,
         )
     assert existing.read_bytes() == b"existing"
+    assert not output.exists()
+
+
+def test_optional_candidate_database_links_count_metadata_to_jsonl(
+    input_paths: dict[str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(count_video, "YoloTracker", _Tracker)
+    start = datetime.datetime(2026, 8, 3, 10, tzinfo=datetime.UTC)
+    outputs = []
+    for suffix in ("first", "second"):
+        output, database = tmp_path / f"{suffix}.jsonl", tmp_path / f"{suffix}.db"
+        assert count_video.run(
+            video=input_paths["video"], rule_path=input_paths["rule"],
+            profile_path=input_paths["profile"], detector_path=input_paths["detector"],
+            wall_start=start, output_path=output, candidate_db=database,
+        ) == (6, 1)
+        entries = [json.loads(line) for line in output.read_text().splitlines()]
+        reference = entries[1]["development_record"]
+        with CountCandidateStore(database) as store:
+            record = store.get(reference["event_id"])
+        assert record is not None
+        assert record.occurrence_id == reference["occurrence_id"]
+        assert record.participant_track_ids == (1, 2)
+        assert record.wall_time_triggered == start + datetime.timedelta(seconds=0.4)
+        assert record.source_asset_id == upload_asset_id(input_paths["video"])
+        assert record.source_asset_id == entries[0]["source_asset_id"]
+        assert record.processing_run_id == entries[0]["processing_run_id"]
+        outputs.append(record)
+    assert outputs[0].source_asset_id == outputs[1].source_asset_id
+    assert outputs[0].processing_run_id != outputs[1].processing_run_id
+    assert outputs[0].event_id != outputs[1].event_id
+
+
+def test_existing_candidate_database_is_not_modified(
+    input_paths: dict[str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(count_video, "YoloTracker", _Tracker)
+    database = tmp_path / "existing.db"
+    database.write_bytes(b"existing")
+    output = tmp_path / "events.jsonl"
+    with pytest.raises(FileExistsError, match="Candidate database"):
+        count_video.run(
+            video=input_paths["video"], rule_path=input_paths["rule"],
+            profile_path=input_paths["profile"], detector_path=input_paths["detector"],
+            wall_start=datetime.datetime(2026, 8, 3, 10, tzinfo=datetime.UTC),
+            output_path=output, candidate_db=database,
+        )
+    assert database.read_bytes() == b"existing"
     assert not output.exists()

@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+from contextlib import ExitStack
 from dataclasses import asdict
 from pathlib import Path
 from typing import TextIO
@@ -18,9 +19,11 @@ import cv2
 
 from warehouse_vpc.common.config import load_detector_config
 from warehouse_vpc.common.types import Frame, TrackedDetection
+from warehouse_vpc.evidence.identity import EvidenceIdentityContext
 from warehouse_vpc.inference import YoloTracker
 from warehouse_vpc.ingestion import FileFrameSource
 from warehouse_vpc.vpd.count import ZoneCountConfig, ZoneCountEvaluator, ZoneCountEvent
+from warehouse_vpc.vpd.count_evidence import CountCandidateRecord, CountCandidateStore
 from warehouse_vpc.zones import load_location_profile
 from warehouse_vpc.zones.geometry import contains
 from warehouse_vpc.zones.model import Zone
@@ -91,12 +94,24 @@ def run(
     output_path: Path,
     target_fps: float | None = None,
     snapshot_dir: Path | None = None,
+    candidate_db: Path | None = None,
 ) -> tuple[int, int]:
     """Process one upload, returning decoded frame and candidate event counts."""
     if wall_start.tzinfo is None or wall_start.utcoffset() is None:
         raise ValueError("wall start must include a timezone offset")
     if snapshot_dir is not None and snapshot_dir.exists():
         raise FileExistsError(f"Snapshot directory already exists: {snapshot_dir}")
+    if candidate_db is not None:
+        if candidate_db.exists():
+            raise FileExistsError(f"Candidate database already exists: {candidate_db}")
+        for suffix in ("-journal", "-wal", "-shm"):
+            companion = candidate_db.with_name(candidate_db.name + suffix)
+            if companion.exists():
+                raise FileExistsError(f"Candidate database companion already exists: {companion}")
+        if candidate_db.resolve() == output_path.resolve() or (
+            snapshot_dir is not None and candidate_db.resolve() == snapshot_dir.resolve()
+        ):
+            raise ValueError("Candidate database must differ from output and snapshot paths")
     config = ZoneCountConfig.model_validate_json(rule_path.read_text(encoding="utf-8"))
     profile = load_location_profile(profile_path)
     detector = load_detector_config(detector_path)
@@ -110,12 +125,21 @@ def run(
     evaluator = ZoneCountEvaluator(config, profile, enabled_labels=tracker.class_names)
     tracker.reset()
     evaluator.reset()
+    identity = EvidenceIdentityContext.for_upload_path(video) if candidate_db is not None else None
     frame_count = 0
     event_count = 0
     source = FileFrameSource(str(video), target_fps=target_fps)
-    with source, output_path.open("x", encoding="utf-8") as output:
+    with source, ExitStack() as resources:
+        output = resources.enter_context(output_path.open("x", encoding="utf-8"))
         if snapshot_dir is not None:
             snapshot_dir.mkdir()
+        store = None
+        if candidate_db is not None:
+            # Reserve a new file exclusively; SQLite's default open would
+            # otherwise silently reuse a pre-existing database.
+            with candidate_db.open("xb"):
+                pass
+            store = resources.enter_context(CountCandidateStore(candidate_db))
         _write_record(output, {
             "type": "run_started",
             "video": str(video),
@@ -131,6 +155,9 @@ def run(
             "effective_fps": source.effective_fps,
             "development_only": True,
             "snapshot_directory": str(snapshot_dir.resolve()) if snapshot_dir else None,
+            "candidate_database": str(candidate_db.resolve()) if candidate_db else None,
+            "source_asset_id": identity.source_asset_id if identity else None,
+            "processing_run_id": identity.processing_run_id if identity else None,
         })
         for frame in source.frames():
             if (frame.width, frame.height) != (profile.frame_width, profile.frame_height):
@@ -152,6 +179,16 @@ def run(
                     candidate["snapshot"] = _write_snapshot(
                         snapshot_dir, frame, detections, event, profile.zone(config.zone_id),
                     )
+                if store is not None and identity is not None:
+                    record = CountCandidateRecord.from_candidate(
+                        event, rule=config, profile=profile, identity=identity, wall_start=wall_start,
+                    )
+                    store.save(record)
+                    candidate["development_record"] = {
+                        "schema_version": record.schema_version,
+                        "event_id": record.event_id,
+                        "occurrence_id": record.occurrence_id,
+                    }
                 _write_record(output, candidate)
                 event_count += 1
             frame_count += 1
@@ -174,11 +211,16 @@ def main(argv: list[str] | None = None) -> int:
         "--snapshot-dir", type=Path,
         help="Create a new directory of annotated development snapshots (optional)",
     )
+    parser.add_argument(
+        "--candidate-db", type=Path,
+        help="Create a new SQLite database of development count metadata (optional)",
+    )
     args = parser.parse_args(argv)
     frames, events = run(
         video=args.video, rule_path=args.rule, profile_path=args.profile,
         detector_path=args.detector, wall_start=args.wall_start,
         output_path=args.output, target_fps=args.target_fps, snapshot_dir=args.snapshot_dir,
+        candidate_db=args.candidate_db,
     )
     print(f"Processed {frames} frames; wrote {events} candidate events to {args.output}")
     return 0
