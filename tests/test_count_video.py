@@ -92,6 +92,7 @@ def test_count_runner_processes_video_and_records_candidate(
     ]
     assert records[0]["wall_start"] == start.isoformat()
     assert records[1]["track_ids"] == [1, 2]
+    assert "snapshot" not in records[1]
     assert records[1]["triggered_at_s"] == pytest.approx(0.4)
     assert records[1]["wall_time"] == (start + datetime.timedelta(seconds=0.4)).isoformat()
     assert records[2]["frames"] == 6
@@ -129,3 +130,50 @@ def test_wall_start_requires_timezone() -> None:
     with pytest.raises(argparse.ArgumentTypeError, match="timezone"):
         count_video._wall_start("2026-08-03T10:00:00")
     assert count_video._wall_start("2026-08-03T10:00:00+00:00").tzinfo is not None
+
+
+def test_optional_snapshot_contains_counted_boxes_and_annotated_image(
+    input_paths: dict[str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(count_video, "YoloTracker", _Tracker)
+    output = tmp_path / "events.jsonl"
+    snapshot_dir = tmp_path / "snapshots"
+    start = datetime.datetime(2026, 8, 3, 10, tzinfo=datetime.UTC)
+    assert count_video.run(
+        video=input_paths["video"], rule_path=input_paths["rule"],
+        profile_path=input_paths["profile"], detector_path=input_paths["detector"],
+        wall_start=start, output_path=output, snapshot_dir=snapshot_dir,
+    ) == (6, 1)
+    records = [json.loads(line) for line in output.read_text().splitlines()]
+    candidate = records[1]
+    assert candidate["rule_id"] == "two-people"
+    assert candidate["observed_count"] == 2
+    snapshot = candidate["snapshot"]
+    assert snapshot["participants"] == [
+        {"track_id": 1, "box_xyxy": [20, 10, 30, 50], "confidence": 0.9},
+        {"track_id": 2, "box_xyxy": [40, 10, 50, 50], "confidence": 0.9},
+    ]
+    image_path = Path(snapshot["image_path"])
+    assert image_path == (snapshot_dir / "frame-00000002.png").resolve()
+    image = cv2.imread(str(image_path))
+    assert image is not None and np.any(image)
+
+
+def test_existing_snapshot_directory_is_not_modified(
+    input_paths: dict[str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(count_video, "YoloTracker", _Tracker)
+    snapshot_dir = tmp_path / "snapshots"
+    snapshot_dir.mkdir()
+    existing = snapshot_dir / "frame-00000002.png"
+    existing.write_bytes(b"existing")
+    output = tmp_path / "events.jsonl"
+    with pytest.raises(FileExistsError, match="Snapshot directory"):
+        count_video.run(
+            video=input_paths["video"], rule_path=input_paths["rule"],
+            profile_path=input_paths["profile"], detector_path=input_paths["detector"],
+            wall_start=datetime.datetime(2026, 8, 3, 10, tzinfo=datetime.UTC),
+            output_path=output, snapshot_dir=snapshot_dir,
+        )
+    assert existing.read_bytes() == b"existing"
+    assert not output.exists()
