@@ -28,6 +28,7 @@ export default function DevelopmentReview() {
   }
 
   const record = result?.records[selected];
+  const ppe = record?.visible_ppe_associations;
   return <main style={{ maxWidth: "70rem", margin: "2rem auto", padding: "0 1rem" }}>
     <p><Link href="/">Back to administration</Link></p>
     <h1>Recorded development review</h1>
@@ -53,6 +54,12 @@ export default function DevelopmentReview() {
             {`Frame ${String(item.frame_index)}${typeof item.timestamp_s === "number" ? ` · ${item.timestamp_s.toFixed(2)} s` : ""}`}
           </option>)}
         </select></label>
+        {result.kind === "combined" && <p>{ppe === undefined
+          ? "PPE association status is not recorded in this output."
+          : ppe === null ? "PPE association was disabled."
+          : Array.isArray(ppe) && ppe.length === 0 ? "PPE association was enabled; no visible associations in this frame."
+          : `PPE association was enabled; ${Array.isArray(ppe) ? ppe.length : 0} visible associations in this frame.`}
+          {ppe !== undefined && ppe !== null && " This does not establish PPE compliance or absence."}</p>}
         <pre>{JSON.stringify(record, null, 2)}</pre>
       </>}
     </section>}

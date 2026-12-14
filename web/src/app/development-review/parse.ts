@@ -53,6 +53,10 @@ export function parseReviewJsonl(text: string): ReviewFile {
     const records = values.slice(1, completion ? -1 : undefined);
     if (object(metadata.count_configuration) && object(metadata.spatial_configuration)) {
       if (metadata.schema_version !== 1) throw new Error("Unsupported combined schema version.");
+      const ppeConfig = metadata.ppe_association_configuration;
+      if (ppeConfig !== undefined && ppeConfig !== null && !object(ppeConfig)) {
+        throw new Error("Invalid PPE association configuration.");
+      }
       let countCandidates = 0;
       let proximityCandidates = 0;
       const optionalFields = ["stationary_candidates", "line_crossing_candidates"] as const;
@@ -67,6 +71,12 @@ export function parseReviewJsonl(text: string): ReviewFile {
         }
         countCandidates += value.count_candidates.length;
         proximityCandidates += value.proximity_candidates.length;
+        const ppe = value.visible_ppe_associations;
+        if ((ppe !== undefined && ppe !== null && !Array.isArray(ppe))
+            || (ppeConfig === null && ppe !== undefined && ppe !== null)
+            || (object(ppeConfig) && !Array.isArray(ppe))) {
+          throw new Error(`Invalid PPE associations at line ${index + 2}.`);
+        }
         for (const field of optionalFields) {
           if (value[field] !== undefined) {
             if (!Array.isArray(value[field])) {

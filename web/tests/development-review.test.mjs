@@ -59,3 +59,17 @@ test("validates optional stationary and line-crossing candidate totals", () => {
   assert.throws(() => parseReviewJsonl(`${start}\n${frame.replace('"line_crossing_candidates":[{},{}]', '"line_crossing_candidates":2')}`));
   assert.throws(() => parseReviewJsonl(`${start}\n${frame}\n{"type":"frame","frame_index":1,"timestamp_s":1,"count_candidates":[],"proximity_observations":[],"proximity_candidates":[]}`));
 });
+
+test("distinguishes disabled, empty and invalid PPE associations", () => {
+  const base = {type: "run_started", schema_version: 1, development_only: true,
+    count_configuration: {}, spatial_configuration: {}};
+  const frame = {type: "frame", frame_index: 0, timestamp_s: 0, count_candidates: [],
+    proximity_observations: [], proximity_candidates: []};
+  const run = (config, ppe) => [JSON.stringify({...base, ppe_association_configuration: config}),
+    JSON.stringify({...frame, visible_ppe_associations: ppe})].join("\n");
+  assert.equal(parseReviewJsonl(run(null, null)).records[0].visible_ppe_associations, null);
+  assert.deepEqual(parseReviewJsonl(run({labels: ["hard-hat"]}, [])).records[0].visible_ppe_associations, []);
+  assert.throws(() => parseReviewJsonl(run({labels: ["hard-hat"]}, null)));
+  assert.throws(() => parseReviewJsonl(run(null, [])));
+  assert.throws(() => parseReviewJsonl(run({labels: ["hard-hat"]}, "invalid")));
+});
