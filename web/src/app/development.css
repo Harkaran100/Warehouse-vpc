@@ -1,0 +1,91 @@
+.dv-topbar { background: #102a32; color: #fff; }
+.dv-entry { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px max(24px, calc((100vw - 960px) / 2)); background: #e6f2ef; color: #28554e; font-size: 12px; font-weight: 750; }
+.dv-entry small { display: inline-block; margin-left: 10px; color: #66857d; font-size: 11px; font-weight: 500; }
+.dv-entry a { color: #176d5d; text-decoration: none; white-space: nowrap; }
+/* Keep the existing administration controls and semantics while aligning its
+   surface treatment with the recorded-analysis workspace. */
+.shell { max-width: 78rem; padding-top: 3.5rem; }
+.shell h1 { color: #183238; font-size: clamp(2rem, 4vw, 3rem); }
+.shell .panel { border-color: #dce8e7; border-radius: 14px; box-shadow: 0 5px 22px rgba(27, 58, 58, .035); }
+.shell button:not(.secondary) { background: #176d5d; }
+.shell button:not(.secondary):hover:not(:disabled) { background: #12584c; }
+.shell input:focus-visible, .shell select:focus-visible, .shell button:focus-visible { outline: 3px solid #72cdb7; outline-offset: 2px; }
+.dv-topbar-inner { max-width: 1320px; min-height: 74px; padding: 0 32px; margin: auto; display: flex; align-items: center; gap: 40px; }
+.dv-brand { display: inline-flex; align-items: center; gap: 12px; color: #fff; text-decoration: none; white-space: nowrap; }
+.dv-brand strong, .dv-brand small { display: block; }
+.dv-brand strong { font-size: 15px; letter-spacing: -.02em; }
+.dv-brand small { color: #91b1b3; font-size: 9px; letter-spacing: .13em; margin-top: 3px; }
+.dv-brand-mark { width: 34px; height: 34px; border: 1px solid #63c9b3; border-radius: 9px; display: grid; place-items: center; transform: rotate(45deg); }
+.dv-brand-mark span { width: 12px; height: 12px; background: #7ee0c7; border-radius: 3px; }
+.dv-nav { align-self: stretch; display: flex; gap: 28px; align-items: stretch; }
+.dv-nav a { display: flex; align-items: center; color: #a9c0c0; font-size: 13px; font-weight: 650; text-decoration: none; border-bottom: 2px solid transparent; }
+.dv-nav a[aria-current="page"] { color: #fff; border-color: #78ddc4; }
+.dv-local-badge { margin-left: auto; padding: 8px 11px; border: 1px solid #426368; border-radius: 100px; font-size: 11px; color: #c6d9d7; white-space: nowrap; }
+.dv-local-badge span { display: inline-block; width: 6px; height: 6px; margin-right: 6px; background: #79dbc1; border-radius: 50%; vertical-align: middle; }
+.dv-page { max-width: 1256px; padding: 44px 32px 80px; margin: auto; color: #1c3338; }
+.dv-hero { margin-bottom: 30px; }
+.dv-eyebrow { color: #348b7c; font-size: 11px; font-weight: 750; letter-spacing: .12em; text-transform: uppercase; }
+.dv-page h1 { margin: 9px 0 9px; color: #183238; font-size: clamp(28px, 4vw, 38px); line-height: 1.12; letter-spacing: -.04em; }
+.dv-page h2, .dv-page legend { color: #1c353a; font-size: 16px; font-weight: 750; letter-spacing: -.015em; }
+.dv-intro { color: #647b7e; max-width: 680px; font-size: 14px; line-height: 1.65; }
+.dv-tag { display: inline-flex; border-radius: 100px; padding: 5px 9px; color: #277b6b; background: #e2f5ef; font-size: 11px; font-weight: 700; }
+.dv-notice { padding: 14px 17px; border: 1px solid #cce6dd; border-radius: 10px; background: #f1faf6; color: #426d60; font-size: 13px; line-height: 1.55; }
+.dv-stack { display: grid; gap: 18px; }
+.dv-card { background: #fff; border: 1px solid #dce8e7; border-radius: 14px; box-shadow: 0 5px 22px rgba(27, 58, 58, .035); padding: 24px; min-width: 0; }
+.dv-panel { margin: 18px 0; background: #fff; border: 1px solid #dce8e7; border-radius: 14px; box-shadow: 0 5px 22px rgba(27, 58, 58, .035); padding: 24px; min-width: 0; }
+.dv-page-heading { margin-bottom: 28px; }
+.dv-page-heading a { font-size: 12px; font-weight: 700; color: #287d6c; text-decoration: none; }
+.dv-lead, .dv-help { color: #728789; font-size: 13px; line-height: 1.6; }
+.dv-lead { font-size: 14px; }
+.dv-note { padding: 14px 17px; border: 1px solid #cce6dd; border-radius: 10px; background: #f1faf6; color: #426d60; font-size: 13px; }
+.dv-panel-head { margin-bottom: 20px; }
+.dv-panel-head h2 { margin: 6px 0; }
+.dv-panel-head p { margin: 0; }
+.dv-section-label { color: #338b79; font-size: 10px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
+.dv-grid.dv-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.dv-grid.dv-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.dv-json-field textarea { font-family: ui-monospace, SFMono-Regular, monospace; line-height: 1.5; resize: vertical; }
+.dv-card-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
+.dv-card-heading h2 { margin: 0 0 6px; }
+.dv-card-heading p, .dv-muted { color: #728789; font-size: 13px; line-height: 1.55; margin: 0; }
+.dv-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+.dv-grid-four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.dv-point-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.dv-point { border: 1px solid #e0eae8; border-radius: 10px; padding: 16px; min-width: 0; }
+.dv-point legend { font-size: 12px; padding: 0 5px; }
+.dv-page label { display: block; color: #526e70; font-size: 12px; font-weight: 700; }
+.dv-page input, .dv-page select, .dv-page textarea { box-sizing: border-box; width: 100%; min-width: 0; margin-top: 7px; padding: 11px 12px; border: 1px solid #d4e1df; border-radius: 8px; background: #fbfdfc; color: #203a3d; font: inherit; font-size: 13px; }
+.dv-page input:focus-visible, .dv-page select:focus-visible, .dv-page textarea:focus-visible, .dv-page button:focus-visible, .dv-topbar a:focus-visible, .dv-page a:focus-visible { outline: 3px solid #72cdb7; outline-offset: 2px; }
+.dv-page button, .dv-button { display: inline-flex; justify-content: center; align-items: center; gap: 8px; padding: 11px 16px; background: #176d5d; color: #fff; border: 1px solid #176d5d; border-radius: 8px; font-size: 12px; font-weight: 700; text-decoration: none; }
+.dv-page button:hover, .dv-button:hover { background: #12584c; }
+.dv-page button:disabled { opacity: .45; }
+.dv-page .dv-button-secondary { color: #315b59; border-color: #d6e4e1; background: #fff; }
+.dv-page .dv-button-secondary:hover { background: #f2f8f6; }
+.dv-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.dv-error { color: #9f3333; background: #fff4f3; border: 1px solid #f1d1cd; padding: 12px; border-radius: 8px; font-size: 13px; }
+.dv-textarea { font-family: ui-monospace, SFMono-Regular, monospace !important; line-height: 1.55; resize: vertical; }
+.dv-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.dv-metric { border: 1px solid #e0ebe9; border-radius: 10px; padding: 15px; background: #fbfdfc; }
+.dv-metric span, .dv-metric strong { display: block; }
+.dv-metric span { color: #789091; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
+.dv-metric strong { color: #1e403e; margin-top: 7px; font-size: 24px; letter-spacing: -.04em; }
+.dv-empty { padding: 38px 18px; border: 1px dashed #cbded9; border-radius: 11px; text-align: center; background: #f9fcfa; }
+.dv-empty p { margin: 7px auto 0; color: #728789; font-size: 13px; }
+.dv-code { overflow: auto; max-height: 420px; padding: 16px; border-radius: 9px; background: #f4f8f7; color: #355456; font-size: 12px; line-height: 1.6; }
+.dv-details { border-top: 1px solid #e7efed; padding: 13px 0; }
+.dv-details summary { cursor: pointer; color: #385b5a; font-size: 13px; font-weight: 700; }
+.dv-controls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 18px 0; }
+.dv-upload { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.dv-upload input { max-width: 440px; }
+@media (max-width: 760px) {
+  .dv-topbar-inner { padding: 14px 20px 0; flex-wrap: wrap; gap: 12px 20px; }
+  .dv-nav { order: 3; width: 100%; min-height: 42px; }
+  .dv-page { padding: 30px 20px 60px; }
+  .dv-grid-four, .dv-grid.dv-grid-3, .dv-point-grid, .dv-controls { grid-template-columns: 1fr 1fr; }
+  .dv-metrics { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 480px) {
+  .dv-local-badge { font-size: 10px; }
+  .dv-grid-four, .dv-grid.dv-grid-2, .dv-grid.dv-grid-3, .dv-point-grid, .dv-controls { grid-template-columns: 1fr; }
+  .dv-card { padding: 18px; }
+}

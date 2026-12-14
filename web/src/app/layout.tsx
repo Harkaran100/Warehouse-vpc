@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
 import "./styles.css";
+import "./development.css";
 
 export const metadata: Metadata = {
   title: "Warehouse VPC",
