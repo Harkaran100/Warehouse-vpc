@@ -1,0 +1,39 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { parseReviewJsonl } from "../src/app/development-review/parse.ts";
+
+test("parses spatial observations and reports unknown completeness", () => {
+  const output = parseReviewJsonl('{"type":"metadata","schema_version":1}\n{"type":"frame","frame_index":0,"timestamp_s":0,"observations":[]}');
+  assert.equal(output.kind, "spatial");
+  assert.equal(output.complete, null);
+  assert.equal(output.records.length, 1);
+});
+
+test("distinguishes completed and interrupted count runs", () => {
+  const start = '{"type":"run_started","development_only":true}';
+  const candidate = '{"type":"zone_count_candidate","frame_index":3}';
+  assert.equal(parseReviewJsonl(`${start}\n${candidate}`).complete, false);
+  assert.equal(parseReviewJsonl(`${start}\n${candidate}\n{"type":"run_completed","frames":4,"events":1}`).complete, true);
+  assert.throws(() => parseReviewJsonl(`${start}\n${candidate}\n{"type":"run_completed","frames":4,"events":0}`));
+});
+
+test("rejects malformed and unsupported files", () => {
+  assert.throws(() => parseReviewJsonl(""));
+  assert.throws(() => parseReviewJsonl("not json"));
+  assert.throws(() => parseReviewJsonl('{"type":"metadata","schema_version":2}'));
+  assert.throws(() => parseReviewJsonl('{"type":"metadata","schema_version":1}\n{"type":"frame"}'));
+  assert.throws(() => parseReviewJsonl('{"type":"run_started","development_only":false}'));
+});
+
+test("parses combined frames and validates completion totals", () => {
+  const start = '{"type":"run_started","schema_version":1,"development_only":true,"count_configuration":{},"spatial_configuration":{}}';
+  const frame = '{"type":"frame","frame_index":0,"timestamp_s":0,"count_candidates":[{}],"proximity_observations":[{}],"proximity_candidates":[{},{}]}';
+  const completed = '{"type":"run_completed","frames":1,"count_candidates":1,"proximity_candidates":2}';
+  assert.equal(parseReviewJsonl(`${start}\n${frame}`).complete, false);
+  const result = parseReviewJsonl(`${start}\n${frame}\n${completed}`);
+  assert.equal(result.kind, "combined");
+  assert.equal(result.complete, true);
+  assert.equal(result.records.length, 1);
+  assert.throws(() => parseReviewJsonl(`${start}\n${frame}\n{"type":"run_completed","frames":1,"count_candidates":0,"proximity_candidates":2}`));
+  assert.throws(() => parseReviewJsonl(`${start}\n{"type":"frame","frame_index":0,"timestamp_s":0}`));
+});
