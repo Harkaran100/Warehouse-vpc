@@ -1,0 +1,10 @@
+{
+  "rule_id": "sample-person-count",
+  "version": 1,
+  "category": "person",
+  "zone_id": "aisle_1",
+  "schedule_id": "forklift_hours",
+  "minimum_count": 2,
+  "minimum_duration_s": 2.0,
+  "max_observation_gap_s": 1.0
+}
