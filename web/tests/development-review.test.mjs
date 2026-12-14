@@ -48,3 +48,14 @@ test("preserves valid records when an interrupted final line is truncated", () =
   assert.throws(() => parseReviewJsonl(`${start}\nnot json\n${frame}`));
   assert.throws(() => parseReviewJsonl(`${start}\nnot json\n`));
 });
+
+test("validates optional stationary and line-crossing candidate totals", () => {
+  const start = '{"type":"run_started","schema_version":1,"development_only":true,"count_configuration":{},"spatial_configuration":{}}';
+  const frame = '{"type":"frame","frame_index":0,"timestamp_s":0,"count_candidates":[],"proximity_observations":[],"proximity_candidates":[],"stationary_candidates":[{}],"line_crossing_candidates":[{},{}]}';
+  const completion = '{"type":"run_completed","frames":1,"count_candidates":0,"proximity_candidates":0,"stationary_candidates":1,"line_crossing_candidates":2}';
+  assert.equal(parseReviewJsonl(`${start}\n${frame}\n${completion}`).complete, true);
+  assert.equal(parseReviewJsonl(`${start}\n${frame}`).complete, false);
+  assert.throws(() => parseReviewJsonl(`${start}\n${frame}\n${completion.replace('"stationary_candidates":1', '"stationary_candidates":0')}`));
+  assert.throws(() => parseReviewJsonl(`${start}\n${frame.replace('"line_crossing_candidates":[{},{}]', '"line_crossing_candidates":2')}`));
+  assert.throws(() => parseReviewJsonl(`${start}\n${frame}\n{"type":"frame","frame_index":1,"timestamp_s":1,"count_candidates":[],"proximity_observations":[],"proximity_candidates":[]}`));
+});

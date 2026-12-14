@@ -55,6 +55,8 @@ export function parseReviewJsonl(text: string): ReviewFile {
       if (metadata.schema_version !== 1) throw new Error("Unsupported combined schema version.");
       let countCandidates = 0;
       let proximityCandidates = 0;
+      const optionalFields = ["stationary_candidates", "line_crossing_candidates"] as const;
+      const optionalTotals = new Map<string, number>();
       for (const [index, value] of records.entries()) {
         if (value.type !== "frame" || !Number.isInteger(value.frame_index)
             || typeof value.timestamp_s !== "number" || !Number.isFinite(value.timestamp_s)
@@ -65,12 +67,33 @@ export function parseReviewJsonl(text: string): ReviewFile {
         }
         countCandidates += value.count_candidates.length;
         proximityCandidates += value.proximity_candidates.length;
+        for (const field of optionalFields) {
+          if (value[field] !== undefined) {
+            if (!Array.isArray(value[field])) {
+              throw new Error(`Invalid ${field} at line ${index + 2}.`);
+            }
+            optionalTotals.set(field, (optionalTotals.get(field) ?? 0) + value[field].length);
+          }
+        }
+      }
+      for (const field of optionalFields) {
+        if (optionalTotals.has(field) && records.some((record) => !Array.isArray(record[field]))) {
+          throw new Error(`Inconsistent ${field} across combined frames.`);
+        }
       }
       if (completion) {
         const last = values.at(-1)!;
         if (last.frames !== records.length || last.count_candidates !== countCandidates
             || last.proximity_candidates !== proximityCandidates) {
           throw new Error("Invalid combined completion record.");
+        }
+        for (const field of optionalFields) {
+          if (last[field] !== undefined || optionalTotals.has(field)) {
+            if (last[field] !== (optionalTotals.get(field) ?? 0)
+                || records.some((record) => !Array.isArray(record[field]))) {
+              throw new Error(`Invalid ${field} completion total.`);
+            }
+          }
         }
       }
       return { kind: "combined", metadata, records, complete: completion, truncated };
