@@ -1,0 +1,25 @@
+import json
+
+import pytest
+
+from scripts.evaluate_spatial import evaluate_files
+
+
+def test_reads_completed_run_and_scores_observations(tmp_path) -> None:
+    reference = tmp_path / "reference.jsonl"
+    output = tmp_path / "combined.jsonl"
+    truth = {"frame_index": 4, "worker_track_id": 1, "vehicle_track_id": 2,
+             "distance_m": 3.0, "vehicle_speed_m_s": 2.0,
+             "vehicle_direction": [1, 0], "inside_dynamic_zone": True}
+    reference.write_text(json.dumps(truth) + "\n")
+    observation = {**truth, "distance_m": 2.5, "timestamp_s": 0.2}
+    del observation["frame_index"]
+    records = [{"type": "run_started"}, {"type": "frame", "frame_index": 4,
+               "proximity_observations": [observation]}, {"type": "run_completed", "frames": 1}]
+    output.write_text("\n".join(json.dumps(r) for r in records) + "\n")
+    report = evaluate_files(reference, output)
+    assert report["matched_pairs"] == 1
+    assert report["distance_mae_m"] == pytest.approx(0.5)
+    output.write_text("\n".join(json.dumps(r) for r in records[:-1]))
+    with pytest.raises(ValueError, match="completed"):
+        evaluate_files(reference, output)
