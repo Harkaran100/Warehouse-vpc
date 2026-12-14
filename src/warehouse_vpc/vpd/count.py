@@ -14,7 +14,15 @@ import zoneinfo
 from dataclasses import dataclass
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    StringConstraints,
+    model_serializer,
+    model_validator,
+)
 
 from warehouse_vpc.common.types import TrackedDetection
 from warehouse_vpc.vpd.schedule import is_schedule_active
@@ -28,8 +36,10 @@ class ZoneCountConfig(BaseModel):
     """Count unique tracked objects of one class in a profile zone.
 
     A continuous observed count >= ``minimum_count`` must last at least
-    ``minimum_duration_s``. A below-threshold frame, inactive schedule, or
-    inter-frame gap greater than ``max_observation_gap_s`` ends the occurrence.
+    ``minimum_duration_s`` before emitting. Once emitted, an optional lower
+    ``release_count`` keeps the occurrence active until the count falls below
+    that value. Before emission, any count below ``minimum_count`` resets the
+    timer. An inactive schedule or excessive observation gap always resets it.
     The gap bound prevents sparse observations from claiming uninterrupted
     presence. A zero duration permits an event on the first qualifying frame.
     """
@@ -42,8 +52,22 @@ class ZoneCountConfig(BaseModel):
     zone_id: _Identifier
     schedule_id: _Identifier
     minimum_count: int = Field(ge=1, strict=True)
+    release_count: int | None = Field(default=None, ge=1, strict=True)
     minimum_duration_s: float = Field(ge=0, allow_inf_nan=False)
     max_observation_gap_s: float = Field(gt=0, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def validate_release_count(self) -> ZoneCountConfig:
+        if self.release_count is not None and self.release_count >= self.minimum_count:
+            raise ValueError("release_count must be lower than minimum_count")
+        return self
+
+    @model_serializer(mode="wrap")
+    def serialize(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
+        data = handler(self)
+        if self.release_count is None:
+            data.pop("release_count", None)
+        return data
 
     @property
     def content_hash(self) -> str:
@@ -140,9 +164,10 @@ class ZoneCountEvaluator:
             and detection.label == self._config.category
             and contains(self._zone, detection.box)
         }))
-        if not is_schedule_active(self._schedule, local_time) or (
-            len(track_ids) < self._config.minimum_count
-        ):
+        threshold = (self._config.release_count or self._config.minimum_count) if self._fired else (
+            self._config.minimum_count
+        )
+        if not is_schedule_active(self._schedule, local_time) or len(track_ids) < threshold:
             self._started_at_s = None
             self._fired = False
             return []

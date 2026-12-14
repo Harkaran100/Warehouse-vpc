@@ -96,6 +96,14 @@ and configuration hash, and optional SQLite persistence records the matching
 configuration for each rule. The plural metadata fields contain every
 configuration; legacy singular count and spatial fields describe the first.
 
+Count rules may specify an integer `release_count` below `minimum_count` to
+reduce repeated candidates when counts fluctuate. The count must continuously
+meet `minimum_count` for the whole configured duration before the candidate
+fires; afterwards, the occurrence stays active until the count falls below
+`release_count`. An inactive schedule, an excessive observation gap, or a
+session reset also ends it. Omitting `release_count` preserves the original
+behavior and the original configuration hash.
+
 The stationary rule projects the bottom centre of each matching tracked box
 onto the calibrated ground plane and checks its displacement from an anchor in
 metres. A point outside the calibrated region clears that track's interval.

@@ -19,6 +19,7 @@ export default function RuleExport({width, height}: {width: string; height: stri
   return <fieldset><legend>Recorded development rule configuration</legend>
     <p>Choose a supported rule and edit its example JSON. Switching types resets the editor. Count zone and schedule IDs must exist in the selected location profile; categories and PPE labels must be enabled in the detector. The browser does not check those external files.</p>
     <p>For line rules, enter frame dimensions above before export. PPE associations describe visible detections and do not establish compliance.</p>
+    <p>Count rules may set release_count to a positive whole number below minimum_count for hysteresis; null or omission keeps the original behavior. Null is omitted from the downloaded file. This setting is for recorded development analysis.</p>
     <label>Rule type <select value={kind} onChange={(event) => choose(event.target.value as RuleKind)}>
       <option value="count">Zone count (required)</option><option value="stationary">Stationary (optional)</option>
       <option value="line">Line crossing (optional)</option><option value="ppe">Visible PPE association (optional)</option>

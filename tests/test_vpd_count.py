@@ -60,6 +60,45 @@ def test_below_threshold_ends_occurrence_and_allows_a_new_event() -> None:
     assert evaluator.evaluate(two, 4.0, ACTIVE)[0].started_at_s == 3.0
 
 
+def test_count_hysteresis_only_holds_after_firing_and_rearms_on_release() -> None:
+    evaluator = ZoneCountEvaluator(config(release_count=1, minimum_duration_s=1), PROFILE)
+    two = [detection(1), detection(2)]
+    one = [detection(1)]
+    assert evaluator.evaluate(two, 0, ACTIVE) == []
+    assert evaluator.evaluate(one, 1, ACTIVE) == []  # Pending timer is reset.
+    assert evaluator.evaluate(two, 2, ACTIVE) == []
+    assert evaluator.evaluate(two, 3, ACTIVE)[0].started_at_s == 2
+    assert evaluator.evaluate(one, 4, ACTIVE) == []
+    assert evaluator.evaluate(two, 5, ACTIVE) == []  # Still the same occurrence.
+    assert evaluator.evaluate([], 6, ACTIVE) == []
+    assert evaluator.evaluate(two, 7, ACTIVE) == []
+    assert evaluator.evaluate(two, 8, ACTIVE)[0].started_at_s == 7
+
+
+def test_hysteresis_resets_when_schedule_inactive_or_observation_gap_exceeded() -> None:
+    evaluator = ZoneCountEvaluator(config(release_count=1, minimum_duration_s=0), PROFILE)
+    two, one = [detection(1), detection(2)], [detection(1)]
+    assert len(evaluator.evaluate(two, 0, ACTIVE)) == 1
+    assert evaluator.evaluate(one, 1, INACTIVE) == []
+    assert len(evaluator.evaluate(two, 2, ACTIVE)) == 1
+    assert evaluator.evaluate(one, 4, ACTIVE) == []
+    assert len(evaluator.evaluate(two, 5, ACTIVE)) == 1
+
+
+def test_legacy_count_configuration_retains_original_content_hash() -> None:
+    old_snapshot = {
+        "rule_id": "occupancy", "version": 1, "category": "person", "zone_id": "aisle_1",
+        "schedule_id": "forklift_hours", "minimum_count": 2,
+        "minimum_duration_s": 2.0, "max_observation_gap_s": 1.0,
+    }
+    restored = ZoneCountConfig.model_validate(old_snapshot)
+    assert restored.model_dump(mode="json") == old_snapshot
+    assert ZoneCountConfig.model_validate_json(restored.model_dump_json()).content_hash == restored.content_hash
+    assert config().content_hash == "647f2fed3c78a7b9415a0eb15c8f95d914596c8c3d28b97b15f9868ddadd030f"
+    assert config(release_count=1).content_hash != config().content_hash
+    assert config(release_count=1).model_dump(mode="json")["release_count"] == 1
+
+
 def test_count_tracks_occupancy_not_same_individuals() -> None:
     evaluator = ZoneCountEvaluator(config(minimum_duration_s=1.0), PROFILE)
     evaluator.evaluate([detection(1), detection(2)], 0.0, ACTIVE)
@@ -105,6 +144,7 @@ def test_rejects_backwards_timestamp_without_advancing_state() -> None:
     {"minimum_count": 0}, {"minimum_count": True},
     {"minimum_duration_s": -1}, {"max_observation_gap_s": 0},
     {"minimum_duration_s": float("inf")}, {"rule_id": " "},
+    {"release_count": 0}, {"release_count": True}, {"release_count": 2},
 ])
 def test_config_rejects_invalid_values(updates: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
