@@ -15,9 +15,11 @@ provisional; its provenance and local configuration are documented in
 - Ground-plane calibration, worker/vehicle proximity, motion estimation and
   speed-dependent zones are available for recorded development observations.
   See [SPATIAL_VIDEO_DEVELOPMENT.md](SPATIAL_VIDEO_DEVELOPMENT.md).
-- Standalone development helpers support tracked zone-count thresholds and
-  candidate PPE/person associations. They are not wired into the product rule
-  engine, evidence workflow, or web interface.
+- A [recorded count tool](ZONE_COUNT_DEVELOPMENT.md) evaluates tracked zone-count
+  thresholds and writes local candidates. Standalone helpers also support
+  stationary duration, directional line crossings, and candidate PPE/person
+  associations. These are not wired into the product evidence workflow or web
+  interface.
 
 ## Still needed
 
