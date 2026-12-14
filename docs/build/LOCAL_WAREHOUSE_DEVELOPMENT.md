@@ -20,6 +20,8 @@ provisional; its provenance and local configuration are documented in
   stationary duration, directional line crossings, and candidate PPE/person
   associations. These are not wired into the product evidence workflow or web
   interface.
+- The [combined recorded analysis tool](COMBINED_RECORDED_ANALYSIS.md) runs
+  zone count and calibrated proximity on one shared tracker stream.
 
 ## Still needed
 

@@ -1,0 +1,93 @@
+# Combined recorded development analysis
+
+`scripts.combined_analysis` runs the zone-count and worker–vehicle proximity
+development evaluators on the same recorded video. It decodes each frame and
+runs YOLO/ByteTrack once, then passes the resulting detections to both
+evaluators. The results are local JSONL observations and candidates; they are
+not production evidence or operational alerts.
+
+## Prepare the inputs
+
+- Connect the storage containing the selected checkpoint. The example below
+  uses `config/detector.warehouse-development.json`; its checkpoint path is
+  machine-specific. See [WAREHOUSE_DEVELOPMENT_MODEL.md](WAREHOUSE_DEVELOPMENT_MODEL.md).
+- Prepare a location profile for the recording's camera, including its
+  post-ingestion frame dimensions, a pixel-space zone and a schedule. The count
+  rule's category, zone and schedule must match the selected detector and
+  profile. `config/cameras/sample_profile.json` and
+  `config/development/zone_count.json` are examples, not site measurements.
+- Prepare camera-specific measured ground-plane calibration. Its `camera_id`
+  and frame dimensions must match the location profile; a mismatch is rejected.
+  Points must correspond to the same four ground points in perimeter order,
+  with image coordinates in pixels and world coordinates in metres. The
+  examples below show the format only: replace the points with actual
+  measurements for the camera view. The measured image dimensions must match
+  the frames emitted after ingestion, which caps the long image edge at 1280
+  pixels.
+- Configure labels and thresholds in `config/development/spatial_analysis.json`
+  or a separate JSON file. The detector must enable the count category and
+  both spatial labels. The example uses `person` and `forklift`; choose the
+  exact class names emitted by the selected model. The example thresholds are
+  development values, not safety distances.
+
+For example, a file at `/path/to/measured-calibration.json` could have this
+shape:
+
+```json
+{
+  "camera_id": "sample",
+  "frame_width": 1280,
+  "frame_height": 720,
+  "image_points": [[100, 100], [900, 100], [900, 600], [100, 600]],
+  "world_points_m": [[0, 0], [8, 0], [8, 5], [0, 5]]
+}
+```
+
+The four illustrative pairs above are not a calibration for a real camera.
+Recalibrate if the camera position, orientation, zoom or frame geometry changes.
+
+## Run
+
+From the repository root, using the project Python environment:
+
+```sh
+python -m scripts.combined_analysis \
+  --video /path/to/recording.mp4 \
+  --detector config/detector.warehouse-development.json \
+  --profile config/cameras/sample_profile.json \
+  --count-rule config/development/zone_count.json \
+  --calibration /path/to/measured-calibration.json \
+  --spatial-config config/development/spatial_analysis.json \
+  --wall-start 2026-01-05T12:00:00-05:00 \
+  --output /path/to/new-combined-results.jsonl
+```
+
+Replace the example profile, rule, calibration and start time with the values
+for the recording. `--wall-start` is the timezone-aware occurrence time of
+frame zero; the count rule uses it to evaluate the configured schedule.
+`--target-fps` can optionally sample the input. The output path must not already
+exist. The tracker, count evaluator, spatial monitor and proximity evaluator are
+reset at session boundaries.
+
+## Read the results
+
+The first JSONL record is `run_started`, containing the configurations,
+calibration and profile hash. Each `frame` record contains its source timestamp,
+wall time, count candidates, proximity observations and proximity candidates.
+The last record of a successful run is `run_completed`, with frame and candidate
+totals. A file without this final record is partial, including if a frame,
+inference or write operation failed; do not treat it as a complete analysis.
+
+Count candidates measure unique tracked IDs that remain in the configured zone
+above the threshold for the configured duration. Proximity candidates are
+independent of the count schedule. The spatial monitor needs at least two
+vehicle samples before it can estimate motion and report a worker–vehicle
+observation. Gap settings permit limited missing observations, so durations
+that bridge gaps are estimates.
+
+The calibration assumes a flat ground plane and uses bounding-box bottom centres
+as approximate contact points. Occlusion, missed detections, ID switches,
+inaccurate calibration and non-ground objects can invalidate distance and speed
+estimates. The dynamic-zone geometry is a configurable heuristic; it does not
+calculate certified stopping distances or control machinery. Use representative
+measured footage and separate evaluation before relying on these results.
