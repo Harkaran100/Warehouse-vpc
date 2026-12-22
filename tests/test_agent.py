@@ -34,7 +34,7 @@ from warehouse_vpc.agent.agent import (
     RecordedUploadJob,
     SiteAgent,
 )
-from warehouse_vpc.common.types import Frame
+from warehouse_vpc.common.types import BoundingBox, Frame, TrackedDetection
 from warehouse_vpc.evidence import (
     CaptureEndReason,
     DwellStatus,
@@ -49,7 +49,7 @@ from warehouse_vpc.evidence import (
 )
 from warehouse_vpc.evidence.identity import EvidenceIdentityContext, upload_asset_id
 from warehouse_vpc.review.store import ReviewStore
-from warehouse_vpc.vpd.model import EventOutcome, ProcedureMode
+from warehouse_vpc.vpd.model import EventOutcome, ProcedureConfig, ProcedureMode
 
 _TEST_IDENTITY = EvidenceIdentityContext.for_upload(
     "asset_" + "e" * 64,
@@ -68,6 +68,7 @@ def _make_agent(
     enabled_labels: list[str] | None = None,
     source_type: str | None = None,
     procedure_mode: ProcedureMode | None = None,
+    additional_procedures: tuple[ProcedureConfig, ...] = (),
 ) -> SiteAgent:
     """Construct a SiteAgent with a stubbed tracker (no model weights needed)."""
     from warehouse_vpc.common.config import load_detector_config, load_ingestion_config
@@ -103,11 +104,145 @@ def _make_agent(
             det_config=det,
             profile=profile,
             procedure=procedure,
+            additional_procedures=additional_procedures,
             evidence_config=ev_config,
             db_path=str(tmp_path / "test.db"),
         )
 
     return agent
+
+
+def test_recorded_upload_runs_multiple_procedures_on_one_tracker_pass(
+    tmp_path: pathlib.Path,
+) -> None:
+    from warehouse_vpc.vpd import load_procedure_config
+
+    first_procedure = load_procedure_config("config/templates/w_saf_004.json")
+    second_procedure = first_procedure.model_copy(update={"procedure_id": "second-rule"})
+    agent = _make_agent(tmp_path, additional_procedures=(second_procedure,))
+    captures = [MagicMock(), MagicMock()]
+    for capture in captures:
+        capture.process_frame.return_value = []
+        capture.flush.return_value = []
+    shared_detections = []
+    agent._tracker.detect.return_value = shared_detections
+    try:
+        with (
+            patch("warehouse_vpc.agent.agent.EvidenceCapture", side_effect=captures) as factory,
+            patch(
+                "warehouse_vpc.agent.agent.EvidenceIdentityContext.for_upload_path",
+                return_value=_TEST_IDENTITY,
+            ),
+            patch("warehouse_vpc.ingestion.FileFrameSource", _OneFrameSource),
+        ):
+            result = agent.run_upload(_job("upload.mp4"))
+
+        assert result.succeeded
+        agent._tracker.detect.assert_called_once()
+        assert factory.call_count == 2
+        assert all(c.process_frame.call_args.args[1] is shared_detections for c in captures)
+        assert all(c.flush.call_count == 1 and c.close.call_count == 1 for c in captures)
+        first_args, second_args = (call.kwargs for call in factory.call_args_list)
+        assert first_args["evaluator"].procedure == first_procedure
+        assert second_args["evaluator"].procedure == second_procedure
+        assert first_args["identity"].source_asset_id == second_args["identity"].source_asset_id
+        assert first_args["identity"].processing_run_id != second_args["identity"].processing_run_id
+    finally:
+        agent.close()
+
+
+def test_agent_rejects_duplicate_procedure_ids(tmp_path: pathlib.Path) -> None:
+    from warehouse_vpc.vpd import load_procedure_config
+
+    duplicate = load_procedure_config("config/templates/w_saf_004.json")
+    with pytest.raises(ValueError, match="unique procedure_id"):
+        _make_agent(tmp_path, additional_procedures=(duplicate,))
+
+
+def test_multiple_captures_acknowledge_their_own_records() -> None:
+    from warehouse_vpc.agent.agent import _MultipleCaptures
+
+    first, second = MagicMock(), MagicMock()
+    first_record, second_record = MagicMock(), MagicMock()
+    first_record.event_id = "first"
+    second_record.event_id = "second"
+    first.process_frame.return_value = [first_record]
+    second.process_frame.return_value = [second_record]
+    captures = _MultipleCaptures([first, second])
+    records = captures.process_frame(_frame(), [], _WALL_START)
+    assert records == [first_record, second_record]
+    for record in records:
+        captures.mark_persisted(record)
+    first.mark_persisted.assert_called_once_with(first_record)
+    second.mark_persisted.assert_called_once_with(second_record)
+
+
+def test_multiple_captures_flush_records_created_before_another_rule_fails() -> None:
+    from warehouse_vpc.agent.agent import _MultipleCaptures
+
+    first, second = MagicMock(), MagicMock()
+    record = MagicMock()
+    record.event_id = "first"
+    first.process_frame.return_value = [record]
+    second.process_frame.side_effect = RuntimeError("rule failed")
+    first.flush.return_value = []
+    second.flush.return_value = []
+    captures = _MultipleCaptures([first, second])
+    with pytest.raises(RuntimeError, match="rule failed"):
+        captures.process_frame(_frame(), [], _WALL_START)
+    assert captures.flush(12.5, CaptureEndReason.SOURCE_FAILURE) == [record]
+    captures.mark_persisted(record)
+    first.mark_persisted.assert_called_once_with(record)
+
+
+def test_multiple_procedures_produce_independent_real_evidence(
+    tmp_path: pathlib.Path,
+) -> None:
+    from warehouse_vpc.vpd import load_procedure_config
+
+    first = load_procedure_config("config/templates/w_saf_004.json")
+    second = first.model_copy(update={
+        "procedure_id": "fast-rule",
+        "timing": first.timing.model_copy(update={"min_duration_s": 1.0}),
+    })
+    agent = _make_agent(tmp_path, additional_procedures=(second,))
+
+    class FourFrameSource(_OneFrameSource):
+        def frames(self):
+            for index in range(4):
+                yield dataclasses.replace(_frame(timestamp_s=float(index)), index=index)
+
+    def detect(frame: Frame) -> list[TrackedDetection]:
+        return [TrackedDetection(
+            label="person", confidence=0.9, box=BoundingBox(300, 150, 350, 250),
+            frame_index=frame.index, timestamp_s=frame.timestamp_s, track_id=1,
+        )]
+
+    agent._tracker.detect.side_effect = detect
+    try:
+        with (
+            patch(
+                "warehouse_vpc.agent.agent.EvidenceIdentityContext.for_upload_path",
+                return_value=_TEST_IDENTITY,
+            ),
+            patch("warehouse_vpc.ingestion.FileFrameSource", FourFrameSource),
+        ):
+            result = agent.run_upload(_job("upload.mp4"))
+
+        assert result.succeeded
+        assert result.frames_processed == 4
+        assert result.events_captured == 2
+        rows = agent._store._con.execute(
+            "SELECT procedure_id, violation_ts, source_asset_id, "
+            "processing_run_id FROM events ORDER BY violation_ts"
+        ).fetchall()
+        assert [(row[0], row[1]) for row in rows] == [
+            ("fast-rule", 1.0), (first.procedure_id, 3.0),
+        ]
+        assert rows[0][2] == rows[1][2] == _TEST_IDENTITY.source_asset_id
+        assert rows[0][3] != rows[1][3]
+    finally:
+        agent.close()
 
 
 def test_agent_rejects_procedure_category_disabled_by_detector(

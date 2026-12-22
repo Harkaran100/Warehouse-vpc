@@ -1,0 +1,7 @@
+{
+  "rule_id": "sample-stationary-forklift",
+  "category": "forklift",
+  "max_displacement_m": 0.3,
+  "minimum_duration_s": 5.0,
+  "max_gap_s": 1.0
+}

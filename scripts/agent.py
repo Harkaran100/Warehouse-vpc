@@ -180,6 +180,32 @@ def main() -> int:
         help=f"Evidence root (default: {EVIDENCE_CONFIG.output_dir})",
     )
     parser.add_argument(
+        "--detector-config",
+        default=DETECTOR_CONFIG,
+        help="Detector configuration JSON (default: config/detector.json)",
+    )
+    parser.add_argument(
+        "--camera-config",
+        default=CAMERA_CONFIG,
+        help="Camera ingestion configuration JSON (default: config/cameras/sample.json)",
+    )
+    parser.add_argument(
+        "--profile-config",
+        default=PROFILE_CONFIG,
+        help="Location profile JSON for procedure zone and schedule references",
+    )
+    parser.add_argument(
+        "--procedure-config",
+        default=PROCEDURE_CONFIG,
+        help="Primary shadow procedure configuration JSON",
+    )
+    parser.add_argument(
+        "--additional-procedure-config",
+        action="append",
+        default=[],
+        help="Additional shadow procedure configuration JSON; may be repeated",
+    )
+    parser.add_argument(
         "--edge-state-dir",
         help=(
             "Private Phase 1 edge-installation state directory "
@@ -223,7 +249,7 @@ def main() -> int:
     print("=" * 62)
     print(f"  Clips    : {len(clips)}")
     print(f"  DB       : {args.db}")
-    print("  Procedure: W-SAF-004 — person in forklift travel aisle")
+    print(f"  Procedures: {1 + len(args.additional_procedure_config)}")
     print()
 
     evidence_config = EvidenceConfig(
@@ -256,10 +282,11 @@ def main() -> int:
 
     def create_agent() -> SiteAgent:
         return SiteAgent.from_config(
-            camera_config=CAMERA_CONFIG,
-            detector_config=DETECTOR_CONFIG,
-            profile_config=PROFILE_CONFIG,
-            procedure_config=PROCEDURE_CONFIG,
+            camera_config=args.camera_config,
+            detector_config=args.detector_config,
+            profile_config=args.profile_config,
+            procedure_config=args.procedure_config,
+            additional_procedure_configs=args.additional_procedure_config,
             evidence_config=evidence_config,
             db_path=args.db,
         )

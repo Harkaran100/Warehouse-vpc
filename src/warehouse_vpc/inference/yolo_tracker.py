@@ -1,4 +1,4 @@
-"""YOLO11s tracker using ByteTrack (Ultralytics built-in).
+"""Ultralytics YOLO tracker using ByteTrack.
 
 Replaces YoloDetector from Layer 5 onward.  Implements the same Detector
 interface so all callers above are unchanged — swap YoloDetector for
@@ -113,6 +113,7 @@ class YoloTracker(Detector):
             device=self._device,
             conf=self._confidence_floor,
             persist=True,
+            tracker="bytetrack.yaml",
             verbose=False,
         )
         detections: list[TrackedDetection] = []

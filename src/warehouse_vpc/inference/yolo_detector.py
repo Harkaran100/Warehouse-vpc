@@ -1,4 +1,4 @@
-"""YOLO11s detector implementation (Ultralytics), MPS-capable."""
+"""Ultralytics YOLO detector implementation, MPS-capable."""
 from __future__ import annotations
 
 import math

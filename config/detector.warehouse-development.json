@@ -1,0 +1,6 @@
+{
+  "weights_path": "/Volumes/WarehouseData/warehouse-vpc-modeling/runs/p4-016-aws-preparation/c8909c988327cd8741105cc7327be585030c04b8/candidate-results/s4016003-a01/extracted/training/weights/best.pt",
+  "device": "mps",
+  "confidence_floor": 0.35,
+  "class_filter": null
+}

@@ -5,10 +5,12 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import numpy as np
 import pytest
 from pydantic import ValidationError
 
 from warehouse_vpc.common.config import DetectorConfig, IngestionConfig
+from warehouse_vpc.common.types import Frame
 from warehouse_vpc.inference import YoloDetector, YoloTracker
 from warehouse_vpc.ingestion import FileFrameSource
 from warehouse_vpc.ingestion.rtsp_source import RtspFrameSource
@@ -171,3 +173,18 @@ def test_yolo_tracker_reset_before_first_frame_keeps_loaded_model() -> None:
         tracker.reset()
 
     load.assert_called_once_with("weights.pt")
+
+
+def test_yolo_tracker_explicitly_selects_bytetrack() -> None:
+    model = MagicMock()
+    model.names = {0: "person"}
+    model.track.return_value = []
+    frame = Frame(index=0, timestamp_s=0.0, image=np.zeros((8, 8, 3), dtype=np.uint8))
+
+    with patch("warehouse_vpc.inference.yolo_tracker.YOLO", return_value=model):
+        tracker = YoloTracker("weights.pt", device="cpu")
+        tracker.load()
+        assert tracker.detect(frame) == []
+
+    assert model.track.call_args.kwargs["tracker"] == "bytetrack.yaml"
+    assert model.track.call_args.kwargs["persist"] is True
